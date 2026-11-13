@@ -17,18 +17,22 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Build Unsigned Release APK
-        run: ./gradlew assembleRelease -x lintVitalRelease
-
-      - name: Generate Keystore & Sign Release APK
+      - name: Build Signed Release APK
         run: |
+          PROJECT_DIR=$(dirname $(find . -maxdepth 3 -name "settings.gradle*" | head -n 1))
+          echo "Found Android project in: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          gradle assembleRelease -x lintVitalRelease
+          APK_PATH=$(find . -path "*/build/outputs/apk/release/*unsigned.apk" | head -n 1)
           keytool -genkey -v -keystore release.keystore -alias onyx -keyalg RSA -keysize 2048 -validity 10000 -storepass onyx1234 -keypass onyx1234 -dname "CN=Onyx, OU=Dev, O=Onyx, L=NewDelhi, ST=Delhi, C=IN"
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          $BUILD_TOOLS/zipalign -p -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app-release-aligned.apk
-          $BUILD_TOOLS/apksigner sign --ks release.keystore --ks-pass pass:onyx1234 --key-pass pass:onyx1234 --out Onyx-Player-Release.apk app-release-aligned.apk
+          $BUILD_TOOLS/zipalign -p -f -v 4 "$APK_PATH" app-release-aligned.apk
+          $BUILD_TOOLS/apksigner sign --ks release.keystore --ks-pass pass:onyx1234 --key-pass pass:onyx1234 --out "$GITHUB_WORKSPACE/Onyx-Player-Release.apk" app-release-aligned.apk
 
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
