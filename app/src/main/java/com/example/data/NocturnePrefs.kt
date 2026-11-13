@@ -1,0 +1,925 @@
+package com.example.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import com.example.model.AccentThemeOption
+import com.example.model.AudioOutputChannelMode
+import com.example.model.CenterDoubleTapAction
+import com.example.model.CutoutMode
+import com.example.model.DecoderMode
+import com.example.model.DefaultOrientationOption
+import com.example.model.EqPreset
+import com.example.model.GestureCustomizationConfig
+import com.example.model.HorizontalScrubSensitivity
+import com.example.model.HudAutoHideDelay
+import com.example.model.HudGlassStyle
+import com.example.model.IndicatorSideLayout
+import com.example.model.LayoutMode
+import com.example.model.LongPressAction
+import com.example.model.NewTagPeriod
+import com.example.model.NocturneGlobalSettings
+import com.example.model.QuickActionItem
+import com.example.model.ResumeMode
+import com.example.model.SingleTapAction
+import com.example.model.SortField
+import com.example.model.SortOrder
+import com.example.model.StereoMode
+import com.example.model.SubtitleBorderStyle
+import com.example.model.SubtitleColorOption
+import com.example.model.SubtitleCustomization
+import com.example.model.VideoBookmark
+import com.example.model.VideoDisplaySettings
+import com.example.model.VideoPlaylist
+import com.example.model.ViewMode
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+
+data class SavedVideoProgress(
+    val uriString: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val watchCount: Int,
+    val lastPlayedTimestamp: Long,
+    val explicitWatched: Boolean?
+)
+
+data class CustomStreamEntry(
+    val uriString: String,
+    val title: String,
+    val folderName: String,
+    val durationMs: Long,
+    val width: Int,
+    val height: Int,
+    val frameRate: Float,
+    val sizeBytes: Long,
+    val addedSec: Long
+)
+
+class NocturnePrefs(context: Context) {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences("nocturne_prefs", Context.MODE_PRIVATE)
+
+    var defaultDecoderMode: DecoderMode
+        get() {
+            val raw = prefs.getString(KEY_DECODER_MODE, DecoderMode.HW_PLUS.name)
+            return DecoderMode.entries.find { it.name == raw } ?: DecoderMode.HW_PLUS
+        }
+        set(value) {
+            prefs.edit().putString(KEY_DECODER_MODE, value.name).apply()
+        }
+
+    var viewMode: ViewMode
+        get() {
+            val raw = prefs.getString(KEY_VIEW_MODE, ViewMode.ALL_FOLDERS.name)
+            return ViewMode.entries.find { it.name == raw } ?: ViewMode.ALL_FOLDERS
+        }
+        set(value) {
+            prefs.edit().putString(KEY_VIEW_MODE, value.name).apply()
+        }
+
+    var layoutMode: LayoutMode
+        get() {
+            val raw = prefs.getString(KEY_LAYOUT_MODE, LayoutMode.LIST.name)
+            return LayoutMode.entries.find { it.name == raw } ?: LayoutMode.LIST
+        }
+        set(value) {
+            prefs.edit().putString(KEY_LAYOUT_MODE, value.name).apply()
+        }
+
+    var sortField: SortField
+        get() {
+            val raw = prefs.getString(KEY_SORT_FIELD, SortField.DATE.name)
+            return SortField.entries.find { it.name == raw } ?: SortField.DATE
+        }
+        set(value) {
+            prefs.edit().putString(KEY_SORT_FIELD, value.name).apply()
+        }
+
+    var sortOrder: SortOrder
+        get() {
+            val raw = prefs.getString(KEY_SORT_ORDER, SortOrder.NEWEST_FIRST.name)
+            return SortOrder.entries.find { it.name == raw } ?: SortOrder.NEWEST_FIRST
+        }
+        set(value) {
+            prefs.edit().putString(KEY_SORT_ORDER, value.name).apply()
+        }
+
+    var doubleTapSkipSeconds: Int
+        get() = prefs.getInt(KEY_DOUBLE_TAP_SKIP, 10)
+        set(value) {
+            prefs.edit().putInt(KEY_DOUBLE_TAP_SKIP, value).apply()
+        }
+
+    var volumeBoostEnabled: Boolean
+        get() = prefs.getBoolean(KEY_VOLUME_BOOST_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_VOLUME_BOOST_ENABLED, value).apply()
+        }
+
+    var backgroundPlayEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BACKGROUND_PLAY, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_BACKGROUND_PLAY, value).apply()
+        }
+
+    var nightModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NIGHT_MODE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_NIGHT_MODE, value).apply()
+        }
+
+    var virtualBrightness: Float
+        get() = prefs.getFloat(KEY_VIRTUAL_BRIGHTNESS, -99f)
+        set(value) {
+            prefs.edit().putFloat(KEY_VIRTUAL_BRIGHTNESS, value).apply()
+        }
+
+    var virtualVolume: Float
+        get() = prefs.getFloat(KEY_VIRTUAL_VOLUME, -99f)
+        set(value) {
+            prefs.edit().putFloat(KEY_VIRTUAL_VOLUME, value).apply()
+        }
+
+    var totalWatchedMs: Long
+        get() = prefs.getLong(KEY_TOTAL_WATCHED_MS, 28 * 60_000L)
+        set(value) {
+            prefs.edit().putLong(KEY_TOTAL_WATCHED_MS, value).apply()
+        }
+
+    var totalPlaysCount: Int
+        get() = prefs.getInt(KEY_TOTAL_PLAYS_COUNT, 4)
+        set(value) {
+            prefs.edit().putInt(KEY_TOTAL_PLAYS_COUNT, value).apply()
+        }
+
+    var lastPlayedUri: String?
+        get() = prefs.getString(KEY_LAST_PLAYED_URI, null)
+        set(value) {
+            prefs.edit().putString(KEY_LAST_PLAYED_URI, value).apply()
+        }
+
+    var lastPlayedTitle: String?
+        get() = prefs.getString(KEY_LAST_PLAYED_TITLE, null)
+        set(value) {
+            prefs.edit().putString(KEY_LAST_PLAYED_TITLE, value).apply()
+        }
+
+    var lastPlayedFolder: String?
+        get() = prefs.getString(KEY_LAST_PLAYED_FOLDER, null)
+        set(value) {
+            prefs.edit().putString(KEY_LAST_PLAYED_FOLDER, value).apply()
+        }
+
+    var pinnedRibbonIds: List<String>
+        get() {
+            val saved = prefs.getString(KEY_PINNED_RIBBON, null)
+            if (saved.isNullOrBlank()) {
+                return QuickActionItem.entries.filter { it.defaultPinned }.map { it.id }
+            }
+            return saved.split(",").filter { it.isNotBlank() }
+        }
+        set(value) {
+            prefs.edit().putString(KEY_PINNED_RIBBON, value.joinToString(",")).apply()
+        }
+
+    // ========================================================================
+    // STAGE 2 PERSISTENCE: AUDIO DSP, SUBTITLES, DISPLAY, BOOKMARKS & GESTURES
+    // ========================================================================
+
+    var swAudioPreferred: Boolean
+        get() = prefs.getBoolean("stage2_sw_audio_preferred", false)
+        set(value) = prefs.edit().putBoolean("stage2_sw_audio_preferred", value).apply()
+
+    var stereoMode: StereoMode
+        get() {
+            val raw = prefs.getString("stage2_stereo_mode", StereoMode.STEREO.name)
+            return StereoMode.entries.find { it.name == raw } ?: StereoMode.STEREO
+        }
+        set(value) = prefs.edit().putString("stage2_stereo_mode", value.name).apply()
+
+    var audioSyncOffsetMs: Long
+        get() = prefs.getLong("stage2_audio_sync_offset_ms", 0L)
+        set(value) = prefs.edit().putLong("stage2_audio_sync_offset_ms", value).apply()
+
+    var avSyncEnabled: Boolean
+        get() = prefs.getBoolean("stage2_av_sync_enabled", true)
+        set(value) = prefs.edit().putBoolean("stage2_av_sync_enabled", value).apply()
+
+    var dialogueDrcEnabled: Boolean
+        get() = prefs.getBoolean("stage2_dialogue_drc_enabled", false)
+        set(value) = prefs.edit().putBoolean("stage2_dialogue_drc_enabled", value).apply()
+
+    var eqEnabled: Boolean
+        get() = prefs.getBoolean("stage2_eq_enabled", false)
+        set(value) = prefs.edit().putBoolean("stage2_eq_enabled", value).apply()
+
+    var eqPreset: EqPreset
+        get() {
+            val raw = prefs.getString("stage2_eq_preset", EqPreset.FLAT.name)
+            return EqPreset.entries.find { it.name == raw } ?: EqPreset.FLAT
+        }
+        set(value) = prefs.edit().putString("stage2_eq_preset", value.name).apply()
+
+    var bassBoostStrength: Int
+        get() = prefs.getInt("stage2_bass_boost", 0)
+        set(value) = prefs.edit().putInt("stage2_bass_boost", value).apply()
+
+    fun getSavedEqBandLevel(bandIndex: Int, defaultMb: Int = 0): Int {
+        return prefs.getInt("stage2_eq_band_$bandIndex", defaultMb)
+    }
+
+    fun setSavedEqBandLevel(bandIndex: Int, levelMb: Int) {
+        prefs.edit().putInt("stage2_eq_band_$bandIndex", levelMb).apply()
+    }
+
+    var subtitleSyncOffsetMs: Long
+        get() = prefs.getLong("stage2_sub_sync_offset_ms", 0L)
+        set(value) = prefs.edit().putLong("stage2_sub_sync_offset_ms", value).apply()
+
+    var subtitleSpeedMultiplier: Float
+        get() = prefs.getFloat("stage2_sub_speed_mult", 1.0f)
+        set(value) = prefs.edit().putFloat("stage2_sub_speed_mult", value).apply()
+
+    var subtitleCustomization: SubtitleCustomization
+        get() {
+            val styleRaw = prefs.getString("stage2_sub_border_style", SubtitleBorderStyle.GLASS_PILL.name)
+            val border = SubtitleBorderStyle.entries.find { it.name == styleRaw } ?: SubtitleBorderStyle.GLASS_PILL
+            return SubtitleCustomization(
+                fontSizeSp = prefs.getFloat("stage2_sub_font_size", 22f),
+                textColorHex = prefs.getLong("stage2_sub_color_hex", SubtitleColorOption.PURE_WHITE.hexColor),
+                borderStyle = border,
+                backgroundOpacity = prefs.getFloat("stage2_sub_bg_opacity", 0.65f),
+                bottomMarginDp = prefs.getFloat("stage2_sub_bottom_margin", 42f),
+                isBold = prefs.getBoolean("stage2_sub_bold", true)
+            )
+        }
+        set(value) {
+            prefs.edit()
+                .putFloat("stage2_sub_font_size", value.fontSizeSp)
+                .putLong("stage2_sub_color_hex", value.textColorHex)
+                .putString("stage2_sub_border_style", value.borderStyle.name)
+                .putFloat("stage2_sub_bg_opacity", value.backgroundOpacity)
+                .putFloat("stage2_sub_bottom_margin", value.bottomMarginDp)
+                .putBoolean("stage2_sub_bold", value.isBold)
+                .apply()
+        }
+
+    var videoDisplaySettings: VideoDisplaySettings
+        get() = VideoDisplaySettings(
+            brightnessOffset = prefs.getFloat("stage2_disp_brightness", 0f),
+            contrastPercent = prefs.getFloat("stage2_disp_contrast", 100f),
+            saturationPercent = prefs.getFloat("stage2_disp_saturation", 100f),
+            warmthTint = prefs.getFloat("stage2_disp_warmth", 0f),
+            mirrorHorizontally = prefs.getBoolean("stage2_disp_mirror", false),
+            canvasRotationDeg = prefs.getInt("stage2_disp_rotation", 0),
+            showBatteryAndClock = prefs.getBoolean("stage2_disp_battery_clock", true),
+            showRemainingTimeOnTimeline = prefs.getBoolean("stage2_disp_rem_time", false),
+            videoDisplayEnabled = prefs.getBoolean("stage2_disp_video_enabled", true),
+            showQuickShortcutsRibbon = prefs.getBoolean("stage2_disp_shortcuts_ribbon", true)
+        )
+        set(value) {
+            prefs.edit()
+                .putFloat("stage2_disp_brightness", value.brightnessOffset)
+                .putFloat("stage2_disp_contrast", value.contrastPercent)
+                .putFloat("stage2_disp_saturation", value.saturationPercent)
+                .putFloat("stage2_disp_warmth", value.warmthTint)
+                .putBoolean("stage2_disp_mirror", value.mirrorHorizontally)
+                .putInt("stage2_disp_rotation", value.canvasRotationDeg)
+                .putBoolean("stage2_disp_battery_clock", value.showBatteryAndClock)
+                .putBoolean("stage2_disp_rem_time", value.showRemainingTimeOnTimeline)
+                .putBoolean("stage2_disp_video_enabled", value.videoDisplayEnabled)
+                .putBoolean("stage2_disp_shortcuts_ribbon", value.showQuickShortcutsRibbon)
+                .apply()
+        }
+
+    var gestureConfig: GestureCustomizationConfig
+        get() {
+            val centerRaw = prefs.getString("stage2_gest_center_dt", CenterDoubleTapAction.PLAY_PAUSE.name)
+            val singleRaw = prefs.getString("stage2_gest_single_tap", SingleTapAction.SHOW_HIDE_HUD.name)
+            val lpRaw = prefs.getString("stage2_gest_long_press", LongPressAction.SPEED_FF.name)
+            val sideRaw = prefs.getString("stage2_gest_indicator_side", IndicatorSideLayout.CROSS_HANDED.name)
+            val scrubRaw = prefs.getString("stage2_gest_h_scrub", HorizontalScrubSensitivity.BALANCED.name)
+            val hideRaw = prefs.getString("stage2_gest_hud_delay", HudAutoHideDelay.THREE_HALF_SEC.name)
+
+            return GestureCustomizationConfig(
+                doubleTapSkipSec = doubleTapSkipSeconds,
+                centerDoubleTapAction = CenterDoubleTapAction.entries.find { it.name == centerRaw }
+                    ?: CenterDoubleTapAction.PLAY_PAUSE,
+                doubleTapLeftRightSeekEnabled = prefs.getBoolean("stage2_gest_dt_lr_seek", true),
+                singleTapAction = SingleTapAction.entries.find { it.name == singleRaw }
+                    ?: SingleTapAction.SHOW_HIDE_HUD,
+                longPressAction = LongPressAction.entries.find { it.name == lpRaw }
+                    ?: LongPressAction.SPEED_FF,
+                longPressSpeedMultiplier = prefs.getFloat("stage2_gest_lp_speed", 2.0f),
+                indicatorSideLayout = IndicatorSideLayout.entries.find { it.name == sideRaw }
+                    ?: IndicatorSideLayout.CROSS_HANDED,
+                swipeSensitivityPercent = prefs.getInt("stage2_gest_swipe_sens", 100),
+                horizontalScrubSensitivity = HorizontalScrubSensitivity.entries.find { it.name == scrubRaw }
+                    ?: HorizontalScrubSensitivity.BALANCED,
+                volumeSwipeEnabled = prefs.getBoolean("stage2_gest_vol_swipe", true),
+                brightnessSwipeEnabled = prefs.getBoolean("stage2_gest_bright_swipe", true),
+                horizontalSeekEnabled = prefs.getBoolean("stage2_gest_h_seek", true),
+                pinchZoomPanEnabled = prefs.getBoolean("stage2_gest_pinch_zoom", true),
+                hudAutoHideDelay = HudAutoHideDelay.entries.find { it.name == hideRaw }
+                    ?: HudAutoHideDelay.THREE_HALF_SEC,
+                doubleTapBackToExit = prefs.getBoolean("stage2_gest_dt_back_exit", true)
+            )
+        }
+        set(value) {
+            doubleTapSkipSeconds = value.doubleTapSkipSec
+            prefs.edit()
+                .putString("stage2_gest_center_dt", value.centerDoubleTapAction.name)
+                .putBoolean("stage2_gest_dt_lr_seek", value.doubleTapLeftRightSeekEnabled)
+                .putString("stage2_gest_single_tap", value.singleTapAction.name)
+                .putString("stage2_gest_long_press", value.longPressAction.name)
+                .putFloat("stage2_gest_lp_speed", value.longPressSpeedMultiplier)
+                .putString("stage2_gest_indicator_side", value.indicatorSideLayout.name)
+                .putInt("stage2_gest_swipe_sens", value.swipeSensitivityPercent)
+                .putString("stage2_gest_h_scrub", value.horizontalScrubSensitivity.name)
+                .putBoolean("stage2_gest_vol_swipe", value.volumeSwipeEnabled)
+                .putBoolean("stage2_gest_bright_swipe", value.brightnessSwipeEnabled)
+                .putBoolean("stage2_gest_h_seek", value.horizontalSeekEnabled)
+                .putBoolean("stage2_gest_pinch_zoom", value.pinchZoomPanEnabled)
+                .putString("stage2_gest_hud_delay", value.hudAutoHideDelay.name)
+                .putBoolean("stage2_gest_dt_back_exit", value.doubleTapBackToExit)
+                .apply()
+        }
+
+    // ========================================================================
+    // STAGE 3: PIN-PROTECTED PRIVATE VAULT
+    // ========================================================================
+
+    val isVaultPinConfigured: Boolean
+        get() = !prefs.getString("stage3_vault_pin_sha256", null).isNullOrBlank()
+
+    fun setVaultPin(pin: String, recoveryPhrase: String = "") {
+        val hashed = sha256Hash(pin.trim())
+        val editor = prefs.edit().putString("stage3_vault_pin_sha256", hashed)
+        if (recoveryPhrase.isNotBlank()) {
+            editor.putString("stage3_vault_recovery_sha256", sha256Hash(recoveryPhrase.trim().lowercase()))
+        }
+        editor.apply()
+    }
+
+    fun verifyVaultPin(pin: String): Boolean {
+        val savedHash = prefs.getString("stage3_vault_pin_sha256", null) ?: return false
+        return savedHash == sha256Hash(pin.trim())
+    }
+
+    fun verifyVaultRecoveryPhrase(phrase: String): Boolean {
+        val savedHash = prefs.getString("stage3_vault_recovery_sha256", null) ?: return false
+        return savedHash == sha256Hash(phrase.trim().lowercase())
+    }
+
+    val hasVaultRecoveryPhrase: Boolean
+        get() = !prefs.getString("stage3_vault_recovery_sha256", null).isNullOrBlank()
+
+    var lockedVaultUris: Set<String>
+        get() = prefs.getStringSet("stage3_vault_locked_uris", emptySet())?.toSet() ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet("stage3_vault_locked_uris", value.toSet()).apply()
+        }
+
+    fun lockVideosInVault(uris: Collection<String>): Set<String> {
+        val updated = lockedVaultUris.toMutableSet().apply { addAll(uris) }
+        lockedVaultUris = updated
+        if (lastPlayedUri in uris) {
+            lastPlayedUri = null
+        }
+        return updated
+    }
+
+    fun unlockVideosFromVault(uris: Collection<String>): Set<String> {
+        val updated = lockedVaultUris.toMutableSet().apply { removeAll(uris.toSet()) }
+        lockedVaultUris = updated
+        return updated
+    }
+
+    private fun sha256Hash(input: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    // ========================================================================
+    // STAGE 3: VIDEO PLAYLISTS & SMART AUTO-PLAYLISTS
+    // ========================================================================
+
+    var favoriteVideoUris: Set<String>
+        get() = prefs.getStringSet("stage3_favorite_video_uris", emptySet())?.toSet() ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet("stage3_favorite_video_uris", value.toSet()).apply()
+        }
+
+    var watchLaterVideoUris: Set<String>
+        get() = prefs.getStringSet("stage3_watch_later_video_uris", emptySet())?.toSet() ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet("stage3_watch_later_video_uris", value.toSet()).apply()
+        }
+
+    fun toggleFavoriteVideo(uriString: String): Set<String> {
+        val cur = favoriteVideoUris.toMutableSet()
+        if (!cur.add(uriString)) cur.remove(uriString)
+        favoriteVideoUris = cur
+        return cur
+    }
+
+    fun toggleWatchLaterVideo(uriString: String): Set<String> {
+        val cur = watchLaterVideoUris.toMutableSet()
+        if (!cur.add(uriString)) cur.remove(uriString)
+        watchLaterVideoUris = cur
+        return cur
+    }
+
+    fun getCustomPlaylists(): List<VideoPlaylist> {
+        val raw = prefs.getString("stage3_custom_playlists_json", null)
+        if (raw == null) {
+            // Seed default showcase playlist so Playlists Hub looks rich out of the box
+            val defaultPlaylist = VideoPlaylist(
+                id = "pl_cinema_showcase",
+                name = "4K OLED Reference Showcase",
+                description = "High-frame-rate reference reels & cinema masters",
+                videoUris = listOf(
+                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4"
+                ),
+                createdAtMs = System.currentTimeMillis()
+            )
+            saveCustomPlaylists(listOf(defaultPlaylist))
+            return listOf(defaultPlaylist)
+        }
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val urisArr = obj.optJSONArray("videoUris") ?: JSONArray()
+                    val uris = buildList {
+                        for (j in 0 until urisArr.length()) {
+                            add(urisArr.getString(j))
+                        }
+                    }
+                    add(
+                        VideoPlaylist(
+                            id = obj.getString("id"),
+                            name = obj.getString("name"),
+                            description = obj.optString("description", ""),
+                            videoUris = uris,
+                            createdAtMs = obj.optLong("createdAtMs", 0L),
+                            isSmartPlaylist = false
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun createCustomPlaylist(
+        name: String,
+        description: String = "",
+        initialUris: List<String> = emptyList()
+    ): List<VideoPlaylist> {
+        val current = getCustomPlaylists().toMutableList()
+        val newPl = VideoPlaylist(
+            id = "pl_${System.currentTimeMillis()}",
+            name = name.trim().ifBlank { "New Playlist ${current.size + 1}" },
+            description = description.trim(),
+            videoUris = initialUris.distinct(),
+            createdAtMs = System.currentTimeMillis()
+        )
+        current.add(0, newPl)
+        saveCustomPlaylists(current)
+        return current
+    }
+
+    fun renameCustomPlaylist(
+        playlistId: String,
+        newName: String,
+        newDescription: String
+    ): List<VideoPlaylist> {
+        val updated = getCustomPlaylists().map { pl ->
+            if (pl.id == playlistId) {
+                pl.copy(
+                    name = newName.trim().ifBlank { pl.name },
+                    description = newDescription.trim()
+                )
+            } else pl
+        }
+        saveCustomPlaylists(updated)
+        return updated
+    }
+
+    fun deleteCustomPlaylist(playlistId: String): List<VideoPlaylist> {
+        val updated = getCustomPlaylists().filterNot { it.id == playlistId }
+        saveCustomPlaylists(updated)
+        return updated
+    }
+
+    fun addVideosToPlaylist(playlistId: String, uris: Collection<String>): List<VideoPlaylist> {
+        val updated = getCustomPlaylists().map { pl ->
+            if (pl.id == playlistId) {
+                pl.copy(videoUris = (pl.videoUris + uris).distinct())
+            } else pl
+        }
+        saveCustomPlaylists(updated)
+        return updated
+    }
+
+    fun removeVideoFromPlaylist(playlistId: String, uriString: String): List<VideoPlaylist> {
+        val updated = getCustomPlaylists().map { pl ->
+            if (pl.id == playlistId) {
+                pl.copy(videoUris = pl.videoUris.filterNot { it == uriString })
+            } else pl
+        }
+        saveCustomPlaylists(updated)
+        return updated
+    }
+
+    fun moveVideoInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int): List<VideoPlaylist> {
+        val updated = getCustomPlaylists().map { pl ->
+            if (pl.id == playlistId && fromIndex in pl.videoUris.indices && toIndex in pl.videoUris.indices) {
+                val mutable = pl.videoUris.toMutableList()
+                val item = mutable.removeAt(fromIndex)
+                mutable.add(toIndex, item)
+                pl.copy(videoUris = mutable)
+            } else pl
+        }
+        saveCustomPlaylists(updated)
+        return updated
+    }
+
+    private fun saveCustomPlaylists(list: List<VideoPlaylist>) {
+        val arr = JSONArray()
+        list.forEach { pl ->
+            val urisJson = JSONArray()
+            pl.videoUris.forEach { urisJson.put(it) }
+            arr.put(
+                JSONObject().apply {
+                    put("id", pl.id)
+                    put("name", pl.name)
+                    put("description", pl.description)
+                    put("videoUris", urisJson)
+                    put("createdAtMs", pl.createdAtMs)
+                }
+            )
+        }
+        prefs.edit().putString("stage3_custom_playlists_json", arr.toString()).apply()
+    }
+
+    // ========================================================================
+    // STAGE 3: COMPLETE GLOBAL SETTINGS SUITE
+    // ========================================================================
+
+    var globalSettings: NocturneGlobalSettings
+        get() {
+            val accentRaw = prefs.getString("stage3_set_accent", AccentThemeOption.ELECTRIC_INDIGO.name)
+            val newTagRaw = prefs.getString("stage3_set_new_tag", NewTagPeriod.DAYS_7.name)
+            val hudStyleRaw = prefs.getString("stage3_set_hud_style", HudGlassStyle.DEEP_OBSIDIAN.name)
+            val orientRaw = prefs.getString("stage3_set_orientation", DefaultOrientationOption.AUTO_VIDEO_ASPECT.name)
+            val cutoutRaw = prefs.getString("stage3_set_cutout", CutoutMode.EXTEND_INTO_CUTOUT.name)
+            val resumeRaw = prefs.getString("stage3_set_resume_mode", ResumeMode.RESUME_AUTOMATICALLY.name)
+            val outChRaw = prefs.getString("stage3_set_audio_out_ch", AudioOutputChannelMode.AUTO.name)
+
+            val savedExtensions = prefs.getStringSet(
+                "stage3_set_enabled_extensions",
+                NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS
+            )?.toSet() ?: NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS
+
+            val hiddenFolders = prefs.getStringSet("stage3_set_hidden_folders", emptySet())?.toSet() ?: emptySet()
+
+            return NocturneGlobalSettings(
+                accentTheme = AccentThemeOption.entries.find { it.name == accentRaw }
+                    ?: AccentThemeOption.ELECTRIC_INDIGO,
+                highlightLastMediaInFolder = prefs.getBoolean("stage3_set_highlight_last", true),
+                scrollToLastMedia = prefs.getBoolean("stage3_set_scroll_to_last", false),
+                selectThumbnailToMultiSelect = prefs.getBoolean("stage3_set_select_thumb", false),
+                showFloatingResumeMiniBar = prefs.getBoolean("stage3_set_show_mini_bar", true),
+                newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
+                hiddenFolderBucketIds = hiddenFolders,
+                enabledFileExtensions = savedExtensions,
+
+                hudGlassStyle = HudGlassStyle.entries.find { it.name == hudStyleRaw } ?: HudGlassStyle.DEEP_OBSIDIAN,
+                defaultOrientation = DefaultOrientationOption.entries.find { it.name == orientRaw }
+                    ?: DefaultOrientationOption.AUTO_VIDEO_ASPECT,
+                cutoutMode = CutoutMode.entries.find { it.name == cutoutRaw } ?: CutoutMode.EXTEND_INTO_CUTOUT,
+                showScreenLockButton = prefs.getBoolean("stage3_set_show_lock_btn", true),
+                rememberBrightnessAcrossSessions = prefs.getBoolean("stage3_set_rem_brightness", true),
+                fastKeyframeScrubbing = prefs.getBoolean("stage3_set_fast_scrub", true),
+                quickZoomEnabled = prefs.getBoolean("stage3_set_quick_zoom", true),
+                resumeMode = ResumeMode.entries.find { it.name == resumeRaw } ?: ResumeMode.RESUME_AUTOMATICALLY,
+
+                hwPlusLocalDefault = prefs.getBoolean("stage3_set_hwplus_local", true),
+                hwPlusNetworkDefault = prefs.getBoolean("stage3_set_hwplus_network", true),
+                tryHwIfHwPlusFails = prefs.getBoolean("stage3_set_try_hw_fallback", true),
+                tryHwPlusIfHwFails = prefs.getBoolean("stage3_set_try_hwplus_fallback", true),
+                hwPlusAudioOnSwVideo = prefs.getBoolean("stage3_set_hwplus_audio_on_sw", true),
+                correctAspectRatio = prefs.getBoolean("stage3_set_correct_ar", true),
+                calibratePlaybackPositionSec = prefs.getFloat("stage3_set_calibrate_sec", 0.00f),
+
+                audioOutputChannelMode = AudioOutputChannelMode.entries.find { it.name == outChRaw }
+                    ?: AudioOutputChannelMode.AUTO,
+                pauseOnAudioFocusLoss = prefs.getBoolean("stage3_set_pause_focus_loss", true),
+                autoPauseOnHeadphoneDisconnect = prefs.getBoolean("stage3_set_pause_headphone", true),
+                autoLoadMatchingSrt = prefs.getBoolean("stage3_set_autoload_srt", true),
+                liveDecoderDebugOverlay = prefs.getBoolean("stage3_set_debug_overlay", false)
+            )
+        }
+        set(value) {
+            prefs.edit()
+                .putString("stage3_set_accent", value.accentTheme.name)
+                .putBoolean("stage3_set_highlight_last", value.highlightLastMediaInFolder)
+                .putBoolean("stage3_set_scroll_to_last", value.scrollToLastMedia)
+                .putBoolean("stage3_set_select_thumb", value.selectThumbnailToMultiSelect)
+                .putBoolean("stage3_set_show_mini_bar", value.showFloatingResumeMiniBar)
+                .putString("stage3_set_new_tag", value.newTagPeriod.name)
+                .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
+                .putStringSet("stage3_set_enabled_extensions", value.enabledFileExtensions)
+                .putString("stage3_set_hud_style", value.hudGlassStyle.name)
+                .putString("stage3_set_orientation", value.defaultOrientation.name)
+                .putString("stage3_set_cutout", value.cutoutMode.name)
+                .putBoolean("stage3_set_show_lock_btn", value.showScreenLockButton)
+                .putBoolean("stage3_set_rem_brightness", value.rememberBrightnessAcrossSessions)
+                .putBoolean("stage3_set_fast_scrub", value.fastKeyframeScrubbing)
+                .putBoolean("stage3_set_quick_zoom", value.quickZoomEnabled)
+                .putString("stage3_set_resume_mode", value.resumeMode.name)
+                .putBoolean("stage3_set_hwplus_local", value.hwPlusLocalDefault)
+                .putBoolean("stage3_set_hwplus_network", value.hwPlusNetworkDefault)
+                .putBoolean("stage3_set_try_hw_fallback", value.tryHwIfHwPlusFails)
+                .putBoolean("stage3_set_try_hwplus_fallback", value.tryHwPlusIfHwFails)
+                .putBoolean("stage3_set_hwplus_audio_on_sw", value.hwPlusAudioOnSwVideo)
+                .putBoolean("stage3_set_correct_ar", value.correctAspectRatio)
+                .putFloat("stage3_set_calibrate_sec", value.calibratePlaybackPositionSec)
+                .putString("stage3_set_audio_out_ch", value.audioOutputChannelMode.name)
+                .putBoolean("stage3_set_pause_focus_loss", value.pauseOnAudioFocusLoss)
+                .putBoolean("stage3_set_pause_headphone", value.autoPauseOnHeadphoneDisconnect)
+                .putBoolean("stage3_set_autoload_srt", value.autoLoadMatchingSrt)
+                .putBoolean("stage3_set_debug_overlay", value.liveDecoderDebugOverlay)
+                .apply()
+        }
+
+    var favoriteStreamUris: Set<String>
+        get() = prefs.getStringSet("stage3_favorite_stream_uris", emptySet())?.toSet() ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet("stage3_favorite_stream_uris", value.toSet()).apply()
+        }
+
+    fun toggleFavoriteStream(uriString: String): Set<String> {
+        val cur = favoriteStreamUris.toMutableSet()
+        if (!cur.add(uriString)) cur.remove(uriString)
+        favoriteStreamUris = cur
+        return cur
+    }
+
+    fun resetAllSettingsToFactoryDefaults() {
+        defaultDecoderMode = DecoderMode.HW_PLUS
+        viewMode = ViewMode.ALL_FOLDERS
+        layoutMode = LayoutMode.LIST
+        sortField = SortField.DATE
+        sortOrder = SortOrder.NEWEST_FIRST
+        doubleTapSkipSeconds = 10
+        volumeBoostEnabled = true
+        backgroundPlayEnabled = false
+        nightModeEnabled = false
+        swAudioPreferred = false
+        stereoMode = StereoMode.STEREO
+        audioSyncOffsetMs = 0L
+        avSyncEnabled = true
+        dialogueDrcEnabled = false
+        eqEnabled = false
+        eqPreset = EqPreset.FLAT
+        bassBoostStrength = 0
+        subtitleSyncOffsetMs = 0L
+        subtitleSpeedMultiplier = 1.0f
+        subtitleCustomization = SubtitleCustomization()
+        videoDisplaySettings = VideoDisplaySettings()
+        gestureConfig = GestureCustomizationConfig()
+        globalSettings = NocturneGlobalSettings()
+    }
+
+    // ========================================================================
+    // BOOKMARKS, PROGRESS & STREAM PERSISTENCE
+    // ========================================================================
+
+    fun getBookmarks(uriString: String): List<VideoBookmark> {
+        val raw = prefs.getString(bookmarkKey(uriString), null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    add(
+                        VideoBookmark(
+                            id = obj.getString("id"),
+                            videoUriString = uriString,
+                            positionMs = obj.getLong("positionMs"),
+                            label = obj.getString("label"),
+                            createdAtMs = obj.optLong("createdAtMs", 0L)
+                        )
+                    )
+                }
+            }.sortedBy { it.positionMs }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addBookmark(uriString: String, positionMs: Long, label: String): List<VideoBookmark> {
+        val current = getBookmarks(uriString).toMutableList()
+        val newBookmark = VideoBookmark(
+            id = "bm_${System.currentTimeMillis()}_${positionMs}",
+            videoUriString = uriString,
+            positionMs = positionMs,
+            label = label.ifBlank { "Bookmark at ${com.example.model.formatDuration(positionMs)}" },
+            createdAtMs = System.currentTimeMillis()
+        )
+        current.add(newBookmark)
+        val sorted = current.sortedBy { it.positionMs }
+        saveBookmarkList(uriString, sorted)
+        return sorted
+    }
+
+    fun deleteBookmark(uriString: String, bookmarkId: String): List<VideoBookmark> {
+        val updated = getBookmarks(uriString).filterNot { it.id == bookmarkId }
+        saveBookmarkList(uriString, updated)
+        return updated
+    }
+
+    private fun saveBookmarkList(uriString: String, list: List<VideoBookmark>) {
+        val arr = JSONArray()
+        list.forEach { bm ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", bm.id)
+                    put("positionMs", bm.positionMs)
+                    put("label", bm.label)
+                    put("createdAtMs", bm.createdAtMs)
+                }
+            )
+        }
+        prefs.edit().putString(bookmarkKey(uriString), arr.toString()).apply()
+    }
+
+    private fun bookmarkKey(uriString: String): String = "video_bookmarks_${uriString.hashCode()}"
+
+    fun saveVideoProgress(
+        uri: Uri,
+        title: String,
+        folderName: String,
+        positionMs: Long,
+        durationMs: Long,
+        incrementPlayCount: Boolean = false
+    ) {
+        val key = uri.toString()
+        val existing = getVideoProgress(key)
+        val newWatchCount = (existing?.watchCount ?: 0) + if (incrementPlayCount) 1 else 0
+        val now = System.currentTimeMillis()
+        val obj = JSONObject().apply {
+            put("positionMs", positionMs.coerceAtLeast(0L))
+            put("durationMs", if (durationMs > 0L) durationMs else (existing?.durationMs ?: 0L))
+            put("watchCount", newWatchCount.coerceAtLeast(1))
+            put("lastPlayedTimestamp", now)
+            if (existing?.explicitWatched != null) {
+                put("explicitWatched", existing.explicitWatched)
+            }
+        }
+        val editor = prefs.edit().putString(progressKey(key), obj.toString())
+        if (!lockedVaultUris.contains(key)) {
+            editor
+                .putString(KEY_LAST_PLAYED_URI, key)
+                .putString(KEY_LAST_PLAYED_TITLE, title)
+                .putString(KEY_LAST_PLAYED_FOLDER, folderName)
+        }
+        editor.apply()
+        if (incrementPlayCount) {
+            totalPlaysCount += 1
+        }
+    }
+
+    fun setExplicitWatched(uri: Uri, watched: Boolean) {
+        val key = uri.toString()
+        val existing = getVideoProgress(key)
+        val obj = JSONObject().apply {
+            put("positionMs", if (watched) (existing?.durationMs ?: 0L) else 0L)
+            put("durationMs", existing?.durationMs ?: 0L)
+            put("watchCount", existing?.watchCount ?: if (watched) 1 else 0)
+            put("lastPlayedTimestamp", existing?.lastPlayedTimestamp ?: System.currentTimeMillis())
+            put("explicitWatched", watched)
+        }
+        prefs.edit().putString(progressKey(key), obj.toString()).apply()
+    }
+
+    fun getVideoProgress(uriString: String): SavedVideoProgress? {
+        val raw = prefs.getString(progressKey(uriString), null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val explicit = if (obj.has("explicitWatched")) obj.getBoolean("explicitWatched") else null
+            SavedVideoProgress(
+                uriString = uriString,
+                positionMs = obj.optLong("positionMs", 0L),
+                durationMs = obj.optLong("durationMs", 0L),
+                watchCount = obj.optInt("watchCount", 0),
+                lastPlayedTimestamp = obj.optLong("lastPlayedTimestamp", 0L),
+                explicitWatched = explicit
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearWatchHistory() {
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("video_progress_") }.forEach { key ->
+            editor.remove(key)
+        }
+        editor.remove(KEY_LAST_PLAYED_URI)
+        editor.remove(KEY_LAST_PLAYED_TITLE)
+        editor.remove(KEY_LAST_PLAYED_FOLDER)
+        editor.apply()
+    }
+
+    fun addCustomStream(entry: CustomStreamEntry) {
+        val current = getCustomStreams().toMutableList()
+        current.removeAll { it.uriString == entry.uriString }
+        current.add(0, entry)
+        saveCustomStreamEntries(current)
+    }
+
+    fun removeCustomStream(uriString: String) {
+        val updated = getCustomStreams().filterNot { it.uriString == uriString }
+        saveCustomStreamEntries(updated)
+    }
+
+    private fun saveCustomStreamEntries(list: List<CustomStreamEntry>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("uriString", item.uriString)
+                    put("title", item.title)
+                    put("folderName", item.folderName)
+                    put("durationMs", item.durationMs)
+                    put("width", item.width)
+                    put("height", item.height)
+                    put("frameRate", item.frameRate.toDouble())
+                    put("sizeBytes", item.sizeBytes)
+                    put("addedSec", item.addedSec)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_CUSTOM_STREAMS, arr.toString()).apply()
+    }
+
+    fun getCustomStreams(): List<CustomStreamEntry> {
+        val raw = prefs.getString(KEY_CUSTOM_STREAMS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    add(
+                        CustomStreamEntry(
+                            uriString = obj.getString("uriString"),
+                            title = obj.getString("title"),
+                            folderName = obj.optString("folderName", "Custom Streams"),
+                            durationMs = obj.optLong("durationMs", 120_000L),
+                            width = obj.optInt("width", 1920),
+                            height = obj.optInt("height", 1080),
+                            frameRate = obj.optDouble("frameRate", 60.0).toFloat(),
+                            sizeBytes = obj.optLong("sizeBytes", 0L),
+                            addedSec = obj.optLong("addedSec", System.currentTimeMillis() / 1000L)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun progressKey(uriString: String): String = "video_progress_${uriString.hashCode()}"
+
+    companion object {
+        private const val KEY_DECODER_MODE = "default_decoder_mode"
+        private const val KEY_VIEW_MODE = "view_mode"
+        private const val KEY_LAYOUT_MODE = "layout_mode"
+        private const val KEY_SORT_FIELD = "sort_field"
+        private const val KEY_SORT_ORDER = "sort_order"
+        private const val KEY_DOUBLE_TAP_SKIP = "double_tap_skip_sec"
+        private const val KEY_VOLUME_BOOST_ENABLED = "volume_boost_enabled"
+        private const val KEY_BACKGROUND_PLAY = "background_play_enabled"
+        private const val KEY_NIGHT_MODE = "night_mode_enabled"
+        private const val KEY_VIRTUAL_BRIGHTNESS = "virtual_brightness"
+        private const val KEY_VIRTUAL_VOLUME = "virtual_volume"
+        private const val KEY_TOTAL_WATCHED_MS = "total_watched_ms"
+        private const val KEY_TOTAL_PLAYS_COUNT = "total_plays_count"
+        private const val KEY_LAST_PLAYED_URI = "last_played_uri"
+        private const val KEY_LAST_PLAYED_TITLE = "last_played_title"
+        private const val KEY_LAST_PLAYED_FOLDER = "last_played_folder"
+        private const val KEY_PINNED_RIBBON = "pinned_ribbon_ids"
+        private const val KEY_CUSTOM_STREAMS = "custom_streams_json"
+    }
+}

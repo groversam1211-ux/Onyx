@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Nocturne Player</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_folders">Folders</string>
+    <string name="tab_history">History</string>
+    <string name="tab_search">Search</string>
+    <string name="select_decoder_title">Select decoder</string>
+    <string name="decoder_hw">HW decoder</string>
+    <string name="decoder_hw_plus">HW+ decoder</string>
+    <string name="decoder_sw">SW decoder</string>
+    <string name="switched_to_sw_toast">Switched to SW Decoder for compatibility</string>
+    <string name="reset_zoom">Reset Zoom</string>
+    <string name="speed_hold_badge">2.0x Speed ⏩</string>
+    <string name="your_viewing_experience">YOUR VIEWING EXPERIENCE</string>
+    <string name="continue_watching">CONTINUE WATCHING</string>
+    <string name="minutes_watched">MINUTES WATCHED</string>
+</resources>

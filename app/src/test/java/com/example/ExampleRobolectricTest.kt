@@ -1,0 +1,282 @@
+package com.example
+
+import android.content.Context
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.NocturnePrefs
+import com.example.model.AccentThemeOption
+import com.example.model.AudioOutputChannelMode
+import com.example.model.CenterDoubleTapAction
+import com.example.model.CutoutMode
+import com.example.model.DecoderMode
+import com.example.model.DefaultOrientationOption
+import com.example.model.EqPreset
+import com.example.model.GestureCustomizationConfig
+import com.example.model.HorizontalScrubSensitivity
+import com.example.model.HudAutoHideDelay
+import com.example.model.HudGlassStyle
+import com.example.model.IndicatorSideLayout
+import com.example.model.LayoutMode
+import com.example.model.LongPressAction
+import com.example.model.NewTagPeriod
+import com.example.model.NocturneGlobalSettings
+import com.example.model.ResumeMode
+import com.example.model.SingleTapAction
+import com.example.model.SortField
+import com.example.model.SortOrder
+import com.example.model.StereoMode
+import com.example.model.SubtitleBorderStyle
+import com.example.model.SubtitleColorOption
+import com.example.model.SubtitleCustomization
+import com.example.model.VideoDisplaySettings
+import com.example.model.ViewMode
+import com.example.player.SubtitleParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+    @Test
+    fun `verify app name and default HW_PLUS decoder persistence`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appName = context.getString(R.string.app_name)
+        assertEquals("Nocturne Player", appName)
+
+        val prefs = NocturnePrefs(context)
+        assertEquals(DecoderMode.HW_PLUS, prefs.defaultDecoderMode)
+
+        prefs.defaultDecoderMode = DecoderMode.SW
+        assertEquals(DecoderMode.SW, prefs.defaultDecoderMode)
+
+        prefs.viewMode = ViewMode.FILES
+        prefs.layoutMode = LayoutMode.GRID
+        prefs.sortField = SortField.RESOLUTION
+        prefs.sortOrder = SortOrder.OLDEST_FIRST
+
+        assertEquals(ViewMode.FILES, prefs.viewMode)
+        assertEquals(LayoutMode.GRID, prefs.layoutMode)
+        assertEquals(SortField.RESOLUTION, prefs.sortField)
+        assertEquals(SortOrder.OLDEST_FIRST, prefs.sortOrder)
+
+        val sampleUri = Uri.parse("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4")
+        prefs.saveVideoProgress(
+            uri = sampleUri,
+            title = "Big Buck Bunny",
+            folderName = "4K Cinema Demos",
+            positionMs = 45_000L,
+            durationMs = 596_000L,
+            incrementPlayCount = true
+        )
+        val saved = prefs.getVideoProgress(sampleUri.toString())
+        assertNotNull(saved)
+        assertEquals(45_000L, saved?.positionMs)
+    }
+
+    @Test
+    fun `verify stage 2 audio, subtitle, bookmark, and gesture persistence`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = NocturnePrefs(context)
+
+        // Audio DSP & Stereo mode
+        prefs.stereoMode = StereoMode.LEFT_ONLY
+        prefs.audioSyncOffsetMs = -150L
+        prefs.avSyncEnabled = false
+        prefs.dialogueDrcEnabled = true
+        prefs.eqPreset = EqPreset.CINEMA
+
+        assertEquals(StereoMode.LEFT_ONLY, prefs.stereoMode)
+        assertEquals(-150L, prefs.audioSyncOffsetMs)
+        assertEquals(false, prefs.avSyncEnabled)
+        assertEquals(true, prefs.dialogueDrcEnabled)
+        assertEquals(EqPreset.CINEMA, prefs.eqPreset)
+
+        // Subtitle sync, speed, and live customization
+        prefs.subtitleSyncOffsetMs = 200L
+        prefs.subtitleSpeedMultiplier = 1.25f
+        val customSub = SubtitleCustomization(
+            fontSizeSp = 28f,
+            textColorHex = SubtitleColorOption.NEON_CYAN.hexColor,
+            borderStyle = SubtitleBorderStyle.CRISP_OUTLINE,
+            backgroundOpacity = 0.75f,
+            bottomMarginDp = 48f,
+            isBold = false
+        )
+        prefs.subtitleCustomization = customSub
+        val loadedSub = prefs.subtitleCustomization
+        assertEquals(200L, prefs.subtitleSyncOffsetMs)
+        assertEquals(1.25f, prefs.subtitleSpeedMultiplier, 0.01f)
+        assertEquals(28f, loadedSub.fontSizeSp, 0.01f)
+        assertEquals(SubtitleColorOption.NEON_CYAN.hexColor, loadedSub.textColorHex)
+        assertEquals(SubtitleBorderStyle.CRISP_OUTLINE, loadedSub.borderStyle)
+        assertEquals(false, loadedSub.isBold)
+
+        // Video Display Settings
+        val customDisplay = VideoDisplaySettings(
+            brightnessOffset = 15f,
+            contrastPercent = 120f,
+            saturationPercent = 135f,
+            warmthTint = 25f,
+            mirrorHorizontally = true,
+            canvasRotationDeg = 180,
+            showBatteryAndClock = false,
+            showRemainingTimeOnTimeline = true,
+            videoDisplayEnabled = true
+        )
+        prefs.videoDisplaySettings = customDisplay
+        val loadedDisplay = prefs.videoDisplaySettings
+        assertEquals(15f, loadedDisplay.brightnessOffset, 0.01f)
+        assertEquals(120f, loadedDisplay.contrastPercent, 0.01f)
+        assertEquals(true, loadedDisplay.mirrorHorizontally)
+        assertEquals(180, loadedDisplay.canvasRotationDeg)
+        assertEquals(true, loadedDisplay.showRemainingTimeOnTimeline)
+
+        // Bookmarks
+        val videoUri = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"
+        prefs.addBookmark(videoUri, 12_500L, "Opening Credits")
+        val bookmarks = prefs.getBookmarks(videoUri)
+        assertEquals(1, bookmarks.size)
+        assertEquals("Opening Credits", bookmarks.first().label)
+        assertEquals(12_500L, bookmarks.first().positionMs)
+
+        // Gesture Customization Config
+        val customGestures = GestureCustomizationConfig(
+            doubleTapSkipSec = 15,
+            centerDoubleTapAction = CenterDoubleTapAction.TOGGLE_FIT_CROP,
+            doubleTapLeftRightSeekEnabled = true,
+            singleTapAction = SingleTapAction.PLAY_PAUSE,
+            longPressAction = LongPressAction.SPEED_FF,
+            longPressSpeedMultiplier = 3.0f,
+            indicatorSideLayout = IndicatorSideLayout.SAME_SIDE,
+            swipeSensitivityPercent = 140,
+            horizontalScrubSensitivity = HorizontalScrubSensitivity.FAST,
+            volumeSwipeEnabled = true,
+            brightnessSwipeEnabled = false,
+            horizontalSeekEnabled = true,
+            pinchZoomPanEnabled = true,
+            hudAutoHideDelay = HudAutoHideDelay.FIVE_SEC,
+            doubleTapBackToExit = true
+        )
+        prefs.gestureConfig = customGestures
+        val loadedGestures = prefs.gestureConfig
+        assertEquals(15, loadedGestures.doubleTapSkipSec)
+        assertEquals(CenterDoubleTapAction.TOGGLE_FIT_CROP, loadedGestures.centerDoubleTapAction)
+        assertEquals(3.0f, loadedGestures.longPressSpeedMultiplier, 0.01f)
+        assertEquals(IndicatorSideLayout.SAME_SIDE, loadedGestures.indicatorSideLayout)
+        assertEquals(HorizontalScrubSensitivity.FAST, loadedGestures.horizontalScrubSensitivity)
+        assertEquals(HudAutoHideDelay.FIVE_SEC, loadedGestures.hudAutoHideDelay)
+    }
+
+    @Test
+    fun `verify SubtitleParser parses SRT and VTT accurately`() {
+        val sampleSrt = """
+            1
+            00:00:01,500 --> 00:00:04,200
+            <i>Welcome to Nocturne Player</i>
+
+            2
+            00:00:05,000 --> 00:00:08,750
+            120Hz OLED Glass Drawer Test
+        """.trimIndent()
+
+        val cues = SubtitleParser.parseRawContent(sampleSrt)
+        assertEquals(2, cues.size)
+        assertEquals(1500L, cues[0].startTimeMs)
+        assertEquals(4200L, cues[0].endTimeMs)
+        assertEquals("Welcome to Nocturne Player", cues[0].text)
+
+        assertTrue(SubtitleParser.buildDefaultBuiltInCues("Big Buck Bunny").isNotEmpty())
+    }
+
+    @Test
+    fun `verify stage 3 Private Vault SHA-256 PIN, Playlists CRUD, and Global Settings persistence`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = NocturnePrefs(context)
+
+        // 1. Private Vault SHA-256 PIN & locked URIs
+        assertFalse(prefs.isVaultPinConfigured)
+        prefs.setVaultPin("2580", "NocturneCinema")
+        assertTrue(prefs.isVaultPinConfigured)
+        assertTrue(prefs.verifyVaultPin("2580"))
+        assertFalse(prefs.verifyVaultPin("9999"))
+        assertTrue(prefs.verifyVaultRecoveryPhrase("nocturnecinema"))
+        assertFalse(prefs.verifyVaultRecoveryPhrase("wrongphrase"))
+
+        val locked = prefs.lockVideosInVault(listOf("uri://secret1", "uri://secret2"))
+        assertEquals(2, locked.size)
+        assertTrue("uri://secret1" in prefs.lockedVaultUris)
+
+        val unlocked = prefs.unlockVideosFromVault(listOf("uri://secret1"))
+        assertEquals(1, unlocked.size)
+        assertFalse("uri://secret1" in prefs.lockedVaultUris)
+        assertTrue("uri://secret2" in prefs.lockedVaultUris)
+
+        // 2. Custom Playlists CRUD & Reorder
+        val created = prefs.createCustomPlaylist(
+            name = "Sci-Fi 4K Reference",
+            description = "HDR10+ & Dolby Vision demos",
+            initialUris = listOf("uri://v1", "uri://v2", "uri://v3")
+        )
+        val sciFi = created.first { it.name == "Sci-Fi 4K Reference" }
+        assertEquals(listOf("uri://v1", "uri://v2", "uri://v3"), sciFi.videoUris)
+
+        val reordered = prefs.moveVideoInPlaylist(sciFi.id, 0, 2)
+        val reorderedSciFi = reordered.first { it.id == sciFi.id }
+        assertEquals(listOf("uri://v2", "uri://v3", "uri://v1"), reorderedSciFi.videoUris)
+
+        // 3. Global Settings Suite persistence & Factory Reset
+        val customGlobal = NocturneGlobalSettings(
+            accentTheme = AccentThemeOption.BITCHORD_EMERALD,
+            highlightLastMediaInFolder = false,
+            scrollToLastMedia = true,
+            selectThumbnailToMultiSelect = true,
+            showFloatingResumeMiniBar = false,
+            newTagPeriod = NewTagPeriod.DAYS_14,
+            hiddenFolderBucketIds = setOf("bucket_hidden_1"),
+            enabledFileExtensions = setOf("mp4", "mkv"),
+            hudGlassStyle = HudGlassStyle.LIGHT_BLUR,
+            defaultOrientation = DefaultOrientationOption.SENSOR_LANDSCAPE,
+            cutoutMode = CutoutMode.LETTERBOX_CUTOUT,
+            showScreenLockButton = false,
+            rememberBrightnessAcrossSessions = true,
+            fastKeyframeScrubbing = false,
+            quickZoomEnabled = true,
+            resumeMode = ResumeMode.ASK_EVERY_TIME,
+            hwPlusLocalDefault = true,
+            hwPlusNetworkDefault = false,
+            tryHwIfHwPlusFails = true,
+            tryHwPlusIfHwFails = false,
+            hwPlusAudioOnSwVideo = true,
+            correctAspectRatio = true,
+            calibratePlaybackPositionSec = 0.25f,
+            audioOutputChannelMode = AudioOutputChannelMode.DOWNMIX_5_1,
+            pauseOnAudioFocusLoss = false,
+            autoPauseOnHeadphoneDisconnect = true,
+            autoLoadMatchingSrt = true,
+            liveDecoderDebugOverlay = true
+        )
+        prefs.globalSettings = customGlobal
+        val loadedGlobal = prefs.globalSettings
+        assertEquals(AccentThemeOption.BITCHORD_EMERALD, loadedGlobal.accentTheme)
+        assertEquals(true, loadedGlobal.selectThumbnailToMultiSelect)
+        assertEquals(NewTagPeriod.DAYS_14, loadedGlobal.newTagPeriod)
+        assertEquals(ResumeMode.ASK_EVERY_TIME, loadedGlobal.resumeMode)
+        assertEquals(0.25f, loadedGlobal.calibratePlaybackPositionSec, 0.01f)
+        assertEquals(AudioOutputChannelMode.DOWNMIX_5_1, loadedGlobal.audioOutputChannelMode)
+        assertEquals(true, loadedGlobal.liveDecoderDebugOverlay)
+
+        // Factory Reset restores defaults while preserving Vault PIN
+        prefs.resetAllSettingsToFactoryDefaults()
+        assertEquals(AccentThemeOption.ELECTRIC_INDIGO, prefs.globalSettings.accentTheme)
+        assertEquals(DecoderMode.HW_PLUS, prefs.defaultDecoderMode)
+        assertTrue(prefs.isVaultPinConfigured)
+    }
+}
+

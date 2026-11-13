@@ -1,0 +1,854 @@
+package com.example.ui
+
+import android.app.Application
+import android.net.Uri
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.CustomStreamEntry
+import com.example.data.NocturnePrefs
+import com.example.data.VideoLibraryScanner
+import com.example.model.BottomTab
+import com.example.model.DecoderMode
+import com.example.model.GestureCustomizationConfig
+import com.example.model.LayoutMode
+import com.example.model.LibrarySubScreen
+import com.example.model.NocturneGlobalSettings
+import com.example.model.QuickActionItem
+import com.example.model.QuickFilter
+import com.example.model.SettingsCategory
+import com.example.model.SortField
+import com.example.model.SortOrder
+import com.example.model.SubtitleCustomization
+import com.example.model.VideoBookmark
+import com.example.model.VideoDisplaySettings
+import com.example.model.VideoFolder
+import com.example.model.VideoItem
+import com.example.model.VideoPlaylist
+import com.example.model.ViewMode
+import com.example.model.WatchStatus
+import com.example.model.formatDuration
+import com.example.player.PlayerEngineManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class NocturneViewModel(application: Application) : AndroidViewModel(application) {
+    val prefs = NocturnePrefs(application)
+    private val scanner = VideoLibraryScanner(application, prefs)
+
+    val playerEngine = PlayerEngineManager(
+        context = application,
+        prefs = prefs,
+        onProgressSaved = { refreshSavedMetadataOnItems() }
+    )
+
+    // Unfiltered raw scanned list (includes vault items & hidden folders for management screens)
+    private val _rawScannedVideos = MutableStateFlow<List<VideoItem>>(emptyList())
+
+    // Public visible videos (excludes locked Vault items and hidden folders)
+    private val _allVideos = MutableStateFlow<List<VideoItem>>(emptyList())
+    val allVideos: StateFlow<List<VideoItem>> = _allVideos.asStateFlow()
+
+    // Public visible folders (excludes hidden folders and empty folders after vault filtering)
+    private val _folders = MutableStateFlow<List<VideoFolder>>(emptyList())
+    val folders: StateFlow<List<VideoFolder>> = _folders.asStateFlow()
+
+    // All discovered folders (for Settings -> List -> Scan -> Folders whitelist toggle)
+    private val _allDiscoveredFolders = MutableStateFlow<List<VideoFolder>>(emptyList())
+    val allDiscoveredFolders: StateFlow<List<VideoFolder>> = _allDiscoveredFolders.asStateFlow()
+
+    // Private Vault videos (only visible inside the unlocked Private Vault)
+    private val _vaultVideos = MutableStateFlow<List<VideoItem>>(emptyList())
+    val vaultVideos: StateFlow<List<VideoItem>> = _vaultVideos.asStateFlow()
+
+    private val _selectedFolder = MutableStateFlow<VideoFolder?>(null)
+    val selectedFolder: StateFlow<VideoFolder?> = _selectedFolder.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _activeTab = MutableStateFlow(BottomTab.HOME)
+    val activeTab: StateFlow<BottomTab> = _activeTab.asStateFlow()
+
+    private val _activeSubScreen = MutableStateFlow(LibrarySubScreen.NONE)
+    val activeSubScreen: StateFlow<LibrarySubScreen> = _activeSubScreen.asStateFlow()
+
+    private val _activeSettingsCategory = MutableStateFlow(SettingsCategory.ROOT)
+    val activeSettingsCategory: StateFlow<SettingsCategory> = _activeSettingsCategory.asStateFlow()
+
+    private val _quickFilter = MutableStateFlow(QuickFilter.ALL_FOLDERS)
+    val quickFilter: StateFlow<QuickFilter> = _quickFilter.asStateFlow()
+
+    private val _viewMode = MutableStateFlow(prefs.viewMode)
+    val viewMode: StateFlow<ViewMode> = _viewMode.asStateFlow()
+
+    private val _layoutMode = MutableStateFlow(prefs.layoutMode)
+    val layoutMode: StateFlow<LayoutMode> = _layoutMode.asStateFlow()
+
+    private val _sortField = MutableStateFlow(prefs.sortField)
+    val sortField: StateFlow<SortField> = _sortField.asStateFlow()
+
+    private val _sortOrder = MutableStateFlow(prefs.sortOrder)
+    val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchResolutionFilter = MutableStateFlow<String?>(null)
+    val searchResolutionFilter: StateFlow<String?> = _searchResolutionFilter.asStateFlow()
+
+    private val _isPlayerFullScreenOpen = MutableStateFlow(false)
+    val isPlayerFullScreenOpen: StateFlow<Boolean> = _isPlayerFullScreenOpen.asStateFlow()
+
+    private val _isBackgroundPlayEnabled = MutableStateFlow(prefs.backgroundPlayEnabled)
+    val isBackgroundPlayEnabled: StateFlow<Boolean> = _isBackgroundPlayEnabled.asStateFlow()
+
+    private val _isNightModeEnabled = MutableStateFlow(prefs.nightModeEnabled)
+    val isNightModeEnabled: StateFlow<Boolean> = _isNightModeEnabled.asStateFlow()
+
+    private val _doubleTapSkipSec = MutableStateFlow(prefs.doubleTapSkipSeconds)
+    val doubleTapSkipSec: StateFlow<Int> = _doubleTapSkipSec.asStateFlow()
+
+    private val _pinnedRibbonItems = MutableStateFlow(loadPinnedQuickActions())
+    val pinnedRibbonItems: StateFlow<List<QuickActionItem>> = _pinnedRibbonItems.asStateFlow()
+
+    private val _virtualBrightness = MutableStateFlow(initializeBrightness(application))
+    val virtualBrightness: StateFlow<Float> = _virtualBrightness.asStateFlow()
+
+    private val _totalWatchedMinutes = MutableStateFlow((prefs.totalWatchedMs / 60_000L).toInt())
+    val totalWatchedMinutes: StateFlow<Int> = _totalWatchedMinutes.asStateFlow()
+
+    private val _totalPlaysCount = MutableStateFlow(prefs.totalPlaysCount)
+    val totalPlaysCount: StateFlow<Int> = _totalPlaysCount.asStateFlow()
+
+    private val _lastPlayedVideo = MutableStateFlow<VideoItem?>(null)
+    val lastPlayedVideo: StateFlow<VideoItem?> = _lastPlayedVideo.asStateFlow()
+
+    // Stage 2 StateFlows
+    private val _subtitleCustomization = MutableStateFlow(prefs.subtitleCustomization)
+    val subtitleCustomization: StateFlow<SubtitleCustomization> = _subtitleCustomization.asStateFlow()
+
+    private val _videoDisplaySettings = MutableStateFlow(prefs.videoDisplaySettings)
+    val videoDisplaySettings: StateFlow<VideoDisplaySettings> = _videoDisplaySettings.asStateFlow()
+
+    private val _gestureConfig = MutableStateFlow(prefs.gestureConfig)
+    val gestureConfig: StateFlow<GestureCustomizationConfig> = _gestureConfig.asStateFlow()
+
+    private val _currentVideoBookmarks = MutableStateFlow<List<VideoBookmark>>(emptyList())
+    val currentVideoBookmarks: StateFlow<List<VideoBookmark>> = _currentVideoBookmarks.asStateFlow()
+
+    // Stage 3 StateFlows: Vault, Multi-Select, Playlists, Streams & Global Settings
+    private val _globalSettings = MutableStateFlow(prefs.globalSettings)
+    val globalSettings: StateFlow<NocturneGlobalSettings> = _globalSettings.asStateFlow()
+
+    private val _isVaultPinConfigured = MutableStateFlow(prefs.isVaultPinConfigured)
+    val isVaultPinConfigured: StateFlow<Boolean> = _isVaultPinConfigured.asStateFlow()
+
+    private val _isVaultUnlocked = MutableStateFlow(false)
+    val isVaultUnlocked: StateFlow<Boolean> = _isVaultUnlocked.asStateFlow()
+
+    private val _lockedVaultUris = MutableStateFlow(prefs.lockedVaultUris)
+    val lockedVaultUris: StateFlow<Set<String>> = _lockedVaultUris.asStateFlow()
+
+    private val _selectedVideoUris = MutableStateFlow<Set<String>>(emptySet())
+    val selectedVideoUris: StateFlow<Set<String>> = _selectedVideoUris.asStateFlow()
+
+    private val _customPlaylists = MutableStateFlow(prefs.getCustomPlaylists())
+    val customPlaylists: StateFlow<List<VideoPlaylist>> = _customPlaylists.asStateFlow()
+
+    private val _favoriteVideoUris = MutableStateFlow(prefs.favoriteVideoUris)
+    val favoriteVideoUris: StateFlow<Set<String>> = _favoriteVideoUris.asStateFlow()
+
+    private val _watchLaterVideoUris = MutableStateFlow(prefs.watchLaterVideoUris)
+    val watchLaterVideoUris: StateFlow<Set<String>> = _watchLaterVideoUris.asStateFlow()
+
+    private val _favoriteStreamUris = MutableStateFlow(prefs.favoriteStreamUris)
+    val favoriteStreamUris: StateFlow<Set<String>> = _favoriteStreamUris.asStateFlow()
+
+    private val _customStreamEntries = MutableStateFlow(prefs.getCustomStreams())
+    val customStreamEntries: StateFlow<List<CustomStreamEntry>> = _customStreamEntries.asStateFlow()
+
+    init {
+        refreshLibrary()
+    }
+
+    private fun initializeBrightness(app: Application): Float {
+        if (prefs.globalSettings.rememberBrightnessAcrossSessions) {
+            val saved = prefs.virtualBrightness
+            if (saved in -0.5f..1.0f) return saved
+        }
+        return try {
+            val sys = Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 140)
+            (sys / 255f).coerceIn(0.1f, 1.0f)
+        } catch (_: Exception) {
+            0.55f
+        }
+    }
+
+    private fun loadPinnedQuickActions(): List<QuickActionItem> {
+        val ids = prefs.pinnedRibbonIds
+        val mapped = ids.mapNotNull { id -> QuickActionItem.entries.find { it.id == id } }
+        return mapped.ifEmpty { QuickActionItem.entries.filter { it.defaultPinned } }
+    }
+
+    fun refreshLibrary() {
+        viewModelScope.launch {
+            _isScanning.value = true
+            val scanned = scanner.scanFullLibrary()
+            _rawScannedVideos.value = scanned
+            _customStreamEntries.value = prefs.getCustomStreams()
+            applySortingAndGrouping(scanned)
+            _isScanning.value = false
+        }
+    }
+
+    private fun refreshSavedMetadataOnItems() {
+        val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
+        val updatedRaw = _rawScannedVideos.value.map { video ->
+            val saved = prefs.getVideoProgress(video.uri.toString())
+            if (saved != null) {
+                video.copy(
+                    lastPositionMs = saved.positionMs,
+                    durationMs = if (saved.durationMs > 0L) saved.durationMs else video.durationMs,
+                    watchCount = saved.watchCount,
+                    lastPlayedTimestamp = saved.lastPlayedTimestamp,
+                    explicitWatched = saved.explicitWatched,
+                    newThresholdSeconds = thresholdSec
+                )
+            } else {
+                video.copy(newThresholdSeconds = thresholdSec)
+            }
+        }
+        _rawScannedVideos.value = updatedRaw
+        applySortingAndGrouping(updatedRaw)
+        _totalWatchedMinutes.value = (prefs.totalWatchedMs / 60_000L).toInt()
+        _totalPlaysCount.value = prefs.totalPlaysCount
+    }
+
+    private fun applySortingAndGrouping(rawVideos: List<VideoItem>) {
+        val vaultSet = _lockedVaultUris.value
+        val hiddenBuckets = _globalSettings.value.hiddenFolderBucketIds
+        val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
+
+        val normalizedRaw = rawVideos.map { it.copy(newThresholdSeconds = thresholdSec) }
+
+        // 1. Separate Private Vault videos from public videos
+        val lockedItems = normalizedRaw.filter { it.uri.toString() in vaultSet }
+        _vaultVideos.value = scanner.sortVideos(lockedItems, _sortField.value, _sortOrder.value)
+
+        // 2. Build all non-vault folders for the Settings Folder Whitelist screen
+        val nonVaultVideos = normalizedRaw.filterNot { it.uri.toString() in vaultSet }
+        val lastUri = prefs.lastPlayedUri
+        val highlightLast = _globalSettings.value.highlightLastMediaInFolder
+        val allGroupedFolders = scanner.groupIntoFolders(
+            videos = nonVaultVideos,
+            lastPlayedUri = if (highlightLast) lastUri else null
+        )
+        _allDiscoveredFolders.value = scanner.sortFolders(allGroupedFolders, _sortField.value, _sortOrder.value)
+
+        // 3. Filter public videos by hidden folders and enabled extensions
+        val enabledExts = _globalSettings.value.enabledFileExtensions
+        val publicVideos = nonVaultVideos.filter { video ->
+            val folderAllowed = video.bucketId !in hiddenBuckets
+            val extAllowed = enabledExts.isEmpty() || video.extension in enabledExts
+            folderAllowed && extAllowed
+        }
+        val sortedPublic = scanner.sortVideos(publicVideos, _sortField.value, _sortOrder.value)
+        _allVideos.value = sortedPublic
+
+        val publicFolders = scanner.groupIntoFolders(
+            videos = sortedPublic,
+            lastPlayedUri = if (highlightLast) lastUri else null
+        )
+        val sortedFolders = scanner.sortFolders(publicFolders, _sortField.value, _sortOrder.value)
+        _folders.value = sortedFolders
+
+        _selectedFolder.value?.let { currentFolder ->
+            _selectedFolder.value = sortedFolders.find { it.bucketId == currentFolder.bucketId }
+        }
+
+        val foundLast = if (lastUri != null && lastUri !in vaultSet) {
+            sortedPublic.find { it.uri.toString() == lastUri }
+        } else {
+            sortedPublic.maxByOrNull { it.lastPlayedTimestamp }
+        }
+        _lastPlayedVideo.value = foundLast ?: sortedPublic.firstOrNull()
+    }
+
+    fun applyViewSortConfig(
+        newViewMode: ViewMode,
+        newLayoutMode: LayoutMode,
+        newSortField: SortField,
+        newSortOrder: SortOrder
+    ) {
+        _viewMode.value = newViewMode
+        _layoutMode.value = newLayoutMode
+        _sortField.value = newSortField
+        _sortOrder.value = newSortOrder
+
+        prefs.viewMode = newViewMode
+        prefs.layoutMode = newLayoutMode
+        prefs.sortField = newSortField
+        prefs.sortOrder = newSortOrder
+
+        if (newViewMode == ViewMode.FILES) {
+            _selectedFolder.value = null
+        }
+        applySortingAndGrouping(_rawScannedVideos.value)
+    }
+
+    fun selectTab(tab: BottomTab) {
+        _activeTab.value = tab
+        _activeSubScreen.value = LibrarySubScreen.NONE
+        if (tab != BottomTab.FOLDERS) {
+            _selectedFolder.value = null
+        }
+    }
+
+    fun openSubScreen(subScreen: LibrarySubScreen) {
+        if (subScreen == LibrarySubScreen.PRIVATE_VAULT) {
+            _isVaultPinConfigured.value = prefs.isVaultPinConfigured
+        }
+        _activeSubScreen.value = subScreen
+    }
+
+    fun openSettingsCategory(category: SettingsCategory) {
+        _activeSettingsCategory.value = category
+        _activeSubScreen.value = LibrarySubScreen.SETTINGS_SUITE
+    }
+
+    fun selectQuickFilter(filter: QuickFilter) {
+        _quickFilter.value = filter
+        when (filter) {
+            QuickFilter.ALL_FOLDERS -> {
+                _viewMode.value = ViewMode.ALL_FOLDERS
+                _selectedFolder.value = null
+                _activeSubScreen.value = LibrarySubScreen.NONE
+            }
+            QuickFilter.ALL_VIDEOS -> {
+                _viewMode.value = ViewMode.FILES
+                _selectedFolder.value = null
+                _activeSubScreen.value = LibrarySubScreen.NONE
+            }
+            QuickFilter.RECENT_NEW -> {
+                _selectedFolder.value = null
+                _activeSubScreen.value = LibrarySubScreen.NONE
+            }
+            QuickFilter.VIDEO_PLAYLISTS -> {
+                _activeTab.value = BottomTab.PLAYLISTS
+                _activeSubScreen.value = LibrarySubScreen.NONE
+            }
+            QuickFilter.PRIVACY_VAULT -> {
+                openSubScreen(LibrarySubScreen.PRIVATE_VAULT)
+            }
+            QuickFilter.MUSIC_MODE -> {
+                openSubScreen(LibrarySubScreen.MUSIC_MODE_QUEUE)
+            }
+            QuickFilter.WATCH_HISTORY -> {
+                _activeTab.value = BottomTab.HISTORY
+                _activeSubScreen.value = LibrarySubScreen.NONE
+            }
+            QuickFilter.URL_STREAM -> {
+                openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
+            }
+        }
+    }
+
+    fun openFolder(folder: VideoFolder?) {
+        _selectedFolder.value = folder
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setSearchResolutionFilter(filter: String?) {
+        _searchResolutionFilter.value = if (_searchResolutionFilter.value == filter) null else filter
+    }
+
+    fun openVideoInPlayer(
+        video: VideoItem,
+        queue: List<VideoItem> = _allVideos.value,
+        overrideDecoder: DecoderMode? = null,
+        startFromBeginning: Boolean = false,
+        musicOnly: Boolean = false
+    ) {
+        playerEngine.setMusicOnlyMode(musicOnly)
+        playerEngine.loadAndPlayVideo(
+            video = video,
+            queue = queue,
+            overrideDecoder = overrideDecoder,
+            startFromBeginning = startFromBeginning
+        )
+        _currentVideoBookmarks.value = prefs.getBookmarks(video.uri.toString())
+        if (musicOnly) {
+            _isBackgroundPlayEnabled.value = true
+            prefs.backgroundPlayEnabled = true
+            playerEngine.showGlassToast("Playing in Background Music Mode: ${video.title}")
+        } else {
+            _isPlayerFullScreenOpen.value = true
+        }
+    }
+
+    fun closeFullScreenPlayer() {
+        playerEngine.saveCurrentProgressSnapshot()
+        if (!_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
+            playerEngine.pause()
+        }
+        _isPlayerFullScreenOpen.value = false
+    }
+
+    fun reopenActivePlayer() {
+        val current = playerEngine.currentVideo.value ?: _lastPlayedVideo.value ?: return
+        // Do not reopen a locked vault video from public mini-player when vault is locked
+        if (!_isVaultUnlocked.value && current.uri.toString() in _lockedVaultUris.value) return
+        playerEngine.setMusicOnlyMode(false)
+        if (playerEngine.currentVideo.value == null) {
+            playerEngine.loadAndPlayVideo(current, _allVideos.value)
+        }
+        _currentVideoBookmarks.value = prefs.getBookmarks(current.uri.toString())
+        _isPlayerFullScreenOpen.value = true
+    }
+
+    fun handlePickedVideoUri(uri: Uri) {
+        viewModelScope.launch {
+            val imported = scanner.importPickedVideo(uri)
+            refreshLibrary()
+            if (imported != null) {
+                openVideoInPlayer(imported, listOf(imported))
+            }
+        }
+    }
+
+    fun addAndPlayStreamUrl(
+        url: String,
+        customTitle: String,
+        overrideDecoder: DecoderMode? = null
+    ) {
+        val trimmedUrl = url.trim()
+        if (trimmedUrl.isBlank()) return
+        val title = customTitle.trim().ifBlank {
+            trimmedUrl.substringAfterLast('/').substringBefore('?').ifBlank { "Network Stream" }
+        }
+        val nowSec = System.currentTimeMillis() / 1000L
+        val entry = CustomStreamEntry(
+            uriString = trimmedUrl,
+            title = title,
+            folderName = "URL Streams",
+            durationMs = 180_000L,
+            width = 1920,
+            height = 1080,
+            frameRate = 60f,
+            sizeBytes = 0L,
+            addedSec = nowSec
+        )
+        prefs.addCustomStream(entry)
+        _customStreamEntries.value = prefs.getCustomStreams()
+        val item = VideoItem(
+            id = System.currentTimeMillis(),
+            uri = Uri.parse(trimmedUrl),
+            title = title,
+            displayName = title,
+            durationMs = 180_000L,
+            sizeBytes = 0L,
+            dateAddedSec = nowSec,
+            dateModifiedSec = nowSec,
+            width = 1920,
+            height = 1080,
+            frameRate = 60f,
+            bucketId = "url_streams",
+            bucketName = "URL Streams",
+            path = trimmedUrl,
+            isSampleStream = true
+        )
+        refreshLibrary()
+        openVideoInPlayer(item, listOf(item), overrideDecoder = overrideDecoder)
+    }
+
+    fun toggleFavoriteStream(uriString: String) {
+        _favoriteStreamUris.value = prefs.toggleFavoriteStream(uriString)
+    }
+
+    fun removeStreamFromHistory(uriString: String) {
+        prefs.removeCustomStream(uriString)
+        _customStreamEntries.value = prefs.getCustomStreams()
+        refreshLibrary()
+    }
+
+    fun toggleVideoWatchedStatus(video: VideoItem) {
+        val currentlyWatched = video.watchStatus == WatchStatus.WATCHED
+        prefs.setExplicitWatched(video.uri, !currentlyWatched)
+        refreshSavedMetadataOnItems()
+    }
+
+    fun clearWatchHistory() {
+        prefs.clearWatchHistory()
+        refreshSavedMetadataOnItems()
+        playerEngine.showGlassToast("Watch History & Positions Cleared")
+    }
+
+    fun toggleBackgroundPlay() {
+        val next = !_isBackgroundPlayEnabled.value
+        _isBackgroundPlayEnabled.value = next
+        prefs.backgroundPlayEnabled = next
+        playerEngine.showGlassToast(
+            if (next) "Background Audio Play: ON" else "Background Audio Play: OFF"
+        )
+    }
+
+    fun toggleNightMode() {
+        val next = !_isNightModeEnabled.value
+        _isNightModeEnabled.value = next
+        prefs.nightModeEnabled = next
+        playerEngine.showGlassToast(
+            if (next) "Eye-Care Night Mode: ON" else "Eye-Care Night Mode: OFF"
+        )
+    }
+
+    fun setDoubleTapSkipSeconds(seconds: Int) {
+        _doubleTapSkipSec.value = seconds
+        updateGestureConfig { it.copy(doubleTapSkipSec = seconds) }
+        playerEngine.showGlassToast("Double-Tap Skip: ${seconds}s")
+    }
+
+    fun setVirtualBrightness(value: Float) {
+        val clamped = value.coerceIn(-0.5f, 1.0f)
+        _virtualBrightness.value = clamped
+        if (_globalSettings.value.rememberBrightnessAcrossSessions) {
+            prefs.virtualBrightness = clamped
+        }
+    }
+
+    fun togglePinnedRibbonItem(item: QuickActionItem) {
+        val current = _pinnedRibbonItems.value.toMutableList()
+        if (current.contains(item)) {
+            if (current.size > 1) current.remove(item)
+        } else {
+            current.add(item)
+        }
+        _pinnedRibbonItems.value = current
+        prefs.pinnedRibbonIds = current.map { it.id }
+    }
+
+    // ========================================================================
+    // STAGE 3: PRIVATE FOLDER VAULT ACTIONS
+    // ========================================================================
+
+    fun setupOrUpdateVaultPin(newPin: String, recoveryPhrase: String) {
+        if (newPin.length != 4) return
+        prefs.setVaultPin(newPin, recoveryPhrase)
+        _isVaultPinConfigured.value = true
+        _isVaultUnlocked.value = true
+        playerEngine.showGlassToast("Private Vault 4-Digit PIN Saved")
+    }
+
+    fun attemptUnlockVaultWithPin(pin: String): Boolean {
+        val matched = prefs.verifyVaultPin(pin)
+        if (matched) {
+            _isVaultUnlocked.value = true
+        }
+        return matched
+    }
+
+    fun attemptUnlockVaultWithRecovery(phrase: String): Boolean {
+        val matched = prefs.verifyVaultRecoveryPhrase(phrase)
+        if (matched) {
+            _isVaultUnlocked.value = true
+        }
+        return matched
+    }
+
+    fun lockVaultImmediately() {
+        _isVaultUnlocked.value = false
+        val currentPlayingUri = playerEngine.currentVideo.value?.uri?.toString()
+        if (currentPlayingUri != null && currentPlayingUri in _lockedVaultUris.value) {
+            playerEngine.pause()
+        }
+        playerEngine.showGlassToast("Private Vault Locked")
+    }
+
+    fun moveVideosToPrivateVault(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        val updated = prefs.lockVideosInVault(uris)
+        _lockedVaultUris.value = updated
+        clearMultiSelection()
+        // If any currently playing video was moved to vault while locked, pause it
+        val activeUri = playerEngine.currentVideo.value?.uri?.toString()
+        if (activeUri != null && activeUri in uris && !_isVaultUnlocked.value) {
+            playerEngine.pause()
+        }
+        applySortingAndGrouping(_rawScannedVideos.value)
+        playerEngine.showGlassToast("${uris.size} video(s) locked in Private Vault")
+    }
+
+    fun restoreVideosFromPrivateVault(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        val updated = prefs.unlockVideosFromVault(uris)
+        _lockedVaultUris.value = updated
+        applySortingAndGrouping(_rawScannedVideos.value)
+        playerEngine.showGlassToast("${uris.size} video(s) restored to Public Library")
+    }
+
+    // ========================================================================
+    // STAGE 3: MULTI-SELECT BATCH ENGINE
+    // ========================================================================
+
+    fun toggleSelectVideo(uriString: String) {
+        val current = _selectedVideoUris.value.toMutableSet()
+        if (!current.add(uriString)) {
+            current.remove(uriString)
+        }
+        _selectedVideoUris.value = current
+    }
+
+    fun selectAllVideosInList(videos: List<VideoItem>) {
+        val allUris = videos.map { it.uri.toString() }.toSet()
+        if (_selectedVideoUris.value.containsAll(allUris) && allUris.isNotEmpty()) {
+            _selectedVideoUris.value = emptySet()
+        } else {
+            _selectedVideoUris.value = allUris
+        }
+    }
+
+    fun clearMultiSelection() {
+        _selectedVideoUris.value = emptySet()
+    }
+
+    fun batchPlaySelected(contextVideos: List<VideoItem> = _allVideos.value) {
+        val selectedSet = _selectedVideoUris.value
+        val queue = contextVideos.filter { it.uri.toString() in selectedSet }
+        clearMultiSelection()
+        if (queue.isNotEmpty()) {
+            openVideoInPlayer(queue.first(), queue)
+        }
+    }
+
+    fun batchMoveSelectedToVault() {
+        val selected = _selectedVideoUris.value.toList()
+        moveVideosToPrivateVault(selected)
+    }
+
+    fun batchMarkSelectedWatched(watched: Boolean) {
+        val selected = _selectedVideoUris.value
+        selected.forEach { uriStr ->
+            prefs.setExplicitWatched(Uri.parse(uriStr), watched)
+        }
+        clearMultiSelection()
+        refreshSavedMetadataOnItems()
+        playerEngine.showGlassToast(
+            if (watched) "Marked ${selected.size} video(s) Watched"
+            else "Marked ${selected.size} video(s) Unwatched"
+        )
+    }
+
+    // ========================================================================
+    // STAGE 3: VIDEO PLAYLISTS & SMART AUTO-PLAYLISTS
+    // ========================================================================
+
+    fun toggleFavoriteVideo(uriString: String) {
+        val updated = prefs.toggleFavoriteVideo(uriString)
+        _favoriteVideoUris.value = updated
+        val isFav = uriString in updated
+        playerEngine.showGlassToast(if (isFav) "Added to Favorites ⭐" else "Removed from Favorites")
+    }
+
+    fun toggleWatchLaterVideo(uriString: String) {
+        val updated = prefs.toggleWatchLaterVideo(uriString)
+        _watchLaterVideoUris.value = updated
+        val isAdded = uriString in updated
+        playerEngine.showGlassToast(if (isAdded) "Added to Watch Later 🕒" else "Removed from Watch Later")
+    }
+
+    fun createPlaylist(name: String, description: String, initialUris: List<String> = emptyList()) {
+        val updated = prefs.createCustomPlaylist(name, description, initialUris)
+        _customPlaylists.value = updated
+        clearMultiSelection()
+        playerEngine.showGlassToast("Playlist Created: $name")
+    }
+
+    fun renamePlaylist(playlistId: String, newName: String, newDescription: String) {
+        val updated = prefs.renameCustomPlaylist(playlistId, newName, newDescription)
+        _customPlaylists.value = updated
+        playerEngine.showGlassToast("Playlist Updated")
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        val updated = prefs.deleteCustomPlaylist(playlistId)
+        _customPlaylists.value = updated
+        playerEngine.showGlassToast("Playlist Deleted")
+    }
+
+    fun addVideosToPlaylist(playlistId: String, uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        val updated = prefs.addVideosToPlaylist(playlistId, uris)
+        _customPlaylists.value = updated
+        clearMultiSelection()
+        val plName = updated.find { it.id == playlistId }?.name ?: "Playlist"
+        playerEngine.showGlassToast("Added ${uris.size} video(s) to $plName")
+    }
+
+    fun removeVideoFromPlaylist(playlistId: String, uriString: String) {
+        val updated = prefs.removeVideoFromPlaylist(playlistId, uriString)
+        _customPlaylists.value = updated
+    }
+
+    fun moveVideoInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        val updated = prefs.moveVideoInPlaylist(playlistId, fromIndex, toIndex)
+        _customPlaylists.value = updated
+    }
+
+    fun playPlaylistQueue(videos: List<VideoItem>, shuffle: Boolean = false, musicOnly: Boolean = false) {
+        if (videos.isEmpty()) return
+        val finalQueue = if (shuffle) videos.shuffled() else videos
+        if (shuffle && !playerEngine.isShuffleEnabled.value) {
+            playerEngine.toggleShuffle()
+        }
+        openVideoInPlayer(
+            video = finalQueue.first(),
+            queue = finalQueue,
+            startFromBeginning = false,
+            musicOnly = musicOnly
+        )
+    }
+
+    // ========================================================================
+    // STAGE 3: GLOBAL SETTINGS SUITE UPDATERS
+    // ========================================================================
+
+    fun updateGlobalSettings(transform: (NocturneGlobalSettings) -> NocturneGlobalSettings) {
+        val prev = _globalSettings.value
+        val updated = transform(prev)
+        _globalSettings.value = updated
+        prefs.globalSettings = updated
+        playerEngine.applyGlobalSettingsToPlayer(updated)
+
+        if (
+            prev.hiddenFolderBucketIds != updated.hiddenFolderBucketIds ||
+            prev.enabledFileExtensions != updated.enabledFileExtensions ||
+            prev.newTagPeriod != updated.newTagPeriod ||
+            prev.highlightLastMediaInFolder != updated.highlightLastMediaInFolder
+        ) {
+            refreshLibrary()
+        }
+    }
+
+    fun toggleFolderHidden(bucketId: String) {
+        updateGlobalSettings { current ->
+            val nextSet = current.hiddenFolderBucketIds.toMutableSet()
+            if (!nextSet.add(bucketId)) {
+                nextSet.remove(bucketId)
+            }
+            current.copy(hiddenFolderBucketIds = nextSet)
+        }
+    }
+
+    fun toggleFileExtensionEnabled(ext: String) {
+        val normalized = ext.lowercase().removePrefix(".")
+        updateGlobalSettings { current ->
+            val nextSet = current.enabledFileExtensions.toMutableSet()
+            if (nextSet.contains(normalized)) {
+                if (nextSet.size > 1) nextSet.remove(normalized)
+            } else {
+                nextSet.add(normalized)
+            }
+            current.copy(enabledFileExtensions = nextSet)
+        }
+    }
+
+    fun resetAllSettingsToFactoryDefaults() {
+        prefs.resetAllSettingsToFactoryDefaults()
+        _viewMode.value = prefs.viewMode
+        _layoutMode.value = prefs.layoutMode
+        _sortField.value = prefs.sortField
+        _sortOrder.value = prefs.sortOrder
+        _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
+        _isBackgroundPlayEnabled.value = prefs.backgroundPlayEnabled
+        _isNightModeEnabled.value = prefs.nightModeEnabled
+        _subtitleCustomization.value = prefs.subtitleCustomization
+        _videoDisplaySettings.value = prefs.videoDisplaySettings
+        _gestureConfig.value = prefs.gestureConfig
+        _globalSettings.value = prefs.globalSettings
+        playerEngine.switchDecoder(DecoderMode.HW_PLUS)
+        playerEngine.resetEqualizer()
+        refreshLibrary()
+        playerEngine.showGlassToast("All Settings Reset to Factory Defaults")
+    }
+
+    // ========================================================================
+    // STAGE 2 UPDATERS: SUBTITLES, DISPLAY, BOOKMARKS & GESTURE CUSTOMIZATION
+    // ========================================================================
+
+    fun updateSubtitleCustomization(transform: (SubtitleCustomization) -> SubtitleCustomization) {
+        val updated = transform(_subtitleCustomization.value)
+        _subtitleCustomization.value = updated
+        prefs.subtitleCustomization = updated
+    }
+
+    fun updateVideoDisplaySettings(transform: (VideoDisplaySettings) -> VideoDisplaySettings) {
+        val prev = _videoDisplaySettings.value
+        val updated = transform(prev)
+        _videoDisplaySettings.value = updated
+        prefs.videoDisplaySettings = updated
+        if (prev.videoDisplayEnabled != updated.videoDisplayEnabled) {
+            playerEngine.setVideoTrackEnabled(updated.videoDisplayEnabled)
+        }
+    }
+
+    fun resetVideoColorFilters() {
+        updateVideoDisplaySettings {
+            it.copy(
+                brightnessOffset = 0f,
+                contrastPercent = 100f,
+                saturationPercent = 100f,
+                warmthTint = 0f,
+                mirrorHorizontally = false,
+                canvasRotationDeg = 0
+            )
+        }
+        playerEngine.showGlassToast("Display Color & Geometry Reset")
+    }
+
+    fun updateGestureConfig(transform: (GestureCustomizationConfig) -> GestureCustomizationConfig) {
+        val updated = transform(_gestureConfig.value)
+        _gestureConfig.value = updated
+        _doubleTapSkipSec.value = updated.doubleTapSkipSec
+        prefs.gestureConfig = updated
+    }
+
+    fun refreshCurrentBookmarks() {
+        val uriStr = playerEngine.currentVideo.value?.uri?.toString() ?: return
+        _currentVideoBookmarks.value = prefs.getBookmarks(uriStr)
+    }
+
+    fun addBookmarkAtCurrentPosition(customLabel: String) {
+        val video = playerEngine.currentVideo.value ?: return
+        val pos = playerEngine.currentPositionMs.value
+        val label = customLabel.trim().ifBlank { "Scene @ ${formatDuration(pos)}" }
+        val updated = prefs.addBookmark(video.uri.toString(), pos, label)
+        _currentVideoBookmarks.value = updated
+        playerEngine.showGlassToast("Bookmark Saved: $label")
+    }
+
+    fun saveCutSnapshotMarker() {
+        val video = playerEngine.currentVideo.value ?: return
+        val pos = playerEngine.currentPositionMs.value
+        val label = "Cut / Snapshot (${playerEngine.videoWidth.value}x${playerEngine.videoHeight.value}) @ ${formatDuration(pos)}"
+        val updated = prefs.addBookmark(video.uri.toString(), pos, label)
+        _currentVideoBookmarks.value = updated
+        playerEngine.showGlassToast("Clip Snapshot Logged at ${formatDuration(pos)}")
+    }
+
+    fun deleteBookmark(bookmarkId: String) {
+        val video = playerEngine.currentVideo.value ?: return
+        val updated = prefs.deleteBookmark(video.uri.toString(), bookmarkId)
+        _currentVideoBookmarks.value = updated
+        playerEngine.showGlassToast("Bookmark Removed")
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        playerEngine.release()
+    }
+}

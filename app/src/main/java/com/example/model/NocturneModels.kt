@@ -1,0 +1,534 @@
+package com.example.model
+
+import android.net.Uri
+import java.util.Locale
+import kotlin.math.abs
+
+enum class DecoderMode(val badge: String, val label: String, val description: String) {
+    HW("HW", "HW decoder", "Strict hardware GPU acceleration for minimum battery usage"),
+    HW_PLUS("HW+", "HW+ decoder", "Hybrid GPU + extension fallback engine (Default)"),
+    SW("SW", "SW decoder", "Multi-core CPU software decoding for complex or damaged streams")
+}
+
+enum class AspectRatioMode(val label: String, val badge: String) {
+    FIT("Fit to Screen", "FIT"),
+    FILL_CROP("Crop / Fill", "CROP"),
+    STRETCH("Stretch", "STRETCH"),
+    RATIO_16_9("16:9 Widescreen", "16:9"),
+    RATIO_4_3("4:3 Cinema", "4:3"),
+    ORIGINAL_100("100% Original", "100%")
+}
+
+enum class LoopMode(val label: String) {
+    OFF("Loop Off"),
+    LOOP_ONE("Loop One"),
+    LOOP_FOLDER("Loop Folder")
+}
+
+enum class ScreenRotationMode(val label: String) {
+    SENSOR_LANDSCAPE("Landscape"),
+    PORTRAIT("Portrait"),
+    REVERSE_LANDSCAPE("Reverse Landscape")
+}
+
+enum class ViewMode(val label: String) {
+    ALL_FOLDERS("All folders"),
+    FILES("Files"),
+    FOLDERS("Folders")
+}
+
+enum class LayoutMode(val label: String) {
+    LIST("List"),
+    GRID("Grid")
+}
+
+enum class SortField(val label: String) {
+    TITLE("Title"),
+    DATE("Date"),
+    PLAYED_TIME("Played time"),
+    STATUS("Status"),
+    LENGTH("Length"),
+    SIZE("Size"),
+    RESOLUTION("Resolution"),
+    FRAME_RATE("Frame rate")
+}
+
+enum class SortOrder(val label: String) {
+    NEWEST_FIRST("↓ Newest / Desc"),
+    OLDEST_FIRST("↑ Oldest / Asc")
+}
+
+enum class QuickFilter(val label: String) {
+    ALL_FOLDERS("All Folders"),
+    ALL_VIDEOS("All Videos"),
+    RECENT_NEW("Recent (New)"),
+    VIDEO_PLAYLISTS("Video Playlists"),
+    PRIVACY_VAULT("Privacy"),
+    MUSIC_MODE("Music"),
+    WATCH_HISTORY("Watch History"),
+    URL_STREAM("URL Stream")
+}
+
+enum class BottomTab(val label: String) {
+    HOME("Home"),
+    FOLDERS("Folders"),
+    PLAYLISTS("Playlists"),
+    HISTORY("History"),
+    TOOLKIT("Toolkit")
+}
+
+enum class QuickActionItem(
+    val id: String,
+    val label: String,
+    val defaultPinned: Boolean
+) {
+    SPEED("speed", "Speed", true),
+    SCREENSHOT("screenshot", "Screenshot", true),
+    BACKGROUND_PLAY("bg_play", "Background Play", true),
+    SCREEN_ROTATION("rotation", "Screen Rotation", true),
+    LOOP("loop", "Loop", true),
+    NIGHT_MODE("night_mode", "Night Mode", false),
+    CUSTOMISE_ITEMS("customise", "Customise Items", false),
+    SHUFFLE("shuffle", "Shuffle", false),
+    MUTE("mute", "Mute", false),
+    SLEEP_TIMER("sleep_timer", "Sleep Timer", false),
+    AB_REPEAT("ab_repeat", "A - B Repeat", false),
+    EQUALIZER("equalizer", "Equalizer", false)
+}
+
+enum class GestureState {
+    IDLE,
+    HORIZONTAL_SEEK,
+    VERTICAL_VOLUME,
+    VERTICAL_BRIGHTNESS,
+    ZOOM_PAN,
+    LONG_PRESS_SPEED
+}
+
+enum class WatchStatus(val label: String) {
+    UNWATCHED("Unwatched"),
+    IN_PROGRESS("In Progress"),
+    WATCHED("Watched")
+}
+
+// ============================================================================
+// STAGE 2 AUDIO, SUBTITLE, DISPLAY, BOOKMARK & GESTURE CUSTOMIZATION MODELS
+// ============================================================================
+
+enum class StereoMode(val label: String) {
+    STEREO("Stereo"),
+    MONO("Mono"),
+    LEFT_ONLY("Left Only"),
+    RIGHT_ONLY("Right Only")
+}
+
+enum class SubtitleBorderStyle(val label: String) {
+    GLASS_PILL("Glass Pill Box"),
+    DROP_SHADOW("Drop Shadow"),
+    CRISP_OUTLINE("Crisp Outline"),
+    NONE("None")
+}
+
+enum class SubtitleColorOption(val label: String, val hexColor: Long) {
+    PURE_WHITE("Pure White", 0xFFFFFFFF),
+    CINEMA_YELLOW("Cinema Yellow", 0xFFFFD60A),
+    NEON_CYAN("Neon Cyan", 0xFF00E5FF),
+    MINT_GREEN("Mint Green", 0xFF30D158),
+    WARM_AMBER("Warm Amber", 0xFFFF9F0A)
+}
+
+data class SubtitleCue(
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+    val text: String
+)
+
+data class SubtitleCustomization(
+    val fontSizeSp: Float = 22f,
+    val textColorHex: Long = SubtitleColorOption.PURE_WHITE.hexColor,
+    val borderStyle: SubtitleBorderStyle = SubtitleBorderStyle.GLASS_PILL,
+    val backgroundOpacity: Float = 0.65f,
+    val bottomMarginDp: Float = 42f,
+    val isBold: Boolean = true
+)
+
+data class VideoDisplaySettings(
+    val brightnessOffset: Float = 0f,     // -50f .. +50f
+    val contrastPercent: Float = 100f,    // 50f .. 150f
+    val saturationPercent: Float = 100f,  // 0f .. 200f
+    val warmthTint: Float = 0f,           // 0f .. 100f
+    val mirrorHorizontally: Boolean = false,
+    val canvasRotationDeg: Int = 0,       // 0, 90, 180, 270
+    val showBatteryAndClock: Boolean = true,
+    val showRemainingTimeOnTimeline: Boolean = false,
+    val videoDisplayEnabled: Boolean = true,
+    val showQuickShortcutsRibbon: Boolean = true
+)
+
+data class VideoBookmark(
+    val id: String,
+    val videoUriString: String,
+    val positionMs: Long,
+    val label: String,
+    val createdAtMs: Long
+)
+
+enum class CenterDoubleTapAction(val label: String) {
+    PLAY_PAUSE("Play / Pause"),
+    TOGGLE_FIT_CROP("Toggle Fit / Crop Zoom"),
+    DISABLED("Disabled")
+}
+
+enum class SingleTapAction(val label: String) {
+    SHOW_HIDE_HUD("Show / Hide HUD"),
+    PLAY_PAUSE("Play / Pause")
+}
+
+enum class LongPressAction(val label: String) {
+    SPEED_FF("Temporary Speed FF"),
+    QUICK_LOCK("Quick Screen Lock"),
+    DISABLED("Disabled")
+}
+
+enum class IndicatorSideLayout(val label: String, val subtitle: String) {
+    CROSS_HANDED("Cross-Handed", "Right Swipe = Left Bar, Left Swipe = Right Bar"),
+    SAME_SIDE("Same-Side", "Right Swipe = Right Bar, Left Swipe = Left Bar")
+}
+
+enum class HorizontalScrubSensitivity(val label: String, val fullSwipeDurationMs: Long) {
+    FINE("Fine (45s)", 45_000L),
+    BALANCED("Balanced (90s)", 90_000L),
+    FAST("Fast (180s)", 180_000L)
+}
+
+enum class HudAutoHideDelay(val label: String, val delayMs: Long) {
+    TWO_SEC("2.0s", 2_000L),
+    THREE_HALF_SEC("3.5s", 3_500L),
+    FIVE_SEC("5.0s", 5_000L),
+    NEVER("Never", Long.MAX_VALUE)
+}
+
+data class GestureCustomizationConfig(
+    val doubleTapSkipSec: Int = 10, // 5, 10, 15, 20, 30
+    val centerDoubleTapAction: CenterDoubleTapAction = CenterDoubleTapAction.PLAY_PAUSE,
+    val doubleTapLeftRightSeekEnabled: Boolean = true,
+    val singleTapAction: SingleTapAction = SingleTapAction.SHOW_HIDE_HUD,
+    val longPressAction: LongPressAction = LongPressAction.SPEED_FF,
+    val longPressSpeedMultiplier: Float = 2.0f, // 1.5, 2.0, 2.5, 3.0, 4.0
+    val indicatorSideLayout: IndicatorSideLayout = IndicatorSideLayout.CROSS_HANDED,
+    val swipeSensitivityPercent: Int = 100, // 50% .. 200%
+    val horizontalScrubSensitivity: HorizontalScrubSensitivity = HorizontalScrubSensitivity.BALANCED,
+    val volumeSwipeEnabled: Boolean = true,
+    val brightnessSwipeEnabled: Boolean = true,
+    val horizontalSeekEnabled: Boolean = true,
+    val pinchZoomPanEnabled: Boolean = true,
+    val hudAutoHideDelay: HudAutoHideDelay = HudAutoHideDelay.THREE_HALF_SEC,
+    val doubleTapBackToExit: Boolean = true
+)
+
+enum class EqPreset(val label: String, val bandLevelsMb: List<Int>) {
+    FLAT("Flat", listOf(0, 0, 0, 0, 0)),
+    CINEMA("Cinema", listOf(500, 300, -100, 350, 550)),
+    VOICE_DOC("Voice / Documentary", listOf(-300, 150, 650, 500, 100)),
+    BASS_HEAVY("Bass Heavy", listOf(850, 600, 100, 0, 200)),
+    TREBLE_CRISP("Treble Crisp", listOf(-100, 0, 250, 600, 850)),
+    CUSTOM("Custom", listOf(0, 0, 0, 0, 0))
+}
+
+// ============================================================================
+// STAGE 3 VAULT, PLAYLISTS, TOOLKIT & GLOBAL SETTINGS MODELS
+// ============================================================================
+
+enum class AccentThemeOption(val label: String, val hexColor: Long) {
+    ELECTRIC_INDIGO("Electric Indigo", 0xFF6C63FF),
+    BITCHORD_EMERALD("Bitchord Emerald", 0xFF1ED760),
+    APPLE_CRIMSON("Apple Music Crimson", 0xFFFA2D48),
+    CINEMA_GOLD("Cinema Gold", 0xFFFFD60A),
+    MINIMAL_WHITE("Pure Minimal White", 0xFFFFFFFF),
+    CYAN_PULSE("Cyan Pulse", 0xFF00E5FF)
+}
+
+enum class HudGlassStyle(val label: String, val alpha: Float) {
+    LIGHT_BLUR("Light Blur", 0.72f),
+    DEEP_OBSIDIAN("Deep Obsidian", 0.90f),
+    ULTRA_TRANSPARENT("Ultra Transparent", 0.50f)
+}
+
+enum class NewTagPeriod(val label: String, val durationSeconds: Long) {
+    HOURS_24("24 Hours", 24 * 3600L),
+    DAYS_3("3 Days", 3 * 24 * 3600L),
+    DAYS_7("7 Days", 7 * 24 * 3600L),
+    DAYS_14("14 Days", 14 * 24 * 3600L),
+    DAYS_30("30 Days", 30 * 24 * 3600L),
+    OFF("Off", 0L)
+}
+
+enum class DefaultOrientationOption(val label: String) {
+    AUTO_VIDEO_ASPECT("Auto Video Aspect Ratio"),
+    SENSOR_LANDSCAPE("Sensor Landscape"),
+    SYSTEM_DEFAULT("System Default"),
+    LOCKED_PORTRAIT("Locked Portrait")
+}
+
+enum class CutoutMode(val label: String) {
+    EXTEND_INTO_CUTOUT("Extend into Camera Cutout"),
+    LETTERBOX_CUTOUT("Letterbox Cutout")
+}
+
+enum class ResumeMode(val label: String, val description: String) {
+    RESUME_AUTOMATICALLY("Resume automatically", "Continue directly from last stopped timestamp"),
+    ASK_EVERY_TIME("Ask every time", "Prompt 'Resume from timestamp or Start Over?'"),
+    START_FROM_BEGINNING("Always start from beginning", "Always start playback at 00:00")
+}
+
+enum class AudioOutputChannelMode(val label: String) {
+    AUTO("Auto (Native Layout)"),
+    STEREO("Stereo 2.0"),
+    DOWNMIX_5_1("Downmix 5.1 to Stereo")
+}
+
+data class NocturneGlobalSettings(
+    // A. Settings -> List
+    val accentTheme: AccentThemeOption = AccentThemeOption.ELECTRIC_INDIGO,
+    val highlightLastMediaInFolder: Boolean = true,
+    val scrollToLastMedia: Boolean = false,
+    val selectThumbnailToMultiSelect: Boolean = false,
+    val showFloatingResumeMiniBar: Boolean = true,
+    val newTagPeriod: NewTagPeriod = NewTagPeriod.DAYS_7,
+    val hiddenFolderBucketIds: Set<String> = emptySet(),
+    val enabledFileExtensions: Set<String> = DEFAULT_VIDEO_EXTENSIONS,
+
+    // B. Settings -> Player
+    val hudGlassStyle: HudGlassStyle = HudGlassStyle.DEEP_OBSIDIAN,
+    val defaultOrientation: DefaultOrientationOption = DefaultOrientationOption.AUTO_VIDEO_ASPECT,
+    val cutoutMode: CutoutMode = CutoutMode.EXTEND_INTO_CUTOUT,
+    val showScreenLockButton: Boolean = true,
+    val rememberBrightnessAcrossSessions: Boolean = true,
+    val fastKeyframeScrubbing: Boolean = true,
+    val quickZoomEnabled: Boolean = true,
+    val resumeMode: ResumeMode = ResumeMode.RESUME_AUTOMATICALLY,
+
+    // C. Settings -> Decoder
+    val hwPlusLocalDefault: Boolean = true,
+    val hwPlusNetworkDefault: Boolean = true,
+    val tryHwIfHwPlusFails: Boolean = true,
+    val tryHwPlusIfHwFails: Boolean = true,
+    val hwPlusAudioOnSwVideo: Boolean = true,
+    val correctAspectRatio: Boolean = true,
+    val calibratePlaybackPositionSec: Float = 0.00f, // -0.50f .. +0.50f
+
+    // D. Settings -> Audio, Subtitle & General / Development
+    val audioOutputChannelMode: AudioOutputChannelMode = AudioOutputChannelMode.AUTO,
+    val pauseOnAudioFocusLoss: Boolean = true,
+    val autoPauseOnHeadphoneDisconnect: Boolean = true,
+    val autoLoadMatchingSrt: Boolean = true,
+    val liveDecoderDebugOverlay: Boolean = false
+) {
+    companion object {
+        val DEFAULT_VIDEO_EXTENSIONS = setOf(
+            "mp4", "mkv", "avi", "mov", "webm", "flv", "ts", "m4v", "3gp"
+        )
+    }
+}
+
+data class VideoPlaylist(
+    val id: String,
+    val name: String,
+    val description: String,
+    val videoUris: List<String>,
+    val createdAtMs: Long,
+    val isSmartPlaylist: Boolean = false
+)
+
+enum class MediaManagerFilter(val label: String) {
+    LARGE_VIDEOS("Large Videos"),
+    UNWATCHED_VIDEOS("Unwatched"),
+    COMPLETED_VIDEOS("Completed (>95%)"),
+    POTENTIAL_DUPLICATES("Duplicates")
+}
+
+enum class SettingsCategory(val title: String, val subtitle: String) {
+    ROOT("Settings", "Global Nocturne Configuration"),
+    LIST("List", "Accent theme, folders, NEW badge period & scanner extensions"),
+    PLAYER("Player", "Orientation, cutout, resume mode, gestures & HUD glass"),
+    DECODER("Decoder", "HW+ local/network defaults, fallback chain & A/V calibration"),
+    AUDIO("Audio", "Volume boost limit, SW audio default, focus & headphone rules"),
+    SUBTITLE("Subtitle", "Default font size, color swatch, opacity & auto-load .srt"),
+    GENERAL("General & Dev", "Clear history, factory reset & live decoder FPS telemetry HUD")
+}
+
+enum class LibrarySubScreen {
+    NONE,
+    PRIVATE_VAULT,
+    VIDEO_PLAYLISTS,
+    MEDIA_MANAGER,
+    NETWORK_STREAM_HUB,
+    MUSIC_MODE_QUEUE,
+    SETTINGS_SUITE,
+    SEARCH
+}
+
+data class LiveDecoderTelemetry(
+    val fps: Float = 60f,
+    val droppedFrames: Int = 0,
+    val videoCodecName: String = "c2.qti.avc.decoder (HW+)",
+    val audioCodecName: String = "c2.android.aac.decoder",
+    val videoBitrateKbps: Int = 8450,
+    val bufferedDurationMs: Long = 14_500L,
+    val ramAllocatedMb: Int = 68
+)
+
+data class VideoItem(
+    val id: Long,
+    val uri: Uri,
+    val title: String,
+    val displayName: String,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val dateAddedSec: Long,
+    val dateModifiedSec: Long,
+    val width: Int,
+    val height: Int,
+    val frameRate: Float,
+    val bucketId: String,
+    val bucketName: String,
+    val path: String,
+    val mimeType: String = "video/mp4",
+    val lastPositionMs: Long = 0L,
+    val watchCount: Int = 0,
+    val lastPlayedTimestamp: Long = 0L,
+    val isSampleStream: Boolean = false,
+    val explicitWatched: Boolean? = null,
+    val newThresholdSeconds: Long = 7 * 24 * 3600L
+) {
+    val resolutionPixels: Int
+        get() = width * height
+
+    val resolutionBadge: String
+        get() = formatResolutionBadge(width, height)
+
+    val extension: String
+        get() = displayName.substringAfterLast('.', "mp4").lowercase(Locale.US)
+
+    val isNew: Boolean
+        get() {
+            if (newThresholdSeconds <= 0L) return false
+            val nowSec = System.currentTimeMillis() / 1000L
+            return (nowSec - dateModifiedSec) <= newThresholdSeconds
+        }
+
+    val progressFraction: Float
+        get() = if (durationMs > 0L) {
+            (lastPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+
+    val watchStatus: WatchStatus
+        get() {
+            if (explicitWatched == true) return WatchStatus.WATCHED
+            if (explicitWatched == false) return WatchStatus.UNWATCHED
+            if (watchCount > 0 && progressFraction >= 0.92f) return WatchStatus.WATCHED
+            if (lastPositionMs > 3_000L) return WatchStatus.IN_PROGRESS
+            return WatchStatus.UNWATCHED
+        }
+}
+
+data class VideoFolder(
+    val bucketId: String,
+    val name: String,
+    val path: String,
+    val videos: List<VideoItem>,
+    val containsLastPlayed: Boolean = false
+) {
+    val videoCount: Int
+        get() = videos.size
+
+    val totalSizeBytes: Long
+        get() = videos.sumOf { it.sizeBytes }
+
+    val newestModifiedSec: Long
+        get() = videos.maxOfOrNull { it.dateModifiedSec } ?: 0L
+
+    val newVideoCount: Int
+        get() = videos.count { it.isNew }
+
+    val hasNewVideos: Boolean
+        get() = newVideoCount > 0
+}
+
+data class TrackItem(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val id: String,
+    val label: String,
+    val language: String,
+    val codecInfo: String,
+    val isSelected: Boolean,
+    val isExternal: Boolean = false
+)
+
+data class EqBand(
+    val index: Int,
+    val centerFreqHz: Int,
+    val minLevelMb: Int,
+    val maxLevelMb: Int,
+    val currentLevelMb: Int
+) {
+    val freqLabel: String
+        get() = if (centerFreqHz >= 1000) {
+            String.format(Locale.US, "%.1fkHz", centerFreqHz / 1000f).replace(".0", "")
+        } else {
+            "${centerFreqHz}Hz"
+        }
+}
+
+fun formatDuration(ms: Long, prefixNegative: Boolean = false): String {
+    val safeMs = abs(ms).coerceAtLeast(0L)
+    val totalSeconds = safeMs / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    val formatted = if (hours > 0L) {
+        String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+    return if (prefixNegative) "-$formatted" else formatted
+}
+
+fun formatDeltaMs(deltaMs: Long): String {
+    val sign = if (deltaMs >= 0L) "+" else "-"
+    val absSec = abs(deltaMs) / 1000L
+    val minutes = absSec / 60L
+    val seconds = absSec % 60L
+    return String.format(Locale.US, "(%s%02d:%02d)", sign, minutes, seconds)
+}
+
+fun formatSyncOffsetSec(offsetMs: Long): String {
+    if (offsetMs == 0L) return "0.00s"
+    val sign = if (offsetMs > 0L) "+" else "-"
+    val sec = abs(offsetMs) / 1000.0
+    return String.format(Locale.US, "%s%.2fs", sign, sec)
+}
+
+fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0L) return "Stream"
+    val mb = bytes.toDouble() / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) {
+        String.format(Locale.US, "%.2f GB", mb / 1024.0)
+    } else {
+        String.format(Locale.US, "%.1f MB", mb)
+    }
+}
+
+fun formatResolutionBadge(width: Int, height: Int): String {
+    val maxDim = maxOf(width, height)
+    val minDim = minOf(width, height)
+    return when {
+        maxDim >= 3800 || minDim >= 2100 -> "4K UHD"
+        maxDim >= 2500 || minDim >= 1400 -> "2K QHD"
+        maxDim >= 1900 || minDim >= 1050 -> "1080p"
+        maxDim >= 1260 || minDim >= 700 -> "720p"
+        maxDim > 0 -> "${minDim}p"
+        else -> "HD"
+    }
+}

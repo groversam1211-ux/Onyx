@@ -1,0 +1,478 @@
+package com.example.ui.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.model.CenterDoubleTapAction
+import com.example.model.GestureCustomizationConfig
+import com.example.model.HorizontalScrubSensitivity
+import com.example.model.HudAutoHideDelay
+import com.example.model.IndicatorSideLayout
+import com.example.model.LongPressAction
+import com.example.model.SingleTapAction
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NocturneAmber
+import com.example.ui.theme.NocturneBorder
+import com.example.ui.theme.NocturneBorderHighlight
+import com.example.ui.theme.NocturneCard
+import com.example.ui.theme.NocturneCardElevated
+import com.example.ui.theme.NocturneCyan
+import com.example.ui.theme.NocturneGlassStrong
+import com.example.ui.theme.NocturneViolet
+import com.example.ui.theme.SpaceGroteskFontFamily
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import kotlin.math.roundToInt
+
+@Composable
+fun ControlsAndGesturesRightDrawer(
+    config: GestureCustomizationConfig,
+    onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit,
+    onClose: () -> Unit
+) {
+    RightFrostedGlassDrawerContainer(
+        title = "Controls & Gestures",
+        icon = Icons.Default.TouchApp,
+        onClose = onClose,
+        modifier = Modifier.testTag("controls_gestures_drawer")
+    ) {
+        GestureCustomizationContent(
+            config = config,
+            onUpdateConfig = onUpdateConfig
+        )
+    }
+}
+
+@Composable
+fun ControlsAndGesturesDialog(
+    config: GestureCustomizationConfig,
+    onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .height(600.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(NocturneGlassStrong)
+                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(26.dp))
+                .padding(20.dp)
+                .testTag("controls_gestures_dialog")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.TouchApp, contentDescription = null, tint = NocturneCyan)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Controls & Gestures Hub",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        color = TextPrimary
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = NocturneBorder)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GestureCustomizationContent(
+                    config = config,
+                    onUpdateConfig = onUpdateConfig
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GestureCustomizationContent(
+    config: GestureCustomizationConfig,
+    onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit
+) {
+    // 1. QUICK-TAP CUSTOMIZATION
+    SectionTitle("1. QUICK-TAP CUSTOMIZATION")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(NocturneCard)
+            .padding(12.dp)
+    ) {
+        Text("Double-Tap Skip Interval", fontSize = 12.sp, color = TextSecondary)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            listOf(5, 10, 15, 20, 30).forEach { sec ->
+                val active = config.doubleTapSkipSec == sec
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) NocturneViolet else NocturneCardElevated)
+                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .clickable { onUpdateConfig { it.copy(doubleTapSkipSec = sec) } }
+                        .padding(vertical = 8.dp)
+                        .testTag("skip_interval_${sec}s")
+                ) {
+                    Text(
+                        text = "${sec}s",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text("Double-Tap Center Action", fontSize = 12.sp, color = TextSecondary)
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            CenterDoubleTapAction.entries.forEach { act ->
+                val active = config.centerDoubleTapAction == act
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) NocturneViolet else NocturneCardElevated)
+                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .clickable { onUpdateConfig { it.copy(centerDoubleTapAction = act) } }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleSettingRow(
+            label = "Double-Tap Left/Right Seek",
+            checked = config.doubleTapLeftRightSeekEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(doubleTapLeftRightSeekEnabled = v) } }
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text("Single-Tap Screen Action", fontSize = 12.sp, color = TextSecondary)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            SingleTapAction.entries.forEach { act ->
+                val active = config.singleTapAction == act
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) NocturneViolet else NocturneCardElevated)
+                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .clickable { onUpdateConfig { it.copy(singleTapAction = act) } }
+                        .padding(vertical = 8.dp)
+                ) {
+                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                }
+            }
+        }
+    }
+
+    // 2. LONG-PRESS CUSTOMIZATION
+    SectionTitle("2. LONG-PRESS CUSTOMIZATION")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(NocturneCard)
+            .padding(12.dp)
+    ) {
+        Text("Long-Press Action", fontSize = 12.sp, color = TextSecondary)
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            LongPressAction.entries.forEach { act ->
+                val active = config.longPressAction == act
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) NocturneViolet else NocturneCardElevated)
+                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .clickable { onUpdateConfig { it.copy(longPressAction = act) } }
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Text("Long-Press Speed Multiplier", fontSize = 12.sp, color = TextSecondary)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            listOf(1.5f, 2.0f, 2.5f, 3.0f, 4.0f).forEach { mult ->
+                val active = kotlin.math.abs(config.longPressSpeedMultiplier - mult) < 0.05f
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) NocturneAmber.copy(alpha = 0.25f) else NocturneCardElevated)
+                        .border(1.dp, if (active) NocturneAmber else NocturneBorder, RoundedCornerShape(10.dp))
+                        .clickable { onUpdateConfig { it.copy(longPressSpeedMultiplier = mult) } }
+                        .padding(vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "${mult}x",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = if (active) NocturneAmber else TextPrimary
+                    )
+                }
+            }
+        }
+    }
+
+    // 3. SWIPE GESTURE TUNING
+    SectionTitle("3. SWIPE GESTURE TUNING")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(NocturneCard)
+            .padding(12.dp)
+    ) {
+        Text("Indicator Side Layout", fontSize = 12.sp, color = TextSecondary)
+        Spacer(modifier = Modifier.height(6.dp))
+        IndicatorSideLayout.entries.forEach { layout ->
+            val active = config.indicatorSideLayout == layout
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (active) NocturneViolet.copy(alpha = 0.22f) else NocturneCardElevated)
+                    .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                    .clickable { onUpdateConfig { it.copy(indicatorSideLayout = layout) } }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Text(layout.label, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TextPrimary)
+                Text(layout.subtitle, fontSize = 10.sp, color = TextSecondary)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Swipe Sensitivity", fontSize = 12.sp, color = TextSecondary)
+            Text(
+                text = "${config.swipeSensitivityPercent}%",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 12.sp,
+                color = NocturneCyan
+            )
+        }
+        Slider(
+            value = config.swipeSensitivityPercent.toFloat(),
+            onValueChange = { s -> onUpdateConfig { it.copy(swipeSensitivityPercent = s.roundToInt()) } },
+            valueRange = 50f..200f,
+            colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = NocturneViolet)
+        )
+
+        Text("Horizontal Scrubbing Sensitivity", fontSize = 12.sp, color = TextSecondary)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            HorizontalScrubSensitivity.entries.forEach { scrub ->
+                val active = config.horizontalScrubSensitivity == scrub
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) NocturneViolet else NocturneCardElevated)
+                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .clickable { onUpdateConfig { it.copy(horizontalScrubSensitivity = scrub) } }
+                        .padding(vertical = 8.dp)
+                ) {
+                    Text(scrub.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleSettingRow(
+            label = "Volume Swipe Gesture",
+            checked = config.volumeSwipeEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(volumeSwipeEnabled = v) } }
+        )
+        ToggleSettingRow(
+            label = "Brightness Swipe Gesture",
+            checked = config.brightnessSwipeEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(brightnessSwipeEnabled = v) } }
+        )
+        ToggleSettingRow(
+            label = "Horizontal Seek Scrubbing",
+            checked = config.horizontalSeekEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(horizontalSeekEnabled = v) } }
+        )
+        ToggleSettingRow(
+            label = "Two-Finger Pinch Zoom & Pan",
+            checked = config.pinchZoomPanEnabled,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(pinchZoomPanEnabled = v) } }
+        )
+    }
+
+    // 4. HUD & LOCK PREFERENCES
+    SectionTitle("4. HUD & LOCK PREFERENCES")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(NocturneCard)
+            .padding(12.dp)
+    ) {
+        Text("HUD Auto-Hide Delay", fontSize = 12.sp, color = TextSecondary)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            HudAutoHideDelay.entries.forEach { delayOpt ->
+                val active = config.hudAutoHideDelay == delayOpt
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) NocturneViolet else NocturneCardElevated)
+                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .clickable { onUpdateConfig { it.copy(hudAutoHideDelay = delayOpt) } }
+                        .padding(vertical = 8.dp)
+                ) {
+                    Text(
+                        text = delayOpt.label,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleSettingRow(
+            label = "Double-Tap Back Button to Exit Player",
+            checked = config.doubleTapBackToExit,
+            onCheckedChange = { v -> onUpdateConfig { it.copy(doubleTapBackToExit = v) } }
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        fontFamily = JetBrainsMonoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.sp,
+        color = NocturneCyan
+    )
+}
+
+@Composable
+private fun ToggleSettingRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = TextPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = NocturneCyan)
+        )
+    }
+}
