@@ -1,0 +1,40 @@
+name: Build Signed Release APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Unsigned Release APK
+        run: ./gradlew assembleRelease
+
+      - name: Generate Keystore & Sign Release APK
+        run: |
+          keytool -genkey -v -keystore release.keystore -alias onyx -keyalg RSA -keysize 2048 -validity 10000 -storepass onyx1234 -keypass onyx1234 -dname "CN=Onyx, OU=Dev, O=Onyx, L=NewDelhi, ST=Delhi, C=IN"
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          $BUILD_TOOLS/zipalign -p -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app-release-aligned.apk
+          $BUILD_TOOLS/apksigner sign --ks release.keystore --ks-pass pass:onyx1234 --key-pass pass:onyx1234 --out Onyx-Player-Release.apk app-release-aligned.apk
+
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Onyx-Player-Release-APK
+          path: Onyx-Player-Release.apk
