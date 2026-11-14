@@ -14,6 +14,7 @@ import com.example.model.GestureCustomizationConfig
 import com.example.model.HorizontalScrubSensitivity
 import com.example.model.HudAutoHideDelay
 import com.example.model.HudGlassStyle
+import com.example.model.HudSlotPosition
 import com.example.model.IndicatorSideLayout
 import com.example.model.LayoutMode
 import com.example.model.LongPressAction
@@ -183,6 +184,36 @@ class NocturnePrefs(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_PINNED_RIBBON, value.joinToString(",")).apply()
         }
+
+    fun getHudSlotAssignments(): Map<HudSlotPosition, QuickActionItem?> {
+        val raw = prefs.getString("onyx_hud_slot_assignments_v1", null)
+        if (raw.isNullOrBlank()) {
+            return HudSlotPosition.entries.associateWith { it.defaultItem }
+        }
+        return try {
+            val obj = JSONObject(raw)
+            HudSlotPosition.entries.associateWith { slot ->
+                if (!obj.has(slot.name) || obj.isNull(slot.name)) {
+                    null
+                } else {
+                    val itemName = obj.optString(slot.name, "")
+                    if (itemName.isBlank() || itemName == "NONE") null
+                    else QuickActionItem.entries.find { it.name == itemName }
+                }
+            }
+        } catch (_: Exception) {
+            HudSlotPosition.entries.associateWith { it.defaultItem }
+        }
+    }
+
+    fun saveHudSlotAssignments(assignments: Map<HudSlotPosition, QuickActionItem?>) {
+        val obj = JSONObject()
+        HudSlotPosition.entries.forEach { slot ->
+            val item = assignments[slot]
+            obj.put(slot.name, item?.name ?: "NONE")
+        }
+        prefs.edit().putString("onyx_hud_slot_assignments_v1", obj.toString()).apply()
+    }
 
     // ========================================================================
     // STAGE 2 PERSISTENCE: AUDIO DSP, SUBTITLES, DISPLAY, BOOKMARKS & GESTURES
@@ -598,6 +629,9 @@ class NocturnePrefs(context: Context) {
                 showFileSize = prefs.getBoolean("onyx_show_file_size", true),
                 showFileExtension = prefs.getBoolean("onyx_show_file_extension", true),
                 showNewTag = prefs.getBoolean("onyx_show_new_tag", true),
+                showFolderVideoCount = prefs.getBoolean("onyx_show_folder_video_count", true),
+                showFolderTotalSize = prefs.getBoolean("onyx_show_folder_total_size", true),
+                showFolderNewTag = prefs.getBoolean("onyx_show_folder_new_tag", true),
 
                 defaultOrientation = DefaultOrientationOption.entries.find { it.name == orientRaw }
                     ?: DefaultOrientationOption.AUTO_VIDEO_ASPECT,
@@ -643,6 +677,9 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("onyx_show_file_size", value.showFileSize)
                 .putBoolean("onyx_show_file_extension", value.showFileExtension)
                 .putBoolean("onyx_show_new_tag", value.showNewTag)
+                .putBoolean("onyx_show_folder_video_count", value.showFolderVideoCount)
+                .putBoolean("onyx_show_folder_total_size", value.showFolderTotalSize)
+                .putBoolean("onyx_show_folder_new_tag", value.showFolderNewTag)
                 .putString("stage3_set_orientation", value.defaultOrientation.name)
                 .putString("stage3_set_cutout", value.cutoutMode.name)
                 .putBoolean("stage3_set_show_lock_btn", value.showScreenLockButton)
@@ -702,6 +739,8 @@ class NocturnePrefs(context: Context) {
         videoDisplaySettings = VideoDisplaySettings()
         gestureConfig = GestureCustomizationConfig()
         globalSettings = NocturneGlobalSettings()
+        pinnedRibbonIds = QuickActionItem.entries.filter { it.defaultPinned }.map { it.id }
+        saveHudSlotAssignments(HudSlotPosition.entries.associateWith { it.defaultItem })
     }
 
     // ========================================================================
@@ -960,7 +999,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_LAST_PLAYED_URI = "last_played_uri"
         private const val KEY_LAST_PLAYED_TITLE = "last_played_title"
         private const val KEY_LAST_PLAYED_FOLDER = "last_played_folder"
-        private const val KEY_PINNED_RIBBON = "pinned_ribbon_ids"
+        private const val KEY_PINNED_RIBBON = "onyx_pinned_ribbon_ids_v2"
         private const val KEY_CUSTOM_STREAMS = "custom_streams_json"
     }
 }

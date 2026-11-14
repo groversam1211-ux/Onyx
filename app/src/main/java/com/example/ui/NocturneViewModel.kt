@@ -2,9 +2,13 @@ package com.example.ui
 
 import android.Manifest
 import android.app.Application
+import android.app.RecoverableSecurityException
+import android.content.ContentValues
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -15,6 +19,7 @@ import com.example.data.VideoLibraryScanner
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
 import com.example.model.GestureCustomizationConfig
+import com.example.model.HudSlotPosition
 import com.example.model.LayoutMode
 import com.example.model.LibrarySubScreen
 import com.example.model.NocturneGlobalSettings
@@ -113,6 +118,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _isPlayerFullScreenOpen = MutableStateFlow(false)
     val isPlayerFullScreenOpen: StateFlow<Boolean> = _isPlayerFullScreenOpen.asStateFlow()
 
+    private val _isInAppPipActive = MutableStateFlow(false)
+    val isInAppPipActive: StateFlow<Boolean> = _isInAppPipActive.asStateFlow()
+
     private val _isBackgroundPlayEnabled = MutableStateFlow(prefs.backgroundPlayEnabled)
     val isBackgroundPlayEnabled: StateFlow<Boolean> = _isBackgroundPlayEnabled.asStateFlow()
 
@@ -124,6 +132,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     private val _pinnedRibbonItems = MutableStateFlow(loadPinnedQuickActions())
     val pinnedRibbonItems: StateFlow<List<QuickActionItem>> = _pinnedRibbonItems.asStateFlow()
+
+    private val _hudSlotAssignments = MutableStateFlow(prefs.getHudSlotAssignments())
+    val hudSlotAssignments: StateFlow<Map<HudSlotPosition, QuickActionItem?>> = _hudSlotAssignments.asStateFlow()
 
     private val _virtualBrightness = MutableStateFlow(initializeBrightness(application))
     val virtualBrightness: StateFlow<Float> = _virtualBrightness.asStateFlow()
@@ -436,6 +447,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             startFromBeginning = startFromBeginning
         )
         _currentVideoBookmarks.value = prefs.getBookmarks(video.uri.toString())
+        _isInAppPipActive.value = false
         if (musicOnly) {
             _isBackgroundPlayEnabled.value = true
             prefs.backgroundPlayEnabled = true
@@ -447,10 +459,27 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun closeFullScreenPlayer() {
         playerEngine.saveCurrentProgressSnapshot()
-        if (!_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
+        if (!_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value && !_isInAppPipActive.value) {
             playerEngine.pause()
         }
         _isPlayerFullScreenOpen.value = false
+    }
+
+    fun enterInAppPipMode() {
+        playerEngine.saveCurrentProgressSnapshot()
+        _isInAppPipActive.value = true
+        _isPlayerFullScreenOpen.value = false
+    }
+
+    fun expandFromInAppPip() {
+        _isInAppPipActive.value = false
+        _isPlayerFullScreenOpen.value = true
+    }
+
+    fun closeInAppPip() {
+        _isInAppPipActive.value = false
+        playerEngine.saveCurrentProgressSnapshot()
+        playerEngine.pause()
     }
 
     fun reopenActivePlayer() {
@@ -458,6 +487,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         // Do not reopen a locked vault video from public mini-player when vault is locked
         if (!_isVaultUnlocked.value && current.uri.toString() in _lockedVaultUris.value) return
         playerEngine.setMusicOnlyMode(false)
+        _isInAppPipActive.value = false
         if (playerEngine.currentVideo.value == null) {
             playerEngine.loadAndPlayVideo(current, _allVideos.value)
         }
@@ -536,25 +566,102 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         refreshSavedMetadataOnItems()
     }
 
-    fun renameVideo(video: VideoItem, newTitle: String) {
+    fun renameVideo(
+        video: VideoItem,
+        newTitle: String,
+        onNeedIntentSender: ((IntentSender) -> Unit)? = null
+    ) {
         val trimmed = newTitle.trim()
         if (trimmed.isBlank()) return
-        prefs.setCustomVideoTitle(video.uri.toString(), trimmed)
-        refreshSavedMetadataOnItems()
-        playerEngine.showGlassToast("Renamed to \"$trimmed\"")
-    }
+        val cleanTitle = trimmed.substringBeforeLast('.', trimmed).ifBlank { trimmed }
+        prefs.setCustomVideoTitle(video.uri.toString(), cleanTitle)
 
-    fun deleteVideo(video: VideoItem) {
+        val ext = video.extension.ifBlank { "mp4" }
+        val newDisplayName = if (trimmed.endsWith(".$ext", ignoreCase = true)) trimmed else "$cleanTitle.$ext"
         try {
             if (video.uri.scheme == "content") {
-                getApplication<Application>().contentResolver.delete(video.uri, null, null)
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, newDisplayName)
+                    put(MediaStore.Video.Media.TITLE, cleanTitle)
+                }
+                getApplication<Application>().contentResolver.update(video.uri, values, null, null)
+            }
+        } catch (secEx: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
+                onNeedIntentSender?.invoke(secEx.userAction.actionIntent.intentSender)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
+                try {
+                    val pi = MediaStore.createWriteRequest(
+                        getApplication<Application>().contentResolver,
+                        listOf(video.uri)
+                    )
+                    onNeedIntentSender.invoke(pi.intentSender)
+                } catch (_: Exception) {
+                }
             }
         } catch (_: Exception) {
         }
-        prefs.markVideoDeleted(video.uri.toString())
-        _rawScannedVideos.value = _rawScannedVideos.value.filterNot { it.uri == video.uri }
+
+        clearMultiSelection()
+        refreshSavedMetadataOnItems()
+        playerEngine.showGlassToast("Renamed to \"$cleanTitle\"")
+    }
+
+    fun deleteVideo(
+        video: VideoItem,
+        onNeedIntentSender: ((IntentSender) -> Unit)? = null
+    ) {
+        deleteVideos(listOf(video), onNeedIntentSender)
+    }
+
+    fun deleteVideos(
+        videos: List<VideoItem>,
+        onNeedIntentSender: ((IntentSender) -> Unit)? = null
+    ) {
+        if (videos.isEmpty()) return
+        val resolver = getApplication<Application>().contentResolver
+        val failedContentUris = mutableListOf<Uri>()
+        var firstRecoverableSender: IntentSender? = null
+
+        videos.forEach { video ->
+            try {
+                if (video.uri.scheme == "content") {
+                    val deletedRows = resolver.delete(video.uri, null, null)
+                    if (deletedRows == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        failedContentUris.add(video.uri)
+                    }
+                }
+            } catch (secEx: SecurityException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    failedContentUris.add(video.uri)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
+                    if (firstRecoverableSender == null) {
+                        firstRecoverableSender = secEx.userAction.actionIntent.intentSender
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            prefs.markVideoDeleted(video.uri.toString())
+        }
+
+        if (failedContentUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
+            try {
+                val pi = MediaStore.createDeleteRequest(resolver, failedContentUris)
+                onNeedIntentSender.invoke(pi.intentSender)
+            } catch (_: Exception) {
+            }
+        } else if (firstRecoverableSender != null && onNeedIntentSender != null) {
+            onNeedIntentSender.invoke(firstRecoverableSender!!)
+        }
+
+        val deletedUriSet = videos.map { it.uri }.toSet()
+        _rawScannedVideos.value = _rawScannedVideos.value.filterNot { it.uri in deletedUriSet }
+        clearMultiSelection()
         applySortingAndGrouping(_rawScannedVideos.value)
-        playerEngine.showGlassToast("Removed \"${video.title}\"")
+        playerEngine.showGlassToast(
+            if (videos.size == 1) "Deleted \"${videos.first().title}\""
+            else "Deleted ${videos.size} videos"
+        )
     }
 
     fun removeVideoFromWatchHistory(video: VideoItem) {
@@ -622,6 +729,61 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         current.add(newIdx, removed)
         _pinnedRibbonItems.value = current
         prefs.pinnedRibbonIds = current.map { it.id }
+    }
+
+    fun removeHudSlotToRibbon(slot: HudSlotPosition) {
+        val currentMap = _hudSlotAssignments.value.toMutableMap()
+        val removedItem = currentMap[slot] ?: return
+        currentMap[slot] = null
+        _hudSlotAssignments.value = currentMap
+        prefs.saveHudSlotAssignments(currentMap)
+
+        val currentRibbon = _pinnedRibbonItems.value.toMutableList()
+        if (!currentRibbon.contains(removedItem)) {
+            currentRibbon.add(0, removedItem)
+            _pinnedRibbonItems.value = currentRibbon
+            prefs.pinnedRibbonIds = currentRibbon.map { it.id }
+        }
+        playerEngine.showGlassToast("Moved ${removedItem.label} to Quick Ribbon")
+    }
+
+    fun assignRibbonItemToHudSlot(item: QuickActionItem, targetSlot: HudSlotPosition? = null) {
+        val currentMap = _hudSlotAssignments.value.toMutableMap()
+        val slotToUse = targetSlot ?: HudSlotPosition.entries.firstOrNull { currentMap[it] == null }
+        if (slotToUse == null) {
+            playerEngine.showGlassToast("All HUD slots are filled — tap (-) on a HUD icon first")
+            return
+        }
+        val previousItemInSlot = currentMap[slotToUse]
+        // If item was already in another HUD slot, clear that slot
+        HudSlotPosition.entries.forEach { pos ->
+            if (currentMap[pos] == item) {
+                currentMap[pos] = null
+            }
+        }
+        currentMap[slotToUse] = item
+        _hudSlotAssignments.value = currentMap
+        prefs.saveHudSlotAssignments(currentMap)
+
+        val currentRibbon = _pinnedRibbonItems.value.toMutableList()
+        currentRibbon.remove(item)
+        if (previousItemInSlot != null && !currentRibbon.contains(previousItemInSlot)) {
+            currentRibbon.add(0, previousItemInSlot)
+        }
+        _pinnedRibbonItems.value = currentRibbon
+        prefs.pinnedRibbonIds = currentRibbon.map { it.id }
+        playerEngine.showGlassToast("Placed ${item.label} on HUD")
+    }
+
+    fun resetHudSlotsToDefault() {
+        val defaultMap = HudSlotPosition.entries.associateWith { it.defaultItem }
+        _hudSlotAssignments.value = defaultMap
+        prefs.saveHudSlotAssignments(defaultMap)
+
+        val defaultRibbon = QuickActionItem.entries.filter { it.defaultPinned }
+        _pinnedRibbonItems.value = defaultRibbon
+        prefs.pinnedRibbonIds = defaultRibbon.map { it.id }
+        playerEngine.showGlassToast("HUD & Ribbon Restored to Default")
     }
 
     // ========================================================================
@@ -862,6 +1024,8 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _videoDisplaySettings.value = prefs.videoDisplaySettings
         _gestureConfig.value = prefs.gestureConfig
         _globalSettings.value = prefs.globalSettings
+        _pinnedRibbonItems.value = loadPinnedQuickActions()
+        _hudSlotAssignments.value = prefs.getHudSlotAssignments()
         playerEngine.switchDecoder(DecoderMode.HW_PLUS)
         playerEngine.resetEqualizer()
         refreshLibrary()

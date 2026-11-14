@@ -387,6 +387,7 @@ class VideoLibraryScanner(
             SortField.SIZE -> compareBy { it.sizeBytes }
             SortField.RESOLUTION -> compareBy { it.resolutionPixels }
             SortField.FRAME_RATE -> compareBy { it.frameRate }
+            SortField.VIDEO_COUNT -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
         }
         return if (order == SortOrder.OLDEST_FIRST) {
             videos.sortedWith(comparator)
@@ -400,6 +401,7 @@ class VideoLibraryScanner(
             SortField.TITLE -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
             SortField.DATE -> compareBy { it.newestModifiedSec }
             SortField.SIZE -> compareBy { it.totalSizeBytes }
+            SortField.VIDEO_COUNT -> compareBy { it.videoCount }
             SortField.LENGTH -> compareBy { it.videos.sumOf { v -> v.durationMs } }
             SortField.PLAYED_TIME -> compareBy { it.videos.maxOfOrNull { v -> v.lastPlayedTimestamp } ?: 0L }
             else -> compareBy { it.videoCount }

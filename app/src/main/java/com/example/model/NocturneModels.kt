@@ -49,6 +49,7 @@ enum class SortField(val label: String) {
     SIZE("File Size"),
     LENGTH("Duration"),
     PLAYED_TIME("Last Played"),
+    VIDEO_COUNT("Video Count"),
     STATUS("Status"),
     RESOLUTION("Resolution"),
     FRAME_RATE("Frame rate")
@@ -88,20 +89,41 @@ enum class BottomTab(val label: String) {
 enum class QuickActionItem(
     val id: String,
     val label: String,
-    val defaultPinned: Boolean
+    val defaultPinned: Boolean,
+    val isDefaultHudSlot: Boolean = false
 ) {
     SPEED("speed", "Speed", true),
     SCREENSHOT("screenshot", "Screenshot", true),
     BACKGROUND_PLAY("bg_play", "Background Play", true),
-    SCREEN_ROTATION("rotation", "Screen Rotation", true),
+    SCREEN_ROTATION("rotation", "Rotation", true),
     LOOP("loop", "Loop", true),
-    NIGHT_MODE("night_mode", "Night Mode", false),
-    CUSTOMISE_ITEMS("customise", "Customise Items", false),
-    SHUFFLE("shuffle", "Shuffle", false),
-    MUTE("mute", "Mute", false),
-    SLEEP_TIMER("sleep_timer", "Sleep Timer", false),
-    AB_REPEAT("ab_repeat", "A - B Repeat", false),
-    EQUALIZER("equalizer", "Equalizer", false)
+    NIGHT_MODE("night_mode", "Night Dimmer", true),
+    EQUALIZER("equalizer", "Equalizer", true),
+    SHUFFLE("shuffle", "Shuffle", true),
+    MUTE("mute", "Mute", true),
+    SLEEP_TIMER("sleep_timer", "Sleep Timer", true),
+    AB_REPEAT("ab_repeat", "A-B Repeat", true),
+    CUSTOMISE_ITEMS("customise", "Customize", false),
+    // Swappable Main HUD Slot Tools
+    AUDIO_TRACK("hud_audio", "Audio Track", false, isDefaultHudSlot = true),
+    SUBTITLES("hud_subtitles", "Subtitles", false, isDefaultHudSlot = true),
+    DECODER_BADGE("hud_decoder", "Decoder", false, isDefaultHudSlot = true),
+    SCREEN_LOCK("hud_lock", "Lock", false, isDefaultHudSlot = true),
+    ASPECT_RATIO("hud_aspect", "Aspect Ratio", false, isDefaultHudSlot = true),
+    PIP_MODE("hud_pip", "PiP Mode", false, isDefaultHudSlot = true)
+}
+
+enum class HudSlotPosition(
+    val slotKey: String,
+    val label: String,
+    val defaultItem: QuickActionItem
+) {
+    TOP_SLOT_1("top_slot_1", "Top Bar 1", QuickActionItem.AUDIO_TRACK),
+    TOP_SLOT_2("top_slot_2", "Top Bar 2", QuickActionItem.SUBTITLES),
+    TOP_SLOT_3("top_slot_3", "Top Bar 3", QuickActionItem.DECODER_BADGE),
+    BOTTOM_LEFT_SLOT("bottom_left_slot", "Bottom Left", QuickActionItem.SCREEN_LOCK),
+    BOTTOM_RIGHT_SLOT_1("bottom_right_slot_1", "Bottom Right 1", QuickActionItem.ASPECT_RATIO),
+    BOTTOM_RIGHT_SLOT_2("bottom_right_slot_2", "Bottom Right 2", QuickActionItem.PIP_MODE)
 }
 
 enum class GestureState {
@@ -287,14 +309,20 @@ enum class HudGlassStyle(val label: String, val alpha: Float) {
 
 enum class ThumbnailCornerStyle(val label: String, val cornerDp: Int) {
     SHARP_4DP("Sharp 4dp", 4),
-    BALANCED_10DP("Balanced 10dp", 12),
+    BALANCED_10DP("Balanced 10dp", 10),
     ROUNDED_16DP("Rounded 16dp", 16)
 }
 
-enum class ListRowDensity(val label: String, val verticalPaddingDp: Int) {
-    COMPACT("Compact", 8),
-    COMFORTABLE("Comfortable (Default)", 12),
-    SPACIOUS_CINEMA("Spacious Cinema", 17)
+enum class ListRowDensity(
+    val label: String,
+    val verticalPaddingDp: Int,
+    val thumbHeightDp: Int,
+    val videoThumbWidthDp: Int,
+    val folderThumbWidthDp: Int
+) {
+    COMPACT("Compact", verticalPaddingDp = 6, thumbHeightDp = 46, videoThumbWidthDp = 78, folderThumbWidthDp = 62),
+    COMFORTABLE("Comfortable", verticalPaddingDp = 11, thumbHeightDp = 56, videoThumbWidthDp = 96, folderThumbWidthDp = 72),
+    SPACIOUS_CINEMA("Spacious Cinema", verticalPaddingDp = 16, thumbHeightDp = 68, videoThumbWidthDp = 116, folderThumbWidthDp = 86)
 }
 
 enum class NewTagPeriod(val label: String, val durationSeconds: Long) {
@@ -351,6 +379,9 @@ data class NocturneGlobalSettings(
     val showFileSize: Boolean = true,
     val showFileExtension: Boolean = true,
     val showNewTag: Boolean = true,
+    val showFolderVideoCount: Boolean = true,
+    val showFolderTotalSize: Boolean = true,
+    val showFolderNewTag: Boolean = true,
 
     // B. Settings -> Player
     val defaultOrientation: DefaultOrientationOption = DefaultOrientationOption.AUTO_VIDEO_ASPECT,

@@ -41,7 +41,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val globalSettings by viewModel.globalSettings.collectAsState()
 
-            MyApplicationTheme(accentOption = globalSettings.accentTheme) {
+            MyApplicationTheme(
+                accentOption = globalSettings.accentTheme,
+                globalSettings = globalSettings
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = OledBlack

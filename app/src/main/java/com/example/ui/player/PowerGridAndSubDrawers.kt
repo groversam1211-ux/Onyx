@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -86,6 +87,7 @@ import com.example.model.VideoItem
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneCard
@@ -139,6 +141,7 @@ fun MorePowerGridRightDrawer(
     onToggleShortcutsRibbon: (Boolean) -> Unit,
     onClose: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     val gridTools = listOf(
         PowerGridItem(
             id = "aspect_ratio",
@@ -174,7 +177,7 @@ fun MorePowerGridRightDrawer(
         ),
         PowerGridItem(
             id = "customize_ribbon",
-            label = "Customize Ribbon",
+            label = "Customize HUD",
             icon = Icons.Default.Tune,
             onClick = onOpenCustomizeRibbon
         )
@@ -182,12 +185,13 @@ fun MorePowerGridRightDrawer(
 
     Column(
         modifier = Modifier
-            .padding(top = 14.dp, end = 14.dp, bottom = 14.dp)
+            .statusBarsPadding()
+            .padding(top = 42.dp, end = 14.dp, bottom = 14.dp)
             .width(280.dp)
             .fillMaxHeight(0.75f)
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xF0141418))
-            .border(0.8.dp, Color(0xFF2E2E36), RoundedCornerShape(20.dp))
+            .background(onyxTheme.glassSurfaceColor)
+            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(20.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("more_power_grid_drawer")
     ) {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -55,12 +57,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.example.model.DecoderMode
 import com.example.model.VideoItem
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneBorderHighlight
@@ -83,6 +85,7 @@ fun PrivateVaultScreen(
     hasRecoveryPhrase: Boolean,
     vaultVideos: List<VideoItem>,
     publicVideos: List<VideoItem>,
+    onBackClick: () -> Unit = {},
     onSetupOrChangePin: (String, String) -> Unit,
     onVerifyPin: (String) -> Boolean,
     onVerifyRecoveryPhrase: (String) -> Boolean,
@@ -92,174 +95,137 @@ fun PrivateVaultScreen(
     onLockPublicVideosInVault: (List<String>) -> Unit,
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit
 ) {
-    val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val accent = onyxTheme.accentColor
     var showChangePinFlow by remember { mutableStateOf(false) }
     var showAddVideosDialog by remember { mutableStateOf(false) }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(OledBlack)
             .testTag("private_vault_screen")
     ) {
-        if (!isPinConfigured || showChangePinFlow) {
-            VaultPinSetupView(
-                isChangingExisting = showChangePinFlow,
-                onSavePin = { pin, recovery ->
-                    onSetupOrChangePin(pin, recovery)
-                    showChangePinFlow = false
-                },
-                onCancel = if (showChangePinFlow) {
-                    { showChangePinFlow = false }
-                } else null
-            )
-        } else if (!isVaultUnlocked) {
-            VaultPinPadLockView(
-                hasRecoveryPhrase = hasRecoveryPhrase,
-                onVerifyPin = onVerifyPin,
-                onVerifyRecoveryPhrase = onVerifyRecoveryPhrase
-            )
-        } else {
-            // Unlocked Private Vault Content
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Vault Security Banner & Actions
+        // Clean Top Header Bar (`← Vault` on left, minimal Key/PIN, Lock, and optional + icon buttons on right)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("vault_header_bar")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(onyxTheme.glassSurfaceColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                        .testTag("library_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Vault",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                    color = TextPrimary
+                )
+            }
+
+            if (isPinConfigured && isVaultUnlocked && !showChangePinFlow) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(NocturneCardElevated)
-                        .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                        .padding(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                    if (vaultVideos.isNotEmpty()) {
+                        IconButton(
+                            onClick = { showAddVideosDialog = true },
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(accent.copy(alpha = 0.2f))
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(onyxTheme.glassSurfaceColor)
+                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                                .testTag("vault_add_videos_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.LockOpen,
-                                contentDescription = null,
-                                tint = NocturneEmerald,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Private Vault Unlocked",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "${vaultVideos.size} hidden video(s) • SHA-256 PIN Protected",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = TextSecondary
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add Videos to Vault",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(NocturneCard)
-                                .border(1.dp, NocturneBorder, CircleShape)
-                                .clickable { showChangePinFlow = true }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("vault_change_pin_button")
-                        ) {
-                            Text(
-                                text = "Change PIN",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                color = NocturneCyan
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(NocturneCoral.copy(alpha = 0.2f))
-                                .border(1.dp, NocturneCoral, CircleShape)
-                                .clickable { onLockVaultImmediately() }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("vault_lock_now_button")
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = NocturneCoral,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Lock Vault",
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = NocturneCoral
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Add Videos to Vault Button Bar
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "HIDDEN VAULT MEDIA",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = TextMuted
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    IconButton(
+                        onClick = { showChangePinFlow = true },
                         modifier = Modifier
+                            .size(38.dp)
                             .clip(CircleShape)
-                            .background(accent)
-                            .clickable { showAddVideosDialog = true }
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                            .testTag("vault_add_videos_button")
+                            .background(onyxTheme.glassSurfaceColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                            .testTag("vault_change_pin_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = OledBlack,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Default.Key,
+                            contentDescription = "Change PIN",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Hide Videos from Library",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = OledBlack
+                    }
+
+                    IconButton(
+                        onClick = { onLockVaultImmediately() },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(onyxTheme.glassSurfaceColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                            .testTag("vault_lock_now_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Lock Vault",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
+            }
+        }
 
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (!isPinConfigured || showChangePinFlow) {
+                VaultPinSetupView(
+                    isChangingExisting = showChangePinFlow,
+                    onSavePin = { pin, recovery ->
+                        onSetupOrChangePin(pin, recovery)
+                        showChangePinFlow = false
+                    },
+                    onCancel = if (showChangePinFlow) {
+                        { showChangePinFlow = false }
+                    } else null
+                )
+            } else if (!isVaultUnlocked) {
+                VaultPinPadLockView(
+                    hasRecoveryPhrase = hasRecoveryPhrase,
+                    onVerifyPin = onVerifyPin,
+                    onVerifyRecoveryPhrase = onVerifyRecoveryPhrase
+                )
+            } else {
+                // Unlocked Private Vault Content: ONLY clean centered empty state OR clean borderless list
                 if (vaultVideos.isEmpty()) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -271,10 +237,10 @@ fun PrivateVaultScreen(
                             Icon(
                                 imageVector = Icons.Default.Security,
                                 contentDescription = null,
-                                tint = accent.copy(alpha = 0.7f),
+                                tint = accent.copy(alpha = 0.75f),
                                 modifier = Modifier.size(56.dp)
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = "Your Private Vault is Empty",
                                 fontFamily = SpaceGroteskFontFamily,
@@ -284,33 +250,37 @@ fun PrivateVaultScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Videos moved here are completely hidden from Home, Folders, Search, History, and the Mini-Player whenever the Vault is locked.",
+                                text = "Videos moved here are hidden from Home, Folders, Search, and History whenever the Vault is locked.",
                                 fontSize = 13.sp,
                                 color = TextSecondary,
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(18.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(NocturneCardElevated)
-                                    .border(1.dp, NocturneCyan, CircleShape)
+                                    .background(onyxTheme.glassSurfaceColor)
+                                    .border(onyxTheme.glassBorderWidth, accent, CircleShape)
                                     .clickable { showAddVideosDialog = true }
-                                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                                    .padding(horizontal = 22.dp, vertical = 11.dp)
+                                    .testTag("vault_select_videos_empty_button")
                             ) {
                                 Text(
                                     text = "+ Select Videos to Hide",
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
-                                    color = NocturneCyan
+                                    color = TextPrimary
                                 )
                             }
                         }
                     }
                 } else {
+                    val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+                    val thumbH = onyxTheme.rowThumbnailHeight
+                    val thumbW = (thumbH.value * 16f / 9f).dp
                     LazyColumn(
-                        contentPadding = PaddingValues(vertical = 8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(vaultVideos, key = { it.uri.toString() }) { video ->
@@ -318,122 +288,94 @@ fun PrivateVaultScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 5.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(NocturneCard)
-                                    .border(1.dp, NocturneBorder, RoundedCornerShape(18.dp))
+                                    .background(OledBlack)
                                     .clickable { onPlayVaultVideo(video, vaultVideos) }
-                                    .padding(10.dp)
+                                    .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
                                     .testTag("vault_video_item_${video.id}")
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .width(116.dp)
-                                        .height(68.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(NocturneCardElevated)
+                                        .width(thumbW)
+                                        .height(thumbH)
+                                        .clip(thumbShape)
+                                        .background(Color(0xFF141416))
+                                        .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
                                 ) {
                                     thumbnailContent(video, Modifier.fillMaxSize())
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .padding(4.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(OledBlack.copy(alpha = 0.8f))
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = "${DecoderMode.HW_PLUS.badge} • ${video.resolutionBadge}",
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 8.sp,
-                                            color = NocturneCyan
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(4.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(OledBlack.copy(alpha = 0.82f))
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = formatDuration(video.durationMs),
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 9.sp,
-                                            color = TextPrimary
-                                        )
+                                    if (video.durationMs > 0L) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(4.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(OledBlack.copy(alpha = 0.82f))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = formatDuration(video.durationMs),
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 9.sp,
+                                                color = TextPrimary
+                                            )
+                                        }
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(14.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = video.title,
                                         fontFamily = SpaceGroteskFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
                                         color = TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
-                                        text = "${video.bucketName} • ${formatFileSize(video.sizeBytes)}",
+                                        text = "${video.resolutionBadge} • ${formatFileSize(video.sizeBytes)}",
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontSize = 11.sp,
                                         color = TextSecondary
                                     )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(accent.copy(alpha = 0.22f))
-                                                .border(1.dp, accent, CircleShape)
-                                                .clickable { onPlayVaultVideo(video, vaultVideos) }
-                                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                        ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(
-                                                    imageVector = Icons.Default.PlayArrow,
-                                                    contentDescription = null,
-                                                    tint = TextPrimary,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(3.dp))
-                                                Text(
-                                                    text = "Play HW+",
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 10.sp,
-                                                    color = TextPrimary
-                                                )
-                                            }
-                                        }
+                                }
 
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(NocturneCardElevated)
-                                                .border(1.dp, NocturneEmerald.copy(alpha = 0.7f), CircleShape)
-                                                .clickable { onRestoreVideoToPublic(video) }
-                                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                                .testTag("vault_restore_video_${video.id}")
-                                        ) {
-                                            Text(
-                                                text = "Unlock / Restore",
-                                                fontFamily = SpaceGroteskFontFamily,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 10.sp,
-                                                color = NocturneEmerald
-                                            )
-                                        }
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(onyxTheme.glassSurfaceColor)
+                                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                                        .clickable { onRestoreVideoToPublic(video) }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .testTag("vault_restore_video_${video.id}")
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.LockOpen,
+                                            contentDescription = "Restore",
+                                            tint = TextPrimary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Restore",
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.sp,
+                                            color = TextPrimary
+                                        )
                                     }
                                 }
                             }
+                            HorizontalDivider(
+                                color = Color(0xFF151518),
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(start = 16.dp + thumbW + 14.dp, end = 16.dp)
+                            )
                         }
                     }
                 }

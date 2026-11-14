@@ -78,6 +78,8 @@ import com.example.model.ViewMode
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalOnyxThemeState
+import com.example.ui.theme.NocturneCoral
 import com.example.ui.theme.OledBlack
 import com.example.ui.theme.OnyxActivePill
 import com.example.ui.theme.OnyxBorder
@@ -96,22 +98,26 @@ fun OnyxSortAndViewBottomSheet(
     currentSortField: SortField,
     currentSortOrder: SortOrder,
     globalSettings: NocturneGlobalSettings,
+    isInsideFolder: Boolean = false,
     onApplyViewSort: (ViewMode, LayoutMode, SortField, SortOrder) -> Unit,
     onUpdateMetadataSettings: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedViewMode by remember {
+    var selectedViewMode by remember(currentViewMode) {
         mutableStateOf(if (currentViewMode == ViewMode.FILES) ViewMode.FILES else ViewMode.ALL_FOLDERS)
     }
-    var selectedLayoutMode by remember { mutableStateOf(currentLayoutMode) }
-    var selectedSortField by remember { mutableStateOf(currentSortField) }
-    var selectedSortOrder by remember { mutableStateOf(currentSortOrder) }
+    var selectedLayoutMode by remember(currentLayoutMode) { mutableStateOf(currentLayoutMode) }
+    var selectedSortField by remember(currentSortField) { mutableStateOf(currentSortField) }
+    var selectedSortOrder by remember(currentSortOrder) { mutableStateOf(currentSortOrder) }
+
+    val isFoldersContext = !isInsideFolder && selectedViewMode != ViewMode.FILES
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xF5141416),
+        containerColor = onyxTheme.glassSurfaceColor,
         contentColor = TextPrimary,
         scrimColor = Color(0xAA000000),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
@@ -130,7 +136,11 @@ fun OnyxSortAndViewBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Sort & View Customization",
+                    text = when {
+                        isInsideFolder -> "Folder Videos Sort & View"
+                        isFoldersContext -> "Folders Sort & View"
+                        else -> "All Videos Sort & View"
+                    },
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 19.sp,
@@ -143,63 +153,75 @@ fun OnyxSortAndViewBottomSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 1. View Mode Selector: Folders vs All Videos
-            Text(
-                text = "VIEW MODE",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 11.sp,
-                color = TextSecondary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF0C0C0E))
-                    .border(0.8.dp, OnyxBorder, RoundedCornerShape(14.dp))
-                    .padding(4.dp)
-            ) {
-                val viewOptions = listOf(
-                    ViewMode.ALL_FOLDERS to "Folders",
-                    ViewMode.FILES to "All Videos"
+            // 1. View Mode Selector: ONLY shown on root Homepage (Cases A & B); hidden inside a specific folder (Case C)
+            if (!isInsideFolder) {
+                Text(
+                    text = "VIEW MODE",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    color = TextSecondary
                 )
-                viewOptions.forEach { (mode, label) ->
-                    val active = (selectedViewMode == ViewMode.FILES && mode == ViewMode.FILES) ||
-                        (selectedViewMode != ViewMode.FILES && mode == ViewMode.ALL_FOLDERS)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) OnyxActivePill else Color.Transparent)
-                            .clickable {
-                                selectedViewMode = mode
-                                onApplyViewSort(mode, selectedLayoutMode, selectedSortField, selectedSortOrder)
-                            }
-                            .padding(vertical = 10.dp)
-                            .testTag("view_mode_${mode.name.lowercase()}")
-                    ) {
-                        Icon(
-                            imageVector = if (mode == ViewMode.ALL_FOLDERS) Icons.Default.Folder else Icons.Default.Movie,
-                            contentDescription = label,
-                            tint = if (active) TextPrimary else TextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = label,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = if (active) TextPrimary else TextSecondary
-                        )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background( Color(0xFF0C0C0E))
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                ) {
+                    val viewOptions = listOf(
+                        ViewMode.ALL_FOLDERS to "Folders",
+                        ViewMode.FILES to "All Videos"
+                    )
+                    viewOptions.forEach { (mode, label) ->
+                        val active = (selectedViewMode == ViewMode.FILES && mode == ViewMode.FILES) ||
+                            (selectedViewMode != ViewMode.FILES && mode == ViewMode.ALL_FOLDERS)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) OnyxActivePill else Color.Transparent)
+                                .clickable {
+                                    selectedViewMode = mode
+                                    val adjustedSort = if (mode == ViewMode.ALL_FOLDERS &&
+                                        (selectedSortField == SortField.LENGTH || selectedSortField == SortField.PLAYED_TIME)
+                                    ) {
+                                        SortField.DATE
+                                    } else if (mode == ViewMode.FILES && selectedSortField == SortField.VIDEO_COUNT) {
+                                        SortField.DATE
+                                    } else {
+                                        selectedSortField
+                                    }
+                                    selectedSortField = adjustedSort
+                                    onApplyViewSort(mode, selectedLayoutMode, adjustedSort, selectedSortOrder)
+                                }
+                                .padding(vertical = 10.dp)
+                                .testTag("view_mode_${mode.name.lowercase()}")
+                        ) {
+                            Icon(
+                                imageVector = if (mode == ViewMode.ALL_FOLDERS) Icons.Default.Folder else Icons.Default.Movie,
+                                contentDescription = label,
+                                tint = if (active) TextPrimary else TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = if (active) TextPrimary else TextSecondary
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             // 2. Layout Mode: Clean List, Compact List, Cinema Grid
             Text(
@@ -221,15 +243,16 @@ fun OnyxSortAndViewBottomSheet(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else Color(0xFF18181B))
+                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
                             .border(
-                                width = 0.8.dp,
-                                color = if (active) Color(0xFF484850) else OnyxBorder,
+                                width = onyxTheme.glassBorderWidth,
+                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable {
                                 selectedLayoutMode = mode
-                                onApplyViewSort(selectedViewMode, mode, selectedSortField, selectedSortOrder)
+                                val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
+                                onApplyViewSort(vmToApply, mode, selectedSortField, selectedSortOrder)
                             }
                             .padding(vertical = 10.dp, horizontal = 6.dp)
                             .testTag("layout_mode_${mode.name.lowercase()}")
@@ -259,7 +282,7 @@ fun OnyxSortAndViewBottomSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 3. Sort By: Name (A–Z), Date Added, File Size, Duration, Last Played + Asc/Desc
+            // 3. Context-Aware Sort By
             Text(
                 text = "SORT BY",
                 fontFamily = JetBrainsMonoFontFamily,
@@ -267,48 +290,58 @@ fun OnyxSortAndViewBottomSheet(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val primarySortFields = listOf(
-                SortField.TITLE,
-                SortField.DATE,
-                SortField.SIZE,
-                SortField.LENGTH,
-                SortField.PLAYED_TIME
-            )
+            val contextSortFields: List<Pair<SortField, String>> = if (isFoldersContext) {
+                listOf(
+                    SortField.TITLE to "Name (A–Z)",
+                    SortField.DATE to "Date Modified",
+                    SortField.SIZE to "Total Size",
+                    SortField.VIDEO_COUNT to "Video Count"
+                )
+            } else {
+                listOf(
+                    SortField.TITLE to "Name (A–Z)",
+                    SortField.DATE to "Date Added",
+                    SortField.SIZE to "File Size",
+                    SortField.LENGTH to "Duration",
+                    SortField.PLAYED_TIME to "Last Played"
+                )
+            }
             FlowRow(
-                maxItemsInEachRow = 3,
+                maxItemsInEachRow = if (isFoldersContext) 2 else 3,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                primarySortFields.forEach { field ->
+                contextSortFields.forEach { (field, displayLabel) ->
                     val active = selectedSortField == field
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else Color(0xFF18181B))
+                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
                             .border(
-                                width = 0.8.dp,
-                                color = if (active) Color(0xFF484850) else OnyxBorder,
+                                width = onyxTheme.glassBorderWidth,
+                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable {
                                 selectedSortField = field
-                                onApplyViewSort(selectedViewMode, selectedLayoutMode, field, selectedSortOrder)
+                                val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
+                                onApplyViewSort(vmToApply, selectedLayoutMode, field, selectedSortOrder)
                             }
                             .padding(vertical = 10.dp, horizontal = 10.dp)
                             .testTag("sort_field_${field.name.lowercase()}")
                     ) {
                         Icon(
                             imageVector = iconForSortField(field),
-                            contentDescription = field.label,
+                            contentDescription = displayLabel,
                             tint = if (active) TextPrimary else TextSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = field.label,
+                            text = displayLabel,
                             fontSize = 12.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) TextPrimary else TextSecondary,
@@ -332,15 +365,16 @@ fun OnyxSortAndViewBottomSheet(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else Color(0xFF18181B))
+                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
                             .border(
-                                width = 0.8.dp,
-                                color = if (active) Color(0xFF484850) else OnyxBorder,
+                                width = onyxTheme.glassBorderWidth,
+                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable {
                                 selectedSortOrder = order
-                                onApplyViewSort(selectedViewMode, selectedLayoutMode, selectedSortField, order)
+                                val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
+                                onApplyViewSort(vmToApply, selectedLayoutMode, selectedSortField, order)
                             }
                             .padding(vertical = 10.dp)
                             .testTag("sort_order_${order.name.lowercase()}")
@@ -357,10 +391,10 @@ fun OnyxSortAndViewBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
-            HorizontalDivider(color = OnyxBorder)
+            HorizontalDivider(color = onyxTheme.glassBorderColor)
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 4. Metadata Customization Toggles
+            // 4. Context-Aware Metadata Customization Toggles
             Text(
                 text = "ROW METADATA FIELDS",
                 fontFamily = JetBrainsMonoFontFamily,
@@ -369,34 +403,58 @@ fun OnyxSortAndViewBottomSheet(
             )
             Spacer(modifier = Modifier.height(6.dp))
 
-            MetadataCheckboxRow(
-                label = "Resolution Badge (4K / 1080p)",
-                checked = globalSettings.showResolutionBadge,
-                onCheckedChange = { checked ->
-                    onUpdateMetadataSettings { it.copy(showResolutionBadge = checked) }
-                }
-            )
-            MetadataCheckboxRow(
-                label = "File Size (MB / GB)",
-                checked = globalSettings.showFileSize,
-                onCheckedChange = { checked ->
-                    onUpdateMetadataSettings { it.copy(showFileSize = checked) }
-                }
-            )
-            MetadataCheckboxRow(
-                label = "File Extension (MKV / MP4)",
-                checked = globalSettings.showFileExtension,
-                onCheckedChange = { checked ->
-                    onUpdateMetadataSettings { it.copy(showFileExtension = checked) }
-                }
-            )
-            MetadataCheckboxRow(
-                label = "NEW Tag on Recent Videos",
-                checked = globalSettings.showNewTag,
-                onCheckedChange = { checked ->
-                    onUpdateMetadataSettings { it.copy(showNewTag = checked) }
-                }
-            )
+            if (isFoldersContext) {
+                MetadataCheckboxRow(
+                    label = "Video Count (e.g., 14 videos)",
+                    checked = globalSettings.showFolderVideoCount,
+                    onCheckedChange = { checked ->
+                        onUpdateMetadataSettings { it.copy(showFolderVideoCount = checked) }
+                    }
+                )
+                MetadataCheckboxRow(
+                    label = "Total Folder Size (MB / GB)",
+                    checked = globalSettings.showFolderTotalSize,
+                    onCheckedChange = { checked ->
+                        onUpdateMetadataSettings { it.copy(showFolderTotalSize = checked) }
+                    }
+                )
+                MetadataCheckboxRow(
+                    label = "NEW Tag on Recent Folders",
+                    checked = globalSettings.showFolderNewTag,
+                    onCheckedChange = { checked ->
+                        onUpdateMetadataSettings { it.copy(showFolderNewTag = checked) }
+                    }
+                )
+            } else {
+                MetadataCheckboxRow(
+                    label = "Resolution Badge (4K / 1080p)",
+                    checked = globalSettings.showResolutionBadge,
+                    onCheckedChange = { checked ->
+                        onUpdateMetadataSettings { it.copy(showResolutionBadge = checked) }
+                    }
+                )
+                MetadataCheckboxRow(
+                    label = "File Size (MB / GB)",
+                    checked = globalSettings.showFileSize,
+                    onCheckedChange = { checked ->
+                        onUpdateMetadataSettings { it.copy(showFileSize = checked) }
+                    }
+                )
+                MetadataCheckboxRow(
+                    label = "File Extension (MKV / MP4)",
+                    checked = globalSettings.showFileExtension,
+                    onCheckedChange = { checked ->
+                        onUpdateMetadataSettings { it.copy(showFileExtension = checked) }
+                    }
+                )
+                MetadataCheckboxRow(
+                    label = "NEW Tag on Recent Videos",
+                    checked = globalSettings.showNewTag,
+                    onCheckedChange = { checked ->
+                        onUpdateMetadataSettings { it.copy(showNewTag = checked) }
+                    }
+                )
+            }
         }
     }
 }
@@ -407,6 +465,7 @@ private fun MetadataCheckboxRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -425,7 +484,7 @@ private fun MetadataCheckboxRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = CheckboxDefaults.colors(
-                checkedColor = TextPrimary,
+                checkedColor = onyxTheme.accentColor,
                 uncheckedColor = TextSecondary,
                 checkmarkColor = OledBlack
             )
@@ -440,14 +499,15 @@ fun OnyxAppThemeDialog(
     onSelectGlassStyle: (HudGlassStyle) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xF5161618))
-                .border(0.8.dp, OnyxBorder, RoundedCornerShape(24.dp))
+                .background(onyxTheme.glassSurfaceColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
                 .padding(22.dp)
                 .testTag("onyx_app_theme_dialog")
         ) {
@@ -457,7 +517,7 @@ fun OnyxAppThemeDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Palette, contentDescription = null, tint = TextPrimary)
+                    Icon(Icons.Default.Palette, contentDescription = null, tint = onyxTheme.accentColor)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "App Theme & Smoked Glass",
@@ -490,10 +550,10 @@ fun OnyxAppThemeDialog(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) OnyxActivePill else Color(0xFF101012))
+                        .background(if (selected) OnyxActivePill else onyxTheme.glassElevatedColor)
                         .border(
-                            width = 0.8.dp,
-                            color = if (selected) Color(0xFF484850) else OnyxBorder,
+                            width = onyxTheme.glassBorderWidth,
+                            color = if (selected) Color(option.hexColor) else onyxTheme.glassBorderColor,
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable { onSelectAccent(option) }
@@ -521,7 +581,7 @@ fun OnyxAppThemeDialog(
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Selected",
-                            tint = TextPrimary,
+                            tint = Color(option.hexColor),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -530,7 +590,7 @@ fun OnyxAppThemeDialog(
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "GLASS BLUR & OPACITY",
+                text = "GLASS SURFACE STYLE",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
                 color = TextSecondary
@@ -548,17 +608,17 @@ fun OnyxAppThemeDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else Color(0xFF101012))
+                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
                             .border(
-                                width = 0.8.dp,
-                                color = if (active) Color(0xFF484850) else OnyxBorder,
+                                width = onyxTheme.glassBorderWidth,
+                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable { onSelectGlassStyle(style) }
                             .padding(vertical = 10.dp, horizontal = 6.dp)
                     ) {
                         Text(
-                            text = style.label.substringBefore(" ("),
+                            text = style.label.substringBefore(" "),
                             fontSize = 11.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) TextPrimary else TextSecondary,
@@ -594,6 +654,7 @@ fun RenameVideoDialog(
     onRename: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     var titleText by remember(video.uri) { mutableStateOf(video.title) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -601,12 +662,13 @@ fun RenameVideoDialog(
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF5161618))
-                .border(0.8.dp, OnyxBorder, RoundedCornerShape(22.dp))
+                .background(onyxTheme.glassSurfaceColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(22.dp))
                 .padding(20.dp)
+                .testTag("rename_video_dialog")
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Edit, contentDescription = null, tint = TextPrimary)
+                Icon(Icons.Default.Edit, contentDescription = null, tint = onyxTheme.accentColor)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "Rename Video",
@@ -620,15 +682,17 @@ fun RenameVideoDialog(
             OutlinedTextField(
                 value = titleText,
                 onValueChange = { titleText = it },
-                label = { Text("Title") },
+                label = { Text("File Name") },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TextPrimary,
-                    unfocusedBorderColor = OnyxBorder,
+                    focusedBorderColor = onyxTheme.accentColor,
+                    unfocusedBorderColor = onyxTheme.glassBorderColor,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rename_video_input")
             )
             Spacer(modifier = Modifier.height(16.dp))
             Row(
@@ -650,9 +714,10 @@ fun RenameVideoDialog(
                         containerColor = OnyxActivePill,
                         contentColor = TextPrimary
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("confirm_rename_button")
                 ) {
-                    Text("Save", fontWeight = FontWeight.Bold)
+                    Text("Rename", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -665,21 +730,46 @@ fun DeleteVideoConfirmDialog(
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    DeleteVideosConfirmDialog(
+        videos = listOf(video),
+        onConfirmDelete = onConfirmDelete,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun DeleteVideosConfirmDialog(
+    videos: List<VideoItem>,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (videos.isEmpty()) return
+    val onyxTheme = LocalOnyxThemeState.current
+    val isSingle = videos.size == 1
+    val dialogTitle = if (isSingle) "Delete Video?" else "Delete ${videos.size} Videos?"
+    val namesPreview = if (isSingle) {
+        "\"${videos.first().displayName.ifBlank { videos.first().title }}\""
+    } else {
+        val firstThree = videos.take(3).joinToString(", ") { "\"${it.title}\"" }
+        if (videos.size > 3) "$firstThree and ${videos.size - 3} more" else firstThree
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF5161618))
-                .border(0.8.dp, OnyxBorder, RoundedCornerShape(22.dp))
+                .background(onyxTheme.glassSurfaceColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(22.dp))
                 .padding(20.dp)
+                .testTag("delete_video_confirm_dialog")
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = TextPrimary)
+                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = NocturneCoral)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Delete Video",
+                    text = dialogTitle,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -688,7 +778,7 @@ fun DeleteVideoConfirmDialog(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Remove \"${video.title}\" from your library?",
+                text = "$namesPreview will be removed from device storage.",
                 fontSize = 14.sp,
                 color = TextSecondary
             )
@@ -707,12 +797,13 @@ fun DeleteVideoConfirmDialog(
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF3A1D22),
-                        contentColor = TextPrimary
+                        containerColor = Color(0xFF4A1820),
+                        contentColor = NocturneCoral
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("confirm_delete_button")
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text("Delete", fontWeight = FontWeight.Bold, color = NocturneCoral)
                 }
             }
         }
@@ -847,14 +938,15 @@ fun VideoFileInfoDialog(
     video: VideoItem,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xF5161618))
-                .border(0.8.dp, OnyxBorder, RoundedCornerShape(24.dp))
+                .background(onyxTheme.glassSurfaceColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
                 .padding(22.dp)
         ) {
             Row(
@@ -863,7 +955,7 @@ fun VideoFileInfoDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = TextPrimary)
+                    Icon(Icons.Default.Info, contentDescription = null, tint = onyxTheme.accentColor)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "File Details",
@@ -924,6 +1016,7 @@ private fun iconForSortField(field: SortField): ImageVector {
         SortField.PLAYED_TIME -> Icons.Default.History
         SortField.LENGTH -> Icons.Default.AccessTime
         SortField.SIZE -> Icons.Default.SdStorage
+        SortField.VIDEO_COUNT -> Icons.Default.Movie
         else -> Icons.Default.SortByAlpha
     }
 }

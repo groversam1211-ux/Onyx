@@ -83,6 +83,7 @@ import com.example.ui.NocturneViewModel
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneBorderHighlight
@@ -123,7 +124,8 @@ fun NocturneSettingsScreen(
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showFactoryResetConfirm by remember { mutableStateOf(false) }
 
-    val accentColor = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val accentColor = onyxTheme.accentColor
 
     BackHandler(enabled = activeCategory != SettingsCategory.ROOT || !isEmbeddedTab) {
         if (activeCategory != SettingsCategory.ROOT) {
@@ -158,8 +160,8 @@ fun NocturneSettingsScreen(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(NocturneCard)
-                        .border(0.8.dp, NocturneBorder, CircleShape)
+                        .background(onyxTheme.glassSurfaceColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
                         .testTag("settings_back_button")
                 ) {
                     Icon(
@@ -425,13 +427,14 @@ private fun SettingsCategoryCard(
     tint: Color,
     onClick: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(NocturneCard)
-            .border(0.8.dp, NocturneBorder, RoundedCornerShape(20.dp))
+            .background(onyxTheme.glassSurfaceColor)
+            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(16.dp)
             .testTag("settings_category_${category.name.lowercase()}")
@@ -441,8 +444,8 @@ private fun SettingsCategoryCard(
             modifier = Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF1E1E24))
-                .border(0.8.dp, Color(0xFF2E2E36), RoundedCornerShape(14.dp))
+                .background(onyxTheme.glassElevatedColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
         ) {
             Icon(
                 imageVector = icon,
@@ -1760,12 +1763,13 @@ private fun SettingsSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(NocturneCard)
-            .border(1.dp, NocturneBorder, RoundedCornerShape(20.dp))
+            .background(onyxTheme.glassSurfaceColor)
+            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
         Text(
@@ -1773,7 +1777,7 @@ private fun SettingsSectionCard(
             fontFamily = JetBrainsMonoFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
-            color = NocturneCyan
+            color = onyxTheme.accentColor
         )
         Spacer(modifier = Modifier.height(10.dp))
         content()
