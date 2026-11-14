@@ -286,8 +286,27 @@ class ExampleRobolectricTest {
         // Factory Reset restores defaults while preserving Vault PIN
         prefs.resetAllSettingsToFactoryDefaults()
         assertEquals(AccentThemeOption.OBSIDIAN_MONOCHROME, prefs.globalSettings.accentTheme)
+        assertEquals(com.example.model.AppBaseThemeMode.AMOLED, prefs.globalSettings.baseThemeMode)
         assertEquals(DecoderMode.HW_PLUS, prefs.defaultDecoderMode)
         assertTrue(prefs.isVaultPinConfigured)
+    }
+
+    @Test
+    fun `verify 3-mode AppBaseThemeMode AMOLED DARK LIGHT persistence and tokens`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = NocturnePrefs(context)
+
+        prefs.globalSettings = prefs.globalSettings.copy(baseThemeMode = com.example.model.AppBaseThemeMode.DARK)
+        assertEquals(com.example.model.AppBaseThemeMode.DARK, prefs.globalSettings.baseThemeMode)
+        val darkTheme = com.example.ui.theme.computeOnyxThemeState(prefs.globalSettings)
+        assertFalse(darkTheme.isLightTheme)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF0F1116), darkTheme.backgroundCanvasColor)
+
+        prefs.globalSettings = prefs.globalSettings.copy(baseThemeMode = com.example.model.AppBaseThemeMode.LIGHT)
+        assertEquals(com.example.model.AppBaseThemeMode.LIGHT, prefs.globalSettings.baseThemeMode)
+        val lightTheme = com.example.ui.theme.computeOnyxThemeState(prefs.globalSettings)
+        assertTrue(lightTheme.isLightTheme)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFF4F5F7), lightTheme.backgroundCanvasColor)
     }
 }
 

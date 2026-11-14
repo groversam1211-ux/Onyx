@@ -591,6 +591,7 @@ class NocturnePrefs(context: Context) {
 
     var globalSettings: NocturneGlobalSettings
         get() {
+            val baseModeRaw = prefs.getString("onyx_base_theme_mode", com.example.model.AppBaseThemeMode.AMOLED.name)
             val accentRaw = prefs.getString("stage3_set_accent", AccentThemeOption.OBSIDIAN_MONOCHROME.name)
             val newTagRaw = prefs.getString("stage3_set_new_tag", NewTagPeriod.DAYS_7.name)
             val hudStyleRaw = prefs.getString("stage3_set_hud_style", HudGlassStyle.DEEP_OBSIDIAN.name)
@@ -609,6 +610,8 @@ class NocturnePrefs(context: Context) {
             val rowDensityRaw = prefs.getString("onyx_list_row_density", com.example.model.ListRowDensity.COMFORTABLE.name)
 
             return NocturneGlobalSettings(
+                baseThemeMode = com.example.model.AppBaseThemeMode.entries.find { it.name == baseModeRaw }
+                    ?: com.example.model.AppBaseThemeMode.AMOLED,
                 accentTheme = AccentThemeOption.entries.find { it.name == accentRaw }
                     ?: AccentThemeOption.OBSIDIAN_MONOCHROME,
                 hudGlassStyle = HudGlassStyle.entries.find { it.name == hudStyleRaw } ?: HudGlassStyle.DEEP_OBSIDIAN,
@@ -660,6 +663,7 @@ class NocturnePrefs(context: Context) {
         }
         set(value) {
             prefs.edit()
+                .putString("onyx_base_theme_mode", value.baseThemeMode.name)
                 .putString("stage3_set_accent", value.accentTheme.name)
                 .putString("stage3_set_hud_style", value.hudGlassStyle.name)
                 .putFloat("onyx_glass_border_glow", value.glassBorderGlowIntensity)

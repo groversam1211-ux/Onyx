@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -486,7 +487,8 @@ fun CrossScreenGestureLayer(
             exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
             modifier = Modifier
                 .align(volumeAlignment)
-                .padding(horizontal = 28.dp)
+                .displayCutoutPadding()
+                .padding(horizontal = 42.dp)
         ) {
             val volPercent = (virtualVolume * 100f).roundToInt().coerceIn(0, 200)
             val isBoostActive = volPercent > 100
@@ -503,29 +505,30 @@ fun CrossScreenGestureLayer(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(54.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .width(38.dp)
+                    .height(156.dp)
+                    .clip(RoundedCornerShape(19.dp))
                     .background(NocturneGlassStrong)
                     .border(
                         width = 1.dp,
                         color = if (isBoostActive) NocturneAmber.copy(alpha = 0.7f) else NocturneBorderHighlight,
-                        shape = RoundedCornerShape(28.dp)
+                        shape = RoundedCornerShape(19.dp)
                     )
-                    .padding(vertical = 14.dp, horizontal = 8.dp)
+                    .padding(vertical = 10.dp, horizontal = 4.dp)
             ) {
                 Text(
                     text = "$volPercent",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = 11.sp,
                     color = if (isBoostActive) NocturneAmber else TextPrimary
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Box(
                     modifier = Modifier
+                        .weight(1f)
                         .width(6.dp)
-                        .height(140.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.BottomCenter
@@ -545,7 +548,7 @@ fun CrossScreenGestureLayer(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Icon(
                     imageVector = when {
                         volPercent == 0 -> Icons.AutoMirrored.Filled.VolumeOff
@@ -555,7 +558,7 @@ fun CrossScreenGestureLayer(
                     },
                     contentDescription = "Volume",
                     tint = if (isBoostActive) NocturneAmber else TextPrimary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -567,11 +570,12 @@ fun CrossScreenGestureLayer(
             exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
             modifier = Modifier
                 .align(brightnessAlignment)
-                .padding(horizontal = 28.dp)
+                .displayCutoutPadding()
+                .padding(horizontal = 42.dp)
         ) {
             val isSubZeroNight = virtualBrightness < 0f
             val readoutText = if (isSubZeroNight) {
-                "Night ${(virtualBrightness * 100f).roundToInt()}"
+                "${(virtualBrightness * 100f).roundToInt()}"
             } else {
                 "${(virtualBrightness * 100f).roundToInt().coerceIn(0, 100)}"
             }
@@ -584,29 +588,30 @@ fun CrossScreenGestureLayer(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(62.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .width(38.dp)
+                    .height(156.dp)
+                    .clip(RoundedCornerShape(19.dp))
                     .background(NocturneGlassStrong)
                     .border(
                         width = 1.dp,
                         color = if (isSubZeroNight) NocturneViolet.copy(alpha = 0.7f) else NocturneBorderHighlight,
-                        shape = RoundedCornerShape(28.dp)
+                        shape = RoundedCornerShape(19.dp)
                     )
-                    .padding(vertical = 14.dp, horizontal = 6.dp)
+                    .padding(vertical = 10.dp, horizontal = 4.dp)
             ) {
                 Text(
                     text = readoutText,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (isSubZeroNight) 10.sp else 13.sp,
+                    fontSize = 11.sp,
                     color = if (isSubZeroNight) NocturneCyan else TextPrimary
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Box(
                     modifier = Modifier
+                        .weight(1f)
                         .width(6.dp)
-                        .height(140.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.BottomCenter
@@ -626,12 +631,12 @@ fun CrossScreenGestureLayer(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Icon(
                     imageVector = if (isSubZeroNight) Icons.Default.DarkMode else Icons.Default.LightMode,
                     contentDescription = "Brightness",
                     tint = if (isSubZeroNight) NocturneCyan else NocturneAmber,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

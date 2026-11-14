@@ -358,8 +358,15 @@ enum class AudioOutputChannelMode(val label: String) {
     DOWNMIX_5_1("Downmix 5.1 to Stereo")
 }
 
+enum class AppBaseThemeMode(val label: String, val subtitle: String) {
+    AMOLED("AMOLED", "True Black Default (#000000)"),
+    DARK("Dark", "Carbon Slate Cinema (#0F1116)"),
+    LIGHT("Light", "Clean Frosted Daylight (#F4F5F7)")
+}
+
 data class NocturneGlobalSettings(
     // UI & Themes settings
+    val baseThemeMode: AppBaseThemeMode = AppBaseThemeMode.AMOLED,
     val accentTheme: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME,
     val hudGlassStyle: HudGlassStyle = HudGlassStyle.DEEP_OBSIDIAN,
     val glassBorderGlowIntensity: Float = 0.35f,

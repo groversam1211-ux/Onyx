@@ -312,11 +312,16 @@ fun NocturneLibraryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
+            .background(onyxTheme.backgroundCanvasColor)
             .testTag("nocturne_library_root")
     ) {
-        // Subtle Top Atmospheric Vignette (#18181F at 45% alpha fading into #000000 over top 140.dp)
+        // Subtle Top Atmospheric Vignette
         if (globalSettings.topAtmosphericHeaderGlow) {
+            val glowColor = if (onyxTheme.isLightTheme) {
+                onyxTheme.accentColor.copy(alpha = 0.08f)
+            } else {
+                Color(0x7318181F)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -325,7 +330,7 @@ fun NocturneLibraryScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0x7318181F),
+                                glowColor,
                                 Color.Transparent
                             )
                         )
@@ -683,7 +688,11 @@ fun NocturneLibraryScreen(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, OledBlack.copy(alpha = 0.85f), OledBlack)
+                        listOf(
+                            Color.Transparent,
+                            onyxTheme.backgroundCanvasColor.copy(alpha = 0.85f),
+                            onyxTheme.backgroundCanvasColor
+                        )
                     )
                 )
                 .windowInsetsPadding(WindowInsets.navigationBars)
@@ -832,6 +841,9 @@ fun NocturneLibraryScreen(
         if (showAppThemeModal) {
             OnyxAppThemeDialog(
                 currentSettings = globalSettings,
+                onSelectBaseTheme = { baseMode ->
+                    viewModel.updateGlobalSettings { it.copy(baseThemeMode = baseMode) }
+                },
                 onSelectAccent = { theme ->
                     viewModel.updateGlobalSettings { it.copy(accentTheme = theme) }
                 },
@@ -1175,7 +1187,7 @@ private fun OnyxBottomNavigationPill(
                     .weight(1f)
                     .height(54.dp)
                     .clip(RoundedCornerShape(27.dp))
-                    .background(if (selected) Color(0xFF2A2A30) else Color.Transparent)
+                    .background(if (selected) onyxTheme.activeTabPillColor else Color.Transparent)
                     .clickable { onSelectTab(tab) }
                     .padding(horizontal = 4.dp)
                     .testTag("bottom_tab_${tab.name.lowercase()}")
@@ -1192,7 +1204,7 @@ private fun OnyxBottomNavigationPill(
                             BottomTab.SETTINGS -> Icons.Rounded.Settings
                         },
                         contentDescription = tab.label,
-                        tint = if (selected) Color(0xFFFFFFFF) else Color(0xFF8E8E93),
+                        tint = if (selected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1201,7 +1213,7 @@ private fun OnyxBottomNavigationPill(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 11.sp,
-                        color = if (selected) Color(0xFFFFFFFF) else Color(0xFF8E8E93),
+                        color = if (selected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1511,7 +1523,7 @@ private fun OnyxHomeTabContent(
                         onClick = { onOpenFolder(folder) }
                     )
                     HorizontalDivider(
-                        color = Color(0xFF151518),
+                        color = OnyxHairlineDivider,
                         thickness = 0.5.dp,
                         modifier = Modifier.padding(start = if (compactFolder) 80.dp else 94.dp, end = 16.dp)
                     )
@@ -1529,7 +1541,7 @@ private fun OnyxSectionOverlineHeader(title: String) {
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         letterSpacing = 1.4.sp,
-        color = Color(0xFF787880),
+        color = TextSecondary,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
     )
 }
@@ -1590,7 +1602,7 @@ private fun OnyxPermissionStateScreen(
             onClick = onGrantAccessClick,
             colors = ButtonDefaults.buttonColors(
                 containerColor = TextPrimary,
-                contentColor = OledBlack
+                contentColor = onyxTheme.backgroundCanvasColor
             ),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
@@ -1792,7 +1804,7 @@ private fun OnyxBorderlessFolderRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(OledBlack)
+            .background(onyxTheme.backgroundCanvasColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = rowVerticalPadding)
             .testTag("folder_row_${folder.bucketId}")
@@ -1823,7 +1835,7 @@ private fun OnyxBorderlessFolderRow(
             Icon(
                 imageVector = Icons.Default.Folder,
                 contentDescription = null,
-                tint = TextPrimary.copy(alpha = 0.9f),
+                tint = Color.White.copy(alpha = 0.9f),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(4.dp)
@@ -1943,7 +1955,7 @@ private fun OnyxCinemaFolderGridCard(
                 Icon(
                     imageVector = Icons.Default.Folder,
                     contentDescription = null,
-                    tint = TextPrimary,
+                    tint = Color.White,
                     modifier = Modifier.size(12.dp)
                 )
                 if (globalSettings.showFolderVideoCount) {
@@ -1953,7 +1965,7 @@ private fun OnyxCinemaFolderGridCard(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
-                        color = TextPrimary
+                        color = Color.White
                     )
                 }
             }
@@ -2117,7 +2129,7 @@ private fun OnyxVideosCollectionContent(
                     onInspectVideo = { onInspectVideo(video) }
                 )
                 HorizontalDivider(
-                    color = Color(0xFF151518),
+                    color = OnyxHairlineDivider,
                     thickness = 0.5.dp,
                     modifier = Modifier.padding(start = if (compact) 104.dp else 124.dp, end = 16.dp)
                 )
@@ -2162,7 +2174,7 @@ private fun OnyxBorderlessVideoRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isSelected) Color(0xFF141418) else OledBlack)
+            .background(if (isSelected) onyxTheme.activeTabPillColor else onyxTheme.backgroundCanvasColor)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -2214,7 +2226,7 @@ private fun OnyxBorderlessVideoRow(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 9.sp,
-                        color = TextPrimary
+                        color = Color.White
                     )
                 }
             }
@@ -2382,7 +2394,7 @@ private fun OnyxCinemaGridCard(
                         text = formatDuration(video.durationMs),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.sp,
-                        color = TextPrimary
+                        color = Color.White
                     )
                 }
             }
@@ -2750,7 +2762,7 @@ private fun OnyxHistoryVideoRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(OledBlack)
+            .background(onyxTheme.backgroundCanvasColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
     ) {
@@ -2778,7 +2790,7 @@ private fun OnyxHistoryVideoRow(
                         text = formatDuration(video.durationMs),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 9.sp,
-                        color = TextPrimary
+                        color = Color.White
                     )
                 }
             }
@@ -3026,7 +3038,7 @@ private fun OnyxSearchTabContent(
                         onClick = { onOpenFolder(folder) }
                     )
                     HorizontalDivider(
-                        color = Color(0xFF151518),
+                        color = OnyxHairlineDivider,
                         thickness = 0.5.dp,
                         modifier = Modifier.padding(start = 94.dp, end = 16.dp)
                     )
@@ -3059,7 +3071,7 @@ private fun OnyxSearchTabContent(
                     onInspectVideo = { onInspectVideo(video) }
                 )
                 HorizontalDivider(
-                    color = Color(0xFF151518),
+                    color = OnyxHairlineDivider,
                     thickness = 0.5.dp,
                     modifier = Modifier.padding(start = 124.dp, end = 16.dp)
                 )
@@ -3232,7 +3244,7 @@ private fun BatchActionButton(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) OnyxActivePill else Color(0xFF161619))
+            .background(if (enabled) OnyxActivePill else LocalOnyxThemeState.current.glassElevatedColor)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 7.dp, horizontal = 2.dp)
     ) {

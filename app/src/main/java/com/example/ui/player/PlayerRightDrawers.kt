@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -55,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -98,6 +100,101 @@ enum class ActiveRightDrawer {
     PRO_EQUALIZER
 }
 
+/**
+ * Shared 80%-Height Floating Glass Side Tile for Audio, Subtitles, and Player Tools (`⋮`) menus:
+ * - Width: 300.dp
+ * - Height: Strictly 80% of screen height (Modifier.fillMaxHeight(0.80f))
+ * - Outer Safe Margins: Modifier.statusBarsPadding().padding(top = 8.dp, bottom = 12.dp, end = 14.dp)
+ * - Tile Styling: RoundedCornerShape(22.dp), smoked glass surface (#141418 at 94% alpha) with 0.8dp #2E2E36 border and shadow
+ * - Internal Padding & Scroll: 14.dp uniform internal padding with body wrapped in verticalScroll(rememberScrollState())
+ */
+@Composable
+fun PlayerFloatingSideTile(
+    title: String,
+    icon: ImageVector,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    headerTrailingContent: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val tileShape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .statusBarsPadding()
+            .padding(top = 8.dp, bottom = 12.dp, end = 14.dp)
+            .width(300.dp)
+            .fillMaxHeight(0.80f)
+            .shadow(elevation = 16.dp, shape = tileShape)
+            .clip(tileShape)
+            .background(Color(0xF0141418))
+            .border(width = 0.8.dp, color = Color(0xFF2E2E36), shape = tileShape)
+            .clickable(enabled = true, onClick = {}) // Prevent tap-through to video
+            .padding(14.dp)
+    ) {
+        // Tile Header
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = title,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = Color.White
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                headerTrailingContent?.invoke()
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF222228))
+                        .testTag("close_right_drawer_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close Drawer",
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(color = Color(0xFF2E2E36), thickness = 0.6.dp)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            content()
+        }
+    }
+}
+
 @Composable
 fun RightFrostedGlassDrawerContainer(
     title: String,
@@ -106,67 +203,13 @@ fun RightFrostedGlassDrawerContainer(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .width(350.dp)
-            .fillMaxHeight()
-            .background(Color(0xD9101015))
-            .border(width = 1.dp, color = Color(0x24FFFFFF))
-            .clickable(enabled = true, onClick = {}) // Prevent tap-through to video
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxHeight()) {
-            // Drawer Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = NocturneCyan,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = title,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = TextPrimary
-                    )
-                }
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .testTag("close_right_drawer_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close Drawer",
-                        tint = TextSecondary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = Color(0x24FFFFFF))
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                content()
-            }
-        }
-    }
+    PlayerFloatingSideTile(
+        title = title,
+        icon = icon,
+        onClose = onClose,
+        modifier = modifier,
+        content = content
+    )
 }
 
 @Composable

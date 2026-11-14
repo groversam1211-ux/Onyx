@@ -120,73 +120,79 @@ fun SelectDecoderDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            DecoderMode.entries.forEach { mode ->
-                val isSelected = mode == activeDecoder
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (isSelected) NocturneViolet.copy(alpha = 0.16f) else NocturneCard)
-                        .border(
-                            width = 1.dp,
-                            color = if (isSelected) NocturneViolet else NocturneBorder,
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                        .clickable {
-                            onSelectDecoder(mode)
-                            onDismiss()
-                        }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                        .testTag("decoder_option_${mode.name.lowercase()}")
-                ) {
-                    RadioButton(
-                        selected = isSelected,
-                        onClick = {
-                            onSelectDecoder(mode)
-                            onDismiss()
-                        },
-                        colors = RadioButtonDefaults.colors(
-                            selectedColor = NocturneViolet,
-                            unselectedColor = TextSecondary
-                        )
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = mode.label,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = TextPrimary
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DecoderMode.entries.forEach { mode ->
+                    val isSelected = mode == activeDecoder
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSelected) NocturneViolet.copy(alpha = 0.16f) else NocturneCard)
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) NocturneViolet else NocturneBorder,
+                                shape = RoundedCornerShape(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(
-                                        if (mode == DecoderMode.HW_PLUS) NocturneViolet.copy(alpha = 0.25f)
-                                        else Color.White.copy(alpha = 0.1f)
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = mode.badge,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    color = if (mode == DecoderMode.HW_PLUS) NocturneCyan else TextSecondary
-                                )
+                            .clickable {
+                                onSelectDecoder(mode)
+                                onDismiss()
                             }
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = mode.description,
-                            fontSize = 12.sp,
-                            color = TextSecondary
+                            .padding(12.dp)
+                            .testTag("decoder_option_${mode.name.lowercase()}")
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = {
+                                onSelectDecoder(mode)
+                                onDismiss()
+                            },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = NocturneViolet,
+                                unselectedColor = TextSecondary
+                            )
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = mode.label,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (mode == DecoderMode.HW_PLUS) NocturneViolet.copy(alpha = 0.25f)
+                                            else Color.White.copy(alpha = 0.1f)
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = mode.badge,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = if (mode == DecoderMode.HW_PLUS) NocturneCyan else TextSecondary
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = mode.description,
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                        }
                     }
                 }
             }

@@ -238,11 +238,11 @@ fun ToolkitHubScreen(
         }
 
         val categories = listOf(
-            Triple(SettingsCategory.LIST, Icons.Default.Tune, NocturneCyan),
+            Triple(SettingsCategory.LIST, Icons.Default.Tune, accent),
             Triple(SettingsCategory.PLAYER, Icons.Default.Settings, accent),
             Triple(SettingsCategory.DECODER, Icons.Default.Memory, NocturneAmber),
             Triple(SettingsCategory.AUDIO, Icons.Default.MusicNote, NocturneEmerald),
-            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, NocturneCyan),
+            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, accent),
             Triple(SettingsCategory.GENERAL, Icons.Default.Code, NocturneCoral)
         )
 

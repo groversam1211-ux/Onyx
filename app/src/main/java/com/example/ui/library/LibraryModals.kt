@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.model.AccentThemeOption
+import com.example.model.AppBaseThemeMode
 import com.example.model.HudGlassStyle
 import com.example.model.LayoutMode
 import com.example.model.NocturneGlobalSettings
@@ -167,7 +168,7 @@ fun OnyxSortAndViewBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background( Color(0xFF0C0C0E))
+                        .background(onyxTheme.glassElevatedColor)
                         .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
                         .padding(4.dp)
                 ) {
@@ -486,7 +487,7 @@ private fun MetadataCheckboxRow(
             colors = CheckboxDefaults.colors(
                 checkedColor = onyxTheme.accentColor,
                 uncheckedColor = TextSecondary,
-                checkmarkColor = OledBlack
+                checkmarkColor = onyxTheme.onAccentColor
             )
         )
     }
@@ -495,6 +496,7 @@ private fun MetadataCheckboxRow(
 @Composable
 fun OnyxAppThemeDialog(
     currentSettings: NocturneGlobalSettings,
+    onSelectBaseTheme: (AppBaseThemeMode) -> Unit = {},
     onSelectAccent: (AccentThemeOption) -> Unit,
     onSelectGlassStyle: (HudGlassStyle) -> Unit,
     onDismiss: () -> Unit
@@ -508,6 +510,7 @@ fun OnyxAppThemeDialog(
                 .clip(RoundedCornerShape(24.dp))
                 .background(onyxTheme.glassSurfaceColor)
                 .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(22.dp)
                 .testTag("onyx_app_theme_dialog")
         ) {
@@ -529,6 +532,46 @@ fun OnyxAppThemeDialog(
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "APP THEME MODE",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AppBaseThemeMode.entries.forEach { mode ->
+                    val active = currentSettings.baseThemeMode == mode
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
+                            .border(
+                                width = onyxTheme.glassBorderWidth,
+                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onSelectBaseTheme(mode) }
+                            .padding(vertical = 10.dp, horizontal = 6.dp)
+                            .testTag("dialog_base_theme_${mode.name.lowercase()}")
+                    ) {
+                        Text(
+                            text = mode.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 12.sp,
+                            color = if (active) TextPrimary else TextSecondary
+                        )
+                    }
                 }
             }
 

@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AccentThemeOption
+import com.example.model.AppBaseThemeMode
 import com.example.model.AudioOutputChannelMode
 import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
@@ -93,6 +94,7 @@ import com.example.ui.theme.NocturneCoral
 import com.example.ui.theme.NocturneCyan
 import com.example.ui.theme.NocturneEmerald
 import com.example.ui.theme.OledBlack
+import com.example.ui.theme.OnyxActivePill
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -138,7 +140,7 @@ fun NocturneSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
+            .background(onyxTheme.backgroundCanvasColor)
             .testTag("settings_suite_screen")
     ) {
         // Dedicated Sub-Page Top Bar (`← Category Title`) when inside a sub-category or standalone
@@ -404,7 +406,7 @@ private fun SettingsRootOverview(
                 fontWeight = FontWeight.Medium,
                 fontSize = 11.sp,
                 letterSpacing = 1.4.sp,
-                color = Color(0xFF787880),
+                color = TextSecondary,
                 modifier = Modifier.padding(bottom = 2.dp)
             )
         }
@@ -488,6 +490,7 @@ private fun UiAndThemesSettingsSubScreen(
     accentColor: Color,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -495,6 +498,80 @@ private fun UiAndThemesSettingsSubScreen(
             .fillMaxSize()
             .testTag("ui_themes_sub_screen")
     ) {
+        item {
+            SettingsSectionCard(title = "APP THEME MODE (AMOLED / DARK / LIGHT)") {
+                Text(
+                    text = "Active Base Theme: ${settings.baseThemeMode.label} (${settings.baseThemeMode.subtitle})",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                ) {
+                    AppBaseThemeMode.entries.forEach { mode ->
+                        val selected = settings.baseThemeMode == mode
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) OnyxActivePill else Color.Transparent)
+                                .border(
+                                    width = if (selected) 1.2.dp else 0.dp,
+                                    color = if (selected) accentColor else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onUpdate { it.copy(baseThemeMode = mode) } }
+                                .padding(vertical = 10.dp, horizontal = 6.dp)
+                                .testTag("base_theme_mode_${mode.name.lowercase()}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when (mode) {
+                                                AppBaseThemeMode.AMOLED -> Color(0xFF000000)
+                                                AppBaseThemeMode.DARK -> Color(0xFF1C2029)
+                                                AppBaseThemeMode.LIGHT -> Color(0xFFF4F5F7)
+                                            }
+                                        )
+                                        .border(0.8.dp, TextSecondary.copy(alpha = 0.6f), CircleShape)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = mode.label,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    color = if (selected) TextPrimary else TextSecondary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = mode.subtitle,
+                                fontSize = 10.sp,
+                                color = TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SettingsSectionCard(title = "CURATED ACCENT PALETTE (10 SWATCHES)") {
                 Text(
@@ -516,11 +593,11 @@ private fun UiAndThemesSettingsSubScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(
-                                    if (selected) Color(0xFF24242B) else NocturneCardElevated
+                                    if (selected) OnyxActivePill else NocturneCardElevated
                                 )
                                 .border(
                                     width = if (selected) 1.5.dp else 0.8.dp,
-                                    color = if (selected) swatchColor else NocturneBorder,
+                                    color = if (selected) accentColor else NocturneBorder,
                                     shape = CircleShape
                                 )
                                 .clickable { onUpdate { it.copy(accentTheme = option) } }
@@ -533,7 +610,7 @@ private fun UiAndThemesSettingsSubScreen(
                                     .size(16.dp)
                                     .clip(CircleShape)
                                     .background(swatchColor)
-                                    .border(0.6.dp, Color(0x55FFFFFF), CircleShape)
+                                    .border(0.6.dp, TextSecondary.copy(alpha = 0.45f), CircleShape)
                             ) {
                                 if (selected) {
                                     Icon(
@@ -576,7 +653,7 @@ private fun UiAndThemesSettingsSubScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) Color(0xFF2A2A30) else NocturneCardElevated)
+                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
                                 .border(
                                     width = 1.dp,
                                     color = if (selected) accentColor else NocturneBorder,
@@ -627,7 +704,7 @@ private fun UiAndThemesSettingsSubScreen(
                     colors = SliderDefaults.colors(
                         thumbColor = TextPrimary,
                         activeTrackColor = accentColor,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                        inactiveTrackColor = TextSecondary.copy(alpha = 0.25f)
                     ),
                     modifier = Modifier.testTag("slider_glass_border_glow")
                 )
@@ -653,7 +730,7 @@ private fun UiAndThemesSettingsSubScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) Color(0xFF2A2A30) else NocturneCardElevated)
+                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
                                 .border(
                                     width = 1.dp,
                                     color = if (selected) accentColor else NocturneBorder,
@@ -693,7 +770,7 @@ private fun UiAndThemesSettingsSubScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) Color(0xFF2A2A30) else NocturneCardElevated)
+                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
                                 .border(
                                     width = 1.dp,
                                     color = if (selected) accentColor else NocturneBorder,
@@ -1827,7 +1904,7 @@ private fun SettingsCheckboxRow(
             colors = CheckboxDefaults.colors(
                 checkedColor = accentColor,
                 uncheckedColor = TextSecondary,
-                checkmarkColor = OledBlack
+                checkmarkColor = LocalOnyxThemeState.current.onAccentColor
             )
         )
     }

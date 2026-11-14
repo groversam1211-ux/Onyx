@@ -731,6 +731,27 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         prefs.pinnedRibbonIds = current.map { it.id }
     }
 
+    fun reorderPinnedRibbonItems(fromIndex: Int, toIndex: Int) {
+        val current = _pinnedRibbonItems.value.toMutableList()
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val moved = current.removeAt(fromIndex)
+        current.add(toIndex, moved)
+        _pinnedRibbonItems.value = current
+        prefs.pinnedRibbonIds = current.map { it.id }
+    }
+
+    fun swapOrMoveHudSlotToSlot(fromSlot: HudSlotPosition, toSlot: HudSlotPosition) {
+        if (fromSlot == toSlot) return
+        val currentMap = _hudSlotAssignments.value.toMutableMap()
+        val fromItem = currentMap[fromSlot] ?: return
+        val toItem = currentMap[toSlot]
+        currentMap[toSlot] = fromItem
+        currentMap[fromSlot] = toItem
+        _hudSlotAssignments.value = currentMap
+        prefs.saveHudSlotAssignments(currentMap)
+        playerEngine.showGlassToast("Placed ${fromItem.label} on HUD")
+    }
+
     fun removeHudSlotToRibbon(slot: HudSlotPosition) {
         val currentMap = _hudSlotAssignments.value.toMutableMap()
         val removedItem = currentMap[slot] ?: return

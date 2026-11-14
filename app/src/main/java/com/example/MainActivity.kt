@@ -22,8 +22,8 @@ import androidx.compose.ui.Modifier
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
 import com.example.ui.player.NocturnePlayerScreen
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.OledBlack
 
 class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = OledBlack
+                    color = LocalOnyxThemeState.current.backgroundCanvasColor
                 ) {
                     val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
 

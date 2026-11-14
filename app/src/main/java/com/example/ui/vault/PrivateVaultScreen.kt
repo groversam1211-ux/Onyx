@@ -103,7 +103,7 @@ fun PrivateVaultScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
+            .background(onyxTheme.backgroundCanvasColor)
             .testTag("private_vault_screen")
     ) {
         // Clean Top Header Bar (`← Vault` on left, minimal Key/PIN, Lock, and optional + icon buttons on right)
@@ -288,7 +288,7 @@ fun PrivateVaultScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(OledBlack)
+                                    .background(onyxTheme.backgroundCanvasColor)
                                     .clickable { onPlayVaultVideo(video, vaultVideos) }
                                     .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
                                     .testTag("vault_video_item_${video.id}")
@@ -315,7 +315,7 @@ fun PrivateVaultScreen(
                                                 text = formatDuration(video.durationMs),
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontSize = 9.sp,
-                                                color = TextPrimary
+                                                color = Color.White
                                             )
                                         }
                                     }
@@ -372,7 +372,7 @@ fun PrivateVaultScreen(
                                 }
                             }
                             HorizontalDivider(
-                                color = Color(0xFF151518),
+                                color = onyxTheme.hairlineDividerColor,
                                 thickness = 0.5.dp,
                                 modifier = Modifier.padding(start = 16.dp + thumbW + 14.dp, end = 16.dp)
                             )

@@ -183,94 +183,43 @@ fun MorePowerGridRightDrawer(
         )
     )
 
-    Column(
-        modifier = Modifier
-            .statusBarsPadding()
-            .padding(top = 42.dp, end = 14.dp, bottom = 14.dp)
-            .width(280.dp)
-            .fillMaxHeight(0.75f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(onyxTheme.glassSurfaceColor)
-            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(20.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("more_power_grid_drawer")
-    ) {
-        // 1. COMPACT HEADER: Title "Player Tools" + small HW / HW+ / SW selector pill + Close (✕)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "Player Tools",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = TextPrimary
-            )
-
+    PlayerFloatingSideTile(
+        title = "Player Tools",
+        icon = Icons.Default.Tune,
+        onClose = onClose,
+        modifier = Modifier.testTag("more_power_grid_drawer"),
+        headerTrailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF202026))
+                    .border(0.6.dp, Color(0xFF34343E), CircleShape)
+                    .padding(horizontal = 3.dp, vertical = 2.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color(0xFF202026))
-                        .border(0.6.dp, Color(0xFF34343E), CircleShape)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                ) {
-                    DecoderMode.entries.forEach { mode ->
-                        val selected = activeDecoder == mode
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (selected) Color.White else Color.Transparent)
-                                .clickable { onSelectDecoder(mode) }
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                                .testTag("popover_decoder_${mode.name}")
-                        ) {
-                            Text(
-                                text = mode.badge,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                color = if (selected) Color.Black else Color(0xFF9898A0)
-                            )
-                        }
+                DecoderMode.entries.forEach { mode ->
+                    val selected = activeDecoder == mode
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) Color.White else Color.Transparent)
+                            .clickable { onSelectDecoder(mode) }
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .testTag("popover_decoder_${mode.name}")
+                    ) {
+                        Text(
+                            text = mode.badge,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = if (selected) Color.Black else Color(0xFF9898A0)
+                        )
                     }
-                }
-
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF222228))
-                        .testTag("close_right_drawer_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(15.dp)
-                    )
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        HorizontalDivider(color = Color(0xFF24242C), thickness = 0.6.dp)
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    ) {
             // 2. ORGANIZED 3-COLUMN COMPACT GRID (40dp circles + 11sp labels)
             FlowRow(
                 maxItemsInEachRow = 3,
@@ -441,7 +390,6 @@ fun MorePowerGridRightDrawer(
                     modifier = Modifier.testTag("switch_shortcuts_ribbon")
                 )
             }
-        }
     }
 }
 
