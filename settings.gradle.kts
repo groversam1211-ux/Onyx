@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Nocturne Player"
+rootProject.name = "Onyx"
 
 include(":app")

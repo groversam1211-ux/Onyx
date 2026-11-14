@@ -143,13 +143,13 @@ class NocturnePrefs(context: Context) {
         }
 
     var totalWatchedMs: Long
-        get() = prefs.getLong(KEY_TOTAL_WATCHED_MS, 28 * 60_000L)
+        get() = prefs.getLong(KEY_TOTAL_WATCHED_MS, 0L)
         set(value) {
             prefs.edit().putLong(KEY_TOTAL_WATCHED_MS, value).apply()
         }
 
     var totalPlaysCount: Int
-        get() = prefs.getInt(KEY_TOTAL_PLAYS_COUNT, 4)
+        get() = prefs.getInt(KEY_TOTAL_PLAYS_COUNT, 0)
         set(value) {
             prefs.edit().putInt(KEY_TOTAL_PLAYS_COUNT, value).apply()
         }
@@ -433,23 +433,7 @@ class NocturnePrefs(context: Context) {
     }
 
     fun getCustomPlaylists(): List<VideoPlaylist> {
-        val raw = prefs.getString("stage3_custom_playlists_json", null)
-        if (raw == null) {
-            // Seed default showcase playlist so Playlists Hub looks rich out of the box
-            val defaultPlaylist = VideoPlaylist(
-                id = "pl_cinema_showcase",
-                name = "4K OLED Reference Showcase",
-                description = "High-frame-rate reference reels & cinema masters",
-                videoUris = listOf(
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4"
-                ),
-                createdAtMs = System.currentTimeMillis()
-            )
-            saveCustomPlaylists(listOf(defaultPlaylist))
-            return listOf(defaultPlaylist)
-        }
+        val raw = prefs.getString("stage3_custom_playlists_json", null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             buildList {
@@ -571,12 +555,12 @@ class NocturnePrefs(context: Context) {
     }
 
     // ========================================================================
-    // STAGE 3: COMPLETE GLOBAL SETTINGS SUITE
+    // STAGE 3 & ONYX: COMPLETE GLOBAL SETTINGS SUITE
     // ========================================================================
 
     var globalSettings: NocturneGlobalSettings
         get() {
-            val accentRaw = prefs.getString("stage3_set_accent", AccentThemeOption.ELECTRIC_INDIGO.name)
+            val accentRaw = prefs.getString("stage3_set_accent", AccentThemeOption.OBSIDIAN_MONOCHROME.name)
             val newTagRaw = prefs.getString("stage3_set_new_tag", NewTagPeriod.DAYS_7.name)
             val hudStyleRaw = prefs.getString("stage3_set_hud_style", HudGlassStyle.DEEP_OBSIDIAN.name)
             val orientRaw = prefs.getString("stage3_set_orientation", DefaultOrientationOption.AUTO_VIDEO_ASPECT.name)
@@ -593,7 +577,7 @@ class NocturnePrefs(context: Context) {
 
             return NocturneGlobalSettings(
                 accentTheme = AccentThemeOption.entries.find { it.name == accentRaw }
-                    ?: AccentThemeOption.ELECTRIC_INDIGO,
+                    ?: AccentThemeOption.OBSIDIAN_MONOCHROME,
                 highlightLastMediaInFolder = prefs.getBoolean("stage3_set_highlight_last", true),
                 scrollToLastMedia = prefs.getBoolean("stage3_set_scroll_to_last", false),
                 selectThumbnailToMultiSelect = prefs.getBoolean("stage3_set_select_thumb", false),
@@ -601,6 +585,10 @@ class NocturnePrefs(context: Context) {
                 newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
                 hiddenFolderBucketIds = hiddenFolders,
                 enabledFileExtensions = savedExtensions,
+                showResolutionBadge = prefs.getBoolean("onyx_show_resolution_badge", true),
+                showFileSize = prefs.getBoolean("onyx_show_file_size", true),
+                showFileExtension = prefs.getBoolean("onyx_show_file_extension", true),
+                showNewTag = prefs.getBoolean("onyx_show_new_tag", true),
 
                 hudGlassStyle = HudGlassStyle.entries.find { it.name == hudStyleRaw } ?: HudGlassStyle.DEEP_OBSIDIAN,
                 defaultOrientation = DefaultOrientationOption.entries.find { it.name == orientRaw }
@@ -638,6 +626,10 @@ class NocturnePrefs(context: Context) {
                 .putString("stage3_set_new_tag", value.newTagPeriod.name)
                 .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
                 .putStringSet("stage3_set_enabled_extensions", value.enabledFileExtensions)
+                .putBoolean("onyx_show_resolution_badge", value.showResolutionBadge)
+                .putBoolean("onyx_show_file_size", value.showFileSize)
+                .putBoolean("onyx_show_file_extension", value.showFileExtension)
+                .putBoolean("onyx_show_new_tag", value.showNewTag)
                 .putString("stage3_set_hud_style", value.hudGlassStyle.name)
                 .putString("stage3_set_orientation", value.defaultOrientation.name)
                 .putString("stage3_set_cutout", value.cutoutMode.name)
@@ -839,6 +831,43 @@ class NocturnePrefs(context: Context) {
         editor.remove(KEY_LAST_PLAYED_TITLE)
         editor.remove(KEY_LAST_PLAYED_FOLDER)
         editor.apply()
+    }
+
+    fun removeVideoFromHistory(uriString: String) {
+        val editor = prefs.edit().remove(progressKey(uriString))
+        if (lastPlayedUri == uriString) {
+            editor.remove(KEY_LAST_PLAYED_URI)
+            editor.remove(KEY_LAST_PLAYED_TITLE)
+            editor.remove(KEY_LAST_PLAYED_FOLDER)
+        }
+        editor.apply()
+    }
+
+    fun setCustomVideoTitle(uriString: String, newTitle: String) {
+        val cleaned = newTitle.trim()
+        if (cleaned.isNotEmpty()) {
+            prefs.edit().putString("onyx_custom_title_${uriString.hashCode()}", cleaned).apply()
+            if (lastPlayedUri == uriString) {
+                lastPlayedTitle = cleaned
+            }
+        }
+    }
+
+    fun getCustomVideoTitle(uriString: String): String? {
+        return prefs.getString("onyx_custom_title_${uriString.hashCode()}", null)
+    }
+
+    var deletedVideoUris: Set<String>
+        get() = prefs.getStringSet("onyx_deleted_video_uris", emptySet())?.toSet() ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet("onyx_deleted_video_uris", value.toSet()).apply()
+        }
+
+    fun markVideoDeleted(uriString: String) {
+        val updated = deletedVideoUris.toMutableSet().apply { add(uriString) }
+        deletedVideoUris = updated
+        removeVideoFromHistory(uriString)
+        removeCustomStream(uriString)
     }
 
     fun addCustomStream(entry: CustomStreamEntry) {

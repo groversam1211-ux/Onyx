@@ -16,33 +16,42 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SortByAlpha
-import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,13 +60,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.model.AccentThemeOption
+import com.example.model.HudGlassStyle
 import com.example.model.LayoutMode
+import com.example.model.NocturneGlobalSettings
 import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.VideoItem
@@ -65,105 +78,135 @@ import com.example.model.ViewMode
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.NocturneAmber
-import com.example.ui.theme.NocturneBorder
-import com.example.ui.theme.NocturneBorderHighlight
-import com.example.ui.theme.NocturneCard
-import com.example.ui.theme.NocturneCardElevated
-import com.example.ui.theme.NocturneCyan
-import com.example.ui.theme.NocturneGlassStrong
-import com.example.ui.theme.NocturneViolet
 import com.example.ui.theme.OledBlack
+import com.example.ui.theme.OnyxActivePill
+import com.example.ui.theme.OnyxBorder
+import com.example.ui.theme.OnyxCapsuleSurface
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun MxViewSortDialog(
-    initialViewMode: ViewMode,
-    initialLayoutMode: LayoutMode,
-    initialSortField: SortField,
-    initialSortOrder: SortOrder,
-    onApply: (ViewMode, LayoutMode, SortField, SortOrder) -> Unit,
+fun OnyxSortAndViewBottomSheet(
+    currentViewMode: ViewMode,
+    currentLayoutMode: LayoutMode,
+    currentSortField: SortField,
+    currentSortOrder: SortOrder,
+    globalSettings: NocturneGlobalSettings,
+    onApplyViewSort: (ViewMode, LayoutMode, SortField, SortOrder) -> Unit,
+    onUpdateMetadataSettings: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedViewMode by remember { mutableStateOf(initialViewMode) }
-    var selectedLayoutMode by remember { mutableStateOf(initialLayoutMode) }
-    var selectedSortField by remember { mutableStateOf(initialSortField) }
-    var selectedSortOrder by remember { mutableStateOf(initialSortOrder) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedViewMode by remember {
+        mutableStateOf(if (currentViewMode == ViewMode.FILES) ViewMode.FILES else ViewMode.ALL_FOLDERS)
+    }
+    var selectedLayoutMode by remember { mutableStateOf(currentLayoutMode) }
+    var selectedSortField by remember { mutableStateOf(currentSortField) }
+    var selectedSortOrder by remember { mutableStateOf(currentSortOrder) }
 
-    Dialog(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xF5141416),
+        contentColor = TextPrimary,
+        scrimColor = Color(0xAA000000),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 440.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(NocturneGlassStrong)
-                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(26.dp))
-                .padding(22.dp)
-                .testTag("mx_view_sort_dialog")
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .testTag("onyx_sort_view_sheet")
         ) {
-            Text(
-                text = "View Mode, Layout & Sort",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = TextPrimary
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Sort & View Customization",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    color = TextPrimary
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 1. View Mode: All folders | Files | Folders
+            // 1. View Mode Selector: Folders vs All Videos
             Text(
                 text = "VIEW MODE",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
-                color = TextMuted
+                color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF0C0C0E))
+                    .border(0.8.dp, OnyxBorder, RoundedCornerShape(14.dp))
+                    .padding(4.dp)
             ) {
-                ViewMode.entries.forEach { mode ->
-                    val active = selectedViewMode == mode
-                    Box(
-                        contentAlignment = Alignment.Center,
+                val viewOptions = listOf(
+                    ViewMode.ALL_FOLDERS to "Folders",
+                    ViewMode.FILES to "All Videos"
+                )
+                viewOptions.forEach { (mode, label) ->
+                    val active = (selectedViewMode == ViewMode.FILES && mode == ViewMode.FILES) ||
+                        (selectedViewMode != ViewMode.FILES && mode == ViewMode.ALL_FOLDERS)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) NocturneViolet.copy(alpha = 0.25f) else NocturneCard)
-                            .border(
-                                width = 1.dp,
-                                color = if (active) NocturneViolet else NocturneBorder,
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .clickable { selectedViewMode = mode }
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) OnyxActivePill else Color.Transparent)
+                            .clickable {
+                                selectedViewMode = mode
+                                onApplyViewSort(mode, selectedLayoutMode, selectedSortField, selectedSortOrder)
+                            }
                             .padding(vertical = 10.dp)
                             .testTag("view_mode_${mode.name.lowercase()}")
                     ) {
+                        Icon(
+                            imageVector = if (mode == ViewMode.ALL_FOLDERS) Icons.Default.Folder else Icons.Default.Movie,
+                            contentDescription = label,
+                            tint = if (active) TextPrimary else TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = mode.label,
+                            text = label,
                             fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 13.sp,
                             color = if (active) TextPrimary else TextSecondary
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // 2. Layout: List | Grid
+            // 2. Layout Mode: Clean List, Compact List, Cinema Grid
             Text(
-                text = "LAYOUT",
+                text = "LAYOUT MODE",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
-                color = TextMuted
+                color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -177,82 +220,96 @@ fun MxViewSortDialog(
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) NocturneCyan.copy(alpha = 0.2f) else NocturneCard)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) OnyxActivePill else Color(0xFF18181B))
                             .border(
-                                width = 1.dp,
-                                color = if (active) NocturneCyan else NocturneBorder,
-                                shape = RoundedCornerShape(14.dp)
+                                width = 0.8.dp,
+                                color = if (active) Color(0xFF484850) else OnyxBorder,
+                                shape = RoundedCornerShape(12.dp)
                             )
-                            .clickable { selectedLayoutMode = mode }
-                            .padding(vertical = 10.dp)
+                            .clickable {
+                                selectedLayoutMode = mode
+                                onApplyViewSort(selectedViewMode, mode, selectedSortField, selectedSortOrder)
+                            }
+                            .padding(vertical = 10.dp, horizontal = 6.dp)
                             .testTag("layout_mode_${mode.name.lowercase()}")
                     ) {
                         Icon(
-                            imageVector = if (mode == LayoutMode.LIST) {
-                                Icons.AutoMirrored.Filled.FormatListBulleted
-                            } else {
-                                Icons.Default.GridView
+                            imageVector = when (mode) {
+                                LayoutMode.LIST -> Icons.AutoMirrored.Filled.FormatListBulleted
+                                LayoutMode.COMPACT_LIST -> Icons.Default.ViewHeadline
+                                LayoutMode.GRID -> Icons.Default.GridView
                             },
                             contentDescription = mode.label,
-                            tint = if (active) NocturneCyan else TextSecondary,
-                            modifier = Modifier.size(16.dp)
+                            tint = if (active) TextPrimary else TextSecondary,
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = mode.label,
                             fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = if (active) TextPrimary else TextSecondary
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 12.sp,
+                            color = if (active) TextPrimary else TextSecondary,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // 3. Sort Grid (8 fields with Icon + Label)
+            // 3. Sort By: Name (A–Z), Date Added, File Size, Duration, Last Played + Asc/Desc
             Text(
                 text = "SORT BY",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
-                color = TextMuted
+                color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
+            val primarySortFields = listOf(
+                SortField.TITLE,
+                SortField.DATE,
+                SortField.SIZE,
+                SortField.LENGTH,
+                SortField.PLAYED_TIME
+            )
             FlowRow(
-                maxItemsInEachRow = 4,
+                maxItemsInEachRow = 3,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                SortField.entries.forEach { field ->
+                primarySortFields.forEach { field ->
                     val active = selectedSortField == field
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) NocturneViolet.copy(alpha = 0.24f) else NocturneCard)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) OnyxActivePill else Color(0xFF18181B))
                             .border(
-                                width = 1.dp,
-                                color = if (active) NocturneViolet else NocturneBorder,
-                                shape = RoundedCornerShape(14.dp)
+                                width = 0.8.dp,
+                                color = if (active) Color(0xFF484850) else OnyxBorder,
+                                shape = RoundedCornerShape(12.dp)
                             )
-                            .clickable { selectedSortField = field }
-                            .padding(vertical = 10.dp, horizontal = 4.dp)
+                            .clickable {
+                                selectedSortField = field
+                                onApplyViewSort(selectedViewMode, selectedLayoutMode, field, selectedSortOrder)
+                            }
+                            .padding(vertical = 10.dp, horizontal = 10.dp)
                             .testTag("sort_field_${field.name.lowercase()}")
                     ) {
                         Icon(
                             imageVector = iconForSortField(field),
                             contentDescription = field.label,
-                            tint = if (active) NocturneCyan else TextSecondary,
-                            modifier = Modifier.size(18.dp)
+                            tint = if (active) TextPrimary else TextSecondary,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = field.label,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) TextPrimary else TextSecondary,
                             maxLines = 1
@@ -261,9 +318,9 @@ fun MxViewSortDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // 4. Direction Segmented Toggle: ↑ Oldest / Asc vs ↓ Newest / Desc
+            // Ascending / Descending Toggle
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -275,61 +332,256 @@ fun MxViewSortDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) NocturneCardElevated else NocturneCard)
+                            .background(if (active) OnyxActivePill else Color(0xFF18181B))
                             .border(
-                                width = 1.dp,
-                                color = if (active) NocturneAmber else NocturneBorder,
+                                width = 0.8.dp,
+                                color = if (active) Color(0xFF484850) else OnyxBorder,
                                 shape = RoundedCornerShape(12.dp)
                             )
-                            .clickable { selectedSortOrder = order }
+                            .clickable {
+                                selectedSortOrder = order
+                                onApplyViewSort(selectedViewMode, selectedLayoutMode, selectedSortField, order)
+                            }
                             .padding(vertical = 10.dp)
                             .testTag("sort_order_${order.name.lowercase()}")
                     ) {
                         Text(
                             text = order.label,
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = if (active) NocturneAmber else TextSecondary
+                            color = if (active) TextPrimary else TextSecondary
                         )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
-            HorizontalDivider(color = NocturneBorder)
-            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = OnyxBorder)
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Cancel and Done buttons
+            // 4. Metadata Customization Toggles
+            Text(
+                text = "ROW METADATA FIELDS",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            MetadataCheckboxRow(
+                label = "Resolution Badge (4K / 1080p)",
+                checked = globalSettings.showResolutionBadge,
+                onCheckedChange = { checked ->
+                    onUpdateMetadataSettings { it.copy(showResolutionBadge = checked) }
+                }
+            )
+            MetadataCheckboxRow(
+                label = "File Size (MB / GB)",
+                checked = globalSettings.showFileSize,
+                onCheckedChange = { checked ->
+                    onUpdateMetadataSettings { it.copy(showFileSize = checked) }
+                }
+            )
+            MetadataCheckboxRow(
+                label = "File Extension (MKV / MP4)",
+                checked = globalSettings.showFileExtension,
+                onCheckedChange = { checked ->
+                    onUpdateMetadataSettings { it.copy(showFileExtension = checked) }
+                }
+            )
+            MetadataCheckboxRow(
+                label = "NEW Tag on Recent Videos",
+                checked = globalSettings.showNewTag,
+                onCheckedChange = { checked ->
+                    onUpdateMetadataSettings { it.copy(showNewTag = checked) }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetadataCheckboxRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            color = TextPrimary,
+            fontWeight = FontWeight.Medium
+        )
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = CheckboxDefaults.colors(
+                checkedColor = TextPrimary,
+                uncheckedColor = TextSecondary,
+                checkmarkColor = OledBlack
+            )
+        )
+    }
+}
+
+@Composable
+fun OnyxAppThemeDialog(
+    currentSettings: NocturneGlobalSettings,
+    onSelectAccent: (AccentThemeOption) -> Unit,
+    onSelectGlassStyle: (HudGlassStyle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xF5161618))
+                .border(0.8.dp, OnyxBorder, RoundedCornerShape(24.dp))
+                .padding(22.dp)
+                .testTag("onyx_app_theme_dialog")
+        ) {
             Row(
-                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("sort_cancel_button")
-                ) {
-                    Text("Cancel", color = TextSecondary, fontFamily = SpaceGroteskFontFamily)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Palette, contentDescription = null, tint = TextPrimary)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "App Theme & Smoked Glass",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = TextPrimary
+                    )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "COLOR PALETTE",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            AccentThemeOption.entries.forEach { option ->
+                val selected = currentSettings.accentTheme == option
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) OnyxActivePill else Color(0xFF101012))
+                        .border(
+                            width = 0.8.dp,
+                            color = if (selected) Color(0xFF484850) else OnyxBorder,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelectAccent(option) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("theme_option_${option.name.lowercase()}")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color(option.hexColor))
+                                .border(1.dp, Color(0x44FFFFFF), CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = option.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                    }
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "GLASS BLUR & OPACITY",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                HudGlassStyle.entries.forEach { style ->
+                    val active = currentSettings.hudGlassStyle == style
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) OnyxActivePill else Color(0xFF101012))
+                            .border(
+                                width = 0.8.dp,
+                                color = if (active) Color(0xFF484850) else OnyxBorder,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onSelectGlassStyle(style) }
+                            .padding(vertical = 10.dp, horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = style.label.substringBefore(" ("),
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) TextPrimary else TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Button(
-                    onClick = {
-                        onApply(selectedViewMode, selectedLayoutMode, selectedSortField, selectedSortOrder)
-                        onDismiss()
-                    },
+                    onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = NocturneViolet,
+                        containerColor = OnyxActivePill,
                         contentColor = TextPrimary
                     ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.testTag("sort_done_button")
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(
-                        text = "Done",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Done", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -337,14 +589,164 @@ fun MxViewSortDialog(
 }
 
 @Composable
+fun RenameVideoDialog(
+    video: VideoItem,
+    onRename: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var titleText by remember(video.uri) { mutableStateOf(video.title) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 400.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF5161618))
+                .border(0.8.dp, OnyxBorder, RoundedCornerShape(22.dp))
+                .padding(20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Edit, contentDescription = null, tint = TextPrimary)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Rename Video",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = TextPrimary
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            OutlinedTextField(
+                value = titleText,
+                onValueChange = { titleText = it },
+                label = { Text("Title") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = TextPrimary,
+                    unfocusedBorderColor = OnyxBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = TextSecondary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        if (titleText.isNotBlank()) {
+                            onRename(titleText.trim())
+                            onDismiss()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OnyxActivePill,
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Save", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DeleteVideoConfirmDialog(
+    video: VideoItem,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 400.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF5161618))
+                .border(0.8.dp, OnyxBorder, RoundedCornerShape(22.dp))
+                .padding(20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = TextPrimary)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Delete Video",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = TextPrimary
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Remove \"${video.title}\" from your library?",
+                fontSize = 14.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = TextSecondary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        onConfirmDelete()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF3A1D22),
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MxViewSortDialog(
+    initialViewMode: ViewMode,
+    initialLayoutMode: LayoutMode,
+    initialSortField: SortField,
+    initialSortOrder: SortOrder,
+    onApply: (ViewMode, LayoutMode, SortField, SortOrder) -> Unit,
+    onDismiss: () -> Unit
+) {
+    OnyxSortAndViewBottomSheet(
+        currentViewMode = initialViewMode,
+        currentLayoutMode = initialLayoutMode,
+        currentSortField = initialSortField,
+        currentSortOrder = initialSortOrder,
+        globalSettings = NocturneGlobalSettings(),
+        onApplyViewSort = onApply,
+        onUpdateMetadataSettings = {},
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
 fun UrlStreamDialog(
     onPlayStream: (url: String, title: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var streamUrl by remember {
-        mutableStateOf("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4")
-    }
-    var streamTitle by remember { mutableStateOf("Custom Network Stream (1080p)") }
+    var streamUrl by remember { mutableStateOf("") }
+    var streamTitle by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -352,8 +754,8 @@ fun UrlStreamDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
-                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
+                .background(Color(0xF5161618))
+                .border(0.8.dp, OnyxBorder, RoundedCornerShape(24.dp))
                 .padding(22.dp)
         ) {
             Row(
@@ -362,10 +764,10 @@ fun UrlStreamDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Link, contentDescription = null, tint = NocturneCyan)
+                    Icon(Icons.Default.Link, contentDescription = null, tint = TextPrimary)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Direct URL / HLS Stream",
+                        text = "Network Stream",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -382,11 +784,11 @@ fun UrlStreamDialog(
             OutlinedTextField(
                 value = streamTitle,
                 onValueChange = { streamTitle = it },
-                label = { Text("Stream Title") },
+                label = { Text("Stream Title (optional)") },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NocturneViolet,
-                    unfocusedBorderColor = NocturneBorder,
+                    focusedBorderColor = TextPrimary,
+                    unfocusedBorderColor = OnyxBorder,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
                 ),
@@ -402,8 +804,8 @@ fun UrlStreamDialog(
                 singleLine = false,
                 maxLines = 3,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NocturneCyan,
-                    unfocusedBorderColor = NocturneBorder,
+                    focusedBorderColor = TextPrimary,
+                    unfocusedBorderColor = OnyxBorder,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
                 ),
@@ -429,11 +831,11 @@ fun UrlStreamDialog(
                             onDismiss()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = NocturneViolet),
+                    colors = ButtonDefaults.buttonColors(containerColor = OnyxActivePill),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.testTag("play_url_stream_button")
                 ) {
-                    Text("Play with HW+", fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text("Play Stream", fontWeight = FontWeight.Bold, color = TextPrimary)
                 }
             }
         }
@@ -451,8 +853,8 @@ fun VideoFileInfoDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
-                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
+                .background(Color(0xF5161618))
+                .border(0.8.dp, OnyxBorder, RoundedCornerShape(24.dp))
                 .padding(22.dp)
         ) {
             Row(
@@ -461,10 +863,10 @@ fun VideoFileInfoDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = NocturneCyan)
+                    Icon(Icons.Default.Info, contentDescription = null, tint = TextPrimary)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "File Information",
+                        text = "File Details",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -485,7 +887,7 @@ fun VideoFileInfoDialog(
             DetailLine("Resume Point", formatDuration(video.lastPositionMs))
             DetailLine("Status", video.watchStatus.label)
             DetailLine("Size", formatFileSize(video.sizeBytes))
-            DetailLine("MIME Type", video.mimeType)
+            DetailLine("Format", video.extension.uppercase())
             DetailLine("Location", video.path)
         }
     }
@@ -520,10 +922,8 @@ private fun iconForSortField(field: SortField): ImageVector {
         SortField.TITLE -> Icons.Default.SortByAlpha
         SortField.DATE -> Icons.Default.CalendarToday
         SortField.PLAYED_TIME -> Icons.Default.History
-        SortField.STATUS -> Icons.Default.CheckCircle
         SortField.LENGTH -> Icons.Default.AccessTime
         SortField.SIZE -> Icons.Default.SdStorage
-        SortField.RESOLUTION -> Icons.Default.HighQuality
-        SortField.FRAME_RATE -> Icons.Default.Speed
+        else -> Icons.Default.SortByAlpha
     }
 }

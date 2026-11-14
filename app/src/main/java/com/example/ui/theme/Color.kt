@@ -2,22 +2,33 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
+// True OLED Black & Bitchord Smoked Monochrome Glass Palette
 val OledBlack = Color(0xFF000000)
-val NocturneSurface = Color(0xFF0B0B0F)
-val NocturneCard = Color(0xFF121216)
-val NocturneCardElevated = Color(0xFF18181F)
-val NocturneGlassSurface = Color(0xCC16161E)
-val NocturneGlassStrong = Color(0xE614141C)
-val NocturneBorder = Color(0xFF1E1E24)
-val NocturneBorderHighlight = Color(0xFF2E2E3A)
+val OnyxCapsuleSurface = Color(0xEB161618) // #161618 at 92% opacity
+val OnyxBottomBarSurface = Color(0xEB141416) // #141416 at 92% opacity
+val OnyxActivePill = Color(0xFF2C2C30) // Soft Pewter Grey active pill
+val OnyxBorder = Color(0xFF262629) // Subtle 0.8dp border
+val OnyxFabSurface = Color(0xFF1E1E24) // Floating Resume Button surface
+val OnyxFabBorder = Color(0xFF38383F) // Floating Resume Button 1dp border
+val OnyxHairlineDivider = Color(0xFF141416) // Subtle hairline divider on #000000 canvas
 
-val NocturneViolet = Color(0xFF8B5CF6)
-val NocturneIndigo = Color(0xFF6366F1)
-val NocturneCyan = Color(0xFF22D3EE)
-val NocturneAmber = Color(0xFFF59E0B)
-val NocturneCoral = Color(0xFFFB7185)
-val NocturneEmerald = Color(0xFF10B981)
+// Monochrome smoked-glass surfaces (replacing all neon accents)
+val NocturneSurface = Color(0xFF0A0A0C)
+val NocturneCard = Color(0xFF141416)
+val NocturneCardElevated = Color(0xFF1C1C1F)
+val NocturneGlassSurface = Color(0xEB161618)
+val NocturneGlassStrong = Color(0xF2161618)
+val NocturneBorder = Color(0xFF262629)
+val NocturneBorderHighlight = Color(0xFF38383F)
 
-val TextPrimary = Color(0xFFF8FAFC)
-val TextSecondary = Color(0xFF94A3B8)
-val TextMuted = Color(0xFF64748B)
+// Mapped to clean monochrome Pewter / Silver / White / Subtle status tones
+val NocturneViolet = Color(0xFF2C2C30)
+val NocturneIndigo = Color(0xFF3A3A40)
+val NocturneCyan = Color(0xFFFFFFFF)
+val NocturneAmber = Color(0xFFD4D4D8)
+val NocturneCoral = Color(0xFFE5484D)
+val NocturneEmerald = Color(0xFFE4E4E7)
+
+val TextPrimary = Color(0xFFFFFFFF) // Pure Crisp White
+val TextSecondary = Color(0xFF8E8E93) // Muted Zinc
+val TextMuted = Color(0xFF636366)

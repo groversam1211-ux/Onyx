@@ -100,7 +100,11 @@ import kotlin.math.roundToInt
 @Composable
 fun NocturneSettingsScreen(
     viewModel: NocturneViewModel,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    isEmbeddedTab: Boolean = false,
+    onOpenNetworkStream: () -> Unit = {},
+    onOpenExternalFilePicker: () -> Unit = {},
+    onOpenVault: () -> Unit = {}
 ) {
     val activeCategory by viewModel.activeSettingsCategory.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
@@ -119,7 +123,7 @@ fun NocturneSettingsScreen(
 
     val accentColor = LocalNocturneAccent.current
 
-    BackHandler {
+    BackHandler(enabled = activeCategory != SettingsCategory.ROOT || !isEmbeddedTab) {
         if (activeCategory != SettingsCategory.ROOT) {
             viewModel.openSettingsCategory(SettingsCategory.ROOT)
         } else {
@@ -133,49 +137,51 @@ fun NocturneSettingsScreen(
             .background(OledBlack)
             .testTag("settings_suite_screen")
     ) {
-        // Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
-            IconButton(
-                onClick = {
-                    if (activeCategory != SettingsCategory.ROOT) {
-                        viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                    } else {
-                        onClose()
-                    }
-                },
+        // Header (shown when in a sub-category or when opened as a standalone sub-screen)
+        if (!isEmbeddedTab || activeCategory != SettingsCategory.ROOT) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(NocturneCard)
-                    .border(1.dp, NocturneBorder, CircleShape)
-                    .testTag("settings_back_button")
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = TextPrimary
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = activeCategory.title,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    color = TextPrimary
-                )
-                Text(
-                    text = activeCategory.subtitle,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = accentColor
-                )
+                IconButton(
+                    onClick = {
+                        if (activeCategory != SettingsCategory.ROOT) {
+                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
+                        } else {
+                            onClose()
+                        }
+                    },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(NocturneCard)
+                        .border(0.8.dp, NocturneBorder, CircleShape)
+                        .testTag("settings_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activeCategory.title,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = activeCategory.subtitle,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                }
             }
         }
 
@@ -196,7 +202,10 @@ fun NocturneSettingsScreen(
                     onSelectCategory = { viewModel.openSettingsCategory(it) },
                     onQuickSelectAccent = { theme ->
                         viewModel.updateGlobalSettings { it.copy(accentTheme = theme) }
-                    }
+                    },
+                    onOpenNetworkStream = onOpenNetworkStream,
+                    onOpenExternalFilePicker = onOpenExternalFilePicker,
+                    onOpenVault = onOpenVault
                 )
             }
 
@@ -263,6 +272,8 @@ fun NocturneSettingsScreen(
                     settings = globalSettings,
                     accentColor = accentColor,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onOpenNetworkStream = onOpenNetworkStream,
+                    onOpenExternalFilePicker = onOpenExternalFilePicker,
                     onRequestClearHistory = { showClearHistoryConfirm = true },
                     onRequestFactoryReset = { showFactoryResetConfirm = true }
                 )
@@ -415,7 +426,10 @@ private fun SettingsRootOverview(
     globalSettings: NocturneGlobalSettings,
     accentColor: Color,
     onSelectCategory: (SettingsCategory) -> Unit,
-    onQuickSelectAccent: (AccentThemeOption) -> Unit
+    onQuickSelectAccent: (AccentThemeOption) -> Unit,
+    onOpenNetworkStream: () -> Unit = {},
+    onOpenExternalFilePicker: () -> Unit = {},
+    onOpenVault: () -> Unit = {}
 ) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -429,7 +443,7 @@ private fun SettingsRootOverview(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
                     .background(NocturneCard)
-                    .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(22.dp))
+                    .border(0.8.dp, NocturneBorderHighlight, RoundedCornerShape(22.dp))
                     .padding(16.dp)
             ) {
                 Row(
@@ -439,7 +453,7 @@ private fun SettingsRootOverview(
                 ) {
                     Column {
                         Text(
-                            text = "OLED Accent Theme",
+                            text = "Onyx Glass Theme",
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
@@ -449,13 +463,13 @@ private fun SettingsRootOverview(
                             text = "${globalSettings.accentTheme.label} • True #000000 Canvas",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = accentColor
+                            color = TextSecondary
                         )
                     }
                     Icon(
                         imageVector = Icons.Default.Palette,
                         contentDescription = null,
-                        tint = accentColor
+                        tint = TextPrimary
                     )
                 }
 
@@ -475,8 +489,8 @@ private fun SettingsRootOverview(
                                 .clip(CircleShape)
                                 .background(swatchColor)
                                 .border(
-                                    width = if (selected) 3.dp else 1.dp,
-                                    color = if (selected) TextPrimary else Color.Black.copy(alpha = 0.4f),
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) TextPrimary else Color(0x44FFFFFF),
                                     shape = CircleShape
                                 )
                                 .clickable { onQuickSelectAccent(option) }
@@ -487,7 +501,7 @@ private fun SettingsRootOverview(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = option.label,
                                     tint = OledBlack,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -496,14 +510,61 @@ private fun SettingsRootOverview(
             }
         }
 
+        // Quick Tools: Network Stream, External File Picker, Private Vault
+        item {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCard)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .clickable { onOpenNetworkStream() }
+                        .padding(vertical = 12.dp, horizontal = 8.dp)
+                        .testTag("settings_quick_network_stream")
+                ) {
+                    Text(
+                        text = "Network Stream",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = TextPrimary
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCard)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .clickable { onOpenExternalFilePicker() }
+                        .padding(vertical = 12.dp, horizontal = 8.dp)
+                        .testTag("settings_quick_external_picker")
+                ) {
+                    Text(
+                        text = "External File Picker",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
+
         // Category Rows
         val categories = listOf(
-            Triple(SettingsCategory.LIST, Icons.Default.ViewList, NocturneCyan),
-            Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, accentColor),
-            Triple(SettingsCategory.DECODER, Icons.Default.Memory, NocturneEmerald),
-            Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, NocturneAmber),
-            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, NocturneCyan),
-            Triple(SettingsCategory.GENERAL, Icons.Default.Build, NocturneCoral)
+            Triple(SettingsCategory.LIST, Icons.Default.ViewList, TextPrimary),
+            Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
+            Triple(SettingsCategory.DECODER, Icons.Default.Memory, TextPrimary),
+            Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
+            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
+            Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary)
         )
 
         items(categories) { (category, icon, tint) ->
@@ -1392,6 +1453,8 @@ private fun GeneralSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
+    onOpenNetworkStream: () -> Unit = {},
+    onOpenExternalFilePicker: () -> Unit = {},
     onRequestClearHistory: () -> Unit,
     onRequestFactoryReset: () -> Unit
 ) {
@@ -1400,6 +1463,68 @@ private fun GeneralSettingsSubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item {
+            SettingsSectionCard(title = "TOOLS & EXTERNAL SOURCES") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .clickable { onOpenNetworkStream() }
+                        .padding(14.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Network Stream (HTTP / HLS / DASH / RTSP)",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Open direct video URLs and manage recent network streams",
+                            fontSize = 11.sp,
+                            color = TextSecondary
+                        )
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .clickable { onOpenExternalFilePicker() }
+                        .padding(14.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "External File Picker (SAF / USB OTG)",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Open unindexed local video files from any device folder",
+                            fontSize = 11.sp,
+                            color = TextSecondary
+                        )
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+                }
+            }
+        }
+
         item {
             SettingsSectionCard(title = "DEVELOPER TELEMETRY HUD") {
                 Row(
@@ -1410,8 +1535,8 @@ private fun GeneralSettingsSubScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
                         .border(
-                            1.dp,
-                            if (settings.liveDecoderDebugOverlay) NocturneEmerald else NocturneBorder,
+                            0.8.dp,
+                            if (settings.liveDecoderDebugOverlay) TextPrimary else NocturneBorder,
                             RoundedCornerShape(14.dp)
                         )
                         .clickable {
@@ -1427,7 +1552,7 @@ private fun GeneralSettingsSubScreen(
                         Icon(
                             imageVector = Icons.Default.Speed,
                             contentDescription = null,
-                            tint = if (settings.liveDecoderDebugOverlay) NocturneEmerald else TextSecondary
+                            tint = if (settings.liveDecoderDebugOverlay) TextPrimary else TextSecondary
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
@@ -1452,7 +1577,7 @@ private fun GeneralSettingsSubScreen(
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = OledBlack,
-                            checkedTrackColor = NocturneEmerald
+                            checkedTrackColor = TextPrimary
                         )
                     )
                 }

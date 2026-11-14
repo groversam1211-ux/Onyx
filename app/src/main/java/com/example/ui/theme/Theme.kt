@@ -8,28 +8,24 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.example.model.AccentThemeOption
 
-val LocalNocturneAccent = staticCompositionLocalOf { Color(AccentThemeOption.ELECTRIC_INDIGO.hexColor) }
+val LocalNocturneAccent = staticCompositionLocalOf { Color(AccentThemeOption.OBSIDIAN_MONOCHROME.hexColor) }
 
 @Composable
 fun MyApplicationTheme(
-    accentOption: AccentThemeOption = AccentThemeOption.ELECTRIC_INDIGO,
+    accentOption: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME,
     content: @Composable () -> Unit
 ) {
     val activeAccent = Color(accentOption.hexColor)
     val colorScheme = darkColorScheme(
         primary = activeAccent,
-        onPrimary = if (accentOption == AccentThemeOption.MINIMAL_WHITE || accentOption == AccentThemeOption.CINEMA_GOLD) {
-            OledBlack
-        } else {
-            TextPrimary
-        },
-        primaryContainer = NocturneCardElevated,
+        onPrimary = OledBlack,
+        primaryContainer = OnyxActivePill,
         onPrimaryContainer = TextPrimary,
-        secondary = NocturneCyan,
-        onSecondary = OledBlack,
+        secondary = OnyxActivePill,
+        onSecondary = TextPrimary,
         secondaryContainer = NocturneCard,
         onSecondaryContainer = TextPrimary,
-        tertiary = NocturneAmber,
+        tertiary = TextSecondary,
         onTertiary = OledBlack,
         background = OledBlack,
         onBackground = TextPrimary,
@@ -37,7 +33,7 @@ fun MyApplicationTheme(
         onSurface = TextPrimary,
         surfaceVariant = NocturneCard,
         onSurfaceVariant = TextSecondary,
-        outline = NocturneBorder,
+        outline = OnyxBorder,
         outlineVariant = NocturneBorderHighlight,
         error = NocturneCoral
     )

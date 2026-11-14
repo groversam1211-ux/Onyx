@@ -32,49 +32,57 @@ enum class ScreenRotationMode(val label: String) {
 }
 
 enum class ViewMode(val label: String) {
-    ALL_FOLDERS("All folders"),
-    FILES("Files"),
+    ALL_FOLDERS("Folders"),
+    FILES("All Videos"),
     FOLDERS("Folders")
 }
 
 enum class LayoutMode(val label: String) {
-    LIST("List"),
-    GRID("Grid")
+    LIST("Clean List"),
+    COMPACT_LIST("Compact List"),
+    GRID("Cinema Grid")
 }
 
 enum class SortField(val label: String) {
-    TITLE("Title"),
-    DATE("Date"),
-    PLAYED_TIME("Played time"),
+    TITLE("Name (A–Z)"),
+    DATE("Date Added"),
+    SIZE("File Size"),
+    LENGTH("Duration"),
+    PLAYED_TIME("Last Played"),
     STATUS("Status"),
-    LENGTH("Length"),
-    SIZE("Size"),
     RESOLUTION("Resolution"),
     FRAME_RATE("Frame rate")
 }
 
 enum class SortOrder(val label: String) {
-    NEWEST_FIRST("↓ Newest / Desc"),
-    OLDEST_FIRST("↑ Oldest / Asc")
+    NEWEST_FIRST("Descending"),
+    OLDEST_FIRST("Ascending")
+}
+
+enum class SearchQuickFilterPill(val label: String) {
+    UNWATCHED("Unwatched"),
+    IN_PROGRESS("In Progress"),
+    HD_4K_1080P("4K / 1080p"),
+    LARGE_OVER_500MB("Large (> 500MB)"),
+    RECENTLY_ADDED("Recently Added")
 }
 
 enum class QuickFilter(val label: String) {
-    ALL_FOLDERS("All Folders"),
+    ALL_FOLDERS("Folders"),
     ALL_VIDEOS("All Videos"),
-    RECENT_NEW("Recent (New)"),
-    VIDEO_PLAYLISTS("Video Playlists"),
-    PRIVACY_VAULT("Privacy"),
-    MUSIC_MODE("Music"),
-    WATCH_HISTORY("Watch History"),
-    URL_STREAM("URL Stream")
+    RECENT_NEW("Recently Added"),
+    VIDEO_PLAYLISTS("Playlists"),
+    PRIVACY_VAULT("Vault"),
+    MUSIC_MODE("Audio Queue"),
+    WATCH_HISTORY("History"),
+    URL_STREAM("Network Stream")
 }
 
 enum class BottomTab(val label: String) {
     HOME("Home"),
-    FOLDERS("Folders"),
-    PLAYLISTS("Playlists"),
     HISTORY("History"),
-    TOOLKIT("Toolkit")
+    SEARCH("Search"),
+    SETTINGS("Settings")
 }
 
 enum class QuickActionItem(
@@ -132,7 +140,7 @@ enum class SubtitleBorderStyle(val label: String) {
 enum class SubtitleColorOption(val label: String, val hexColor: Long) {
     PURE_WHITE("Pure White", 0xFFFFFFFF),
     CINEMA_YELLOW("Cinema Yellow", 0xFFFFD60A),
-    NEON_CYAN("Neon Cyan", 0xFF00E5FF),
+    NEON_CYAN("Ice Silver", 0xFFE4E4E7),
     MINT_GREEN("Mint Green", 0xFF30D158),
     WARM_AMBER("Warm Amber", 0xFFFF9F0A)
 }
@@ -236,22 +244,29 @@ enum class EqPreset(val label: String, val bandLevelsMb: List<Int>) {
 }
 
 // ============================================================================
-// STAGE 3 VAULT, PLAYLISTS, TOOLKIT & GLOBAL SETTINGS MODELS
+// ONYX THEME, VAULT, PLAYLISTS, TOOLKIT & GLOBAL SETTINGS MODELS
 // ============================================================================
 
 enum class AccentThemeOption(val label: String, val hexColor: Long) {
-    ELECTRIC_INDIGO("Electric Indigo", 0xFF6C63FF),
-    BITCHORD_EMERALD("Bitchord Emerald", 0xFF1ED760),
-    APPLE_CRIMSON("Apple Music Crimson", 0xFFFA2D48),
-    CINEMA_GOLD("Cinema Gold", 0xFFFFD60A),
-    MINIMAL_WHITE("Pure Minimal White", 0xFFFFFFFF),
-    CYAN_PULSE("Cyan Pulse", 0xFF00E5FF)
+    OBSIDIAN_MONOCHROME("Obsidian Monochrome", 0xFFFFFFFF),
+    TITANIUM_SILVER("Titanium Silver", 0xFFD4D4D8),
+    CRIMSON_GLASS("Crimson Glass", 0xFFFA2D48),
+    EMERALD_OBSIDIAN("Emerald Obsidian", 0xFF1ED760),
+    CINEMA_GOLD("Cinema Gold", 0xFFFFD60A);
+
+    companion object {
+        val ELECTRIC_INDIGO get() = OBSIDIAN_MONOCHROME
+        val BITCHORD_EMERALD get() = EMERALD_OBSIDIAN
+        val APPLE_CRIMSON get() = CRIMSON_GLASS
+        val MINIMAL_WHITE get() = OBSIDIAN_MONOCHROME
+        val CYAN_PULSE get() = TITANIUM_SILVER
+    }
 }
 
 enum class HudGlassStyle(val label: String, val alpha: Float) {
-    LIGHT_BLUR("Light Blur", 0.72f),
-    DEEP_OBSIDIAN("Deep Obsidian", 0.90f),
-    ULTRA_TRANSPARENT("Ultra Transparent", 0.50f)
+    LIGHT_BLUR("Light Blur (72%)", 0.72f),
+    DEEP_OBSIDIAN("Deep Obsidian (92%)", 0.92f),
+    ULTRA_TRANSPARENT("Ultra Transparent (52%)", 0.52f)
 }
 
 enum class NewTagPeriod(val label: String, val durationSeconds: Long) {
@@ -288,8 +303,8 @@ enum class AudioOutputChannelMode(val label: String) {
 }
 
 data class NocturneGlobalSettings(
-    // A. Settings -> List
-    val accentTheme: AccentThemeOption = AccentThemeOption.ELECTRIC_INDIGO,
+    // A. Settings -> List & Metadata Customization
+    val accentTheme: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME,
     val highlightLastMediaInFolder: Boolean = true,
     val scrollToLastMedia: Boolean = false,
     val selectThumbnailToMultiSelect: Boolean = false,
@@ -297,6 +312,10 @@ data class NocturneGlobalSettings(
     val newTagPeriod: NewTagPeriod = NewTagPeriod.DAYS_7,
     val hiddenFolderBucketIds: Set<String> = emptySet(),
     val enabledFileExtensions: Set<String> = DEFAULT_VIDEO_EXTENSIONS,
+    val showResolutionBadge: Boolean = true,
+    val showFileSize: Boolean = true,
+    val showFileExtension: Boolean = true,
+    val showNewTag: Boolean = true,
 
     // B. Settings -> Player
     val hudGlassStyle: HudGlassStyle = HudGlassStyle.DEEP_OBSIDIAN,
@@ -348,13 +367,13 @@ enum class MediaManagerFilter(val label: String) {
 }
 
 enum class SettingsCategory(val title: String, val subtitle: String) {
-    ROOT("Settings", "Global Nocturne Configuration"),
-    LIST("List", "Accent theme, folders, NEW badge period & scanner extensions"),
-    PLAYER("Player", "Orientation, cutout, resume mode, gestures & HUD glass"),
-    DECODER("Decoder", "HW+ local/network defaults, fallback chain & A/V calibration"),
-    AUDIO("Audio", "Volume boost limit, SW audio default, focus & headphone rules"),
-    SUBTITLE("Subtitle", "Default font size, color swatch, opacity & auto-load .srt"),
-    GENERAL("General & Dev", "Clear history, factory reset & live decoder FPS telemetry HUD")
+    ROOT("Settings", "Global Onyx Configuration"),
+    LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
+    PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & HUD glass"),
+    DECODER("Decoder (HW / HW+ / SW)", "HW+ local/network defaults, fallback chain & A/V calibration"),
+    AUDIO("Audio & Volume Boost", "200% boost limit, SW audio default, focus & headphone rules"),
+    SUBTITLE("Subtitles", "Default font size, color swatch, opacity & auto-load .srt"),
+    GENERAL("General & Live Debug", "Network stream, external file picker, clear history & telemetry HUD")
 }
 
 enum class LibrarySubScreen {
@@ -448,6 +467,9 @@ data class VideoFolder(
     val newestModifiedSec: Long
         get() = videos.maxOfOrNull { it.dateModifiedSec } ?: 0L
 
+    val latestVideo: VideoItem?
+        get() = videos.maxByOrNull { it.dateModifiedSec } ?: videos.firstOrNull()
+
     val newVideoCount: Int
         get() = videos.count { it.isNew }
 
@@ -524,8 +546,8 @@ fun formatResolutionBadge(width: Int, height: Int): String {
     val maxDim = maxOf(width, height)
     val minDim = minOf(width, height)
     return when {
-        maxDim >= 3800 || minDim >= 2100 -> "4K UHD"
-        maxDim >= 2500 || minDim >= 1400 -> "2K QHD"
+        maxDim >= 3800 || minDim >= 2100 -> "4K"
+        maxDim >= 2500 || minDim >= 1400 -> "2K"
         maxDim >= 1900 || minDim >= 1050 -> "1080p"
         maxDim >= 1260 || minDim >= 700 -> "720p"
         maxDim > 0 -> "${minDim}p"

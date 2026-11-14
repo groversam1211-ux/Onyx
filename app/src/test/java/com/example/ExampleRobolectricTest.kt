@@ -48,10 +48,11 @@ class ExampleRobolectricTest {
     fun `verify app name and default HW_PLUS decoder persistence`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("Nocturne Player", appName)
+        assertEquals("Onyx", appName)
 
         val prefs = NocturnePrefs(context)
         assertEquals(DecoderMode.HW_PLUS, prefs.defaultDecoderMode)
+        assertEquals(AccentThemeOption.OBSIDIAN_MONOCHROME, prefs.globalSettings.accentTheme)
 
         prefs.defaultDecoderMode = DecoderMode.SW
         assertEquals(DecoderMode.SW, prefs.defaultDecoderMode)
@@ -66,16 +67,16 @@ class ExampleRobolectricTest {
         assertEquals(SortField.RESOLUTION, prefs.sortField)
         assertEquals(SortOrder.OLDEST_FIRST, prefs.sortOrder)
 
-        val sampleUri = Uri.parse("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4")
+        val localUri = Uri.parse("content://media/external/video/media/101")
         prefs.saveVideoProgress(
-            uri = sampleUri,
-            title = "Big Buck Bunny",
-            folderName = "4K Cinema Demos",
+            uri = localUri,
+            title = "Camera_01",
+            folderName = "Camera",
             positionMs = 45_000L,
             durationMs = 596_000L,
             incrementPlayCount = true
         )
-        val saved = prefs.getVideoProgress(sampleUri.toString())
+        val saved = prefs.getVideoProgress(localUri.toString())
         assertNotNull(saved)
         assertEquals(45_000L, saved?.positionMs)
     }
@@ -233,7 +234,7 @@ class ExampleRobolectricTest {
 
         // 3. Global Settings Suite persistence & Factory Reset
         val customGlobal = NocturneGlobalSettings(
-            accentTheme = AccentThemeOption.BITCHORD_EMERALD,
+            accentTheme = AccentThemeOption.EMERALD_OBSIDIAN,
             highlightLastMediaInFolder = false,
             scrollToLastMedia = true,
             selectThumbnailToMultiSelect = true,
@@ -241,6 +242,10 @@ class ExampleRobolectricTest {
             newTagPeriod = NewTagPeriod.DAYS_14,
             hiddenFolderBucketIds = setOf("bucket_hidden_1"),
             enabledFileExtensions = setOf("mp4", "mkv"),
+            showResolutionBadge = false,
+            showFileSize = true,
+            showFileExtension = false,
+            showNewTag = false,
             hudGlassStyle = HudGlassStyle.LIGHT_BLUR,
             defaultOrientation = DefaultOrientationOption.SENSOR_LANDSCAPE,
             cutoutMode = CutoutMode.LETTERBOX_CUTOUT,
@@ -264,17 +269,23 @@ class ExampleRobolectricTest {
         )
         prefs.globalSettings = customGlobal
         val loadedGlobal = prefs.globalSettings
-        assertEquals(AccentThemeOption.BITCHORD_EMERALD, loadedGlobal.accentTheme)
+        assertEquals(AccentThemeOption.EMERALD_OBSIDIAN, loadedGlobal.accentTheme)
         assertEquals(true, loadedGlobal.selectThumbnailToMultiSelect)
+        assertEquals(false, loadedGlobal.showResolutionBadge)
+        assertEquals(false, loadedGlobal.showFileExtension)
         assertEquals(NewTagPeriod.DAYS_14, loadedGlobal.newTagPeriod)
         assertEquals(ResumeMode.ASK_EVERY_TIME, loadedGlobal.resumeMode)
         assertEquals(0.25f, loadedGlobal.calibratePlaybackPositionSec, 0.01f)
         assertEquals(AudioOutputChannelMode.DOWNMIX_5_1, loadedGlobal.audioOutputChannelMode)
         assertEquals(true, loadedGlobal.liveDecoderDebugOverlay)
 
+        // Custom video rename & history removal
+        prefs.setCustomVideoTitle("content://media/external/video/media/101", "Director Cut 4K")
+        assertEquals("Director Cut 4K", prefs.getCustomVideoTitle("content://media/external/video/media/101"))
+
         // Factory Reset restores defaults while preserving Vault PIN
         prefs.resetAllSettingsToFactoryDefaults()
-        assertEquals(AccentThemeOption.ELECTRIC_INDIGO, prefs.globalSettings.accentTheme)
+        assertEquals(AccentThemeOption.OBSIDIAN_MONOCHROME, prefs.globalSettings.accentTheme)
         assertEquals(DecoderMode.HW_PLUS, prefs.defaultDecoderMode)
         assertTrue(prefs.isVaultPinConfigured)
     }

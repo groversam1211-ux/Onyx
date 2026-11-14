@@ -1,8 +1,12 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CustomStreamEntry
@@ -16,6 +20,7 @@ import com.example.model.LibrarySubScreen
 import com.example.model.NocturneGlobalSettings
 import com.example.model.QuickActionItem
 import com.example.model.QuickFilter
+import com.example.model.SearchQuickFilterPill
 import com.example.model.SettingsCategory
 import com.example.model.SortField
 import com.example.model.SortOrder
@@ -43,6 +48,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         prefs = prefs,
         onProgressSaved = { refreshSavedMetadataOnItems() }
     )
+
+    private val _hasStoragePermission = MutableStateFlow(checkVideoPermission(application))
+    val hasStoragePermission: StateFlow<Boolean> = _hasStoragePermission.asStateFlow()
 
     // Unfiltered raw scanned list (includes vault items & hidden folders for management screens)
     private val _rawScannedVideos = MutableStateFlow<List<VideoItem>>(emptyList())
@@ -98,6 +106,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     private val _searchResolutionFilter = MutableStateFlow<String?>(null)
     val searchResolutionFilter: StateFlow<String?> = _searchResolutionFilter.asStateFlow()
+
+    private val _searchQuickFilter = MutableStateFlow<SearchQuickFilterPill?>(null)
+    val searchQuickFilter: StateFlow<SearchQuickFilterPill?> = _searchQuickFilter.asStateFlow()
 
     private val _isPlayerFullScreenOpen = MutableStateFlow(false)
     val isPlayerFullScreenOpen: StateFlow<Boolean> = _isPlayerFullScreenOpen.asStateFlow()
@@ -174,6 +185,32 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         refreshLibrary()
     }
 
+    private fun checkVideoPermission(app: Application): Boolean {
+        return try {
+            val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_VIDEO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun updateStoragePermission(granted: Boolean) {
+        val prev = _hasStoragePermission.value
+        _hasStoragePermission.value = granted
+        if (granted && (!prev || _rawScannedVideos.value.isEmpty())) {
+            refreshLibrary()
+        }
+    }
+
+    fun recheckStoragePermission() {
+        val granted = checkVideoPermission(getApplication())
+        updateStoragePermission(granted)
+    }
+
     private fun initializeBrightness(app: Application): Float {
         if (prefs.globalSettings.rememberBrightnessAcrossSessions) {
             val saved = prefs.virtualBrightness
@@ -196,6 +233,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun refreshLibrary() {
         viewModelScope.launch {
             _isScanning.value = true
+            _hasStoragePermission.value = checkVideoPermission(getApplication())
             val scanned = scanner.scanFullLibrary()
             _rawScannedVideos.value = scanned
             _customStreamEntries.value = prefs.getCustomStreams()
@@ -208,8 +246,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
         val updatedRaw = _rawScannedVideos.value.map { video ->
             val saved = prefs.getVideoProgress(video.uri.toString())
+            val customTitle = prefs.getCustomVideoTitle(video.uri.toString()) ?: video.title
             if (saved != null) {
                 video.copy(
+                    title = customTitle,
                     lastPositionMs = saved.positionMs,
                     durationMs = if (saved.durationMs > 0L) saved.durationMs else video.durationMs,
                     watchCount = saved.watchCount,
@@ -218,7 +258,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                     newThresholdSeconds = thresholdSec
                 )
             } else {
-                video.copy(newThresholdSeconds = thresholdSec)
+                video.copy(
+                    title = customTitle,
+                    lastPositionMs = 0L,
+                    watchCount = 0,
+                    lastPlayedTimestamp = 0L,
+                    explicitWatched = null,
+                    newThresholdSeconds = thresholdSec
+                )
             }
         }
         _rawScannedVideos.value = updatedRaw
@@ -272,7 +319,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val foundLast = if (lastUri != null && lastUri !in vaultSet) {
             sortedPublic.find { it.uri.toString() == lastUri }
         } else {
-            sortedPublic.maxByOrNull { it.lastPlayedTimestamp }
+            sortedPublic.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
         }
         _lastPlayedVideo.value = foundLast ?: sortedPublic.firstOrNull()
     }
@@ -302,7 +349,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun selectTab(tab: BottomTab) {
         _activeTab.value = tab
         _activeSubScreen.value = LibrarySubScreen.NONE
-        if (tab != BottomTab.FOLDERS) {
+        if (tab != BottomTab.HOME) {
             _selectedFolder.value = null
         }
     }
@@ -337,7 +384,6 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 _activeSubScreen.value = LibrarySubScreen.NONE
             }
             QuickFilter.VIDEO_PLAYLISTS -> {
-                _activeTab.value = BottomTab.PLAYLISTS
                 _activeSubScreen.value = LibrarySubScreen.NONE
             }
             QuickFilter.PRIVACY_VAULT -> {
@@ -366,6 +412,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun setSearchResolutionFilter(filter: String?) {
         _searchResolutionFilter.value = if (_searchResolutionFilter.value == filter) null else filter
+    }
+
+    fun setSearchQuickFilter(pill: SearchQuickFilterPill?) {
+        _searchQuickFilter.value = if (_searchQuickFilter.value == pill) null else pill
     }
 
     fun openVideoInPlayer(
@@ -481,6 +531,33 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val currentlyWatched = video.watchStatus == WatchStatus.WATCHED
         prefs.setExplicitWatched(video.uri, !currentlyWatched)
         refreshSavedMetadataOnItems()
+    }
+
+    fun renameVideo(video: VideoItem, newTitle: String) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isBlank()) return
+        prefs.setCustomVideoTitle(video.uri.toString(), trimmed)
+        refreshSavedMetadataOnItems()
+        playerEngine.showGlassToast("Renamed to \"$trimmed\"")
+    }
+
+    fun deleteVideo(video: VideoItem) {
+        try {
+            if (video.uri.scheme == "content") {
+                getApplication<Application>().contentResolver.delete(video.uri, null, null)
+            }
+        } catch (_: Exception) {
+        }
+        prefs.markVideoDeleted(video.uri.toString())
+        _rawScannedVideos.value = _rawScannedVideos.value.filterNot { it.uri == video.uri }
+        applySortingAndGrouping(_rawScannedVideos.value)
+        playerEngine.showGlassToast("Removed \"${video.title}\"")
+    }
+
+    fun removeVideoFromWatchHistory(video: VideoItem) {
+        prefs.removeVideoFromHistory(video.uri.toString())
+        refreshSavedMetadataOnItems()
+        playerEngine.showGlassToast("Removed from History")
     }
 
     fun clearWatchHistory() {

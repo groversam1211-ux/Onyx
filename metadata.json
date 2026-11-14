@@ -1,6 +1,6 @@
 {
-  "name": "Nocturne Player",
-  "description": "Ultra-fluid OLED glassmorphic video player with hybrid HW/HW+/SW decoding, 200% audio boost, 5-band equalizer, and cross-screen precision gestures.",
+  "name": "Onyx",
+  "description": "Pure OLED monochrome smoked-glass local video player with hybrid HW/HW+/SW decoding, 200% audio boost, 5-band equalizer, and precision gestures.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
