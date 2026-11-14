@@ -523,26 +523,26 @@ class PlayerEngineManager(
         _abPointBMs.value = null
         _pendingResumePromptPositionMs.value = null
 
-        // Auto-load matching .srt in same folder if enabled, otherwise use built-in cues
-        if (_externalSubtitleName.value == null) {
-            var loadedMatching = false
-            if (global.autoLoadMatchingSrt && !video.isSampleStream && video.path.contains(".")) {
-                try {
-                    val srtCandidate = File(video.path.substringBeforeLast('.') + ".srt")
-                    if (srtCandidate.exists() && srtCandidate.canRead()) {
-                        val parsed = SubtitleParser.parseRawContent(srtCandidate.readText())
-                        if (parsed.isNotEmpty()) {
-                            parsedSubtitleCues = parsed
-                            _externalSubtitleName.value = srtCandidate.name
-                            loadedMatching = true
-                        }
+        // Auto-load matching .srt in same folder if enabled; never show fake demo subtitle cues
+        _externalSubtitleName.value = null
+        _activeSubtitleText.value = null
+        var loadedMatching = false
+        if (global.autoLoadMatchingSrt && !video.isSampleStream && video.path.contains(".")) {
+            try {
+                val srtCandidate = File(video.path.substringBeforeLast('.') + ".srt")
+                if (srtCandidate.exists() && srtCandidate.canRead()) {
+                    val parsed = SubtitleParser.parseRawContent(srtCandidate.readText())
+                    if (parsed.isNotEmpty()) {
+                        parsedSubtitleCues = parsed
+                        _externalSubtitleName.value = srtCandidate.name
+                        loadedMatching = true
                     }
-                } catch (_: Exception) {
                 }
+            } catch (_: Exception) {
             }
-            if (!loadedMatching) {
-                parsedSubtitleCues = SubtitleParser.buildDefaultBuiltInCues(video.title)
-            }
+        }
+        if (!loadedMatching) {
+            parsedSubtitleCues = emptyList()
         }
 
         val savedProgress = prefs.getVideoProgress(video.uri.toString())

@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Equalizer
@@ -76,6 +78,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -105,6 +108,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -140,7 +144,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NocturnePlayerScreen(
     viewModel: NocturneViewModel,
@@ -637,62 +641,30 @@ fun NocturnePlayerScreen(
                     IconButton(
                         onClick = onBackToLibrary,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(40.dp)
                             .testTag("player_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = TextPrimary
+                            tint = TextPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
-                    Column(
+                    // Clean Top-Left Video Title ONLY (single line with ellipsis, 16sp, SemiBold)
+                    Text(
+                        text = currentVideo?.title ?: "Onyx",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
                             .padding(end = 8.dp)
-                    ) {
-                        Text(
-                            text = currentVideo?.title ?: "Nocturne Player",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee()
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "${currentVideo?.resolutionBadge ?: "1080p"} • ${(currentVideo?.frameRate ?: 60f).roundToInt()}fps",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = NocturneCyan
-                            )
-                            if (displaySettings.showBatteryAndClock) {
-                                val batPct = remember { readBatteryPercentage(context) }
-                                val timeStr = remember(currentPosMs / 30_000L) {
-                                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                                }
-                                Text(
-                                    text = "• 🔋$batPct% • $timeStr",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                            if (sleepTimerRemainingSec != null || sleepAtEndOfVideo) {
-                                Text(
-                                    text = if (sleepAtEndOfVideo) "• 🌙 End" else "• 🌙 ${formatDuration((sleepTimerRemainingSec ?: 0L) * 1000L)}",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
-                                    color = NocturneAmber
-                                )
-                            }
-                        }
-                    }
+                    )
 
                     // Audio Track Right Drawer Trigger
                     IconButton(
@@ -704,17 +676,18 @@ fun NocturnePlayerScreen(
                             }
                         },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(38.dp)
                             .testTag("audio_tracks_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.MusicNote,
                             contentDescription = "Audio Tracks",
                             tint = if (activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK || virtualVolume > 1f) {
-                                NocturneAmber
+                                Color.White
                             } else {
-                                TextPrimary
-                            }
+                                Color(0xFFD0D0D6)
+                            },
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -728,19 +701,18 @@ fun NocturnePlayerScreen(
                             }
                         },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(38.dp)
                             .testTag("subtitle_tracks_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Subtitles,
                             contentDescription = "Subtitles",
-                            tint = if (activeRightDrawer == ActiveRightDrawer.SUBTITLE) {
-                                NocturneCyan
-                            } else if (subtitlesEnabled) {
+                            tint = if (activeRightDrawer == ActiveRightDrawer.SUBTITLE || subtitlesEnabled) {
                                 TextPrimary
                             } else {
                                 TextSecondary
-                            }
+                            },
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -749,23 +721,23 @@ fun NocturnePlayerScreen(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .padding(horizontal = 4.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(NocturneViolet.copy(alpha = 0.25f))
-                            .border(1.dp, NocturneViolet, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1F1F26))
+                            .border(0.8.dp, Color(0xFF383842), RoundedCornerShape(8.dp))
                             .clickable { activeModal = ActivePlayerModal.SELECT_DECODER }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
                             .testTag("decoder_badge_button")
                     ) {
                         Text(
                             text = activeDecoder.badge,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             color = TextPrimary
                         )
                     }
 
-                    // 3-Dots (⋮) Power Grid Right Drawer Trigger
+                    // 3-Dots (⋮) Power Grid Popover Trigger
                     IconButton(
                         onClick = {
                             activeRightDrawer = if (activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) {
@@ -775,18 +747,19 @@ fun NocturnePlayerScreen(
                             }
                         },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(38.dp)
                             .testTag("player_more_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "More Controls",
-                            tint = if (activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) NocturneCyan else TextPrimary
+                            tint = if (activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) Color.White else Color(0xFFD0D0D6),
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
 
-                // EXPANDABLE QUICK-ACTION RIBBON (Controlled by displaySettings.showQuickShortcutsRibbon)
+                // INLINE SLIDING SINGLE-LINE QUICK-ACTION RIBBON (36dp height)
                 if (displaySettings.showQuickShortcutsRibbon) {
                     Spacer(modifier = Modifier.height(6.dp))
 
@@ -820,73 +793,151 @@ fun NocturnePlayerScreen(
                         }
                     }
 
-                    AnimatedVisibility(
-                        visible = !isRibbonExpanded,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
+                    val enabledRibbonTools = remember(pinnedRibbonItems) {
+                        pinnedRibbonItems.filter { it != QuickActionItem.CUSTOMISE_ITEMS }
+                    }
+                    val visibleTools = if (isRibbonExpanded) enabledRibbonTools else enabledRibbonTools.take(5)
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .padding(start = 6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xD9121216))
+                            .border(0.8.dp, Color(0xFF282830), CircleShape)
+                            .animateContentSize(
+                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                            )
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(start = 6.dp)
-                        ) {
-                            pinnedRibbonItems.take(5).forEach { item ->
-                                val isActive = isQuickActionHighlighted(
-                                    item = item,
-                                    playbackSpeed = playbackSpeed,
-                                    isBackgroundPlay = isBackgroundPlay,
-                                    loopMode = loopMode,
-                                    isNightMode = isNightMode,
-                                    isShuffle = isShuffleEnabled,
-                                    isMuted = isMuted,
-                                    sleepActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
-                                    abActive = abPointAMs != null,
-                                    eqEnabled = eqEnabled
-                                )
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .height(36.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isActive) NocturneViolet.copy(alpha = 0.35f)
-                                            else NocturneGlassSurface
-                                        )
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (isActive) NocturneCyan else NocturneBorderHighlight,
-                                            shape = CircleShape
-                                        )
-                                        .clickable { handleRibbonAction(item) }
-                                        .padding(horizontal = 12.dp)
-                                        .testTag("ribbon_collapsed_${item.id}")
-                                ) {
-                                    if (item == QuickActionItem.SPEED) {
+                        visibleTools.forEach { item ->
+                            val isActive = isQuickActionHighlighted(
+                                item = item,
+                                playbackSpeed = playbackSpeed,
+                                isBackgroundPlay = isBackgroundPlay,
+                                loopMode = loopMode,
+                                isNightMode = isNightMode,
+                                isShuffle = isShuffleEnabled,
+                                isMuted = isMuted,
+                                sleepActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
+                                abActive = abPointAMs != null,
+                                eqEnabled = eqEnabled
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isActive) Color(0xFF2C2C34)
+                                        else Color(0xFF1A1A20)
+                                    )
+                                    .border(
+                                        width = 0.7.dp,
+                                        color = if (isActive) Color.White.copy(alpha = 0.55f) else Color(0xFF2C2C34),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { handleRibbonAction(item) }
+                                    .padding(horizontal = if (isRibbonExpanded) 11.dp else 10.dp)
+                                    .testTag(
+                                        if (isRibbonExpanded) "ribbon_expanded_${item.id}"
+                                        else "ribbon_collapsed_${item.id}"
+                                    )
+                            ) {
+                                if (item == QuickActionItem.SPEED && !isRibbonExpanded) {
+                                    Text(
+                                        text = String.format(Locale.US, "%.1fX", playbackSpeed),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = if (isActive) Color.White else Color(0xFFD8D8E0)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = iconForQuickAction(item, loopMode, isMuted),
+                                        contentDescription = item.label,
+                                        tint = if (isActive) Color.White else Color(0xFFD8D8E0),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    if (isRibbonExpanded) {
                                         Text(
-                                            text = String.format(Locale.US, "%.1fX", playbackSpeed),
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
+                                            text = if (item == QuickActionItem.SPEED) {
+                                                String.format(Locale.US, "%.1fx", playbackSpeed)
+                                            } else {
+                                                item.label
+                                            },
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.Medium,
                                             fontSize = 11.sp,
-                                            color = if (isActive) NocturneCyan else TextPrimary
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = iconForQuickAction(item, loopMode, isMuted),
-                                            contentDescription = item.label,
-                                            tint = if (isActive) NocturneCyan else TextPrimary,
-                                            modifier = Modifier.size(18.dp)
+                                            color = if (isActive) Color.White else Color(0xFFD0D0D8),
+                                            maxLines = 1
                                         )
                                     }
                                 }
                             }
+                        }
 
+                        if (isRibbonExpanded) {
+                            // "Customize" Pill inside inline expanded ribbon
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF24242C))
+                                    .border(0.7.dp, Color(0xFF3A3A44), CircleShape)
+                                    .clickable { activeModal = ActivePlayerModal.CUSTOMISE_RIBBON }
+                                    .padding(horizontal = 11.dp)
+                                    .testTag("ribbon_expanded_customise")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = "Customize Ribbon",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Customize",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
+
+                            // Collapse `<` chevron button at the end
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(34.dp)
                                     .clip(CircleShape)
-                                    .background(NocturneGlassStrong)
-                                    .border(1.dp, NocturneBorderHighlight, CircleShape)
+                                    .background(Color(0xFF22222A))
+                                    .border(0.7.dp, Color(0xFF34343E), CircleShape)
+                                    .clickable { isRibbonExpanded = false }
+                                    .testTag("ribbon_collapse_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ChevronLeft,
+                                    contentDescription = "Collapse Quick Tools",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else {
+                            // Expand `>` chevron button
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF22222A))
+                                    .border(0.7.dp, Color(0xFF34343E), CircleShape)
                                     .clickable { isRibbonExpanded = true }
                                     .testTag("ribbon_expand_button")
                             ) {
@@ -894,100 +945,8 @@ fun NocturnePlayerScreen(
                                     imageVector = Icons.Default.ChevronRight,
                                     contentDescription = "Expand Quick Tools",
                                     tint = TextPrimary,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = isRibbonExpanded,
-                        enter = fadeIn() + expandVertically(spring(dampingRatio = 0.82f, stiffness = 380f)),
-                        exit = fadeOut() + shrinkVertically(spring(dampingRatio = 0.82f, stiffness = 380f))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(NocturneGlassStrong)
-                                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(20.dp))
-                                .padding(12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                QuickActionItem.entries.forEach { item ->
-                                    val isActive = isQuickActionHighlighted(
-                                        item = item,
-                                        playbackSpeed = playbackSpeed,
-                                        isBackgroundPlay = isBackgroundPlay,
-                                        loopMode = loopMode,
-                                        isNightMode = isNightMode,
-                                        isShuffle = isShuffleEnabled,
-                                        isMuted = isMuted,
-                                        sleepActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
-                                        abActive = abPointAMs != null,
-                                        eqEnabled = eqEnabled
-                                    )
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .width(72.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { handleRibbonAction(item) }
-                                            .padding(vertical = 6.dp)
-                                            .testTag("ribbon_expanded_${item.id}")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(42.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isActive) NocturneViolet.copy(alpha = 0.35f)
-                                                    else Color.White.copy(alpha = 0.08f)
-                                                )
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (isActive) NocturneCyan else NocturneBorder,
-                                                    shape = CircleShape
-                                                )
-                                        ) {
-                                            Icon(
-                                                imageVector = iconForQuickAction(item, loopMode, isMuted),
-                                                contentDescription = item.label,
-                                                tint = if (isActive) NocturneCyan else TextPrimary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = if (item == QuickActionItem.SPEED) {
-                                                String.format(Locale.US, "%.1fx", playbackSpeed)
-                                            } else {
-                                                item.label
-                                            },
-                                            fontSize = 10.sp,
-                                            color = if (isActive) NocturneCyan else TextSecondary,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = { isRibbonExpanded = false },
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ExpandLess,
-                                        contentDescription = "Collapse Ribbon",
-                                        tint = TextPrimary
-                                    )
-                                }
                             }
                         }
                     }
@@ -1104,16 +1063,39 @@ fun NocturnePlayerScreen(
                             .weight(1f)
                             .padding(horizontal = 10.dp)
                     ) {
+                        val sliderFraction = (currentPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
                         Slider(
                             value = currentPosMs.toFloat().coerceIn(0f, safeDur.toFloat()),
                             onValueChange = { playerEngine.seekTo(it.toLong()) },
                             valueRange = 0f..safeDur.toFloat(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = NocturneCyan,
-                                activeTrackColor = NocturneViolet,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                            thumb = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                            },
+                            track = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.22f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(sliderFraction)
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(26.dp)
                         )
                     }
 
@@ -1126,7 +1108,7 @@ fun NocturnePlayerScreen(
                         text = rightTimeText,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         color = TextSecondary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -1140,6 +1122,7 @@ fun NocturnePlayerScreen(
                     )
                 }
 
+                // SCALED-DOWN TRANSPORT CONTROLS (25% smaller: 52dp Play/Pause, 38dp Prev/Next, 36dp side buttons)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1155,47 +1138,47 @@ fun NocturnePlayerScreen(
                                 playerEngine.showGlassToast("Screen Locked")
                             },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(36.dp)
                                 .testTag("lock_screen_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.LockOpen,
                                 contentDescription = "Lock Controls",
-                                tint = TextSecondary
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     } else {
-                        Spacer(modifier = Modifier.size(48.dp))
+                        Spacer(modifier = Modifier.size(36.dp))
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         IconButton(
                             onClick = { playerEngine.playPrevious() },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.08f))
+                                .border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                                 .testTag("previous_video_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SkipPrevious,
                                 contentDescription = "Previous Video",
                                 tint = TextPrimary,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(62.dp)
-                                .clip(RoundedCornerShape(if (isPlaying) 20.dp else 31.dp))
-                                .background(
-                                    Brush.linearGradient(listOf(NocturneViolet, NocturneCyan))
-                                )
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
                                 .clickable { playerEngine.togglePlayPause() }
                                 .testTag("play_pause_button")
                         ) {
@@ -1203,41 +1186,43 @@ fun NocturnePlayerScreen(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 tint = OledBlack,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                         }
 
                         IconButton(
                             onClick = { playerEngine.playNext() },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.08f))
+                                .border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                                 .testTag("next_video_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = "Next Video",
                                 tint = TextPrimary,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         IconButton(
                             onClick = { playerEngine.cycleAspectRatio() },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(36.dp)
                                 .testTag("aspect_ratio_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AspectRatio,
                                 contentDescription = "Aspect Ratio (${aspectRatioMode.label})",
-                                tint = TextPrimary
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
@@ -1263,13 +1248,14 @@ fun NocturnePlayerScreen(
                                 }
                             },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(36.dp)
                                 .testTag("pip_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PictureInPictureAlt,
                                 contentDescription = "Picture in Picture",
-                                tint = TextPrimary
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -1277,7 +1263,7 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 8. STAGE 2 LANDSCAPE RIGHT-SIDE FROSTED GLASS DRAWERS (350.dp width, #D9101015)
+        // 8. RIGHT-SIDE FROSTED GLASS DRAWERS & TOP-RIGHT COMPACT POPOVER MENU
         AnimatedVisibility(
             visible = activeRightDrawer != ActiveRightDrawer.NONE && !isLocked,
             enter = slideInHorizontally(
@@ -1288,7 +1274,10 @@ fun NocturnePlayerScreen(
                 targetOffsetX = { it },
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
             ) + fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)),
-            modifier = Modifier.align(Alignment.CenterEnd)
+            modifier = Modifier.align(
+                if (activeRightDrawer == ActiveRightDrawer.MORE_POWER_GRID) Alignment.TopEnd
+                else Alignment.CenterEnd
+            )
         ) {
             when (activeRightDrawer) {
                 ActiveRightDrawer.AUDIO_TRACK -> {
@@ -1340,11 +1329,18 @@ fun NocturnePlayerScreen(
 
                 ActiveRightDrawer.MORE_POWER_GRID -> {
                     MorePowerGridRightDrawer(
+                        activeDecoder = activeDecoder,
+                        playbackSpeed = playbackSpeed,
                         aspectRatioMode = aspectRatioMode,
                         longPressSpeedMultiplier = gestureConfig.longPressSpeedMultiplier,
                         displaySettings = displaySettings,
                         bookmarkCount = currentBookmarks.size,
+                        onSelectDecoder = { playerEngine.switchDecoder(it) },
                         onCycleAspectRatio = { playerEngine.cycleAspectRatio() },
+                        onOpenPlaybackSpeed = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            activeModal = ActivePlayerModal.PLAYBACK_SPEED
+                        },
                         onCycleLongPressSpeed = {
                             val speeds = listOf(1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
                             val curIdx = speeds.indexOfFirst { kotlin.math.abs(it - gestureConfig.longPressSpeedMultiplier) < 0.05f }
@@ -1352,8 +1348,25 @@ fun NocturnePlayerScreen(
                             viewModel.updateGestureConfig { it.copy(longPressSpeedMultiplier = nextSpeed) }
                             playerEngine.showGlassToast("Long-Press Speed FF: ${nextSpeed}X")
                         },
+                        onOpenEqualizer = { activeRightDrawer = ActiveRightDrawer.PRO_EQUALIZER },
+                        onOpenSubtitleStyle = { activeRightDrawer = ActiveRightDrawer.SUBTITLE },
+                        onOpenSleepTimer = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            activeModal = ActivePlayerModal.SLEEP_TIMER
+                        },
+                        onOpenCustomizeRibbon = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            activeModal = ActivePlayerModal.CUSTOMISE_RIBBON
+                        },
                         onOpenDisplaySettings = { activeRightDrawer = ActiveRightDrawer.DISPLAY_SETTINGS },
                         onOpenPlaylists = { activeRightDrawer = ActiveRightDrawer.PLAYLISTS },
+                        onLockInVault = {
+                            val video = currentVideo
+                            if (video != null) {
+                                viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
+                                activeRightDrawer = ActiveRightDrawer.NONE
+                            }
+                        },
                         onOpenNetworkStream = {
                             activeRightDrawer = ActiveRightDrawer.NONE
                             showNetworkStreamDialog = true
@@ -1378,7 +1391,6 @@ fun NocturnePlayerScreen(
                             activeRightDrawer = ActiveRightDrawer.BOOKMARKS
                         },
                         onOpenControlsGestures = { activeRightDrawer = ActiveRightDrawer.CONTROLS_GESTURES },
-                        onOpenEqualizer = { activeRightDrawer = ActiveRightDrawer.PRO_EQUALIZER },
                         onToggleVideoDisplay = { enabled ->
                             viewModel.updateVideoDisplaySettings { it.copy(videoDisplayEnabled = enabled) }
                         },
@@ -1519,6 +1531,7 @@ fun NocturnePlayerScreen(
                 CustomiseRibbonDialog(
                     pinnedItems = pinnedRibbonItems,
                     onToggleItem = { viewModel.togglePinnedRibbonItem(it) },
+                    onMoveItem = { item, dir -> viewModel.movePinnedRibbonItem(item, dir) },
                     onDismiss = { activeModal = ActivePlayerModal.NONE }
                 )
             }

@@ -248,13 +248,22 @@ enum class EqPreset(val label: String, val bandLevelsMb: List<Int>) {
 // ============================================================================
 
 enum class AccentThemeOption(val label: String, val hexColor: Long) {
-    OBSIDIAN_MONOCHROME("Obsidian Monochrome", 0xFFFFFFFF),
-    TITANIUM_SILVER("Titanium Silver", 0xFFD4D4D8),
-    CRIMSON_GLASS("Crimson Glass", 0xFFFA2D48),
-    EMERALD_OBSIDIAN("Emerald Obsidian", 0xFF1ED760),
-    CINEMA_GOLD("Cinema Gold", 0xFFFFD60A);
+    OBSIDIAN_MONOCHROME("Pure Obsidian White", 0xFFFFFFFFL),
+    TITANIUM_SILVER("Titanium Silver", 0xFFC8C8D0L),
+    CRIMSON_GLASS("Crimson Rose", 0xFFFF2D55L),
+    EMERALD_OBSIDIAN("Emerald Mint", 0xFF10B981L),
+    ELECTRIC_COBALT("Electric Cobalt", 0xFF3B82F6L),
+    CINEMA_GOLD("Amber Gold", 0xFFF59E0BL),
+    VIOLET_PULSE("Violet Pulse", 0xFF8B5CF6L),
+    CYAN_ICE("Cyan Ice", 0xFF06B6D4L),
+    SUNSET_CORAL("Sunset Coral", 0xFFFB7185L),
+    COPPER_BRONZE("Copper Bronze", 0xFFD97706L);
 
     companion object {
+        val PURE_OBSIDIAN_WHITE get() = OBSIDIAN_MONOCHROME
+        val CRIMSON_ROSE get() = CRIMSON_GLASS
+        val EMERALD_MINT get() = EMERALD_OBSIDIAN
+        val AMBER_GOLD get() = CINEMA_GOLD
         val ELECTRIC_INDIGO get() = OBSIDIAN_MONOCHROME
         val BITCHORD_EMERALD get() = EMERALD_OBSIDIAN
         val APPLE_CRIMSON get() = CRIMSON_GLASS
@@ -264,9 +273,28 @@ enum class AccentThemeOption(val label: String, val hexColor: Long) {
 }
 
 enum class HudGlassStyle(val label: String, val alpha: Float) {
-    LIGHT_BLUR("Light Blur (72%)", 0.72f),
-    DEEP_OBSIDIAN("Deep Obsidian (92%)", 0.92f),
-    ULTRA_TRANSPARENT("Ultra Transparent (52%)", 0.52f)
+    DEEP_OBSIDIAN("Smoked Charcoal", 0.94f),
+    LIGHT_BLUR("Deep Frosted Glass", 0.84f),
+    ULTRA_TRANSPARENT("Ultra-Minimal Matte", 0.72f),
+    HIGH_CONTRAST_BORDERED("High-Contrast Bordered", 0.96f);
+
+    companion object {
+        val SMOKED_CHARCOAL get() = DEEP_OBSIDIAN
+        val DEEP_FROSTED_GLASS get() = LIGHT_BLUR
+        val ULTRA_MINIMAL_MATTE get() = ULTRA_TRANSPARENT
+    }
+}
+
+enum class ThumbnailCornerStyle(val label: String, val cornerDp: Int) {
+    SHARP_4DP("Sharp 4dp", 4),
+    BALANCED_10DP("Balanced 10dp", 12),
+    ROUNDED_16DP("Rounded 16dp", 16)
+}
+
+enum class ListRowDensity(val label: String, val verticalPaddingDp: Int) {
+    COMPACT("Compact", 8),
+    COMFORTABLE("Comfortable (Default)", 12),
+    SPACIOUS_CINEMA("Spacious Cinema", 17)
 }
 
 enum class NewTagPeriod(val label: String, val durationSeconds: Long) {
@@ -303,12 +331,19 @@ enum class AudioOutputChannelMode(val label: String) {
 }
 
 data class NocturneGlobalSettings(
-    // A. Settings -> List & Metadata Customization
+    // UI & Themes settings
     val accentTheme: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME,
+    val hudGlassStyle: HudGlassStyle = HudGlassStyle.DEEP_OBSIDIAN,
+    val glassBorderGlowIntensity: Float = 0.35f,
+    val thumbnailCornerStyle: ThumbnailCornerStyle = ThumbnailCornerStyle.BALANCED_10DP,
+    val listRowDensity: ListRowDensity = ListRowDensity.COMFORTABLE,
+    val topAtmosphericHeaderGlow: Boolean = true,
+    val showFloatingResumeMiniBar: Boolean = true,
+
+    // A. Settings -> List & Metadata Customization
     val highlightLastMediaInFolder: Boolean = true,
     val scrollToLastMedia: Boolean = false,
     val selectThumbnailToMultiSelect: Boolean = false,
-    val showFloatingResumeMiniBar: Boolean = true,
     val newTagPeriod: NewTagPeriod = NewTagPeriod.DAYS_7,
     val hiddenFolderBucketIds: Set<String> = emptySet(),
     val enabledFileExtensions: Set<String> = DEFAULT_VIDEO_EXTENSIONS,
@@ -318,7 +353,6 @@ data class NocturneGlobalSettings(
     val showNewTag: Boolean = true,
 
     // B. Settings -> Player
-    val hudGlassStyle: HudGlassStyle = HudGlassStyle.DEEP_OBSIDIAN,
     val defaultOrientation: DefaultOrientationOption = DefaultOrientationOption.AUTO_VIDEO_ASPECT,
     val cutoutMode: CutoutMode = CutoutMode.EXTEND_INTO_CUTOUT,
     val showScreenLockButton: Boolean = true,
@@ -368,12 +402,13 @@ enum class MediaManagerFilter(val label: String) {
 
 enum class SettingsCategory(val title: String, val subtitle: String) {
     ROOT("Settings", "Global Onyx Configuration"),
+    UI_THEMES("UI & Themes", "Accent colors, glass blur, thumbnail style & layout density"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & HUD glass"),
     DECODER("Decoder (HW / HW+ / SW)", "HW+ local/network defaults, fallback chain & A/V calibration"),
     AUDIO("Audio & Volume Boost", "200% boost limit, SW audio default, focus & headphone rules"),
     SUBTITLE("Subtitles", "Default font size, color swatch, opacity & auto-load .srt"),
-    GENERAL("General & Live Debug", "Network stream, external file picker, clear history & telemetry HUD")
+    GENERAL("General & Tools", "Network stream, external file picker, clear history & telemetry HUD")
 }
 
 enum class LibrarySubScreen {

@@ -379,7 +379,7 @@ fun CrossScreenGestureLayer(
                             activeGesture = GestureState.IDLE
                             zoomPillHideJob?.cancel()
                             zoomPillHideJob = scope.launch {
-                                delay(1_600L)
+                                delay(800L)
                                 showZoomPill = false
                             }
                         }
@@ -722,9 +722,9 @@ fun CrossScreenGestureLayer(
             }
         }
 
-        // 5. TOP-CENTER PINCH-TO-ZOOM PILL & RESET ZOOM CHIP
+        // 5. TOP-CENTER PINCH-TO-ZOOM PILL (Only visible during pinch-to-zoom and 800ms after)
         AnimatedVisibility(
-            visible = (showZoomPill || activeGesture == GestureState.ZOOM_PAN || abs(zoomScale - 1.0f) > 0.02f) &&
+            visible = (showZoomPill || activeGesture == GestureState.ZOOM_PAN) &&
                 activeGesture != GestureState.HORIZONTAL_SEEK &&
                 activeGesture != GestureState.LONG_PRESS_SPEED,
             enter = fadeIn(),

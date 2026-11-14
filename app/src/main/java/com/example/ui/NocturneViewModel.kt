@@ -363,7 +363,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun openSettingsCategory(category: SettingsCategory) {
         _activeSettingsCategory.value = category
-        _activeSubScreen.value = LibrarySubScreen.SETTINGS_SUITE
+        if (_activeTab.value != BottomTab.SETTINGS && category != SettingsCategory.ROOT) {
+            _activeTab.value = BottomTab.SETTINGS
+            _activeSubScreen.value = LibrarySubScreen.NONE
+        }
     }
 
     fun selectQuickFilter(filter: QuickFilter) {
@@ -605,6 +608,18 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         } else {
             current.add(item)
         }
+        _pinnedRibbonItems.value = current
+        prefs.pinnedRibbonIds = current.map { it.id }
+    }
+
+    fun movePinnedRibbonItem(item: QuickActionItem, direction: Int) {
+        val current = _pinnedRibbonItems.value.toMutableList()
+        val idx = current.indexOf(item)
+        if (idx == -1) return
+        val newIdx = (idx + direction).coerceIn(0, current.lastIndex)
+        if (newIdx == idx) return
+        val removed = current.removeAt(idx)
+        current.add(newIdx, removed)
         _pinnedRibbonItems.value = current
         prefs.pinnedRibbonIds = current.map { it.id }
     }

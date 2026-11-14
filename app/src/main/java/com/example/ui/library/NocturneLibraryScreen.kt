@@ -101,6 +101,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -172,6 +173,7 @@ fun NocturneLibraryScreen(
     val selectedFolder by viewModel.selectedFolder.collectAsState()
     val activeTab by viewModel.activeTab.collectAsState()
     val activeSubScreen by viewModel.activeSubScreen.collectAsState()
+    val activeSettingsCategory by viewModel.activeSettingsCategory.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
     val layoutMode by viewModel.layoutMode.collectAsState()
     val sortField by viewModel.sortField.collectAsState()
@@ -286,11 +288,29 @@ fun NocturneLibraryScreen(
             .background(OledBlack)
             .testTag("nocturne_library_root")
     ) {
+        // Subtle Top Atmospheric Vignette (#18181F at 45% alpha fading into #000000 over top 140.dp)
+        if (globalSettings.topAtmosphericHeaderGlow) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0x7318181F),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(bottom = 86.dp)
+                .padding(bottom = 94.dp)
         ) {
             when (activeSubScreen) {
                 LibrarySubScreen.PRIVATE_VAULT -> {
@@ -300,7 +320,9 @@ fun NocturneLibraryScreen(
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
                         onOpenVaultClick = {},
-                        onOpenAppThemeClick = { showAppThemeModal = true }
+                        onOpenAppThemeClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        }
                     )
                     PrivateVaultScreen(
                         isPinConfigured = isVaultPinConfigured,
@@ -334,7 +356,9 @@ fun NocturneLibraryScreen(
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = { showAppThemeModal = true }
+                        onOpenAppThemeClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        }
                     )
                     VideoPlaylistsScreen(
                         allVideos = allVideos,
@@ -371,7 +395,9 @@ fun NocturneLibraryScreen(
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = { showAppThemeModal = true }
+                        onOpenAppThemeClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        }
                     )
                     MediaManagerScreen(
                         allVideos = allVideos,
@@ -391,7 +417,9 @@ fun NocturneLibraryScreen(
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = { showAppThemeModal = true }
+                        onOpenAppThemeClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        }
                     )
                     NetworkStreamHubScreen(
                         recentStreams = customStreamEntries,
@@ -415,7 +443,9 @@ fun NocturneLibraryScreen(
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = { showAppThemeModal = true }
+                        onOpenAppThemeClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        }
                     )
                     BackgroundMusicModeScreen(
                         folders = folders,
@@ -447,7 +477,9 @@ fun NocturneLibraryScreen(
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = { showAppThemeModal = true }
+                        onOpenAppThemeClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        }
                     )
                     OnyxSearchTabContent(
                         allVideos = allVideos,
@@ -476,18 +508,25 @@ fun NocturneLibraryScreen(
 
                 LibrarySubScreen.NONE -> {
                     // 1. CLEAN HEADER WITH TOP-LEFT "Onyx" (OR BACK + FOLDER NAME) & TOP-RIGHT 2-ICON SMOKED CAPSULE
-                    OnyxCleanHeaderBar(
-                        title = if (activeTab == BottomTab.HOME && selectedFolder != null) {
-                            selectedFolder!!.name
-                        } else {
-                            "Onyx"
-                        },
-                        showBackArrow = activeTab == BottomTab.HOME && selectedFolder != null,
-                        onBackClick = { viewModel.openFolder(null) },
-                        onSortAndViewClick = { showSortAndViewSheet = true },
-                        onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = { showAppThemeModal = true }
-                    )
+                    // Hide outer header when inside a dedicated Settings sub-page so only `← Category Title` is shown
+                    val isInsideSettingsSubPage =
+                        activeTab == BottomTab.SETTINGS && activeSettingsCategory != SettingsCategory.ROOT
+                    if (!isInsideSettingsSubPage) {
+                        OnyxCleanHeaderBar(
+                            title = if (activeTab == BottomTab.HOME && selectedFolder != null) {
+                                selectedFolder!!.name
+                            } else {
+                                "Onyx"
+                            },
+                            showBackArrow = activeTab == BottomTab.HOME && selectedFolder != null,
+                            onBackClick = { viewModel.openFolder(null) },
+                            onSortAndViewClick = { showSortAndViewSheet = true },
+                            onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
+                            onOpenAppThemeClick = {
+                                viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                            }
+                        )
+                    }
 
                     // 2. 4-TAB CONTENT (Home, History, Search, Settings)
                     when (activeTab) {
@@ -612,7 +651,7 @@ fun NocturneLibraryScreen(
                     )
                 )
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 24.dp)
                 .padding(bottom = 12.dp)
         ) {
             // Bottom-Right Floating Resume Button (FAB)
@@ -679,7 +718,7 @@ fun NocturneLibraryScreen(
                 }
             }
 
-            // 4-Tab Bitchord Bottom Navigation Pill
+            // 4-Tab Bitchord Bottom Navigation Pill (70dp height, vertical icon-over-text stack)
             OnyxBottomNavigationPill(
                 activeTab = activeTab,
                 onSelectTab = { tab ->
@@ -1033,7 +1072,7 @@ private fun OnyxFloatingResumeFab(
 }
 
 // ============================================================================
-// SECTION 4: THE 4-TAB BITCHORD BOTTOM NAVIGATION PILL
+// SECTION 1: THE 4-TAB BITCHORD BOTTOM NAVIGATION PILL (70DP VERTICAL STACK)
 // ============================================================================
 
 @Composable
@@ -1046,45 +1085,51 @@ private fun OnyxBottomNavigationPill(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(OnyxBottomBarSurface)
-            .border(0.8.dp, OnyxBorder, RoundedCornerShape(28.dp))
-            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .height(70.dp)
+            .clip(RoundedCornerShape(35.dp))
+            .background(Color(0xF0141417)) // #141417 smoked glass at 94% opacity
+            .border(0.8.dp, Color(0xFF28282E), RoundedCornerShape(35.dp))
+            .padding(horizontal = 8.dp)
             .testTag("bottom_pill_nav_bar")
     ) {
         BottomTab.entries.forEach { tab ->
             val selected = activeTab == tab
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(if (selected) OnyxActivePill else Color.Transparent)
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(27.dp))
+                    .background(if (selected) Color(0xFF2A2A30) else Color.Transparent)
                     .clickable { onSelectTab(tab) }
-                    .padding(vertical = 10.dp, horizontal = 8.dp)
+                    .padding(horizontal = if (selected) 20.dp else 6.dp)
                     .testTag("bottom_tab_${tab.name.lowercase()}")
             ) {
-                Icon(
-                    imageVector = when (tab) {
-                        BottomTab.HOME -> Icons.Rounded.Home
-                        BottomTab.HISTORY -> Icons.Rounded.History
-                        BottomTab.SEARCH -> Icons.Rounded.Search
-                        BottomTab.SETTINGS -> Icons.Rounded.Settings
-                    },
-                    contentDescription = tab.label,
-                    tint = if (selected) TextPrimary else TextSecondary,
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = tab.label,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 12.sp,
-                    color = if (selected) TextPrimary else TextSecondary,
-                    maxLines = 1
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = when (tab) {
+                            BottomTab.HOME -> Icons.Rounded.Home
+                            BottomTab.HISTORY -> Icons.Rounded.History
+                            BottomTab.SEARCH -> Icons.Rounded.Search
+                            BottomTab.SETTINGS -> Icons.Rounded.Settings
+                        },
+                        contentDescription = tab.label,
+                        tint = if (selected) Color(0xFFFFFFFF) else Color(0xFF8E8E93),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = tab.label,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp,
+                        color = if (selected) Color(0xFFFFFFFF) else Color(0xFF8E8E93),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -1181,27 +1226,43 @@ private fun OnyxHomeTabContent(
             onOpenNetworkStream = onOpenNetworkStream
         )
     } else {
-        // Borderless Folders List
+        // Borderless Folders List with refined section overline & 0.5dp hairline dividers
         LazyColumn(
             contentPadding = PaddingValues(bottom = 28.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("folders_list")
         ) {
+            item {
+                OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
+            }
             items(folders, key = { it.bucketId }) { folder ->
                 OnyxBorderlessFolderRow(
                     folder = folder,
-                    showNewTag = globalSettings.showNewTag,
+                    globalSettings = globalSettings,
                     onClick = { onOpenFolder(folder) }
                 )
                 HorizontalDivider(
-                    color = OnyxHairlineDivider,
-                    thickness = 0.6.dp,
-                    modifier = Modifier.padding(start = 94.dp, end = 18.dp)
+                    color = Color(0xFF151518),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 96.dp, end = 18.dp)
                 )
             }
         }
     }
+}
+
+@Composable
+private fun OnyxSectionOverlineHeader(title: String) {
+    Text(
+        text = title,
+        fontFamily = JetBrainsMonoFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        letterSpacing = 1.4.sp,
+        color = Color(0xFF787880),
+        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 6.dp)
+    )
 }
 
 @Composable
@@ -1434,12 +1495,15 @@ private fun OnyxEmptyStorageScreen(
 @Composable
 private fun OnyxBorderlessFolderRow(
     folder: VideoFolder,
-    showNewTag: Boolean,
+    globalSettings: NocturneGlobalSettings,
     onClick: () -> Unit
 ) {
     val latestVideo = folder.latestVideo
     val videoWord = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
     val subtitleText = "$videoWord • ${formatFileSize(folder.totalSizeBytes)}"
+    val cornerRadius = globalSettings.thumbnailCornerStyle.cornerDp.dp
+    val rowVerticalPadding = globalSettings.listRowDensity.verticalPaddingDp.dp
+    val thumbShape = RoundedCornerShape(cornerRadius)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1447,17 +1511,19 @@ private fun OnyxBorderlessFolderRow(
             .fillMaxWidth()
             .background(OledBlack)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 18.dp, vertical = rowVerticalPadding)
             .testTag("folder_row_${folder.bucketId}")
     ) {
-        // Left side: 64.dp x 48.dp rounded (10.dp radius) preview thumbnail of latest video in folder
+        // Left side: 64.dp x 48.dp specular-framed preview thumbnail of latest video in folder
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .width(64.dp)
                 .height(48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .shadow(elevation = 4.dp, shape = thumbShape)
+                .clip(thumbShape)
                 .background(Color(0xFF18181B))
+                .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
         ) {
             if (latestVideo != null) {
                 VideoAsyncThumbnail(
@@ -1498,7 +1564,7 @@ private fun OnyxBorderlessFolderRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (showNewTag && folder.newVideoCount > 0) {
+                if (globalSettings.showNewTag && folder.newVideoCount > 0) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
@@ -1614,6 +1680,9 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_list")
         ) {
+            item {
+                OnyxSectionOverlineHeader(title = "ALL LOCAL VIDEOS")
+            }
             items(videos, key = { it.uri.toString() }) { video ->
                 val uriStr = video.uri.toString()
                 OnyxBorderlessVideoRow(
@@ -1644,9 +1713,9 @@ private fun OnyxVideosCollectionContent(
                     onInspectVideo = { onInspectVideo(video) }
                 )
                 HorizontalDivider(
-                    color = OnyxHairlineDivider,
-                    thickness = 0.6.dp,
-                    modifier = Modifier.padding(start = if (compact) 94.dp else 126.dp, end = 18.dp)
+                    color = Color(0xFF151518),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = if (compact) 108.dp else 128.dp, end = 18.dp)
                 )
             }
         }
@@ -1679,6 +1748,10 @@ private fun OnyxBorderlessVideoRow(
     }
     val metadataLine = metadataParts.joinToString(" • ").ifEmpty { video.bucketName }
 
+    val cornerRadius = globalSettings.thumbnailCornerStyle.cornerDp.dp
+    val thumbShape = RoundedCornerShape(cornerRadius)
+    val rowVerticalPadding = if (compact) 8.dp else globalSettings.listRowDensity.verticalPaddingDp.dp
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1688,7 +1761,7 @@ private fun OnyxBorderlessVideoRow(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 18.dp, vertical = if (compact) 8.dp else 12.dp)
+            .padding(horizontal = 18.dp, vertical = rowVerticalPadding)
             .testTag("video_row_${video.id}")
     ) {
         if (isMultiSelectMode) {
@@ -1702,15 +1775,17 @@ private fun OnyxBorderlessVideoRow(
             )
         }
 
-        // Left side: 96.dp x 56.dp (16:9) rounded (8.dp radius) real video thumbnail
+        // Left side: 96.dp x 56.dp (16:9) specular-framed real video thumbnail
         val thumbW = if (compact) 76.dp else 96.dp
         val thumbH = if (compact) 44.dp else 56.dp
         Box(
             modifier = Modifier
                 .width(thumbW)
                 .height(thumbH)
-                .clip(RoundedCornerShape(8.dp))
+                .shadow(elevation = 4.dp, shape = thumbShape)
+                .clip(thumbShape)
                 .background(Color(0xFF141416))
+                .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
                 .clickable(onClick = onThumbnailClick)
         ) {
             VideoAsyncThumbnail(
@@ -1854,16 +1929,18 @@ private fun OnyxCinemaGridCard(
                 onLongClick = onLongClick
             )
     ) {
+        val gridShape = RoundedCornerShape(globalSettings.thumbnailCornerStyle.cornerDp.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(10.dp))
+                .shadow(elevation = 4.dp, shape = gridShape)
+                .clip(gridShape)
                 .background(Color(0xFF141416))
                 .border(
-                    width = if (isSelected) 1.5.dp else 0.dp,
-                    color = if (isSelected) TextPrimary else Color.Transparent,
-                    shape = RoundedCornerShape(10.dp)
+                    width = if (isSelected) 1.5.dp else 0.6.dp,
+                    color = if (isSelected) TextPrimary else Color.White.copy(alpha = 0.10f),
+                    shape = gridShape
                 )
         ) {
             VideoAsyncThumbnail(
@@ -2498,25 +2575,25 @@ private fun OnyxSearchTabContent(
         ) {
             if (filteredFolders.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "MATCHING FOLDERS",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        color = TextSecondary,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-                    )
+                    OnyxSectionOverlineHeader(title = "MATCHING FOLDERS")
                 }
                 items(filteredFolders, key = { "search_folder_${it.bucketId}" }) { folder ->
                     OnyxBorderlessFolderRow(
                         folder = folder,
-                        showNewTag = globalSettings.showNewTag,
+                        globalSettings = globalSettings,
                         onClick = { onOpenFolder(folder) }
                     )
                     HorizontalDivider(
-                        color = OnyxHairlineDivider,
-                        thickness = 0.6.dp,
-                        modifier = Modifier.padding(start = 94.dp, end = 18.dp)
+                        color = Color(0xFF151518),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 96.dp, end = 18.dp)
                     )
+                }
+            }
+
+            if (filteredVideos.isNotEmpty()) {
+                item {
+                    OnyxSectionOverlineHeader(title = "MATCHING LOCAL VIDEOS")
                 }
             }
 
@@ -2538,9 +2615,9 @@ private fun OnyxSearchTabContent(
                     onInspectVideo = { onInspectVideo(video) }
                 )
                 HorizontalDivider(
-                    color = OnyxHairlineDivider,
-                    thickness = 0.6.dp,
-                    modifier = Modifier.padding(start = 126.dp, end = 18.dp)
+                    color = Color(0xFF151518),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 128.dp, end = 18.dp)
                 )
             }
         }

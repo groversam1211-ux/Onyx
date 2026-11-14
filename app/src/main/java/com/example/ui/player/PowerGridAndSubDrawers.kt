@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Equalizer
@@ -33,11 +37,15 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
@@ -104,21 +112,29 @@ private data class PowerGridItem(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MorePowerGridRightDrawer(
+    activeDecoder: DecoderMode = DecoderMode.HW_PLUS,
+    playbackSpeed: Float = 1.0f,
     aspectRatioMode: AspectRatioMode,
     longPressSpeedMultiplier: Float,
     displaySettings: VideoDisplaySettings,
     bookmarkCount: Int,
+    onSelectDecoder: (DecoderMode) -> Unit = {},
     onCycleAspectRatio: () -> Unit,
+    onOpenPlaybackSpeed: () -> Unit = {},
     onCycleLongPressSpeed: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenSubtitleStyle: () -> Unit = {},
+    onOpenSleepTimer: () -> Unit = {},
+    onOpenCustomizeRibbon: () -> Unit = {},
     onOpenDisplaySettings: () -> Unit,
     onOpenPlaylists: () -> Unit,
+    onLockInVault: () -> Unit = {},
     onOpenNetworkStream: () -> Unit,
     onOpenMediaInfo: () -> Unit,
     onShareCurrentVideo: () -> Unit,
     onCutSnapshot: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenControlsGestures: () -> Unit,
-    onOpenEqualizer: () -> Unit,
     onToggleVideoDisplay: (Boolean) -> Unit,
     onToggleShortcutsRibbon: (Boolean) -> Unit,
     onClose: () -> Unit
@@ -132,218 +148,341 @@ fun MorePowerGridRightDrawer(
             onClick = onCycleAspectRatio
         ),
         PowerGridItem(
-            id = "speed_ff",
-            label = "Speed FF",
-            icon = Icons.Default.FastForward,
-            badgeText = String.format(Locale.US, "%.1fX", longPressSpeedMultiplier),
-            onClick = onCycleLongPressSpeed
-        ),
-        PowerGridItem(
-            id = "display_settings",
-            label = "Display Settings",
-            icon = Icons.Default.Tune,
-            onClick = onOpenDisplaySettings
-        ),
-        PowerGridItem(
-            id = "playlists",
-            label = "Playlists",
-            icon = Icons.AutoMirrored.Filled.QueueMusic,
-            onClick = onOpenPlaylists
-        ),
-        PowerGridItem(
-            id = "network_stream",
-            label = "Network Stream",
-            icon = Icons.Default.Link,
-            onClick = onOpenNetworkStream
-        ),
-        PowerGridItem(
-            id = "information",
-            label = "Information",
-            icon = Icons.Default.Info,
-            onClick = onOpenMediaInfo
-        ),
-        PowerGridItem(
-            id = "share",
-            label = "Share",
-            icon = Icons.Default.Share,
-            onClick = onShareCurrentVideo
-        ),
-        PowerGridItem(
-            id = "cut_snapshot",
-            label = "Cut / Snapshot",
-            icon = Icons.Default.ContentCut,
-            onClick = onCutSnapshot
-        ),
-        PowerGridItem(
-            id = "bookmark",
-            label = "Bookmark",
-            icon = Icons.Default.Bookmark,
-            badgeText = if (bookmarkCount > 0) "$bookmarkCount" else null,
-            onClick = onOpenBookmarks
-        ),
-        PowerGridItem(
-            id = "controls_gestures",
-            label = "Controls & Gestures",
-            icon = Icons.Default.TouchApp,
-            onClick = onOpenControlsGestures
+            id = "playback_speed",
+            label = "Playback Speed",
+            icon = Icons.Default.Speed,
+            badgeText = String.format(Locale.US, "%.1fx", playbackSpeed),
+            onClick = onOpenPlaybackSpeed
         ),
         PowerGridItem(
             id = "equalizer",
-            label = "Equalizer",
+            label = "Equalizer & Boost",
             icon = Icons.Default.Equalizer,
             onClick = onOpenEqualizer
+        ),
+        PowerGridItem(
+            id = "subtitle_style",
+            label = "Subtitle Style",
+            icon = Icons.Default.Subtitles,
+            onClick = onOpenSubtitleStyle
+        ),
+        PowerGridItem(
+            id = "sleep_timer",
+            label = "Sleep Timer",
+            icon = Icons.Default.Timer,
+            onClick = onOpenSleepTimer
+        ),
+        PowerGridItem(
+            id = "customize_ribbon",
+            label = "Customize Ribbon",
+            icon = Icons.Default.Tune,
+            onClick = onOpenCustomizeRibbon
         )
     )
 
-    RightFrostedGlassDrawerContainer(
-        title = "More & Power Tools",
-        icon = Icons.Default.MoreVert,
-        onClose = onClose,
-        modifier = Modifier.testTag("more_power_grid_drawer")
+    Column(
+        modifier = Modifier
+            .padding(top = 14.dp, end = 14.dp, bottom = 14.dp)
+            .width(280.dp)
+            .fillMaxHeight(0.75f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xF0141418))
+            .border(0.8.dp, Color(0xFF2E2E36), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("more_power_grid_drawer")
     ) {
-        Text(
-            text = "QUICK POWER GRID",
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            color = TextMuted
-        )
-
-        // 4-Column Circular Frosted-Glass Button Grid
-        FlowRow(
-            maxItemsInEachRow = 4,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        // 1. COMPACT HEADER: Title "Player Tools" + small HW / HW+ / SW selector pill + Close (✕)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            gridTools.forEach { tool ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            Text(
+                text = "Player Tools",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = TextPrimary
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .width(70.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { tool.onClick() }
-                        .padding(vertical = 4.dp)
-                        .testTag("power_grid_${tool.id}")
+                        .clip(CircleShape)
+                        .background(Color(0xFF202026))
+                        .border(0.6.dp, Color(0xFF34343E), CircleShape)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(50.dp)
-                    ) {
+                    DecoderMode.entries.forEach { mode ->
+                        val selected = activeDecoder == mode
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(46.dp)
                                 .clip(CircleShape)
-                                .background(NocturneCardElevated)
-                                .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                                .background(if (selected) Color.White else Color.Transparent)
+                                .clickable { onSelectDecoder(mode) }
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .testTag("popover_decoder_${mode.name}")
                         ) {
-                            Icon(
-                                imageVector = tool.icon,
-                                contentDescription = tool.label,
-                                tint = TextPrimary,
-                                modifier = Modifier.size(21.dp)
+                            Text(
+                                text = mode.badge,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                color = if (selected) Color.Black else Color(0xFF9898A0)
                             )
                         }
-
-                        if (tool.badgeText != null) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (tool.id == "speed_ff") NocturneCoral else NocturneViolet)
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = tool.badgeText,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 8.sp,
-                                    color = if (tool.id == "speed_ff") OledBlack else TextPrimary
-                                )
-                            }
-                        }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = tool.label,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        lineHeight = 12.sp
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF222228))
+                        .testTag("close_right_drawer_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider(color = Color(0x24FFFFFF))
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(color = Color(0xFF24242C), thickness = 0.6.dp)
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Bottom Drawer Switches: Video Display & Shortcuts
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCard)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            // 2. ORGANIZED 3-COLUMN COMPACT GRID (40dp circles + 11sp labels)
+            FlowRow(
+                maxItemsInEachRow = 3,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                gridTools.forEach { tool ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(78.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { tool.onClick() }
+                            .padding(vertical = 4.dp)
+                            .testTag("power_grid_${tool.id}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF202027))
+                                    .border(0.8.dp, Color(0xFF32323C), CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = tool.icon,
+                                    contentDescription = tool.label,
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            if (tool.badgeText != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Color.White)
+                                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = tool.badgeText,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 7.sp,
+                                        color = Color.Black
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = tool.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFD0D0D8),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color(0xFF24242C), thickness = 0.6.dp)
+
+            // 3. CLEAN ACTION LIST BELOW DIVIDER (Compact 42dp rows)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PopoverActionRow(
+                    icon = Icons.Default.Info,
+                    label = "Video Information / Codec Details",
+                    testTag = "power_grid_information",
+                    onClick = onOpenMediaInfo
+                )
+                PopoverActionRow(
+                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                    label = "Add to Playlist",
+                    testTag = "power_grid_playlists",
+                    onClick = onOpenPlaylists
+                )
+                PopoverActionRow(
+                    icon = Icons.Default.Lock,
+                    label = "Lock in Vault",
+                    testTag = "power_grid_lock_vault",
+                    onClick = onLockInVault
+                )
+                PopoverActionRow(
+                    icon = Icons.Default.Link,
+                    label = "Open Network Stream",
+                    testTag = "power_grid_network_stream",
+                    onClick = onOpenNetworkStream
+                )
+                PopoverActionRow(
+                    icon = Icons.Default.Tune,
+                    label = "Display & Color Filter",
+                    testTag = "power_grid_display_settings",
+                    onClick = onOpenDisplaySettings
+                )
+                PopoverActionRow(
+                    icon = Icons.Default.Bookmark,
+                    label = if (bookmarkCount > 0) "Bookmarks ($bookmarkCount)" else "Bookmarks",
+                    testTag = "power_grid_bookmark",
+                    onClick = onOpenBookmarks
+                )
+                PopoverActionRow(
+                    icon = Icons.Default.TouchApp,
+                    label = "Controls & Gestures",
+                    testTag = "power_grid_controls_gestures",
+                    onClick = onOpenControlsGestures
+                )
+            }
+
+            HorizontalDivider(color = Color(0xFF24242C), thickness = 0.6.dp)
+
+            // Compact switches for Video Display & Quick Shortcuts Ribbon
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1A1A20))
+                    .padding(horizontal = 10.dp)
+            ) {
                 Text(
                     text = "Video Display",
                     fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
                     color = TextPrimary
                 )
-                Text(
-                    text = "Disable video track for audio-only battery savings",
-                    fontSize = 11.sp,
-                    color = TextSecondary
+                Switch(
+                    checked = displaySettings.videoDisplayEnabled,
+                    onCheckedChange = onToggleVideoDisplay,
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White),
+                    modifier = Modifier.testTag("switch_video_display")
                 )
             }
-            Switch(
-                checked = displaySettings.videoDisplayEnabled,
-                onCheckedChange = onToggleVideoDisplay,
-                colors = SwitchDefaults.colors(checkedThumbColor = NocturneCyan),
-                modifier = Modifier.testTag("switch_video_display")
-            )
-        }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCard)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1A1A20))
+                    .padding(horizontal = 10.dp)
+            ) {
                 Text(
-                    text = "Shortcuts",
+                    text = "Quick Ribbon",
                     fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
                     color = TextPrimary
                 )
-                Text(
-                    text = "Show Quick-Action Ribbon on playback HUD",
-                    fontSize = 11.sp,
-                    color = TextSecondary
+                Switch(
+                    checked = displaySettings.showQuickShortcutsRibbon,
+                    onCheckedChange = onToggleShortcutsRibbon,
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White),
+                    modifier = Modifier.testTag("switch_shortcuts_ribbon")
                 )
             }
-            Switch(
-                checked = displaySettings.showQuickShortcutsRibbon,
-                onCheckedChange = onToggleShortcutsRibbon,
-                colors = SwitchDefaults.colors(checkedThumbColor = NocturneViolet),
-                modifier = Modifier.testTag("switch_shortcuts_ribbon")
-            )
         }
+    }
+}
+
+@Composable
+private fun PopoverActionRow(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF1B1B21))
+            .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = Color(0xFFD8D8E0),
+            modifier = Modifier.size(17.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = label,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = Color(0xFF787882),
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 

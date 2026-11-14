@@ -574,10 +574,19 @@ class NocturnePrefs(context: Context) {
             )?.toSet() ?: NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS
 
             val hiddenFolders = prefs.getStringSet("stage3_set_hidden_folders", emptySet())?.toSet() ?: emptySet()
+            val cornerStyleRaw = prefs.getString("onyx_thumbnail_corner_style", com.example.model.ThumbnailCornerStyle.BALANCED_10DP.name)
+            val rowDensityRaw = prefs.getString("onyx_list_row_density", com.example.model.ListRowDensity.COMFORTABLE.name)
 
             return NocturneGlobalSettings(
                 accentTheme = AccentThemeOption.entries.find { it.name == accentRaw }
                     ?: AccentThemeOption.OBSIDIAN_MONOCHROME,
+                hudGlassStyle = HudGlassStyle.entries.find { it.name == hudStyleRaw } ?: HudGlassStyle.DEEP_OBSIDIAN,
+                glassBorderGlowIntensity = prefs.getFloat("onyx_glass_border_glow", 0.35f),
+                thumbnailCornerStyle = com.example.model.ThumbnailCornerStyle.entries.find { it.name == cornerStyleRaw }
+                    ?: com.example.model.ThumbnailCornerStyle.BALANCED_10DP,
+                listRowDensity = com.example.model.ListRowDensity.entries.find { it.name == rowDensityRaw }
+                    ?: com.example.model.ListRowDensity.COMFORTABLE,
+                topAtmosphericHeaderGlow = prefs.getBoolean("onyx_top_atmospheric_glow", true),
                 highlightLastMediaInFolder = prefs.getBoolean("stage3_set_highlight_last", true),
                 scrollToLastMedia = prefs.getBoolean("stage3_set_scroll_to_last", false),
                 selectThumbnailToMultiSelect = prefs.getBoolean("stage3_set_select_thumb", false),
@@ -590,7 +599,6 @@ class NocturnePrefs(context: Context) {
                 showFileExtension = prefs.getBoolean("onyx_show_file_extension", true),
                 showNewTag = prefs.getBoolean("onyx_show_new_tag", true),
 
-                hudGlassStyle = HudGlassStyle.entries.find { it.name == hudStyleRaw } ?: HudGlassStyle.DEEP_OBSIDIAN,
                 defaultOrientation = DefaultOrientationOption.entries.find { it.name == orientRaw }
                     ?: DefaultOrientationOption.AUTO_VIDEO_ASPECT,
                 cutoutMode = CutoutMode.entries.find { it.name == cutoutRaw } ?: CutoutMode.EXTEND_INTO_CUTOUT,
@@ -619,6 +627,11 @@ class NocturnePrefs(context: Context) {
         set(value) {
             prefs.edit()
                 .putString("stage3_set_accent", value.accentTheme.name)
+                .putString("stage3_set_hud_style", value.hudGlassStyle.name)
+                .putFloat("onyx_glass_border_glow", value.glassBorderGlowIntensity)
+                .putString("onyx_thumbnail_corner_style", value.thumbnailCornerStyle.name)
+                .putString("onyx_list_row_density", value.listRowDensity.name)
+                .putBoolean("onyx_top_atmospheric_glow", value.topAtmosphericHeaderGlow)
                 .putBoolean("stage3_set_highlight_last", value.highlightLastMediaInFolder)
                 .putBoolean("stage3_set_scroll_to_last", value.scrollToLastMedia)
                 .putBoolean("stage3_set_select_thumb", value.selectThumbnailToMultiSelect)
@@ -630,7 +643,6 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("onyx_show_file_size", value.showFileSize)
                 .putBoolean("onyx_show_file_extension", value.showFileExtension)
                 .putBoolean("onyx_show_new_tag", value.showNewTag)
-                .putString("stage3_set_hud_style", value.hudGlassStyle.name)
                 .putString("stage3_set_orientation", value.defaultOrientation.name)
                 .putString("stage3_set_cutout", value.cutoutMode.name)
                 .putBoolean("stage3_set_show_lock_btn", value.showScreenLockButton)

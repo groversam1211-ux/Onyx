@@ -71,11 +71,13 @@ import com.example.model.AudioOutputChannelMode
 import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
 import com.example.model.HudGlassStyle
+import com.example.model.ListRowDensity
 import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
 import com.example.model.ResumeMode
 import com.example.model.SettingsCategory
 import com.example.model.SubtitleBorderStyle
+import com.example.model.ThumbnailCornerStyle
 import com.example.model.VideoFolder
 import com.example.ui.NocturneViewModel
 import com.example.ui.player.ControlsAndGesturesDialog
@@ -137,13 +139,13 @@ fun NocturneSettingsScreen(
             .background(OledBlack)
             .testTag("settings_suite_screen")
     ) {
-        // Header (shown when in a sub-category or when opened as a standalone sub-screen)
+        // Dedicated Sub-Page Top Bar (`← Category Title`) when inside a sub-category or standalone
         if (!isEmbeddedTab || activeCategory != SettingsCategory.ROOT) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
                 IconButton(
                     onClick = {
@@ -154,7 +156,7 @@ fun NocturneSettingsScreen(
                         }
                     },
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(NocturneCard)
                         .border(0.8.dp, NocturneBorder, CircleShape)
@@ -163,7 +165,8 @@ fun NocturneSettingsScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = TextPrimary
+                        tint = TextPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -172,7 +175,7 @@ fun NocturneSettingsScreen(
                         text = activeCategory.title,
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
+                        fontSize = 22.sp,
                         color = TextPrimary
                     )
                     Text(
@@ -185,27 +188,18 @@ fun NocturneSettingsScreen(
             }
         }
 
-        // Category pills bar when inside a sub-category for fast jumping
-        if (activeCategory != SettingsCategory.ROOT) {
-            SettingsQuickCategoryBar(
-                activeCategory = activeCategory,
-                accentColor = accentColor,
-                onSelectCategory = { viewModel.openSettingsCategory(it) }
-            )
-        }
-
         when (activeCategory) {
             SettingsCategory.ROOT -> {
                 SettingsRootOverview(
-                    globalSettings = globalSettings,
+                    onSelectCategory = { viewModel.openSettingsCategory(it) }
+                )
+            }
+
+            SettingsCategory.UI_THEMES -> {
+                UiAndThemesSettingsSubScreen(
+                    settings = globalSettings,
                     accentColor = accentColor,
-                    onSelectCategory = { viewModel.openSettingsCategory(it) },
-                    onQuickSelectAccent = { theme ->
-                        viewModel.updateGlobalSettings { it.copy(accentTheme = theme) }
-                    },
-                    onOpenNetworkStream = onOpenNetworkStream,
-                    onOpenExternalFilePicker = onOpenExternalFilePicker,
-                    onOpenVault = onOpenVault
+                    onUpdate = { viewModel.updateGlobalSettings(it) }
                 )
             }
 
@@ -357,7 +351,7 @@ fun NocturneSettingsScreen(
             },
             text = {
                 Text(
-                    text = "All List, Player, Decoder (HW+ Default), Audio, Subtitle, Equalizer, and Gesture settings will be restored to factory defaults.",
+                    text = "All UI & Themes, List, Player, Decoder (HW+ Default), Audio, Subtitle, Equalizer, and Gesture settings will be restored to factory defaults.",
                     fontSize = 13.sp,
                     color = TextSecondary
                 )
@@ -381,191 +375,37 @@ fun NocturneSettingsScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingsQuickCategoryBar(
-    activeCategory: SettingsCategory,
-    accentColor: Color,
-    onSelectCategory: (SettingsCategory) -> Unit
-) {
-    val subCategories = remember {
-        SettingsCategory.entries.filter { it != SettingsCategory.ROOT }
-    }
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-    ) {
-        subCategories.forEach { cat ->
-            val selected = activeCategory == cat
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (selected) accentColor.copy(alpha = 0.25f) else NocturneCard)
-                    .border(1.dp, if (selected) accentColor else NocturneBorder, CircleShape)
-                    .clickable { onSelectCategory(cat) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .testTag("settings_pill_${cat.name.lowercase()}")
-            ) {
-                Text(
-                    text = cat.title,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    color = if (selected) accentColor else TextSecondary
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun SettingsRootOverview(
-    globalSettings: NocturneGlobalSettings,
-    accentColor: Color,
-    onSelectCategory: (SettingsCategory) -> Unit,
-    onQuickSelectAccent: (AccentThemeOption) -> Unit,
-    onOpenNetworkStream: () -> Unit = {},
-    onOpenExternalFilePicker: () -> Unit = {},
-    onOpenVault: () -> Unit = {}
+    onSelectCategory: (SettingsCategory) -> Unit
 ) {
+    // Clean Main Settings Screen: ONLY shows the vertical list of Settings Category Folders
+    val categories = listOf(
+        Triple(SettingsCategory.UI_THEMES, Icons.Default.Palette, TextPrimary),
+        Triple(SettingsCategory.LIST, Icons.Default.ViewList, TextPrimary),
+        Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
+        Triple(SettingsCategory.DECODER, Icons.Default.Memory, TextPrimary),
+        Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
+        Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
+        Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary)
+    )
+
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Quick Accent Swatch Card at top of Root Settings
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(NocturneCard)
-                    .border(0.8.dp, NocturneBorderHighlight, RoundedCornerShape(22.dp))
-                    .padding(16.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        Text(
-                            text = "Onyx Glass Theme",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "${globalSettings.accentTheme.label} • True #000000 Canvas",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Default.Palette,
-                        contentDescription = null,
-                        tint = TextPrimary
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    AccentThemeOption.entries.forEach { option ->
-                        val selected = globalSettings.accentTheme == option
-                        val swatchColor = Color(option.hexColor)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(swatchColor)
-                                .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
-                                    color = if (selected) TextPrimary else Color(0x44FFFFFF),
-                                    shape = CircleShape
-                                )
-                                .clickable { onQuickSelectAccent(option) }
-                                .testTag("accent_swatch_${option.name.lowercase()}")
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = option.label,
-                                    tint = OledBlack,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            Text(
+                text = "SETTINGS CATEGORIES",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                letterSpacing = 1.4.sp,
+                color = Color(0xFF787880),
+                modifier = Modifier.padding(bottom = 2.dp)
+            )
         }
-
-        // Quick Tools: Network Stream, External File Picker, Private Vault
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCard)
-                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
-                        .clickable { onOpenNetworkStream() }
-                        .padding(vertical = 12.dp, horizontal = 8.dp)
-                        .testTag("settings_quick_network_stream")
-                ) {
-                    Text(
-                        text = "Network Stream",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = TextPrimary
-                    )
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCard)
-                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
-                        .clickable { onOpenExternalFilePicker() }
-                        .padding(vertical = 12.dp, horizontal = 8.dp)
-                        .testTag("settings_quick_external_picker")
-                ) {
-                    Text(
-                        text = "External File Picker",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = TextPrimary
-                    )
-                }
-            }
-        }
-
-        // Category Rows
-        val categories = listOf(
-            Triple(SettingsCategory.LIST, Icons.Default.ViewList, TextPrimary),
-            Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
-            Triple(SettingsCategory.DECODER, Icons.Default.Memory, TextPrimary),
-            Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
-            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
-            Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary)
-        )
 
         items(categories) { (category, icon, tint) ->
             SettingsCategoryCard(
@@ -591,7 +431,7 @@ private fun SettingsCategoryCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(NocturneCard)
-            .border(1.dp, NocturneBorder, RoundedCornerShape(20.dp))
+            .border(0.8.dp, NocturneBorder, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(16.dp)
             .testTag("settings_category_${category.name.lowercase()}")
@@ -599,16 +439,16 @@ private fun SettingsCategoryCard(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(48.dp)
+                .size(46.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(tint.copy(alpha = 0.16f))
-                .border(1.dp, tint.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                .background(Color(0xFF1E1E24))
+                .border(0.8.dp, Color(0xFF2E2E36), RoundedCornerShape(14.dp))
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = category.title,
                 tint = tint,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
@@ -617,7 +457,7 @@ private fun SettingsCategoryCard(
                 text = category.title,
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
+                fontSize = 16.sp,
                 color = TextPrimary
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -632,6 +472,271 @@ private fun SettingsCategoryCard(
             contentDescription = null,
             tint = TextMuted
         )
+    }
+}
+
+// ============================================================================
+// 0. SETTINGS -> UI & THEMES (DEDICATED FIRST CATEGORY)
+// ============================================================================
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UiAndThemesSettingsSubScreen(
+    settings: NocturneGlobalSettings,
+    accentColor: Color,
+    onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("ui_themes_sub_screen")
+    ) {
+        item {
+            SettingsSectionCard(title = "CURATED ACCENT PALETTE (10 SWATCHES)") {
+                Text(
+                    text = "Active Accent: ${settings.accentTheme.label}",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AccentThemeOption.entries.forEach { option ->
+                        val selected = settings.accentTheme == option
+                        val swatchColor = Color(option.hexColor)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) Color(0xFF24242B) else NocturneCardElevated
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.8.dp,
+                                    color = if (selected) swatchColor else NocturneBorder,
+                                    shape = CircleShape
+                                )
+                                .clickable { onUpdate { it.copy(accentTheme = option) } }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("accent_swatch_${option.name.lowercase()}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(0.6.dp, Color(0x55FFFFFF), CircleShape)
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = option.label,
+                                        tint = OledBlack,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = option.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionCard(title = "GLASS SURFACE STYLE & BORDER GLOW") {
+                Text(
+                    text = "Glass Surface Style",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    HudGlassStyle.entries.forEach { style ->
+                        val selected = settings.hudGlassStyle == style
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) Color(0xFF2A2A30) else NocturneCardElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) accentColor else NocturneBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                                .testTag("glass_style_${style.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = style.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = if (selected) TextPrimary else TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Glass Border Glow Intensity",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${(settings.glassBorderGlowIntensity * 100f).roundToInt()}%",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = accentColor
+                    )
+                }
+                Slider(
+                    value = settings.glassBorderGlowIntensity,
+                    onValueChange = { glow ->
+                        onUpdate { it.copy(glassBorderGlowIntensity = glow.coerceIn(0f, 1f)) }
+                    },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = TextPrimary,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                    ),
+                    modifier = Modifier.testTag("slider_glass_border_glow")
+                )
+            }
+        }
+
+        item {
+            SettingsSectionCard(title = "THUMBNAIL FRAMING & LIST DENSITY") {
+                Text(
+                    text = "Thumbnail Corner Radius",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ThumbnailCornerStyle.entries.forEach { corner ->
+                        val selected = settings.thumbnailCornerStyle == corner
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) Color(0xFF2A2A30) else NocturneCardElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) accentColor else NocturneBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onUpdate { it.copy(thumbnailCornerStyle = corner) } }
+                                .padding(vertical = 10.dp, horizontal = 6.dp)
+                                .testTag("thumbnail_corner_${corner.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = corner.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = if (selected) TextPrimary else TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "List Row Density",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ListRowDensity.entries.forEach { density ->
+                        val selected = settings.listRowDensity == density
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) Color(0xFF2A2A30) else NocturneCardElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) accentColor else NocturneBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onUpdate { it.copy(listRowDensity = density) } }
+                                .padding(vertical = 10.dp, horizontal = 6.dp)
+                                .testTag("list_density_${density.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = density.label.substringBefore(" ("),
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = if (selected) TextPrimary else TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionCard(title = "ATMOSPHERIC DEPTH & FLOATING CONTROLS") {
+                SettingsCheckboxRow(
+                    title = "Top Atmospheric Header Glow",
+                    subtitle = "Render a subtle #18181F radial/vertical vignette behind the Onyx header on #000000 black",
+                    checked = settings.topAtmosphericHeaderGlow,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(topAtmosphericHeaderGlow = checked) }
+                    },
+                    testTag = "setting_top_atmospheric_glow"
+                )
+                SettingsCheckboxRow(
+                    title = "Show Floating Resume Play Button",
+                    subtitle = "Display the circular smoked-glass resume button above the bottom navigation capsule",
+                    checked = settings.showFloatingResumeMiniBar,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
+                    },
+                    testTag = "setting_show_floating_resume_fab"
+                )
+            }
+        }
     }
 }
 
