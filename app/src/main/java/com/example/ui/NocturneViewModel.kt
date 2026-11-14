@@ -225,7 +225,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private fun initializeBrightness(app: Application): Float {
         if (prefs.globalSettings.rememberBrightnessAcrossSessions) {
             val saved = prefs.virtualBrightness
-            if (saved in -0.5f..1.0f) return saved
+            if (saved >= -0.5f) return saved.coerceIn(0f, 1.0f)
         }
         return try {
             val sys = Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 140)
@@ -701,7 +701,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setVirtualBrightness(value: Float) {
-        val clamped = value.coerceIn(-0.5f, 1.0f)
+        val clamped = value.coerceIn(0f, 1.0f)
         _virtualBrightness.value = clamped
         if (_globalSettings.value.rememberBrightnessAcrossSessions) {
             prefs.virtualBrightness = clamped

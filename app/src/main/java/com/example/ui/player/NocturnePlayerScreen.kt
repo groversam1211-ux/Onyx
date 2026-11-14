@@ -5,6 +5,7 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.Build
 import android.util.Rational
@@ -25,6 +26,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -48,6 +51,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -109,11 +113,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout. boundsInRoot
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -155,6 +166,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -472,8 +484,8 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Section 9: When in System PiP or In-App PiP, hide 100% of the full-screen HUD
-    val showFullHud = isHudVisible && !isLocked && !isSystemPipMode && !isInAppPipActive
+    // Section 2.1 & Section 9: Auto-hide main player HUD whenever a right-side overlay is open, or in System/In-App PiP
+    val showFullHud = isHudVisible && !isLocked && !isSystemPipMode && !isInAppPipActive && activeRightDrawer == ActiveRightDrawer.NONE
 
     CompositionLocalProvider(LocalOnyxThemeState provides onyxTheme) {
     BoxWithConstraints(
@@ -577,11 +589,7 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 2. SUB-ZERO NIGHT DIMMER + DISPLAY COLOR CALIBRATION OVERLAY
-        val subZeroAlpha = if (virtualBrightness < 0f) {
-            (-virtualBrightness * 1.5f).coerceIn(0f, 0.78f)
-        } else 0f
-
+        // 2. DISPLAY COLOR CALIBRATION & WARMTH OVERLAY
         val brightnessFilterAlpha = if (displaySettings.brightnessOffset < 0f) {
             (-displaySettings.brightnessOffset / 80f).coerceIn(0f, 0.6f)
         } else 0f
@@ -589,7 +597,7 @@ fun NocturnePlayerScreen(
         val warmthAlpha = (displaySettings.warmthTint / 220f).coerceIn(0f, 0.42f) +
             if (isNightMode) 0.25f else 0f
 
-        if (subZeroAlpha > 0f || brightnessFilterAlpha > 0f || warmthAlpha > 0f) {
+        if (brightnessFilterAlpha > 0f || warmthAlpha > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -598,7 +606,7 @@ fun NocturnePlayerScreen(
                             red = if (warmthAlpha > 0f) 0.14f else 0f,
                             green = if (warmthAlpha > 0f) 0.05f else 0f,
                             blue = 0f,
-                            alpha = (subZeroAlpha + brightnessFilterAlpha + warmthAlpha).coerceIn(0f, 0.85f)
+                            alpha = (brightnessFilterAlpha + warmthAlpha).coerceIn(0f, 0.85f)
                         )
                     )
             )
@@ -914,7 +922,9 @@ fun NocturnePlayerScreen(
 
                     if (!isRibbonExpanded && !isHudCustomizeMode) {
                         // COLLAPSED STATE: First 5 independent circular 38dp buttons (icons only, NO text labels) + `>` expand circle
+                        // Section 1.1: Sliding/swiping right (`dragAmount > 24f`) smoothly expands `isRibbonExpanded = true`
                         val collapsedTools = enabledRibbonTools.take(5)
+                        var collapsedSwipeDragX by remember { mutableFloatStateOf(0f) }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -922,6 +932,18 @@ fun NocturnePlayerScreen(
                                 .padding(start = 4.dp)
                                 .pointerInput(Unit) {
                                     detectTapGestures { /* Consume stray taps inside ribbon bounds */ }
+                                }
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { collapsedSwipeDragX = 0f },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            collapsedSwipeDragX += dragAmount
+                                            if (dragAmount > 24f || collapsedSwipeDragX > 24f) {
+                                                isRibbonExpanded = true
+                                            }
+                                        }
+                                    )
                                 }
                                 .testTag("quick_ribbon_collapsed_row")
                         ) {
@@ -976,7 +998,34 @@ fun NocturnePlayerScreen(
                         // - Constrained with Modifier.fillMaxWidth().padding(end = 52.dp) so it ALWAYS leaves a 1-icon (52dp) gap on the right edge
                         // - Left/Main section (Modifier.weight(1f)): Horizontally thumb-scrollable LazyRow
                         // - Right end of container: Permanently pinned `<` collapse button (plus compact Reset & crisp white Done in Customize Mode)
+                        // - Section 1.2: Swiping left on `<` handle OR swiping left past the end of the scroll range (`!canScrollForward && drag < -24f`) collapses ribbon
                         val hasAvailableHudSlot = hudSlotAssignments.values.any { it == null }
+                        val ribbonLazyListState = rememberLazyListState()
+                        val haptics = LocalHapticFeedback.current
+                        var overscrollLeftAccum by remember { mutableFloatStateOf(0f) }
+                        val ribbonCollapseNestedScroll = remember(ribbonLazyListState, isHudCustomizeMode) {
+                            object : NestedScrollConnection {
+                                override fun onPostScroll(
+                                    consumed: Offset,
+                                    available: Offset,
+                                    source: NestedScrollSource
+                                ): Offset {
+                                    if (!isHudCustomizeMode && source == NestedScrollSource.UserInput) {
+                                        if (!ribbonLazyListState.canScrollForward && available.x < 0f) {
+                                            overscrollLeftAccum += available.x
+                                            if (available.x < -24f || overscrollLeftAccum < -24f) {
+                                                overscrollLeftAccum = 0f
+                                                isRibbonExpanded = false
+                                            }
+                                        } else {
+                                            overscrollLeftAccum = 0f
+                                        }
+                                    }
+                                    return Offset.Zero
+                                }
+                            }
+                        }
+
                         Row(
                             verticalAlignment = Alignment.Top,
                             modifier = Modifier
@@ -992,18 +1041,20 @@ fun NocturnePlayerScreen(
                                 .testTag("quick_ribbon_expanded_container")
                         ) {
                             LazyRow(
+                                state = ribbonLazyListState,
                                 userScrollEnabled = true,
                                 contentPadding = PaddingValues(horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.Top,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .nestedScroll(ribbonCollapseNestedScroll)
                                     .testTag("quick_ribbon_expanded_lazy_row")
                             ) {
                                 itemsIndexed(
                                     items = enabledRibbonTools,
                                     key = { _, item -> item.id }
-                                ) { index, item ->
+                                ) { _, item ->
                                     val isActive = isQuickActionHighlighted(
                                         item = item,
                                         playbackSpeed = playbackSpeed,
@@ -1032,62 +1083,87 @@ fun NocturnePlayerScreen(
                                             .graphicsLayer {
                                                 translationX = itemDragOffset.x
                                                 translationY = itemDragOffset.y
-                                                scaleX = if (isDraggingItem) 1.12f else 1f
-                                                scaleY = if (isDraggingItem) 1.12f else 1f
+                                                scaleX = if (isDraggingItem) 1.18f else 1f
+                                                scaleY = if (isDraggingItem) 1.18f else 1f
                                             }
                                             .then(
                                                 if (isHudCustomizeMode) {
+                                                    // Section 7.2: Require ~2-second (1800ms) stationary hold before picking up an icon for drag-and-drop.
+                                                    // If user moves their finger horizontally before 1800ms, let LazyRow scroll normally!
                                                     Modifier.pointerInput(item.id, enabledRibbonTools.size) {
-                                                        detectDragGestures(
-                                                            onDragStart = {
+                                                        awaitEachGesture {
+                                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                                            val startPos = down.position
+                                                            val touchSlopPx = viewConfiguration.touchSlop.coerceAtLeast(14f)
+                                                            var movedBeforeHold = false
+                                                            val releasedEarly = withTimeoutOrNull(1800L) {
+                                                                while (true) {
+                                                                    val event = awaitPointerEvent()
+                                                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                                                    if (change == null || !change.pressed) {
+                                                                        return@withTimeoutOrNull true
+                                                                    }
+                                                                    if ((change.position - startPos).getDistance() > touchSlopPx) {
+                                                                        movedBeforeHold = true
+                                                                        return@withTimeoutOrNull true
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (releasedEarly == null && !movedBeforeHold) {
+                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                                 isDraggingItem = true
                                                                 itemDragOffset = Offset.Zero
-                                                            },
-                                                            onDrag = { change, dragAmount ->
-                                                                change.consume()
-                                                                itemDragOffset += dragAmount
-                                                                // Live horizontal swap when dragging inside the ribbon
-                                                                val baseRect = ribbonItemBounds[item]
-                                                                if (baseRect != null && kotlin.math.abs(itemDragOffset.y) < 44f) {
-                                                                    val draggedCenterX = baseRect.center.x + itemDragOffset.x
-                                                                    val currentIdx = pinnedRibbonItems.indexOf(item)
-                                                                    if (currentIdx != -1) {
-                                                                        val swapTarget = enabledRibbonTools.firstOrNull { other ->
-                                                                            other != item && ribbonItemBounds[other]?.let { r ->
-                                                                                draggedCenterX in r.left..r.right
-                                                                            } == true
+                                                                try {
+                                                                    while (true) {
+                                                                        val event = awaitPointerEvent()
+                                                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                                        if (!change.pressed) {
+                                                                            change.consume()
+                                                                            break
                                                                         }
-                                                                        if (swapTarget != null) {
-                                                                            val targetIdx = pinnedRibbonItems.indexOf(swapTarget)
-                                                                            if (targetIdx != -1 && targetIdx != currentIdx) {
-                                                                                val deltaX = (ribbonItemBounds[swapTarget]?.center?.x ?: draggedCenterX) - baseRect.center.x
-                                                                                viewModel.reorderPinnedRibbonItems(currentIdx, targetIdx)
-                                                                                itemDragOffset -= Offset(deltaX, 0f)
+                                                                        val dragDelta = change.positionChange()
+                                                                        if (dragDelta != Offset.Zero) {
+                                                                            change.consume()
+                                                                            itemDragOffset += dragDelta
+                                                                            val baseRect = ribbonItemBounds[item]
+                                                                            if (baseRect != null && kotlin.math.abs(itemDragOffset.y) < 44f) {
+                                                                                val draggedCenterX = baseRect.center.x + itemDragOffset.x
+                                                                                val currentIdx = pinnedRibbonItems.indexOf(item)
+                                                                                if (currentIdx != -1) {
+                                                                                    val swapTarget = enabledRibbonTools.firstOrNull { other ->
+                                                                                        other != item && ribbonItemBounds[other]?.let { r ->
+                                                                                            draggedCenterX in r.left..r.right
+                                                                                        } == true
+                                                                                    }
+                                                                                    if (swapTarget != null) {
+                                                                                        val targetIdx = pinnedRibbonItems.indexOf(swapTarget)
+                                                                                        if (targetIdx != -1 && targetIdx != currentIdx) {
+                                                                                            val deltaX = (ribbonItemBounds[swapTarget]?.center?.x ?: draggedCenterX) - baseRect.center.x
+                                                                                            viewModel.reorderPinnedRibbonItems(currentIdx, targetIdx)
+                                                                                            itemDragOffset -= Offset(deltaX, 0f)
+                                                                                        }
+                                                                                    }
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
-                                                                }
-                                                            },
-                                                            onDragEnd = {
-                                                                val baseRect = ribbonItemBounds[item]
-                                                                if (baseRect != null) {
-                                                                    val dropCenter = baseRect.center + itemDragOffset
-                                                                    val targetHudSlot = hudSlotBounds.entries.firstOrNull { (_, slotRect) ->
-                                                                        slotRect.inflate(22f).contains(dropCenter)
-                                                                    }?.key
-                                                                    if (targetHudSlot != null) {
-                                                                        viewModel.assignRibbonItemToHudSlot(item, targetHudSlot)
-                                                                        selectedEmptySlot = null
+                                                                    val baseRect = ribbonItemBounds[item]
+                                                                    if (baseRect != null) {
+                                                                        val dropCenter = baseRect.center + itemDragOffset
+                                                                        val targetHudSlot = hudSlotBounds.entries.firstOrNull { (_, slotRect) ->
+                                                                            slotRect.inflate(22f).contains(dropCenter)
+                                                                        }?.key
+                                                                        if (targetHudSlot != null) {
+                                                                            viewModel.assignRibbonItemToHudSlot(item, targetHudSlot)
+                                                                            selectedEmptySlot = null
+                                                                        }
                                                                     }
+                                                                } finally {
+                                                                    isDraggingItem = false
+                                                                    itemDragOffset = Offset.Zero
                                                                 }
-                                                                isDraggingItem = false
-                                                                itemDragOffset = Offset.Zero
-                                                            },
-                                                            onDragCancel = {
-                                                                isDraggingItem = false
-                                                                itemDragOffset = Offset.Zero
                                                             }
-                                                        )
+                                                        }
                                                     }
                                                 } else {
                                                     Modifier
@@ -1097,7 +1173,7 @@ fun NocturnePlayerScreen(
                                         Box(contentAlignment = Alignment.TopEnd) {
                                             IndependentFloatingRibbonCircleButton(
                                                 item = item,
-                                                isActive = isActive,
+                                                isActive = isActive || isDraggingItem,
                                                 playbackSpeed = playbackSpeed,
                                                 activeDecoderBadge = activeDecoder.badge,
                                                 loopMode = loopMode,
@@ -1110,7 +1186,7 @@ fun NocturnePlayerScreen(
                                                             viewModel.assignRibbonItemToHudSlot(item, slotToUse)
                                                             selectedEmptySlot = null
                                                         } else {
-                                                            playerEngine.showGlassToast("Drag onto any HUD icon to swap, or tap (-) first")
+                                                            playerEngine.showGlassToast("Hold 2s to drag onto any HUD slot, or tap (-) first")
                                                         }
                                                     } else {
                                                         executeQuickOrHudAction(item)
@@ -1156,46 +1232,6 @@ fun NocturnePlayerScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             textAlign = TextAlign.Center
                                         )
-
-                                        // In Customize Mode, also support quick < > tap arrows alongside smooth drag-and-drop
-                                        if (isHudCustomizeMode) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier
-                                                        .size(18.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0xCC22222A))
-                                                        .clickable { viewModel.movePinnedRibbonItem(item, -1) }
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.ChevronLeft,
-                                                        contentDescription = "Move Left",
-                                                        tint = TextSecondary,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                }
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier
-                                                        .size(18.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0xCC22222A))
-                                                        .clickable { viewModel.movePinnedRibbonItem(item, 1) }
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.ChevronRight,
-                                                        contentDescription = "Move Right",
-                                                        tint = TextSecondary,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
                                     }
                                 }
 
@@ -1323,12 +1359,27 @@ fun NocturnePlayerScreen(
                             }
 
                             // Section 1.2: Permanently docked/pinned `<` (Collapse) circular button at the right end of the ribbon container
-                            // (immediately to the left of the 52dp right-side empty gap)
+                            // Supports both tapping and swiping/pulling left (`dragAmount < -16f`) to collapse the ribbon
+                            var collapseHandleSwipeX by remember { mutableFloatStateOf(0f) }
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .padding(start = 8.dp)
                                     .width(44.dp)
+                                    .pointerInput(Unit) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { collapseHandleSwipeX = 0f },
+                                            onHorizontalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                collapseHandleSwipeX += dragAmount
+                                                if (dragAmount < -16f || collapseHandleSwipeX < -20f) {
+                                                    isRibbonExpanded = false
+                                                    isHudCustomizeMode = false
+                                                    selectedEmptySlot = null
+                                                }
+                                            }
+                                        )
+                                    }
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -1509,79 +1560,17 @@ fun NocturnePlayerScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // SECTION 2: PERFECT MATHEMATICAL CENTERING FOR BOTTOM PLAYBACK CONTROLS
-                // Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
-                // - Left Slot (Alignment.CenterStart): Screen Lock button
-                // - Center Transport Cluster (Alignment.Center): Previous (⏮), Play/Pause (▶/⏸), Next (⏭)
-                // - Right Slot (Alignment.CenterEnd): Aspect Ratio & PiP slots
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                ) {
-                    // Left Slot (Alignment.CenterStart): Screen Lock button
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.align(Alignment.CenterStart)
-                    ) {
-                        if (globalSettings.showScreenLockButton || isHudCustomizeMode) {
-                            val bottomLeftItem = hudSlotAssignments[HudSlotPosition.BOTTOM_LEFT_SLOT]
-                            CustomizableHudSlotView(
-                                slotPosition = HudSlotPosition.BOTTOM_LEFT_SLOT,
-                                assignedItem = bottomLeftItem,
-                                isCustomizeMode = isHudCustomizeMode,
-                                isSelectedTargetSlot = selectedEmptySlot == HudSlotPosition.BOTTOM_LEFT_SLOT,
-                                activeDecoderBadge = activeDecoder.badge,
-                                playbackSpeed = playbackSpeed,
-                                loopMode = loopMode,
-                                isMuted = isMuted,
-                                isHighlighted = false,
-                                buttonSize = 42.dp,
-                                iconSize = 22.dp,
-                                onBoundsChanged = { rect ->
-                                    hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
-                                },
-                                onExecuteItem = { item -> executeQuickOrHudAction(item) },
-                                onRemoveToRibbon = {
-                                    viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
-                                    selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
-                                },
-                                onSelectEmptySlot = {
-                                    selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
-                                },
-                                onDropAtRootPosition = { rootPoint ->
-                                    val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
-                                        rect.inflate(18f).contains(rootPoint)
-                                    }?.key
-                                    val ribbonRect = ribbonContainerBounds
-                                    when {
-                                        targetSlot != null && targetSlot != HudSlotPosition.BOTTOM_LEFT_SLOT -> {
-                                            viewModel.swapOrMoveHudSlotToSlot(
-                                                HudSlotPosition.BOTTOM_LEFT_SLOT,
-                                                targetSlot
-                                            )
-                                            selectedEmptySlot = null
-                                        }
-                                        ribbonRect != null && ribbonRect.inflate(28f).contains(rootPoint) -> {
-                                            viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
-                                            selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
-                                        }
-                                        rootPoint.y < (hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT]?.top ?: 0f) - 48f -> {
-                                            viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
-                                            selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
-                                        }
-                                    }
-                                }
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.size(42.dp))
-                        }
-                    }
+                // SECTION 3: FIX PORTRAIT PiP OVERLAP & LANDSCAPE OPTICAL CENTERING FOR PLAY BUTTONS
+                val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
-                    // Center Transport Cluster (Alignment.Center): 100% dead-center in both Portrait and Landscape
+                if (isPortrait) {
+                    // PORTRAIT 2-ROW BOTTOM CONTROL LAYOUT:
+                    // Middle Row (Dedicated Centered Transport Row): Strictly Previous (44dp), Play/Pause (58dp), Next (44dp)
                     Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
@@ -1604,7 +1593,7 @@ fun NocturnePlayerScreen(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(60.dp)
+                                .size(58.dp)
                                 .clip(CircleShape)
                                 .background(Color.White)
                                 .clickable { playerEngine.togglePlayPause() }
@@ -1614,7 +1603,7 @@ fun NocturnePlayerScreen(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 tint = OledBlack,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(29.dp)
                             )
                         }
 
@@ -1636,60 +1625,320 @@ fun NocturnePlayerScreen(
                         }
                     }
 
-                    // Right Slot (Alignment.CenterEnd): Active right-side HUD buttons (Aspect Ratio, PiP)
+                    // Lower Row (Corner Utility Row): Left side holds Screen Lock; right side holds Rotation, Aspect Ratio, and PiP with zero overlap
                     Row(
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val bottomRightSlots = listOf(
-                            HudSlotPosition.BOTTOM_RIGHT_SLOT_1,
-                            HudSlotPosition.BOTTOM_RIGHT_SLOT_2
-                        )
-                        bottomRightSlots.forEach { slotPos ->
-                            val assignedItem = hudSlotAssignments[slotPos]
-                            CustomizableHudSlotView(
-                                slotPosition = slotPos,
-                                assignedItem = assignedItem,
-                                isCustomizeMode = isHudCustomizeMode,
-                                isSelectedTargetSlot = selectedEmptySlot == slotPos,
-                                activeDecoderBadge = activeDecoder.badge,
-                                playbackSpeed = playbackSpeed,
-                                loopMode = loopMode,
-                                isMuted = isMuted,
-                                isHighlighted = false,
-                                buttonSize = 42.dp,
-                                iconSize = 22.dp,
-                                onBoundsChanged = { rect -> hudSlotBounds[slotPos] = rect },
-                                onExecuteItem = { item -> executeQuickOrHudAction(item) },
-                                onRemoveToRibbon = {
-                                    viewModel.removeHudSlotToRibbon(slotPos)
-                                    selectedEmptySlot = slotPos
-                                },
-                                onSelectEmptySlot = {
-                                    selectedEmptySlot = slotPos
-                                },
-                                onDropAtRootPosition = { rootPoint ->
-                                    val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
-                                        rect.inflate(18f).contains(rootPoint)
-                                    }?.key
-                                    val ribbonRect = ribbonContainerBounds
-                                    when {
-                                        targetSlot != null && targetSlot != slotPos -> {
-                                            viewModel.swapOrMoveHudSlotToSlot(slotPos, targetSlot)
-                                            selectedEmptySlot = null
-                                        }
-                                        ribbonRect != null && ribbonRect.inflate(28f).contains(rootPoint) -> {
-                                            viewModel.removeHudSlotToRibbon(slotPos)
-                                            selectedEmptySlot = slotPos
-                                        }
-                                        rootPoint.y < (hudSlotBounds[slotPos]?.top ?: 0f) - 48f -> {
-                                            viewModel.removeHudSlotToRibbon(slotPos)
-                                            selectedEmptySlot = slotPos
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (globalSettings.showScreenLockButton || isHudCustomizeMode) {
+                                val bottomLeftItem = hudSlotAssignments[HudSlotPosition.BOTTOM_LEFT_SLOT]
+                                CustomizableHudSlotView(
+                                    slotPosition = HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                    assignedItem = bottomLeftItem,
+                                    isCustomizeMode = isHudCustomizeMode,
+                                    isSelectedTargetSlot = selectedEmptySlot == HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                    activeDecoderBadge = activeDecoder.badge,
+                                    playbackSpeed = playbackSpeed,
+                                    loopMode = loopMode,
+                                    isMuted = isMuted,
+                                    isHighlighted = false,
+                                    buttonSize = 42.dp,
+                                    iconSize = 22.dp,
+                                    onBoundsChanged = { rect ->
+                                        hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
+                                    },
+                                    onExecuteItem = { item -> executeQuickOrHudAction(item) },
+                                    onRemoveToRibbon = {
+                                        viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
+                                        selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                    },
+                                    onSelectEmptySlot = {
+                                        selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                    },
+                                    onDropAtRootPosition = { rootPoint ->
+                                        val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
+                                            rect.inflate(18f).contains(rootPoint)
+                                        }?.key
+                                        val ribbonRect = ribbonContainerBounds
+                                        when {
+                                            targetSlot != null && targetSlot != HudSlotPosition.BOTTOM_LEFT_SLOT -> {
+                                                viewModel.swapOrMoveHudSlotToSlot(
+                                                    HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                                    targetSlot
+                                                )
+                                                selectedEmptySlot = null
+                                            }
+                                            ribbonRect != null && ribbonRect.inflate(28f).contains(rootPoint) -> {
+                                                viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
+                                                selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                            }
+                                            rootPoint.y < (hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT]?.top ?: 0f) - 48f -> {
+                                                viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
+                                                selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                            }
                                         }
                                     }
-                                }
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.size(42.dp))
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { executeQuickOrHudAction(QuickActionItem.SCREEN_ROTATION) },
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .testTag("portrait_bottom_rotation_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ScreenRotation,
+                                    contentDescription = "Screen Rotation",
+                                    tint = Color(0xFFE0E0E6),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+
+                            val bottomRightSlots = listOf(
+                                HudSlotPosition.BOTTOM_RIGHT_SLOT_1,
+                                HudSlotPosition.BOTTOM_RIGHT_SLOT_2
                             )
+                            bottomRightSlots.forEach { slotPos ->
+                                val assignedItem = hudSlotAssignments[slotPos]
+                                CustomizableHudSlotView(
+                                    slotPosition = slotPos,
+                                    assignedItem = assignedItem,
+                                    isCustomizeMode = isHudCustomizeMode,
+                                    isSelectedTargetSlot = selectedEmptySlot == slotPos,
+                                    activeDecoderBadge = activeDecoder.badge,
+                                    playbackSpeed = playbackSpeed,
+                                    loopMode = loopMode,
+                                    isMuted = isMuted,
+                                    isHighlighted = false,
+                                    buttonSize = 42.dp,
+                                    iconSize = 22.dp,
+                                    onBoundsChanged = { rect -> hudSlotBounds[slotPos] = rect },
+                                    onExecuteItem = { item -> executeQuickOrHudAction(item) },
+                                    onRemoveToRibbon = {
+                                        viewModel.removeHudSlotToRibbon(slotPos)
+                                        selectedEmptySlot = slotPos
+                                    },
+                                    onSelectEmptySlot = {
+                                        selectedEmptySlot = slotPos
+                                    },
+                                    onDropAtRootPosition = { rootPoint ->
+                                        val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
+                                            rect.inflate(18f).contains(rootPoint)
+                                        }?.key
+                                        val ribbonRect = ribbonContainerBounds
+                                        when {
+                                            targetSlot != null && targetSlot != slotPos -> {
+                                                viewModel.swapOrMoveHudSlotToSlot(slotPos, targetSlot)
+                                                selectedEmptySlot = null
+                                            }
+                                            ribbonRect != null && ribbonRect.inflate(28f).contains(rootPoint) -> {
+                                                viewModel.removeHudSlotToRibbon(slotPos)
+                                                selectedEmptySlot = slotPos
+                                            }
+                                            rootPoint.y < (hudSlotBounds[slotPos]?.top ?: 0f) - 48f -> {
+                                                viewModel.removeHudSlotToRibbon(slotPos)
+                                                selectedEmptySlot = slotPos
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // LANDSCAPE MODE:
+                    // Position the center Prev / Play-Pause / Next cluster at Modifier.align(Alignment.Center).offset(x = (-12).dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        // Left Slot (Alignment.CenterStart): Screen Lock button
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.align(Alignment.CenterStart)
+                        ) {
+                            if (globalSettings.showScreenLockButton || isHudCustomizeMode) {
+                                val bottomLeftItem = hudSlotAssignments[HudSlotPosition.BOTTOM_LEFT_SLOT]
+                                CustomizableHudSlotView(
+                                    slotPosition = HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                    assignedItem = bottomLeftItem,
+                                    isCustomizeMode = isHudCustomizeMode,
+                                    isSelectedTargetSlot = selectedEmptySlot == HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                    activeDecoderBadge = activeDecoder.badge,
+                                    playbackSpeed = playbackSpeed,
+                                    loopMode = loopMode,
+                                    isMuted = isMuted,
+                                    isHighlighted = false,
+                                    buttonSize = 42.dp,
+                                    iconSize = 22.dp,
+                                    onBoundsChanged = { rect ->
+                                        hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
+                                    },
+                                    onExecuteItem = { item -> executeQuickOrHudAction(item) },
+                                    onRemoveToRibbon = {
+                                        viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
+                                        selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                    },
+                                    onSelectEmptySlot = {
+                                        selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                    },
+                                    onDropAtRootPosition = { rootPoint ->
+                                        val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
+                                            rect.inflate(18f).contains(rootPoint)
+                                        }?.key
+                                        val ribbonRect = ribbonContainerBounds
+                                        when {
+                                            targetSlot != null && targetSlot != HudSlotPosition.BOTTOM_LEFT_SLOT -> {
+                                                viewModel.swapOrMoveHudSlotToSlot(
+                                                    HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                                    targetSlot
+                                                )
+                                                selectedEmptySlot = null
+                                            }
+                                            ribbonRect != null && ribbonRect.inflate(28f).contains(rootPoint) -> {
+                                                viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
+                                                selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                            }
+                                            rootPoint.y < (hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT]?.top ?: 0f) - 48f -> {
+                                                viewModel.removeHudSlotToRibbon(HudSlotPosition.BOTTOM_LEFT_SLOT)
+                                                selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                            }
+                                        }
+                                    }
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.size(42.dp))
+                            }
+                        }
+
+                        // Center Transport Cluster: optically balanced 12dp left of mathematical center
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .offset(x = (-12).dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { playerEngine.playPrevious() },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                    .testTag("previous_video_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipPrevious,
+                                    contentDescription = "Previous Video",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .clickable { playerEngine.togglePlayPause() }
+                                    .testTag("play_pause_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = OledBlack,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { playerEngine.playNext() },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                    .testTag("next_video_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipNext,
+                                    contentDescription = "Next Video",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        // Right Slot (Alignment.CenterEnd): Active right-side HUD buttons (Aspect Ratio, PiP)
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val bottomRightSlots = listOf(
+                                HudSlotPosition.BOTTOM_RIGHT_SLOT_1,
+                                HudSlotPosition.BOTTOM_RIGHT_SLOT_2
+                            )
+                            bottomRightSlots.forEach { slotPos ->
+                                val assignedItem = hudSlotAssignments[slotPos]
+                                CustomizableHudSlotView(
+                                    slotPosition = slotPos,
+                                    assignedItem = assignedItem,
+                                    isCustomizeMode = isHudCustomizeMode,
+                                    isSelectedTargetSlot = selectedEmptySlot == slotPos,
+                                    activeDecoderBadge = activeDecoder.badge,
+                                    playbackSpeed = playbackSpeed,
+                                    loopMode = loopMode,
+                                    isMuted = isMuted,
+                                    isHighlighted = false,
+                                    buttonSize = 42.dp,
+                                    iconSize = 22.dp,
+                                    onBoundsChanged = { rect -> hudSlotBounds[slotPos] = rect },
+                                    onExecuteItem = { item -> executeQuickOrHudAction(item) },
+                                    onRemoveToRibbon = {
+                                        viewModel.removeHudSlotToRibbon(slotPos)
+                                        selectedEmptySlot = slotPos
+                                    },
+                                    onSelectEmptySlot = {
+                                        selectedEmptySlot = slotPos
+                                    },
+                                    onDropAtRootPosition = { rootPoint ->
+                                        val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
+                                            rect.inflate(18f).contains(rootPoint)
+                                        }?.key
+                                        val ribbonRect = ribbonContainerBounds
+                                        when {
+                                            targetSlot != null && targetSlot != slotPos -> {
+                                                viewModel.swapOrMoveHudSlotToSlot(slotPos, targetSlot)
+                                                selectedEmptySlot = null
+                                            }
+                                            ribbonRect != null && ribbonRect.inflate(28f).contains(rootPoint) -> {
+                                                viewModel.removeHudSlotToRibbon(slotPos)
+                                                selectedEmptySlot = slotPos
+                                            }
+                                            rootPoint.y < (hudSlotBounds[slotPos]?.top ?: 0f) - 48f -> {
+                                                viewModel.removeHudSlotToRibbon(slotPos)
+                                                selectedEmptySlot = slotPos
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1765,6 +2014,7 @@ fun NocturnePlayerScreen(
                         longPressSpeedMultiplier = gestureConfig.longPressSpeedMultiplier,
                         displaySettings = displaySettings,
                         bookmarkCount = currentBookmarks.size,
+                        isBackgroundPlay = isBackgroundPlay,
                         onSelectDecoder = { playerEngine.switchDecoder(it) },
                         onCycleAspectRatio = { playerEngine.cycleAspectRatio() },
                         onOpenPlaybackSpeed = {
@@ -1823,6 +2073,17 @@ fun NocturnePlayerScreen(
                             activeRightDrawer = ActiveRightDrawer.BOOKMARKS
                         },
                         onOpenControlsGestures = { activeRightDrawer = ActiveRightDrawer.CONTROLS_GESTURES },
+                        onToggleAbRepeat = {
+                            showAbControls = !showAbControls
+                            if (!showAbControls) playerEngine.clearAbRepeat()
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                        },
+                        onOpenAudioBoost = {
+                            activeRightDrawer = ActiveRightDrawer.AUDIO_TRACK
+                        },
+                        onToggleBackgroundPlay = {
+                            viewModel.toggleBackgroundPlay()
+                        },
                         onToggleVideoDisplay = { enabled ->
                             viewModel.updateVideoDisplaySettings { it.copy(videoDisplayEnabled = enabled) }
                         },
@@ -2218,6 +2479,8 @@ private fun CustomizableHudSlotView(
         return
     }
 
+    val haptics = LocalHapticFeedback.current
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -2231,35 +2494,59 @@ private fun CustomizableHudSlotView(
             .graphicsLayer {
                 translationX = dragOffset.x
                 translationY = dragOffset.y
-                scaleX = if (isDraggingSlot) 1.12f else 1f
-                scaleY = if (isDraggingSlot) 1.12f else 1f
+                scaleX = if (isDraggingSlot) 1.18f else 1f
+                scaleY = if (isDraggingSlot) 1.18f else 1f
             }
             .then(
                 if (isCustomizeMode) {
                     Modifier.pointerInput(slotPosition, assignedItem) {
-                        detectDragGestures(
-                            onDragStart = {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startPos = down.position
+                            val touchSlopPx = viewConfiguration.touchSlop.coerceAtLeast(14f)
+                            var movedBeforeHold = false
+                            val releasedEarly = withTimeoutOrNull(1800L) {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null || !change.pressed) {
+                                        return@withTimeoutOrNull true
+                                    }
+                                    if ((change.position - startPos).getDistance() > touchSlopPx) {
+                                        movedBeforeHold = true
+                                        return@withTimeoutOrNull true
+                                    }
+                                }
+                            }
+                            if (releasedEarly == null && !movedBeforeHold) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 isDraggingSlot = true
                                 dragOffset = Offset.Zero
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                dragOffset += dragAmount
-                            },
-                            onDragEnd = {
-                                val baseRect = slotBoundsInRoot
-                                if (baseRect != null) {
-                                    val dropCenter = baseRect.center + dragOffset
-                                    onDropAtRootPosition(dropCenter)
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        val dragDelta = change.positionChange()
+                                        if (dragDelta != Offset.Zero) {
+                                            change.consume()
+                                            dragOffset += dragDelta
+                                        }
+                                    }
+                                    val baseRect = slotBoundsInRoot
+                                    if (baseRect != null) {
+                                        val dropCenter = baseRect.center + dragOffset
+                                        onDropAtRootPosition(dropCenter)
+                                    }
+                                } finally {
+                                    isDraggingSlot = false
+                                    dragOffset = Offset.Zero
                                 }
-                                isDraggingSlot = false
-                                dragOffset = Offset.Zero
-                            },
-                            onDragCancel = {
-                                isDraggingSlot = false
-                                dragOffset = Offset.Zero
                             }
-                        )
+                        }
                     }
                 } else {
                     Modifier
@@ -2267,26 +2554,23 @@ private fun CustomizableHudSlotView(
             )
     ) {
         if (assignedItem == QuickActionItem.DECODER_BADGE) {
-            // Pill badge for HW+ / HW / SW
+            // Section 6: Frameless bold white text (14.sp, FontWeight.Bold, #FFFFFF) with same hit-target size (buttonSize) as Audio/Subtitle/⋮
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .padding(horizontal = 3.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1F1F26))
-                    .border(0.8.dp, Color(0xFF383842), RoundedCornerShape(8.dp))
+                    .size(buttonSize)
+                    .clip(CircleShape)
                     .clickable {
                         if (isCustomizeMode) onRemoveToRibbon() else onExecuteItem(assignedItem)
                     }
-                    .padding(horizontal = 9.dp, vertical = 5.dp)
                     .testTag(testTagName)
             ) {
                 Text(
                     text = activeDecoderBadge,
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = TextPrimary
+                    fontSize = 14.sp,
+                    color = Color.White
                 )
             }
         } else if (assignedItem == QuickActionItem.SPEED) {

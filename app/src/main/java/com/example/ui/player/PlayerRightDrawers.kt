@@ -1,9 +1,11 @@
 package com.example.ui.player
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +14,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,8 +41,6 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -56,10 +54,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -73,17 +72,11 @@ import com.example.model.TrackItem
 import com.example.model.formatSyncOffsetSec
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NocturneAmber
-import com.example.ui.theme.NocturneBorder
-import com.example.ui.theme.NocturneCard
-import com.example.ui.theme.NocturneCardElevated
 import com.example.ui.theme.NocturneCoral
 import com.example.ui.theme.NocturneCyan
 import com.example.ui.theme.NocturneViolet
 import com.example.ui.theme.OledBlack
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -101,97 +94,89 @@ enum class ActiveRightDrawer {
 }
 
 /**
- * Shared 80%-Height Floating Glass Side Tile for Audio, Subtitles, and Player Tools (`⋮`) menus:
- * - Width: 300.dp
- * - Height: Strictly 80% of screen height (Modifier.fillMaxHeight(0.80f))
- * - Outer Safe Margins: Modifier.statusBarsPadding().padding(top = 8.dp, bottom = 12.dp, end = 14.dp)
- * - Tile Styling: RoundedCornerShape(22.dp), smoked glass surface (#141418 at 94% alpha) with 0.8dp #2E2E36 border and shadow
- * - Internal Padding & Scroll: 14.dp uniform internal padding with body wrapped in verticalScroll(rememberScrollState())
+ * Section 2.2: Frameless Right-Side Scrim Geometry (No Boxed Card or Borders):
+ * - Full-height right-aligned overlay covering the right 48% of the screen in Landscape (78% in Portrait)
+ * - Backed by a smooth horizontal gradient:
+ *   Brush.horizontalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.92f)))
+ * - Uses Modifier.statusBarsPadding().navigationBarsPadding().padding(start = 32.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
+ * - Vertically scrollable content (verticalScroll)
  */
 @Composable
 fun PlayerFloatingSideTile(
     title: String,
-    icon: ImageVector,
+    icon: ImageVector? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     headerTrailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val tileShape = RoundedCornerShape(22.dp)
+    val configuration = LocalConfiguration.current
+    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val widthFraction = if (isPortrait) 0.78f else 0.48f
+    val noRippleSource = remember { MutableInteractionSource() }
+
     Column(
         modifier = modifier
+            .fillMaxHeight()
+            .fillMaxWidth(widthFraction)
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.72f),
+                        Color.Black.copy(alpha = 0.92f)
+                    )
+                )
+            )
+            .clickable(
+                interactionSource = noRippleSource,
+                indication = null,
+                onClick = {} // Prevent taps inside the right overlay from bubbling to the video canvas
+            )
             .statusBarsPadding()
-            .padding(top = 8.dp, bottom = 12.dp, end = 14.dp)
-            .width(300.dp)
-            .fillMaxHeight(0.80f)
-            .shadow(elevation = 16.dp, shape = tileShape)
-            .clip(tileShape)
-            .background(Color(0xF0141418))
-            .border(width = 0.8.dp, color = Color(0xFF2E2E36), shape = tileShape)
-            .clickable(enabled = true, onClick = {}) // Prevent tap-through to video
-            .padding(14.dp)
+            .navigationBarsPadding()
+            .padding(start = 32.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
+            .verticalScroll(rememberScrollState())
     ) {
-        // Tile Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        if (title.isNotEmpty() || headerTrailingContent != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = title,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = Color.White
+                    fontSize = 20.sp,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                headerTrailingContent?.invoke()
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF222228))
-                        .testTag("close_right_drawer_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close Drawer",
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    headerTrailingContent?.invoke()
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("close_right_drawer_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Overlay",
+                            tint = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider(color = Color(0xFF2E2E36), thickness = 0.6.dp)
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            content()
-        }
+        content()
     }
 }
 
@@ -210,6 +195,30 @@ fun RightFrostedGlassDrawerContainer(
         modifier = modifier,
         content = content
     )
+}
+
+@Composable
+private fun MinimalRadioIndicator(selected: Boolean) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .border(
+                width = 1.5.dp,
+                color = if (selected) Color.White else Color.White.copy(alpha = 0.38f),
+                shape = CircleShape
+            )
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+        }
+    }
 }
 
 @Composable
@@ -241,366 +250,319 @@ fun AudioTrackRightDrawer(
     val haptics = LocalHapticFeedback.current
     var stereoExpanded by remember { mutableStateOf(false) }
 
-    RightFrostedGlassDrawerContainer(
-        title = "Audio Track & DSP",
+    PlayerFloatingSideTile(
+        title = "Audio",
         icon = Icons.Default.MusicNote,
         onClose = onClose,
         modifier = Modifier.testTag("audio_right_drawer")
     ) {
-        // 1. Use SW audio decoder Checkbox Row right below header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCard)
-                .clickable { onToggleSwAudio(!swAudioPreferred) }
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-                .testTag("use_sw_audio_checkbox")
-        ) {
-            Checkbox(
-                checked = swAudioPreferred,
-                onCheckedChange = onToggleSwAudio,
-                colors = CheckboxDefaults.colors(checkedColor = NocturneViolet)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Use SW audio decoder",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = TextPrimary
-                )
-                Text(
-                    text = "Prioritize CPU decoding for surround tracks",
-                    fontSize = 11.sp,
-                    color = TextSecondary
-                )
-            }
-        }
-
-        // 2. Embedded Audio Track Selector
-        Text(
-            text = "AUDIO TRACK",
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            color = TextMuted
-        )
-
+        // 1. Active / Available Audio Tracks (Borderless rows with minimal radio indicator on the right)
         if (tracks.isEmpty()) {
+            val selected = !isAudioDisabled && externalAudioName == null
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (!isAudioDisabled && externalAudioName == null) NocturneViolet.copy(alpha = 0.2f) else NocturneCard)
                     .clickable { onSetAudioDisabled(false) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(vertical = 14.dp)
             ) {
-                RadioButton(
-                    selected = !isAudioDisabled && externalAudioName == null,
-                    onClick = { onSetAudioDisabled(false) },
-                    colors = RadioButtonDefaults.colors(selectedColor = NocturneCyan)
-                )
-                Column {
-                    Text("Track 1 • Default Audio", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimary)
-                    Text("AAC • Stereo 2.0 • 320 kbps", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = TextSecondary)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Track 1 • Default Audio",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 15.sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "AAC • Stereo 2.0 • 320 kbps",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.55f)
+                    )
                 }
+                MinimalRadioIndicator(selected = selected)
             }
         } else {
             tracks.forEach { track ->
                 val selected = track.isSelected && !isAudioDisabled && externalAudioName == null
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) NocturneViolet.copy(alpha = 0.2f) else NocturneCard)
                         .clickable { onSelectTrack(track) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(vertical = 14.dp)
                 ) {
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onSelectTrack(track) },
-                        colors = RadioButtonDefaults.colors(selectedColor = NocturneCyan)
-                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = track.label,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = TextPrimary
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = Color.White
                         )
                         Text(
                             text = track.codecInfo,
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            color = TextSecondary
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.55f)
                         )
                     }
+                    MinimalRadioIndicator(selected = selected)
                 }
             }
         }
 
-        // Disable Audio / Mute Track radio option
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (isAudioDisabled) NocturneCoral.copy(alpha = 0.16f) else NocturneCard)
-                .clickable { onSetAudioDisabled(true) }
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-                .testTag("disable_audio_radio")
-        ) {
-            RadioButton(
-                selected = isAudioDisabled,
-                onClick = { onSetAudioDisabled(true) },
-                colors = RadioButtonDefaults.colors(selectedColor = NocturneCoral)
-            )
-            Text(
-                text = "Disable Audio / Mute Track",
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
-                color = if (isAudioDisabled) NocturneCoral else TextSecondary
-            )
-        }
-
-        // 3. Open External Audio File
+        // 2. Disable Audio / Mute Track
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCardElevated)
-                .border(1.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                .clickable { onSetAudioDisabled(true) }
+                .padding(vertical = 14.dp)
+                .testTag("disable_audio_radio")
+        ) {
+            Text(
+                text = "Disable Audio / Mute Track",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = if (isAudioDisabled) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 15.sp,
+                color = if (isAudioDisabled) NocturneCoral else Color.White
+            )
+            MinimalRadioIndicator(selected = isAudioDisabled)
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
+
+        // 3. Use SW Audio Decoder (Clean borderless toggle switch row)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleSwAudio(!swAudioPreferred) }
+                .padding(vertical = 14.dp)
+                .testTag("use_sw_audio_checkbox")
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Use SW Audio Decoder",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    color = Color.White
+                )
+                Text(
+                    text = "Prioritize CPU decoding for surround tracks",
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.55f)
+                )
+            }
+            Switch(
+                checked = swAudioPreferred,
+                onCheckedChange = onToggleSwAudio,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.Black,
+                    checkedTrackColor = Color.White,
+                    uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.18f)
+                )
+            )
+        }
+
+        // 4. Audio Delay / Synchronization (+/- ms stepper)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp)
+        ) {
+            Text(
+                text = "Synchronization",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                color = Color.White
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .clickable { onAdjustAudioSync(-50L) }
+                        .testTag("audio_sync_minus")
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "-50ms", tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+
+                Text(
+                    text = formatSyncOffsetSec(audioSyncOffsetMs),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = if (audioSyncOffsetMs != 0L) NocturneAmber else Color.White,
+                    modifier = Modifier
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onResetAudioSync()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("audio_sync_reset_pill")
+                )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .clickable { onAdjustAudioSync(50L) }
+                        .testTag("audio_sync_plus")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "+50ms", tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+
+        // 5. Open External Audio Track
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
                 .clickable { onOpenExternalAudio() }
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(vertical = 14.dp)
                 .testTag("open_external_audio_button")
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Icon(
-                    imageVector = Icons.Default.FolderOpen,
-                    contentDescription = "Open Audio",
-                    tint = NocturneCyan,
-                    modifier = Modifier.size(18.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Open External Audio Track",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    color = Color.White
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "Open",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = externalAudioName ?: "Load external .mp3, .aac, .flac, .m4a",
-                        fontSize = 11.sp,
-                        color = if (externalAudioName != null) NocturneCyan else TextSecondary,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = externalAudioName ?: "Import local .mp3, .aac, .flac, .m4a",
+                    fontSize = 11.sp,
+                    color = if (externalAudioName != null) NocturneCyan else Color.White.copy(alpha = 0.55f),
+                    maxLines = 1
+                )
             }
             if (externalAudioName != null) {
                 IconButton(onClick = onClearExternalAudio, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Clear External Audio", tint = NocturneCoral)
                 }
+            } else {
+                Icon(
+                    imageVector = Icons.Default.FolderOpen,
+                    contentDescription = "Open Audio",
+                    tint = Color.White.copy(alpha = 0.75f),
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 
-        // 4. Stereo mode Selector
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCard)
-                .padding(12.dp)
-        ) {
+        // 6. Stereo Mode (Borderless expandable row)
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { stereoExpanded = !stereoExpanded }
+                    .padding(vertical = 14.dp)
             ) {
                 Text(
-                    text = "Stereo mode",
+                    text = "Stereo Mode",
                     fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = TextPrimary
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    color = Color.White
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = stereoMode.label,
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
-                        color = NocturneCyan
+                        color = Color.White.copy(alpha = 0.7f)
                     )
+                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         imageVector = if (stereoExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null,
-                        tint = TextSecondary
+                        tint = Color.White.copy(alpha = 0.7f)
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                StereoMode.entries.forEach { mode ->
-                    val active = stereoMode == mode
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) NocturneViolet else NocturneCardElevated)
-                            .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
-                            .clickable { onSelectStereoMode(mode) }
-                            .padding(vertical = 7.dp)
-                            .testTag("stereo_mode_${mode.name.lowercase()}")
-                    ) {
-                        Text(
-                            text = mode.label,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        // 5. Synchronization Stepper (- 0.00s +) & AV sync Toggle
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCard)
-                .padding(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Synchronization",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = TextPrimary
-                )
-
+            AnimatedVisibility(visible = stereoExpanded) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(NocturneCardElevated)
-                            .border(1.dp, NocturneBorder, CircleShape)
-                            .clickable { onAdjustAudioSync(-50L) }
-                            .testTag("audio_sync_minus")
-                    ) {
-                        Icon(Icons.Default.Remove, contentDescription = "-0.05s", tint = TextPrimary, modifier = Modifier.size(16.dp))
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(NocturneViolet.copy(alpha = 0.22f))
-                            .border(1.dp, NocturneViolet, CircleShape)
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onResetAudioSync()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("audio_sync_reset_pill")
-                    ) {
-                        Text(
-                            text = formatSyncOffsetSec(audioSyncOffsetMs),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = if (audioSyncOffsetMs != 0L) NocturneAmber else TextPrimary
-                        )
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(NocturneCardElevated)
-                            .border(1.dp, NocturneBorder, CircleShape)
-                            .clickable { onAdjustAudioSync(50L) }
-                            .testTag("audio_sync_plus")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "+0.05s", tint = TextPrimary, modifier = Modifier.size(16.dp))
+                    StereoMode.entries.forEach { mode ->
+                        val active = stereoMode == mode
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(if (active) Color.White else Color.Transparent)
+                                .border(1.dp, Color.White.copy(alpha = if (active) 1f else 0.3f), CircleShape)
+                                .clickable { onSelectStereoMode(mode) }
+                                .padding(vertical = 7.dp)
+                                .testTag("stereo_mode_${mode.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = mode.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color.Black else Color.White,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleAvSync(!avSyncEnabled) }
-            ) {
-                Checkbox(
-                    checked = avSyncEnabled,
-                    onCheckedChange = onToggleAvSync,
-                    colors = CheckboxDefaults.colors(checkedColor = NocturneCyan)
-                )
-                Text(
-                    text = "AV sync",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontSize = 13.sp,
-                    color = TextPrimary
-                )
-            }
         }
 
-        // 6. 200% Volume Boost & Night Dialogue Clarity (DRC)
+        // 7. Volume Boost (Up to 200%) & Dialogue Clarity (Borderless)
+        val volPct = (virtualVolume * 100f).roundToInt().coerceIn(0, 200)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCard)
-                .padding(12.dp)
+                .padding(vertical = 8.dp)
         ) {
-            val volPct = (virtualVolume * 100f).roundToInt().coerceIn(0, 200)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Volume Boost (Up to 200%)",
+                    text = "Volume Boost",
                     fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = TextPrimary
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    color = Color.White
                 )
                 Text(
                     text = "$volPct%",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    color = if (volPct > 100) NocturneAmber else NocturneCyan
+                    color = if (volPct > 100) NocturneAmber else Color.White
                 )
             }
             Slider(
@@ -613,39 +575,56 @@ fun AudioTrackRightDrawer(
                 },
                 valueRange = 0f..2.0f,
                 colors = SliderDefaults.colors(
-                    thumbColor = if (volPct > 100) NocturneAmber else NocturneCyan,
-                    activeTrackColor = if (volPct > 100) NocturneAmber else NocturneViolet
+                    thumbColor = Color.White,
+                    activeTrackColor = if (volPct > 100) NocturneAmber else Color.White,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.22f)
                 )
             )
+        }
 
-            HorizontalDivider(color = NocturneBorder)
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Dialogue Isolation / Night DRC",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "Boosts 1kHz–3.5kHz vocals & tames loud peaks",
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
-                }
-                Switch(
-                    checked = dialogueDrcEnabled,
-                    onCheckedChange = onToggleDialogueDrc,
-                    colors = SwitchDefaults.colors(checkedThumbColor = NocturneAmber)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp)
+        ) {
+            Text(
+                text = "Dialogue Night DRC",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(
+                checked = dialogueDrcEnabled,
+                onCheckedChange = onToggleDialogueDrc,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.Black,
+                    checkedTrackColor = Color.White
                 )
-            }
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleAvSync(!avSyncEnabled) }
+                .padding(vertical = 6.dp)
+        ) {
+            Checkbox(
+                checked = avSyncEnabled,
+                onCheckedChange = onToggleAvSync,
+                colors = CheckboxDefaults.colors(checkedColor = Color.White, checkmarkColor = Color.Black)
+            )
+            Text(
+                text = "AV Sync Calibration",
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 14.sp,
+                color = Color.White
+            )
         }
     }
 }
@@ -669,445 +648,389 @@ fun SubtitleRightDrawer(
     onClose: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
-    var customizationExpanded by remember { mutableStateOf(true) }
+    var customizationExpanded by remember { mutableStateOf(false) }
 
-    RightFrostedGlassDrawerContainer(
-        title = "Subtitles & Styling",
+    PlayerFloatingSideTile(
+        title = "Subtitle",
         icon = Icons.Default.Subtitles,
         onClose = onClose,
         modifier = Modifier.testTag("subtitle_right_drawer")
     ) {
-        // 1. Embedded & External Subtitle Tracks List
-        Text(
-            text = "SUBTITLE TRACKS",
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            color = TextMuted
-        )
-
-        // Built-In / External Active Track
+        // 1. Active / Available Subtitle Tracks (with a clean minimal radio dot on the right + "Off" option)
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (subtitlesEnabled) NocturneViolet.copy(alpha = 0.22f) else NocturneCard)
                 .clickable { onToggleSubtitles(true) }
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(vertical = 14.dp)
         ) {
-            RadioButton(
-                selected = subtitlesEnabled,
-                onClick = { onToggleSubtitles(true) },
-                colors = RadioButtonDefaults.colors(selectedColor = NocturneCyan)
-            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = externalSubtitleName ?: "English • Nocturne Live Timed Cues",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = TextPrimary
+                    text = externalSubtitleName ?: "English • Live Timed Cues",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 15.sp,
+                    color = Color.White
                 )
-                Text(
-                    text = if (externalSubtitleName != null) "External Subtitle Overlay" else "SRT / VTT 60fps Overlay Engine",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp,
-                    color = NocturneCyan
-                )
+                if (externalSubtitleName != null) {
+                    Text(
+                        text = "External Subtitle File",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.55f)
+                    )
+                }
             }
+            MinimalRadioIndicator(selected = subtitlesEnabled)
         }
 
         tracks.forEach { track ->
+            val isTrackActive = track.isSelected && subtitlesEnabled
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (track.isSelected && subtitlesEnabled) NocturneViolet.copy(alpha = 0.2f) else NocturneCard)
                     .clickable {
                         onToggleSubtitles(true)
                         onSelectTrack(track)
                     }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(vertical = 14.dp)
             ) {
-                RadioButton(
-                    selected = track.isSelected && subtitlesEnabled,
-                    onClick = {
-                        onToggleSubtitles(true)
-                        onSelectTrack(track)
-                    }
-                )
                 Text(
                     text = "${track.label} (${track.language})",
-                    fontSize = 13.sp,
-                    color = TextPrimary
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = if (isTrackActive) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 15.sp,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
                 )
+                MinimalRadioIndicator(selected = isTrackActive)
             }
         }
 
-        // Off radio option
+        // "Off" option
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (!subtitlesEnabled) NocturneCoral.copy(alpha = 0.16f) else NocturneCard)
                 .clickable { onToggleSubtitles(false) }
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(vertical = 14.dp)
                 .testTag("subtitle_off_radio")
         ) {
-            RadioButton(
-                selected = !subtitlesEnabled,
-                onClick = { onToggleSubtitles(false) },
-                colors = RadioButtonDefaults.colors(selectedColor = NocturneCoral)
-            )
             Text(
-                text = "Off (Disable Subtitles)",
-                fontSize = 13.sp,
-                color = if (!subtitlesEnabled) NocturneCoral else TextSecondary
+                text = "Off",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = if (!subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 15.sp,
+                color = Color.White
             )
+            MinimalRadioIndicator(selected = !subtitlesEnabled)
         }
 
-        // 2. Open External Subtitle File (.srt, .vtt, .ass, .ssa)
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
+
+        // 2. Open (Import local .srt / .ass / .vtt)
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCardElevated)
-                .border(1.dp, NocturneBorder, RoundedCornerShape(14.dp))
                 .clickable { onOpenExternalSubtitle() }
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(vertical = 14.dp)
                 .testTag("open_external_subtitle_button")
         ) {
-            Icon(
-                imageVector = Icons.Default.FolderOpen,
-                contentDescription = "Open Subtitle",
-                tint = NocturneCyan,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Open",
                     fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = TextPrimary
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    color = Color.White
                 )
                 Text(
-                    text = "Import .srt, .vtt, .ass, .ssa subtitle file",
+                    text = "Import local .srt / .ass / .vtt",
                     fontSize = 11.sp,
-                    color = TextSecondary
+                    color = Color.White.copy(alpha = 0.55f)
                 )
             }
-        }
-
-        // 3. Synchronization Stepper (- 0.00s +)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCard)
-                .padding(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Synchronization",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = TextPrimary
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(NocturneCardElevated)
-                            .border(1.dp, NocturneBorder, CircleShape)
-                            .clickable { onAdjustSubtitleSync(-100L) }
-                            .testTag("sub_sync_minus")
-                    ) {
-                        Icon(Icons.Default.Remove, contentDescription = "-0.10s", tint = TextPrimary, modifier = Modifier.size(16.dp))
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(NocturneViolet.copy(alpha = 0.22f))
-                            .border(1.dp, NocturneViolet, CircleShape)
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onResetSubtitleSync()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("sub_sync_reset_pill")
-                    ) {
-                        Text(
-                            text = formatSyncOffsetSec(subtitleSyncOffsetMs),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = if (subtitleSyncOffsetMs != 0L) NocturneAmber else TextPrimary
-                        )
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(NocturneCardElevated)
-                            .border(1.dp, NocturneBorder, CircleShape)
-                            .clickable { onAdjustSubtitleSync(100L) }
-                            .testTag("sub_sync_plus")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "+0.10s", tint = TextPrimary, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 4. Speed Multiplier (50% to 200%)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Speed",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = TextPrimary
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(NocturneCardElevated)
-                            .clickable { onSubtitleSpeedChange((subtitleSpeedMultiplier - 0.02f).coerceIn(0.5f, 2.0f)) }
-                    ) {
-                        Icon(Icons.Default.Remove, contentDescription = "Slower", tint = TextPrimary, modifier = Modifier.size(14.dp))
-                    }
-                    Text(
-                        text = String.format(Locale.US, "%.1f%%", subtitleSpeedMultiplier * 100f),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = NocturneCyan,
-                        modifier = Modifier.clickable { onSubtitleSpeedChange(1.0f) }
-                    )
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(NocturneCardElevated)
-                            .clickable { onSubtitleSpeedChange((subtitleSpeedMultiplier + 0.02f).coerceIn(0.5f, 2.0f)) }
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Faster", tint = TextPrimary, modifier = Modifier.size(14.dp))
-                    }
-                }
-            }
-            Slider(
-                value = subtitleSpeedMultiplier,
-                onValueChange = { onSubtitleSpeedChange(it) },
-                valueRange = 0.5f..2.0f,
-                colors = SliderDefaults.colors(
-                    thumbColor = NocturneCyan,
-                    activeTrackColor = NocturneViolet
-                )
+            Icon(
+                imageVector = Icons.Default.FolderOpen,
+                contentDescription = "Open Subtitle",
+                tint = Color.White.copy(alpha = 0.75f),
+                modifier = Modifier.size(18.dp)
             )
         }
 
-        // 5. Panel & Customization Live Styling Section
-        Column(
+        // 3. Synchronization (Subtitle delay +/- offset stepper)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(NocturneCard)
-                .padding(12.dp)
+                .padding(vertical = 14.dp)
         ) {
+            Text(
+                text = "Synchronization",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                color = Color.White
+            )
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .clickable { onAdjustSubtitleSync(-100L) }
+                        .testTag("sub_sync_minus")
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "-0.10s", tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+
+                Text(
+                    text = formatSyncOffsetSec(subtitleSyncOffsetMs),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = if (subtitleSyncOffsetMs != 0L) NocturneAmber else Color.White,
+                    modifier = Modifier
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onResetSubtitleSync()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("sub_sync_reset_pill")
+                )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .clickable { onAdjustSubtitleSync(100L) }
+                        .testTag("sub_sync_plus")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "+0.10s", tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+
+        // 4. Speed (Subtitle rate adjustment)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp)
+        ) {
+            Text(
+                text = "Speed",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                color = Color.White
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .clickable { onSubtitleSpeedChange((subtitleSpeedMultiplier - 0.02f).coerceIn(0.5f, 2.0f)) }
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Slower", tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+                Text(
+                    text = String.format(Locale.US, "%.1f%%", subtitleSpeedMultiplier * 100f),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = Color.White,
+                    modifier = Modifier.clickable { onSubtitleSpeedChange(1.0f) }
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .clickable { onSubtitleSpeedChange((subtitleSpeedMultiplier + 0.02f).coerceIn(0.5f, 2.0f)) }
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Faster", tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+
+        // 5. Customization (Inline expandable font size, color swatch, border & background opacity controls)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { customizationExpanded = !customizationExpanded }
+                .padding(vertical = 14.dp)
+        ) {
+            Text(
+                text = "Customization",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                color = Color.White
+            )
+            Icon(
+                imageVector = if (customizationExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.75f)
+            )
+        }
+
+        AnimatedVisibility(visible = customizationExpanded) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { customizationExpanded = !customizationExpanded }
+                    .padding(top = 4.dp, bottom = 12.dp)
             ) {
-                Text(
-                    text = "Panel & Customization",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = NocturneCyan
-                )
-                Icon(
-                    imageVector = if (customizationExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = TextSecondary
-                )
-            }
-
-            AnimatedVisibility(visible = customizationExpanded) {
-                Column(modifier = Modifier.padding(top = 10.dp)) {
-                    // Font Size Slider (14.sp to 42.sp)
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Font Size", fontSize = 12.sp, color = TextSecondary)
-                        Text(
-                            text = "${customization.fontSizeSp.roundToInt()} sp",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            color = TextPrimary
-                        )
-                    }
-                    Slider(
-                        value = customization.fontSizeSp,
-                        onValueChange = { sz -> onUpdateCustomization { it.copy(fontSizeSp = sz) } },
-                        valueRange = 14f..42f,
-                        colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = NocturneViolet)
+                // Font Size Slider (14.sp to 42.sp)
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Font Size", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text(
+                        text = "${customization.fontSizeSp.roundToInt()} sp",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 13.sp,
+                        color = Color.White
                     )
+                }
+                Slider(
+                    value = customization.fontSizeSp,
+                    onValueChange = { sz -> onUpdateCustomization { it.copy(fontSizeSp = sz) } },
+                    valueRange = 14f..42f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                    )
+                )
 
-                    // Text Color Swatches
-                    Text("Text Color", fontSize = 12.sp, color = TextSecondary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        SubtitleColorOption.entries.forEach { colorOpt ->
-                            val isSelected = customization.textColorHex == colorOpt.hexColor
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(colorOpt.hexColor))
-                                    .border(
-                                        width = if (isSelected) 2.5.dp else 1.dp,
-                                        color = if (isSelected) NocturneViolet else OledBlack,
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        onUpdateCustomization { it.copy(textColorHex = colorOpt.hexColor) }
-                                    }
-                                    .testTag("sub_color_${colorOpt.name.lowercase()}")
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = colorOpt.label,
-                                        tint = OledBlack,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                // Text Color Swatches
+                Text("Text Color", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SubtitleColorOption.entries.forEach { colorOpt ->
+                        val isSelected = customization.textColorHex == colorOpt.hexColor
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(colorOpt.hexColor))
+                                .border(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) Color.White else OledBlack,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    onUpdateCustomization { it.copy(textColorHex = colorOpt.hexColor) }
                                 }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Background & Border Style
-                    Text("Background & Border Style", fontSize = 12.sp, color = TextSecondary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SubtitleBorderStyle.entries.forEach { style ->
-                            val active = customization.borderStyle == style
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) NocturneViolet else NocturneCardElevated)
-                                    .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
-                                    .clickable { onUpdateCustomization { it.copy(borderStyle = style) } }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = style.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary
+                                .testTag("sub_color_${colorOpt.name.lowercase()}")
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = colorOpt.label,
+                                    tint = OledBlack,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                    // Background Opacity Slider (0% to 90%)
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Background Opacity", fontSize = 12.sp, color = TextSecondary)
-                        Text(
-                            text = "${(customization.backgroundOpacity * 100f).roundToInt()}%",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            color = TextPrimary
-                        )
+                // Background & Border Style
+                Text("Border Style", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SubtitleBorderStyle.entries.forEach { style ->
+                        val active = customization.borderStyle == style
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) Color.White else Color.Transparent)
+                                .border(1.dp, Color.White.copy(alpha = if (active) 1f else 0.35f), CircleShape)
+                                .clickable { onUpdateCustomization { it.copy(borderStyle = style) } }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = style.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Color.Black else Color.White
+                            )
+                        }
                     }
-                    Slider(
-                        value = customization.backgroundOpacity,
-                        onValueChange = { op -> onUpdateCustomization { it.copy(backgroundOpacity = op) } },
-                        valueRange = 0f..0.90f,
-                        colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = NocturneViolet)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Background Opacity Slider (0% to 90%)
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Background Opacity", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text(
+                        text = "${(customization.backgroundOpacity * 100f).roundToInt()}%",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 13.sp,
+                        color = Color.White
                     )
-
-                    // Bottom Margin / Vertical Position Slider (12.dp to 140.dp)
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Bottom Margin (Vertical Position)", fontSize = 12.sp, color = TextSecondary)
-                        Text(
-                            text = "${customization.bottomMarginDp.roundToInt()} dp",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            color = TextPrimary
-                        )
-                    }
-                    Slider(
-                        value = customization.bottomMarginDp,
-                        onValueChange = { dpVal -> onUpdateCustomization { it.copy(bottomMarginDp = dpVal) } },
-                        valueRange = 12f..140f,
-                        colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = NocturneViolet)
+                }
+                Slider(
+                    value = customization.backgroundOpacity,
+                    onValueChange = { op -> onUpdateCustomization { it.copy(backgroundOpacity = op) } },
+                    valueRange = 0f..0.90f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.22f)
                     )
+                )
 
-                    // Bold Text Toggle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Bold Subtitle Typography", fontSize = 13.sp, color = TextPrimary)
-                        Switch(
-                            checked = customization.isBold,
-                            onCheckedChange = { bold -> onUpdateCustomization { it.copy(isBold = bold) } }
-                        )
-                    }
+                // Bold Text Toggle
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Bold Typography", fontSize = 14.sp, color = Color.White)
+                    Switch(
+                        checked = customization.isBold,
+                        onCheckedChange = { bold -> onUpdateCustomization { it.copy(isBold = bold) } }
+                    )
                 }
             }
         }

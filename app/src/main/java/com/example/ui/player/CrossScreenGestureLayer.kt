@@ -157,11 +157,8 @@ fun CrossScreenGestureLayer(
     LaunchedEffect(virtualBrightness) {
         val activity = context as? Activity ?: return@LaunchedEffect
         val lp = activity.window.attributes
-        lp.screenBrightness = if (virtualBrightness >= 0f) {
-            virtualBrightness.coerceIn(0.01f, 1.0f)
-        } else {
-            0.01f
-        }
+        val brightnessPercent = (virtualBrightness * 100f).coerceIn(0f, 100f)
+        lp.screenBrightness = (0.01f + (brightnessPercent / 100f) * 0.99f).coerceIn(0.01f, 1.0f)
         activity.window.attributes = lp
     }
 
@@ -344,7 +341,7 @@ fun CrossScreenGestureLayer(
                                 GestureState.VERTICAL_BRIGHTNESS -> {
                                     change.consume()
                                     val deltaBright = -delta.y / verticalDivisor
-                                    localVirtualBright = (localVirtualBright + deltaBright).coerceIn(-0.5f, 1.0f)
+                                    localVirtualBright = (localVirtualBright + deltaBright).coerceIn(0f, 1.0f)
                                     onBrightnessChange(localVirtualBright)
                                 }
 
@@ -480,15 +477,14 @@ fun CrossScreenGestureLayer(
         val volumeAlignment = if (isCrossHanded) Alignment.CenterStart else Alignment.CenterEnd
         val brightnessAlignment = if (isCrossHanded) Alignment.CenterEnd else Alignment.CenterStart
 
-        // 1. VOLUME INDICATOR CAPSULE
+        // 1. VOLUME INDICATOR CAPSULE (22.dp from physical screen boundary)
         AnimatedVisibility(
             visible = activeGesture == GestureState.VERTICAL_VOLUME,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
             exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
             modifier = Modifier
                 .align(volumeAlignment)
-                .displayCutoutPadding()
-                .padding(horizontal = 42.dp)
+                .padding(horizontal = 22.dp)
         ) {
             val volPercent = (virtualVolume * 100f).roundToInt().coerceIn(0, 200)
             val isBoostActive = volPercent > 100
@@ -563,24 +559,19 @@ fun CrossScreenGestureLayer(
             }
         }
 
-        // 2. BRIGHTNESS INDICATOR CAPSULE
+        // 2. BRIGHTNESS INDICATOR CAPSULE (22.dp from physical screen boundary, strictly 0..100)
         AnimatedVisibility(
             visible = activeGesture == GestureState.VERTICAL_BRIGHTNESS,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
             exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
             modifier = Modifier
                 .align(brightnessAlignment)
-                .displayCutoutPadding()
-                .padding(horizontal = 42.dp)
+                .padding(horizontal = 22.dp)
         ) {
-            val isSubZeroNight = virtualBrightness < 0f
-            val readoutText = if (isSubZeroNight) {
-                "${(virtualBrightness * 100f).roundToInt()}"
-            } else {
-                "${(virtualBrightness * 100f).roundToInt().coerceIn(0, 100)}"
-            }
+            val brightnessPercent = (virtualBrightness * 100f).roundToInt().coerceIn(0, 100)
+            val readoutText = "$brightnessPercent"
             val normalizedFill by animateFloatAsState(
-                targetValue = ((virtualBrightness + 0.5f) / 1.5f).coerceIn(0f, 1f),
+                targetValue = (brightnessPercent / 100f).coerceIn(0f, 1f),
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f),
                 label = "brightFill"
             )
@@ -594,7 +585,7 @@ fun CrossScreenGestureLayer(
                     .background(NocturneGlassStrong)
                     .border(
                         width = 1.dp,
-                        color = if (isSubZeroNight) NocturneViolet.copy(alpha = 0.7f) else NocturneBorderHighlight,
+                        color = NocturneBorderHighlight,
                         shape = RoundedCornerShape(19.dp)
                     )
                     .padding(vertical = 10.dp, horizontal = 4.dp)
@@ -604,7 +595,7 @@ fun CrossScreenGestureLayer(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
-                    color = if (isSubZeroNight) NocturneCyan else TextPrimary
+                    color = TextPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -622,20 +613,16 @@ fun CrossScreenGestureLayer(
                             .fillMaxHeight(normalizedFill)
                             .clip(CircleShape)
                             .background(
-                                brush = if (isSubZeroNight) {
-                                    Brush.verticalGradient(listOf(NocturneViolet, Color(0xFF312E81)))
-                                } else {
-                                    Brush.verticalGradient(listOf(NocturneAmber, NocturneCyan))
-                                }
+                                brush = Brush.verticalGradient(listOf(NocturneAmber, NocturneCyan))
                             )
                     )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Icon(
-                    imageVector = if (isSubZeroNight) Icons.Default.DarkMode else Icons.Default.LightMode,
+                    imageVector = Icons.Default.LightMode,
                     contentDescription = "Brightness",
-                    tint = if (isSubZeroNight) NocturneCyan else NocturneAmber,
+                    tint = NocturneAmber,
                     modifier = Modifier.size(16.dp)
                 )
             }
