@@ -308,5 +308,26 @@ class ExampleRobolectricTest {
         assertTrue(lightTheme.isLightTheme)
         assertEquals(androidx.compose.ui.graphics.Color(0xFFF4F5F7), lightTheme.backgroundCanvasColor)
     }
+
+    @Test
+    fun `verify universal HUD slots without decoder badge and NetworkStreamResolver social detection`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = NocturnePrefs(context)
+
+        val hudSlots = prefs.getHudSlotAssignments()
+        assertFalse(hudSlots.values.contains(com.example.model.QuickActionItem.DECODER_BADGE))
+        assertEquals(com.example.model.QuickActionItem.AUDIO_TRACK, hudSlots[com.example.model.HudSlotPosition.TOP_SLOT_1])
+        assertEquals(com.example.model.QuickActionItem.SUBTITLES, hudSlots[com.example.model.HudSlotPosition.TOP_SLOT_2])
+
+        val pinnedIds = prefs.pinnedRibbonIds
+        assertEquals(12, pinnedIds.size)
+        assertTrue(com.example.model.QuickActionItem.CUSTOMISE_ITEMS.id in pinnedIds)
+        assertFalse(com.example.model.QuickActionItem.DECODER_BADGE.id in pinnedIds)
+
+        assertEquals("dQw4w9WgXcQ", com.example.data.NetworkStreamResolver.extractYoutubeVideoId("https://youtu.be/dQw4w9WgXcQ"))
+        assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://www.instagram.com/reel/C8abc123/"))
+        assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://www.tiktok.com/@user/video/123456"))
+        assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://x.com/user/status/123456"))
+    }
 }
 

@@ -70,134 +70,9 @@ import kotlin.math.roundToInt
 
 enum class ActivePlayerModal {
     NONE,
-    SELECT_DECODER,
     PLAYBACK_SPEED,
     SLEEP_TIMER,
     CUSTOMISE_RIBBON
-}
-
-@Composable
-fun SelectDecoderDialog(
-    activeDecoder: DecoderMode,
-    onSelectDecoder: (DecoderMode) -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 400.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
-                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
-                .padding(22.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Memory,
-                        contentDescription = null,
-                        tint = NocturneViolet,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = stringResource(R.string.select_decoder_title),
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = TextPrimary
-                    )
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                DecoderMode.entries.forEach { mode ->
-                    val isSelected = mode == activeDecoder
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isSelected) NocturneViolet.copy(alpha = 0.16f) else NocturneCard)
-                            .border(
-                                width = 1.dp,
-                                color = if (isSelected) NocturneViolet else NocturneBorder,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .clickable {
-                                onSelectDecoder(mode)
-                                onDismiss()
-                            }
-                            .padding(12.dp)
-                            .testTag("decoder_option_${mode.name.lowercase()}")
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = {
-                                onSelectDecoder(mode)
-                                onDismiss()
-                            },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = NocturneViolet,
-                                unselectedColor = TextSecondary
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = mode.label,
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            if (mode == DecoderMode.HW_PLUS) NocturneViolet.copy(alpha = 0.25f)
-                                            else Color.White.copy(alpha = 0.1f)
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = mode.badge,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        color = if (mode == DecoderMode.HW_PLUS) NocturneCyan else TextSecondary
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = mode.description,
-                                fontSize = 12.sp,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -397,7 +272,10 @@ fun CustomiseRibbonDialog(
     onMoveItem: (QuickActionItem, Int) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
-    val orderedItems = pinnedItems + QuickActionItem.entries.filter { it !in pinnedItems && it != QuickActionItem.CUSTOMISE_ITEMS }
+    val filteredPinned = pinnedItems.filter { it != QuickActionItem.DECODER_BADGE }
+    val orderedItems = filteredPinned + QuickActionItem.entries.filter {
+        it !in filteredPinned && it != QuickActionItem.CUSTOMISE_ITEMS && it != QuickActionItem.DECODER_BADGE
+    }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier

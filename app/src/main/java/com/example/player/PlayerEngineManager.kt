@@ -36,6 +36,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.model.AspectRatioMode
@@ -338,7 +339,7 @@ class PlayerEngineManager(
         }
     }
 
-    private fun buildRenderersFactory(mode: DecoderMode, preferSwAudio: Boolean): DefaultRenderersFactory {
+    private fun buildRenderersFactory(preferSwAudio: Boolean): DefaultRenderersFactory {
         val factory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
@@ -346,73 +347,32 @@ class PlayerEngineManager(
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(stereoAudioProcessor))
                     .build()
             }
         }
-        when (mode) {
-            DecoderMode.HW_PLUS -> {
-                factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-                factory.setEnableDecoderFallback(true)
-                factory.setEnableAudioFloatOutput(false)
-                factory.setEnableAudioTrackPlaybackParams(true)
-                factory.setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-                    val defaultList = MediaCodecSelector.DEFAULT.getDecoderInfos(
-                        mimeType,
-                        requiresSecureDecoder,
-                        requiresTunnelingDecoder
-                    )
-                    if (preferSwAudio && mimeType.startsWith("audio/")) {
-                        val swFirst = defaultList.sortedBy { info -> info.hardwareAccelerated }
-                        swFirst.ifEmpty { defaultList }
-                    } else {
-                        val hwCodecs = defaultList.filter { it.hardwareAccelerated }
-                        val swCodecs = defaultList.filter { !it.hardwareAccelerated }
-                        (hwCodecs + swCodecs).ifEmpty { defaultList }
-                    }
+        factory
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
+            .setEnableAudioFloatOutput(false) // Ensures maximum compatibility across all Android DACs
+            .setEnableAudioTrackPlaybackParams(true)
+            .setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                val defaultList = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                    mimeType,
+                    requiresSecureDecoder,
+                    requiresTunnelingDecoder
+                )
+                if (preferSwAudio && mimeType.startsWith("audio/")) {
+                    val swFirst = defaultList.sortedBy { info -> info.hardwareAccelerated }
+                    swFirst.ifEmpty { defaultList }
+                } else {
+                    val hwCodecs = defaultList.filter { it.hardwareAccelerated }
+                    val swCodecs = defaultList.filter { !it.hardwareAccelerated }
+                    (hwCodecs + swCodecs).ifEmpty { defaultList }
                 }
             }
-
-            DecoderMode.HW -> {
-                factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-                factory.setEnableDecoderFallback(false)
-                factory.setEnableAudioFloatOutput(false)
-                factory.setEnableAudioTrackPlaybackParams(true)
-                factory.setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-                    val defaultList = MediaCodecSelector.DEFAULT.getDecoderInfos(
-                        mimeType,
-                        requiresSecureDecoder,
-                        requiresTunnelingDecoder
-                    )
-                    val hwOnly = defaultList.filter { it.hardwareAccelerated }
-                    hwOnly.ifEmpty { defaultList }
-                }
-            }
-
-            DecoderMode.SW -> {
-                factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-                factory.setEnableDecoderFallback(true)
-                factory.setEnableAudioFloatOutput(false)
-                factory.setEnableAudioTrackPlaybackParams(true)
-                factory.setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-                    val defaultList = MediaCodecSelector.DEFAULT.getDecoderInfos(
-                        mimeType,
-                        requiresSecureDecoder,
-                        requiresTunnelingDecoder
-                    )
-                    val swSorted = defaultList.sortedBy { info: MediaCodecInfo ->
-                        val name = info.name.lowercase()
-                        val isSw = !info.hardwareAccelerated ||
-                            name.startsWith("c2.android.") ||
-                            name.startsWith("omx.google.")
-                        if (isSw) 0 else 1
-                    }
-                    swSorted.ifEmpty { defaultList }
-                }
-            }
-        }
         return factory
     }
 
@@ -423,10 +383,57 @@ class PlayerEngineManager(
             .build()
     }
 
-    private fun createExoPlayerInstance(mode: DecoderMode): ExoPlayer {
+    private fun ensureAudioTrackActive(player: ExoPlayer, tracks: Tracks) {
+        if (_isAudioTrackDisabled.value || _externalAudioName.value != null) return
+        val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (audioGroups.isEmpty()) return
+
+        val hasSelectedAudio = audioGroups.any { group ->
+            (0 until group.length).any { idx -> group.isTrackSelected(idx) }
+        }
+        if (hasSelectedAudio) {
+            if (player.volume <= 0f && !_isMuted.value) {
+                player.volume = 1f
+            }
+            return
+        }
+
+        // Automatically iterate through available audio tracks and select the first supported (or first available) track
+        val candidateGroup = audioGroups.firstOrNull { group ->
+            (0 until group.length).any { idx -> group.isTrackSupported(idx) }
+        } ?: audioGroups.firstOrNull() ?: return
+
+        val candidateTrackIndex = (0 until candidateGroup.length).firstOrNull { idx ->
+            candidateGroup.isTrackSupported(idx)
+        } ?: 0
+
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setPreferredAudioLanguage(null)
+            .setOverrideForType(
+                TrackSelectionOverride(candidateGroup.mediaTrackGroup, candidateTrackIndex)
+            )
+            .build()
+        if (!_isMuted.value) {
+            player.volume = 1f
+        }
+    }
+
+    private fun createExoPlayerInstance(mode: DecoderMode = DecoderMode.HW_PLUS): ExoPlayer {
         val global = prefs.globalSettings
-        val useSwAudio = _swAudioPreferred.value || (mode == DecoderMode.SW && !global.hwPlusAudioOnSwVideo)
-        val renderersFactory = buildRenderersFactory(mode, useSwAudio)
+        val useSwAudio = _swAudioPreferred.value
+        val renderersFactory = buildRenderersFactory(useSwAudio)
+        val trackSelector = DefaultTrackSelector(context).apply {
+            setParameters(
+                buildUponParameters()
+                    .setPreferredAudioLanguage(null)
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+                    .setExceedVideoConstraintsIfNecessary(true)
+                    .setExceedAudioConstraintsIfNecessary(true)
+                    .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
+            )
+        }
         val loadControl = buildLoadControl()
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -445,6 +452,7 @@ class PlayerEngineManager(
         )
 
         return ExoPlayer.Builder(context, renderersFactory)
+            .setTrackSelector(trackSelector)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, global.pauseOnAudioFocusLoss)
@@ -477,6 +485,9 @@ class PlayerEngineManager(
                         if (dur > 0L && dur != C.TIME_UNSET) {
                             _durationMs.value = dur
                         }
+                        if (playbackState == Player.STATE_READY) {
+                            ensureAudioTrackActive(player, player.currentTracks)
+                        }
                         if (playbackState == Player.STATE_ENDED) {
                             handlePlaybackEnded()
                         }
@@ -494,41 +505,29 @@ class PlayerEngineManager(
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {
+                        ensureAudioTrackActive(player, tracks)
                         updateAvailableTracks(tracks)
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        val curItem = _currentVideo.value
-                        val ytId = curItem?.let {
-                            NetworkStreamResolver.extractYoutubeVideoId(it.path)
-                                ?: NetworkStreamResolver.extractYoutubeVideoId(it.uri.toString())
-                        }
-                        if (ytId != null && curItem.uri.scheme != "youtube") {
-                            val fallbackEmbedUri = Uri.parse("youtube://embed/$ytId?vq=hd1080")
-                            player.stop()
-                            _currentVideo.value = curItem.copy(uri = fallbackEmbedUri)
-                            _isPlaying.value = true
-                            return
-                        }
-
-                        val cfg = prefs.globalSettings
                         val fallbackPos = player.currentPosition.coerceAtLeast(0L)
-                        val nextMode = when (_activeDecoder.value) {
-                            DecoderMode.HW_PLUS -> if (cfg.tryHwIfHwPlusFails) DecoderMode.HW else DecoderMode.SW
-                            DecoderMode.HW -> if (cfg.tryHwPlusIfHwFails) DecoderMode.HW_PLUS else DecoderMode.SW
-                            DecoderMode.SW -> null
-                        }
-                        if (nextMode != null && nextMode != _activeDecoder.value) {
-                            _activeDecoder.value = nextMode
-                            prefs.defaultDecoderMode = nextMode
+                        // If an audio decoder failed, switch to software audio fallback automatically
+                        if (!_swAudioPreferred.value &&
+                            (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                                error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                                error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
+                        ) {
+                            _swAudioPreferred.value = true
                             rebuildPlayerAtPosition(
-                                mode = nextMode,
+                                mode = DecoderMode.HW_PLUS,
                                 targetPosMs = fallbackPos,
                                 autoPlay = true
                             )
-                        } else {
-                            showGlassToast("Playback notice: ${error.errorCodeName}", isCritical = true)
+                            return
                         }
+                        ensureAudioTrackActive(player, player.currentTracks)
+                        showGlassToast("Playback notice: ${error.errorCodeName}", isCritical = true)
                     }
                 })
 
@@ -701,24 +700,6 @@ class PlayerEngineManager(
             else -> validSavedPos
         }
 
-        // If this is an embedded YouTube stream (`youtube://embed/...`), let the embedded YouTube player handle playback
-        if (video.uri.scheme == "youtube") {
-            _exoPlayer.value?.stop()
-            _isPlaying.value = true
-            _currentPositionMs.value = resumePos
-            _durationMs.value = video.durationMs
-            prefs.saveVideoProgress(
-                uri = Uri.parse(video.path.ifBlank { video.uri.toString() }),
-                title = video.title,
-                folderName = video.bucketName,
-                positionMs = resumePos,
-                durationMs = video.durationMs,
-                incrementPlayCount = true
-            )
-            onProgressSaved()
-            return
-        }
-
         val player = _exoPlayer.value ?: createExoPlayerInstance(targetDecoder).also {
             _exoPlayer.value = it
         }
@@ -768,17 +749,10 @@ class PlayerEngineManager(
         _activeDecoder.value = newMode
         prefs.defaultDecoderMode = newMode
         rebuildPlayerAtPosition(newMode, savedPos, wasPlaying)
-        showGlassToast("Active Decoder: ${newMode.badge}")
     }
 
     private fun rebuildPlayerAtPosition(mode: DecoderMode, targetPosMs: Long, autoPlay: Boolean) {
         val video = _currentVideo.value ?: return
-        if (video.uri.scheme == "youtube") {
-            _exoPlayer.value?.stop()
-            _isPlaying.value = autoPlay
-            _currentPositionMs.value = targetPosMs
-            return
-        }
         val oldPlayer = _exoPlayer.value
         oldPlayer?.stop()
         oldPlayer?.release()

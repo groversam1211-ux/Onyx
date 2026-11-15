@@ -187,7 +187,7 @@ class NocturnePrefs(context: Context) {
         }
 
     fun getHudSlotAssignments(): Map<HudSlotPosition, QuickActionItem?> {
-        val raw = prefs.getString("onyx_hud_slot_assignments_v1", null)
+        val raw = prefs.getString("onyx_hud_slot_assignments_v2", null)
         if (raw.isNullOrBlank()) {
             return HudSlotPosition.entries.associateWith { it.defaultItem }
         }
@@ -198,7 +198,7 @@ class NocturnePrefs(context: Context) {
                     null
                 } else {
                     val itemName = obj.optString(slot.name, "")
-                    if (itemName.isBlank() || itemName == "NONE") null
+                    if (itemName.isBlank() || itemName == "NONE" || itemName == QuickActionItem.DECODER_BADGE.name) null
                     else QuickActionItem.entries.find { it.name == itemName }
                 }
             }
@@ -211,9 +211,9 @@ class NocturnePrefs(context: Context) {
         val obj = JSONObject()
         HudSlotPosition.entries.forEach { slot ->
             val item = assignments[slot]
-            obj.put(slot.name, item?.name ?: "NONE")
+            obj.put(slot.name, if (item == QuickActionItem.DECODER_BADGE) "NONE" else (item?.name ?: "NONE"))
         }
-        prefs.edit().putString("onyx_hud_slot_assignments_v1", obj.toString()).apply()
+        prefs.edit().putString("onyx_hud_slot_assignments_v2", obj.toString()).apply()
     }
 
     // ========================================================================
@@ -1006,7 +1006,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_LAST_PLAYED_URI = "last_played_uri"
         private const val KEY_LAST_PLAYED_TITLE = "last_played_title"
         private const val KEY_LAST_PLAYED_FOLDER = "last_played_folder"
-        private const val KEY_PINNED_RIBBON = "onyx_pinned_ribbon_ids_v2"
+        private const val KEY_PINNED_RIBBON = "onyx_pinned_ribbon_ids_v3"
         private const val KEY_CUSTOM_STREAMS = "custom_streams_json"
     }
 }

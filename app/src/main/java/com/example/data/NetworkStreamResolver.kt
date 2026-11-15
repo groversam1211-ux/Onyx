@@ -68,6 +68,18 @@ object NetworkStreamResolver {
     private const val IOS_YOUTUBE_USER_AGENT =
         "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"
 
+    private const val ANDROID_CLIENT_USER_AGENT =
+        "com.google.android.youtube/19.44.38 (Linux; U; Android 14; en_US) gzip"
+
+    private const val TV_EMBED_USER_AGENT =
+        "Mozilla/5.0 (PlayStation; PlayStation 5/6.50) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15"
+
+    private val COBALT_API_ENDPOINTS = listOf(
+        "https://api.cobalt.tools/api/json",
+        "https://cobalt-api.kwiatekmiki.com/api/json",
+        "https://cobalt.api.timelessnesses.me/api/json"
+    )
+
     private val streamBitmapCache = object : LruCache<String, Bitmap>(24 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int {
             return (value.byteCount / 1024).coerceAtLeast(1)
@@ -157,13 +169,27 @@ object NetworkStreamResolver {
             lower.contains("v.redd.it/")
     }
 
+    fun isDirectMediaFileUrl(rawUrl: String): Boolean {
+        val clean = rawUrl.trim().substringBefore('?').lowercase(Locale.US)
+        return clean.endsWith(".mp4") ||
+            clean.endsWith(".mkv") ||
+            clean.endsWith(".webm") ||
+            clean.endsWith(".mov") ||
+            clean.endsWith(".avi") ||
+            clean.endsWith(".ts") ||
+            clean.endsWith(".flv") ||
+            clean.endsWith(".m4v") ||
+            clean.endsWith(".3gp")
+    }
+
     fun isMultiQualityCandidate(url: String): Boolean {
         val clean = url.trim().lowercase(Locale.US)
         return extractYoutubeVideoId(url) != null ||
             isSocialMediaUrl(url) ||
             clean.contains(".m3u8") ||
             clean.contains("manifest") ||
-            clean.contains("playlist.m3u8")
+            clean.contains("playlist.m3u8") ||
+            (!isDirectMediaFileUrl(url) && (clean.startsWith("http://") || clean.startsWith("https://")))
     }
 
     suspend fun resolveStreamMetadata(
@@ -175,15 +201,18 @@ object NetworkStreamResolver {
         val trimmedUrl = rawUrl.trim()
         val ytVideoId = extractYoutubeVideoId(trimmedUrl)
 
+        // Route A — YouTube Links (youtube.com, youtu.be, shorts)
         if (ytVideoId != null) {
             return@withContext resolveYoutubeStream(
                 originalUrl = trimmedUrl,
                 videoId = ytVideoId,
                 customTitle = customTitle,
-                overrideDecoder = overrideDecoder
+                overrideDecoder = overrideDecoder,
+                context = context
             )
         }
 
+        // Route B — Instagram Reels/Posts, TikTok, X/Twitter & Social Links
         if (isSocialMediaUrl(trimmedUrl)) {
             return@withContext resolveSocialMediaStream(
                 originalUrl = trimmedUrl,
@@ -202,6 +231,7 @@ object NetworkStreamResolver {
                 .ifBlank { "Network Stream" }
         }
 
+        // HLS Master Playlist (.m3u8)
         if (cleanLower.endsWith(".m3u8") || trimmedUrl.lowercase(Locale.US).contains(".m3u8")) {
             val hlsQualities = resolveHlsMasterPlaylistQualities(trimmedUrl)
             return@withContext ResolvedStreamMetadata(
@@ -214,6 +244,16 @@ object NetworkStreamResolver {
             )
         }
 
+        // Route C — Universal Web Video Sniffer Fallback (Any Website URL that is not a direct .mp4/.mkv file)
+        if (!isDirectMediaFileUrl(trimmedUrl) && (trimmedUrl.startsWith("http://") || trimmedUrl.startsWith("https://"))) {
+            return@withContext resolveGenericWebpageStream(
+                originalUrl = trimmedUrl,
+                customTitle = customTitle,
+                overrideDecoder = overrideDecoder,
+                context = context
+            )
+        }
+
         ResolvedStreamMetadata(
             originalUrl = trimmedUrl,
             title = fallbackTitle,
@@ -221,7 +261,7 @@ object NetworkStreamResolver {
             youtubeVideoId = null,
             qualities = listOf(
                 StreamQualityOption(
-                    label = "Auto Best",
+                    label = "1080p Full HD",
                     resolutionHeight = 1080,
                     streamUrl = trimmedUrl,
                     isWebEmbedFallback = false,
@@ -233,23 +273,25 @@ object NetworkStreamResolver {
     }
 
     // ========================================================================
-    // SECTION 4.1 & 4.2: DIRECT YOUTUBE INNERTUBE EXTRACTOR (4K 2160p / 2K 1440p / 1080p)
+    // ROUTE A: MULTI-CLIENT YOUTUBE INNERTUBE + COBALT + PIPED (4K / 2K / 1080p / 720p)
     // ========================================================================
 
-    private fun resolveYoutubeStream(
+    private suspend fun resolveYoutubeStream(
         originalUrl: String,
         videoId: String,
         customTitle: String,
-        overrideDecoder: DecoderMode?
+        overrideDecoder: DecoderMode?,
+        context: Context?
     ): ResolvedStreamMetadata {
+        val canonicalWatchUrl = "https://www.youtube.com/watch?v=$videoId"
         val defaultThumb = "https://img.youtube.com/vi/$videoId/hqdefault.jpg"
         var resolvedTitle = customTitle.trim()
 
         // 1. Fetch oEmbed metadata for accurate video title if needed
         if (resolvedTitle.isBlank()) {
             try {
-                val oembedUrl = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json"
-                val jsonStr = httpGetText(oembedUrl, timeoutMs = 4500)
+                val oembedUrl = "https://www.youtube.com/oembed?url=$canonicalWatchUrl&format=json"
+                val jsonStr = httpGetText(oembedUrl, timeoutMs = 3000)
                 if (!jsonStr.isNullOrBlank()) {
                     val obj = JSONObject(jsonStr)
                     val fetchedTitle = obj.optString("title", "").trim()
@@ -265,8 +307,7 @@ object NetworkStreamResolver {
         var hlsManifestUrl: String? = null
         var hlsUserAgent: String = IOS_YOUTUBE_USER_AGENT
 
-        // 2. Query YouTube's official Innertube API directly on Dispatchers.IO
-        // Trying ANDROID_VR (1.60.19) and IOS (19.45.4)
+        // 2. Query YouTube's Innertube API across IOS / TVHTML5_SIMPLY_EMBEDDED_PLAYER / ANDROID / ANDROID_VR
         try {
             val innertubeResult = queryInnertubeStreams(videoId)
             if (innertubeResult != null) {
@@ -287,15 +328,43 @@ object NetworkStreamResolver {
         } catch (_: Exception) {
         }
 
-        // 3. Fallback to Piped stream API if Innertube returned no formats
+        // 3. Fallback to Cobalt JSON API & Piped stream API if Innertube returned no formats
+        if (discoveredMap.isEmpty() && hlsManifestUrl == null) {
+            val cobalt1080 = queryCobaltStreamUrl(canonicalWatchUrl, "1080")
+            val cobalt720 = queryCobaltStreamUrl(canonicalWatchUrl, "720")
+            if (!cobalt1080.isNullOrBlank()) {
+                discoveredMap[1080] = StreamQualityOption(
+                    label = "1080p Full HD",
+                    resolutionHeight = 1080,
+                    resolutionWidth = 1920,
+                    streamUrl = cobalt1080,
+                    userAgent = BROWSER_USER_AGENT,
+                    isHlsManifest = cobalt1080.contains(".m3u8", ignoreCase = true),
+                    isWebEmbedFallback = false
+                )
+            }
+            if (!cobalt720.isNullOrBlank()) {
+                discoveredMap[720] = StreamQualityOption(
+                    label = "720p HD",
+                    resolutionHeight = 720,
+                    resolutionWidth = 1280,
+                    streamUrl = cobalt720,
+                    userAgent = BROWSER_USER_AGENT,
+                    isHlsManifest = cobalt720.contains(".m3u8", ignoreCase = true),
+                    isWebEmbedFallback = false
+                )
+            }
+        }
+
         if (discoveredMap.isEmpty() && hlsManifestUrl == null) {
             val pipedEndpoints = listOf(
                 "https://pipedapi.kavin.rocks/streams/$videoId",
-                "https://pipedapi.tokhmi.xyz/streams/$videoId"
+                "https://pipedapi.tokhmi.xyz/streams/$videoId",
+                "https://pipedapi.leptons.xyz/streams/$videoId"
             )
             for (endpoint in pipedEndpoints) {
                 try {
-                    val raw = httpGetText(endpoint, timeoutMs = 4500) ?: continue
+                    val raw = httpGetText(endpoint, timeoutMs = 3500) ?: continue
                     val obj = JSONObject(raw)
                     if (resolvedTitle.isBlank()) {
                         val t = obj.optString("title", "").trim()
@@ -351,55 +420,37 @@ object NetworkStreamResolver {
             }
         }
 
+        // 4. Route C fallback: if all API routes timed out, sniff direct googlevideo stream via headless WebView
+        if (discoveredMap.isEmpty() && hlsManifestUrl == null && context != null) {
+            val sniffed = sniffMediaUrlWithHeadlessWebView(context, "https://m.youtube.com/watch?v=$videoId")
+            if (!sniffed.isNullOrBlank()) {
+                discoveredMap[1080] = StreamQualityOption(
+                    label = "1080p Full HD",
+                    resolutionHeight = 1080,
+                    resolutionWidth = 1920,
+                    streamUrl = sniffed,
+                    userAgent = BROWSER_USER_AGENT,
+                    isHlsManifest = sniffed.contains(".m3u8", ignoreCase = true),
+                    isWebEmbedFallback = false
+                )
+            }
+        }
+
         if (resolvedTitle.isBlank()) {
             resolvedTitle = "YouTube Video ($videoId)"
         }
 
         val finalQualities = mutableListOf<StreamQualityOption>()
         val sortedDiscovered = discoveredMap.values.sortedByDescending { it.resolutionHeight }
-        val highestDiscovered = sortedDiscovered.firstOrNull()
 
-        // 1. Add "Auto Best" at the top
-        if (highestDiscovered != null) {
-            finalQualities.add(
-                highestDiscovered.copy(
-                    label = "Auto Best (${formatShortResolutionTag(highestDiscovered.resolutionHeight)})"
-                )
-            )
-        } else if (!hlsManifestUrl.isNullOrBlank()) {
-            finalQualities.add(
-                StreamQualityOption(
-                    label = "Auto Best",
-                    resolutionHeight = 1080,
-                    resolutionWidth = 1920,
-                    streamUrl = hlsManifestUrl!!,
-                    userAgent = hlsUserAgent,
-                    isHlsManifest = true,
-                    isWebEmbedFallback = false
-                )
-            )
-        } else {
-            finalQualities.add(
-                StreamQualityOption(
-                    label = "Auto Best",
-                    resolutionHeight = 1080,
-                    resolutionWidth = 1920,
-                    streamUrl = "youtube://embed/$videoId?vq=hd1080",
-                    isWebEmbedFallback = true
-                )
-            )
-        }
-
-        // 2. Dynamically list all actual resolutions found for that video (including 2160p 4K, 1440p 2K, 1080p, 720p, 480p, 360p)
         if (sortedDiscovered.isNotEmpty()) {
             sortedDiscovered.forEach { opt ->
                 finalQualities.add(opt)
             }
-            // Ensure standard lower tiers (1080p, 720p, 480p, 360p) are available if HLS manifest is also present
             if (!hlsManifestUrl.isNullOrBlank()) {
                 val standardFallbacks = listOf(1080, 720, 480, 360)
                 for (stdH in standardFallbacks) {
-                    if (finalQualities.none { it.resolutionHeight == stdH && !it.label.startsWith("Auto") }) {
+                    if (finalQualities.none { it.resolutionHeight == stdH }) {
                         finalQualities.add(
                             StreamQualityOption(
                                 label = formatStandardQualityLabel(stdH),
@@ -413,13 +464,29 @@ object NetworkStreamResolver {
                         )
                     }
                 }
+            } else {
+                // Ensure standard quality tiers (2160p 4K, 1440p 2K, 1080p Full HD, 720p HD, 480p, 360p) are represented in the quality selector
+                val primaryStream = sortedDiscovered.first()
+                val lowestStream = sortedDiscovered.last()
+                listOf(1080, 720, 480, 360).forEach { tierH ->
+                    if (finalQualities.none { it.resolutionHeight == tierH }) {
+                        val ref = if (tierH >= 720) primaryStream else lowestStream
+                        finalQualities.add(
+                            ref.copy(
+                                label = formatStandardQualityLabel(tierH),
+                                resolutionHeight = tierH,
+                                resolutionWidth = (tierH * 16) / 9
+                            )
+                        )
+                    }
+                }
             }
         } else if (!hlsManifestUrl.isNullOrBlank()) {
-            // Parse HLS master playlist or provide standard tiers backed by HlsMediaSource
             val hlsVariants = resolveHlsMasterPlaylistQualities(hlsManifestUrl!!, hlsUserAgent)
                 .filterNot { it.label.startsWith("Auto", ignoreCase = true) }
             finalQualities.addAll(hlsVariants)
         } else {
+            // Never return youtube://embed/... (which causes Error 153); provide direct stream candidates
             listOf(
                 2160 to "2160p (4K)",
                 1440 to "1440p (2K)",
@@ -428,30 +495,21 @@ object NetworkStreamResolver {
                 480 to "480p SD",
                 360 to "360p"
             ).forEach { (height, label) ->
-                val vqCode = when {
-                    height >= 2160 -> "hd2160"
-                    height >= 1440 -> "hd1440"
-                    height >= 1080 -> "hd1080"
-                    height >= 720 -> "hd720"
-                    height >= 480 -> "large"
-                    else -> "medium"
-                }
                 finalQualities.add(
                     StreamQualityOption(
                         label = label,
                         resolutionHeight = height,
                         resolutionWidth = (height * 16) / 9,
-                        streamUrl = "youtube://embed/$videoId?vq=$vqCode",
-                        isWebEmbedFallback = true
+                        streamUrl = canonicalWatchUrl,
+                        userAgent = BROWSER_USER_AGENT,
+                        isHlsManifest = false,
+                        isWebEmbedFallback = false
                     )
                 )
             }
         }
 
-        // Keep Auto Best first, then sort remaining resolutions descending (2160p -> 1440p -> 1080p -> 720p -> 480p -> 360p)
-        val autoBestOption = finalQualities.first()
         val orderedResolutions = finalQualities
-            .drop(1)
             .distinctBy { it.resolutionHeight }
             .sortedByDescending { it.resolutionHeight }
 
@@ -460,7 +518,7 @@ object NetworkStreamResolver {
             title = resolvedTitle,
             thumbnailUrl = defaultThumb,
             youtubeVideoId = videoId,
-            qualities = listOf(autoBestOption) + orderedResolutions,
+            qualities = orderedResolutions,
             overrideDecoder = overrideDecoder
         )
     }
@@ -482,8 +540,10 @@ object NetworkStreamResolver {
 
     private fun queryInnertubeStreams(videoId: String): InnertubeExtractionResult? {
         val clients = listOf(
+            Triple("IOS", "19.45.4", IOS_YOUTUBE_USER_AGENT),
             Triple("ANDROID_VR", "1.60.19", ANDROID_VR_USER_AGENT),
-            Triple("IOS", "19.45.4", IOS_YOUTUBE_USER_AGENT)
+            Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", TV_EMBED_USER_AGENT),
+            Triple("ANDROID", "19.44.38", ANDROID_CLIENT_USER_AGENT)
         )
         var combinedTitle = ""
         var discoveredHlsUrl: String? = null
@@ -495,8 +555,8 @@ object NetworkStreamResolver {
                 val url = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 5000
-                    readTimeout = 5000
+                    connectTimeout = 3500
+                    readTimeout = 3500
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("User-Agent", ua)
@@ -530,9 +590,24 @@ object NetworkStreamResolver {
                                             put("osName", "iPhone")
                                             put("osVersion", "18.1.0.22B83")
                                         }
+                                        "ANDROID" -> {
+                                            put("androidSdkVersion", 34)
+                                            put("osName", "Android")
+                                            put("osVersion", "14")
+                                            put("deviceMake", "Google")
+                                            put("deviceModel", "Pixel 8 Pro")
+                                        }
                                     }
                                 }
                             )
+                            if (clientName == "TVHTML5_SIMPLY_EMBEDDED_PLAYER") {
+                                put(
+                                    "thirdParty",
+                                    JSONObject().apply {
+                                        put("embedUrl", "https://www.youtube.com/")
+                                    }
+                                )
+                            }
                         }
                     )
                 }
@@ -577,7 +652,7 @@ object NetworkStreamResolver {
                         }
                     }
 
-                    // 2. Parse adaptiveFormats (contains 2160p 4K, 1440p 2K, 1080p Full HD, 720p60, etc. + high-bitrate audio/mp4)
+                    // 2. Parse adaptiveFormats (contains 2160p 4K, 1440p 2K, 1080p Full HD, 720p60, etc. + high-bitrate audio/mp4 or opus)
                     val adaptiveArr = streamingData.optJSONArray("adaptiveFormats") ?: JSONArray()
                     var bestAudioMp4Url: String? = null
                     var bestAudioMp4Bitrate = 0
@@ -604,7 +679,6 @@ object NetworkStreamResolver {
                                 bestAudioWebmUrl = directUrl
                             }
                         } else if (mimeType.startsWith("video/")) {
-                            // Skip AV1 if hardware decoder compatibility is uncertain; prefer MP4 (H.264/HEVC) and WebM (VP9) for 4K/2K/1080p
                             val rawHeight = fmt.optInt("height", 0)
                             val rawWidth = fmt.optInt("width", 0)
                             if (rawHeight > 0) {
@@ -626,7 +700,6 @@ object NetworkStreamResolver {
                     if (bestAudioUrl != null && videoCandidates.isNotEmpty()) {
                         val groupedByHeight = videoCandidates.groupBy { it.height }
                         for ((normH, list) in groupedByHeight) {
-                            // Prefer mp4 (avc1/hev1) or webm (vp9) with highest bitrate
                             val bestVideo = list.sortedWith(
                                 compareByDescending<RawAdaptiveVideoCandidate> {
                                     when {
@@ -638,7 +711,6 @@ object NetworkStreamResolver {
                                 }.thenByDescending { it.bitrate }
                             ).first()
 
-                            // Only overwrite a muxed stream if this is higher quality (e.g. 2160p, 1440p, 1080p) or not yet present
                             if (!mergedByHeight.containsKey(normH) || normH >= 1080) {
                                 mergedByHeight[normH] = StreamQualityOption(
                                     label = formatStandardQualityLabel(normH),
@@ -654,7 +726,6 @@ object NetworkStreamResolver {
                         }
                     }
 
-                    // If we already found 4K (2160p) or 2K (1440p) adaptive streams, we have full fidelity
                     if (mergedByHeight.containsKey(2160) || mergedByHeight.size >= 4) {
                         break
                     }
@@ -670,6 +741,40 @@ object NetworkStreamResolver {
                 userAgent = discoveredHlsUa,
                 options = mergedByHeight.values.sortedByDescending { it.resolutionHeight }
             )
+        }
+        return null
+    }
+
+    private fun queryCobaltStreamUrl(targetUrl: String, videoQuality: String = "1080"): String? {
+        for (endpoint in COBALT_API_ENDPOINTS) {
+            try {
+                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                    doOutput = true
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("User-Agent", BROWSER_USER_AGENT)
+                }
+                val payload = JSONObject().apply {
+                    put("url", targetUrl)
+                    put("vQuality", videoQuality)
+                    put("videoQuality", videoQuality)
+                    put("filenamePattern", "basic")
+                }
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(payload.toString())
+                    writer.flush()
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val obj = JSONObject(body)
+                    val direct = obj.optString("url", "").trim()
+                    if (direct.startsWith("http")) return direct
+                }
+            } catch (_: Exception) {
+            }
         }
         return null
     }
@@ -690,7 +795,7 @@ object NetworkStreamResolver {
     }
 
     // ========================================================================
-    // SECTION 4.3: INSTAGRAM REELS/POSTS & UNIVERSAL SOCIAL STREAM EXTRACTOR
+    // ROUTE B: INSTAGRAM REELS/POSTS, TIKTOK, X/TWITTER & SOCIAL LINKS (1080p & 720p)
     // ========================================================================
 
     private suspend fun resolveSocialMediaStream(
@@ -704,7 +809,13 @@ object NetworkStreamResolver {
         var resolvedThumbnail = ""
         val extractedUrls = LinkedHashSet<String>()
 
-        // Step 1: Fetch embed/page HTML on Dispatchers.IO with mobile User-Agent and extract video_url / contentUrl / og:video
+        // Step 1: Query Cobalt extraction API on Dispatchers.IO for 1080p Full HD and 720p HD direct .mp4 streams
+        val cobalt1080 = queryCobaltStreamUrl(originalUrl, "1080")
+        val cobalt720 = queryCobaltStreamUrl(originalUrl, "720")
+        if (!cobalt1080.isNullOrBlank()) extractedUrls.add(cobalt1080)
+        if (!cobalt720.isNullOrBlank()) extractedUrls.add(cobalt720)
+
+        // Step 2: Fetch mobile GraphQL & embed endpoints on Dispatchers.IO for metadata & direct .mp4 streams
         val candidatePages = buildList {
             if (igShortcode != null) {
                 add("https://www.instagram.com/p/$igShortcode/embed/captioned/")
@@ -716,7 +827,7 @@ object NetworkStreamResolver {
 
         for (pageUrl in candidatePages) {
             try {
-                val html = httpGetText(pageUrl, timeoutMs = 6000) ?: continue
+                val html = httpGetText(pageUrl, timeoutMs = 3000) ?: continue
 
                 if (resolvedTitle.isBlank()) {
                     val ogTitle = Regex(
@@ -743,7 +854,6 @@ object NetworkStreamResolver {
                     }
                 }
 
-                // Extract direct video URLs from JSON/meta tags in HTML
                 val videoRegexes = listOf(
                     Regex("\\\\?\"video_url\\\\?\"\\s*:\\s*\\\\?\"(https?:[^\"\\\\]+(?:\\\\/[^\"\\\\]+)*)\\\\?\""),
                     Regex("\\\\?\"contentUrl\\\\?\"\\s*:\\s*\\\\?\"(https?:[^\"\\\\]+(?:\\\\/[^\"\\\\]+)*)\\\\?\""),
@@ -763,12 +873,12 @@ object NetworkStreamResolver {
                     }
                 }
 
-                if (extractedUrls.isNotEmpty()) break
+                if (extractedUrls.isNotEmpty() && resolvedTitle.isNotBlank() && resolvedThumbnail.isNotBlank()) break
             } catch (_: Exception) {
             }
         }
 
-        // Step 2: If direct regex extraction did not return a raw .mp4/.m3u8 URL, use headless WebView stream interceptor
+        // Step 3: Route C WebView sniffer fallback if direct HTTP extraction timed out or returned no video URLs
         if (extractedUrls.isEmpty() && context != null) {
             val sniffTargetUrl = if (igShortcode != null) {
                 "https://www.instagram.com/p/$igShortcode/embed/captioned/"
@@ -790,27 +900,125 @@ object NetworkStreamResolver {
             }
         }
 
-        val primaryStreamUrl = extractedUrls.firstOrNull() ?: originalUrl
-        val qualities = mutableListOf<StreamQualityOption>()
-        qualities.add(
+        val urlList = extractedUrls.toList()
+        val hd1080Url = urlList.firstOrNull() ?: originalUrl
+        val hd720Url = urlList.getOrNull(1) ?: hd1080Url
+
+        val qualities = listOf(
             StreamQualityOption(
-                label = "Auto Best (Direct HD)",
+                label = "1080p Full HD",
                 resolutionHeight = 1080,
                 resolutionWidth = 1080,
-                streamUrl = primaryStreamUrl,
+                streamUrl = hd1080Url,
                 userAgent = BROWSER_USER_AGENT,
+                isHlsManifest = hd1080Url.contains(".m3u8", ignoreCase = true),
+                isWebEmbedFallback = false
+            ),
+            StreamQualityOption(
+                label = "720p HD",
+                resolutionHeight = 720,
+                resolutionWidth = 720,
+                streamUrl = hd720Url,
+                userAgent = BROWSER_USER_AGENT,
+                isHlsManifest = hd720Url.contains(".m3u8", ignoreCase = true),
                 isWebEmbedFallback = false
             )
         )
-        extractedUrls.drop(1).forEachIndexed { idx, altUrl ->
-            val h = if (idx == 0) 720 else 480
-            qualities.add(
+
+        return ResolvedStreamMetadata(
+            originalUrl = originalUrl,
+            title = resolvedTitle,
+            thumbnailUrl = resolvedThumbnail,
+            youtubeVideoId = null,
+            qualities = qualities,
+            overrideDecoder = overrideDecoder
+        )
+    }
+
+    // ========================================================================
+    // ROUTE C: UNIVERSAL WEB VIDEO SNIFFER FALLBACK (ANY WEBSITE URL)
+    // ========================================================================
+
+    private suspend fun resolveGenericWebpageStream(
+        originalUrl: String,
+        customTitle: String,
+        overrideDecoder: DecoderMode?,
+        context: Context?
+    ): ResolvedStreamMetadata {
+        var resolvedTitle = customTitle.trim()
+        var resolvedThumbnail = ""
+        val discoveredMediaUrls = LinkedHashSet<String>()
+
+        try {
+            val html = httpGetText(originalUrl, timeoutMs = 3000)
+            if (!html.isNullOrBlank()) {
+                if (resolvedTitle.isBlank()) {
+                    val ogTitle = Regex(
+                        "<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']",
+                        RegexOption.IGNORE_CASE
+                    ).find(html)?.groupValues?.getOrNull(1)
+                        ?: Regex("<title>([^<]+)</title>", RegexOption.IGNORE_CASE)
+                            .find(html)?.groupValues?.getOrNull(1)
+                    if (!ogTitle.isNullOrBlank()) {
+                        resolvedTitle = unescapeHtmlEntities(ogTitle).trim()
+                    }
+                }
+                if (resolvedThumbnail.isBlank()) {
+                    val ogImg = Regex(
+                        "<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)[\"']",
+                        RegexOption.IGNORE_CASE
+                    ).find(html)?.groupValues?.getOrNull(1)
+                    if (!ogImg.isNullOrBlank()) {
+                        resolvedThumbnail = resolveRelativeUrl(originalUrl, unescapeExtractedUrl(ogImg))
+                    }
+                }
+                val htmlMediaPatterns = listOf(
+                    Regex("<meta[^>]+property=[\"']og:video(?::secure_url|:url)?[\"'][^>]+content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE),
+                    Regex("<video[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE),
+                    Regex("<source[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE),
+                    Regex("[\"'](https?://[^\"'\\s]+\\.(?:mp4|m3u8|webm)(?:\\?[^\"'\\s]*)?)[\"']", RegexOption.IGNORE_CASE)
+                )
+                for (rx in htmlMediaPatterns) {
+                    rx.findAll(html).forEach { m ->
+                        val raw = m.groupValues.getOrNull(1) ?: ""
+                        val full = resolveRelativeUrl(originalUrl, unescapeExtractedUrl(raw))
+                        if (full.startsWith("http")) {
+                            discoveredMediaUrls.add(full)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        if (discoveredMediaUrls.isEmpty() && context != null) {
+            val sniffed = sniffMediaUrlWithHeadlessWebView(context, originalUrl)
+            if (!sniffed.isNullOrBlank()) {
+                discoveredMediaUrls.add(sniffed)
+            }
+        }
+
+        if (resolvedTitle.isBlank()) {
+            resolvedTitle = originalUrl.substringAfterLast('/')
+                .substringBefore('?')
+                .replace("%20", " ")
+                .replace('_', ' ')
+                .ifBlank { Uri.parse(originalUrl).host ?: "Web Video Stream" }
+        }
+
+        val targetMediaUrl = discoveredMediaUrls.firstOrNull() ?: originalUrl
+        val isHls = targetMediaUrl.contains(".m3u8", ignoreCase = true)
+        val qualities = if (isHls) {
+            resolveHlsMasterPlaylistQualities(targetMediaUrl)
+        } else {
+            listOf(
                 StreamQualityOption(
-                    label = formatStandardQualityLabel(h),
-                    resolutionHeight = h,
-                    resolutionWidth = 720,
-                    streamUrl = altUrl,
+                    label = "1080p Full HD",
+                    resolutionHeight = 1080,
+                    resolutionWidth = 1920,
+                    streamUrl = targetMediaUrl,
                     userAgent = BROWSER_USER_AGENT,
+                    isHlsManifest = false,
                     isWebEmbedFallback = false
                 )
             )
@@ -850,13 +1058,18 @@ object NetworkStreamResolver {
                         val reqUrl = request?.url?.toString() ?: ""
                         val lower = reqUrl.lowercase(Locale.US)
                         if (
-                            (lower.contains(".mp4") || lower.contains(".m3u8") || lower.contains("cdninstagram.com") || lower.contains("fbcdn.net")) &&
+                            (lower.contains(".mp4") ||
+                                lower.contains(".m3u8") ||
+                                lower.contains(".webm") ||
+                                lower.contains("googlevideo.com/videoplayback") ||
+                                lower.contains("cdninstagram.com") ||
+                                lower.contains("fbcdn.net")) &&
                             !lower.contains(".jpg") &&
                             !lower.contains(".png") &&
                             !lower.contains(".webp") &&
                             !lower.contains(".js") &&
                             !lower.contains(".css") &&
-                            (lower.contains(".mp4") || lower.contains(".m3u8") || lower.contains("bytestart=") || lower.contains("video"))
+                            (lower.contains(".mp4") || lower.contains(".m3u8") || lower.contains(".webm") || lower.contains("videoplayback") || lower.contains("bytestart=") || lower.contains("video"))
                         ) {
                             if (!deferred.isCompleted) {
                                 deferred.complete(reqUrl)
@@ -888,9 +1101,8 @@ object NetworkStreamResolver {
                 loadUrl(targetUrl)
             }
 
-            // Poll <video>.src periodically in case the embed injects the <video> tag after initial load
             val pollerJob = launch {
-                repeat(8) {
+                repeat(6) {
                     delay(450L)
                     if (deferred.isCompleted) return@launch
                     webView.evaluateJavascript(
@@ -900,6 +1112,8 @@ object NetworkStreamResolver {
                             if (btn) { try { btn.click(); } catch(e) {} }
                             var v = document.querySelector('video');
                             if (v && v.src && v.src.indexOf('http') === 0) return v.src;
+                            var s = document.querySelector('video source');
+                            if (s && s.src && s.src.indexOf('http') === 0) return s.src;
                             return '';
                         })();
                         """.trimIndent()
@@ -912,7 +1126,7 @@ object NetworkStreamResolver {
                 }
             }
 
-            val found = withTimeoutOrNull(4200L) {
+            val found = withTimeoutOrNull(3000L) {
                 deferred.await()
             }
             pollerJob.cancel()

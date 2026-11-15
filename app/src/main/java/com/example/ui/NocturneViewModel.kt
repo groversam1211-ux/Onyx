@@ -369,8 +369,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun selectTab(tab: BottomTab) {
         _activeTab.value = tab
         _activeSubScreen.value = LibrarySubScreen.NONE
-        if (tab != BottomTab.HOME) {
-            _selectedFolder.value = null
+        _selectedFolder.value = null
+        clearMultiSelection()
+        if (tab == BottomTab.SETTINGS) {
+            _activeSettingsCategory.value = SettingsCategory.ROOT
         }
     }
 

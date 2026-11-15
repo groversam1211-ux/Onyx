@@ -81,6 +81,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.OpenInFull
@@ -210,6 +211,7 @@ fun NocturneLibraryScreen(
     val customStreamEntries by viewModel.customStreamEntries.collectAsState()
     val favoriteStreamUris by viewModel.favoriteStreamUris.collectAsState()
     val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
+    val isResolvingStream by viewModel.isResolvingStream.collectAsState()
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsState()
     val isInAppPipActive by viewModel.isInAppPipActive.collectAsState()
 
@@ -547,6 +549,9 @@ fun NocturneLibraryScreen(
                             onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
                             onOpenAppThemeClick = {
                                 viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                            },
+                            onOpenNetworkStreamClick = {
+                                viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
                             }
                         )
                     }
@@ -786,6 +791,10 @@ fun NocturneLibraryScreen(
             OnyxBottomNavigationPill(
                 activeTab = activeTab,
                 onSelectTab = { tab ->
+                    if (tab == BottomTab.HOME) {
+                        viewModel.openFolder(null)
+                        viewModel.clearMultiSelection()
+                    }
                     if (tab == BottomTab.SETTINGS) {
                         viewModel.openSettingsCategory(SettingsCategory.ROOT)
                     }
@@ -794,9 +803,9 @@ fun NocturneLibraryScreen(
             )
         }
 
-        // 4. MONOCHROME SMOKED-GLASS TOAST NOTIFICATION
+        // 4. MONOCHROME SMOKED-GLASS TOAST & NON-BLOCKING STREAM RESOLVER INDICATOR
         AnimatedVisibility(
-            visible = toastMessage != null,
+            visible = toastMessage != null || isResolvingStream,
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut(),
             modifier = Modifier
@@ -811,7 +820,7 @@ fun NocturneLibraryScreen(
                     .padding(horizontal = 20.dp, vertical = 11.dp)
             ) {
                 Text(
-                    text = toastMessage ?: "",
+                    text = if (isResolvingStream) "Resolving stream qualities…" else (toastMessage ?: ""),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -969,7 +978,8 @@ private fun OnyxCleanHeaderBar(
     onBackClick: () -> Unit,
     onSortAndViewClick: () -> Unit,
     onOpenVaultClick: () -> Unit,
-    onOpenAppThemeClick: () -> Unit
+    onOpenAppThemeClick: () -> Unit,
+    onOpenNetworkStreamClick: () -> Unit = {}
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -1071,7 +1081,7 @@ private fun OnyxCleanHeaderBar(
                 }
             }
 
-            // Compact 2-item smoked-glass menu: Vault & App Theme
+            // Compact 3-item smoked-glass menu: Vault, App Theme, Network Stream
             DropdownMenu(
                 expanded = showOverflowMenu,
                 onDismissRequest = { showOverflowMenu = false },
@@ -1124,6 +1134,29 @@ private fun OnyxCleanHeaderBar(
                         onOpenAppThemeClick()
                     },
                     modifier = Modifier.testTag("capsule_menu_app_theme")
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Network Stream",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Language,
+                            contentDescription = null,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        showOverflowMenu = false
+                        onOpenNetworkStreamClick()
+                    },
+                    modifier = Modifier.testTag("capsule_menu_network_stream")
                 )
             }
         }

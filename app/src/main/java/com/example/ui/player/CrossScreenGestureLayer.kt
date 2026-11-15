@@ -101,6 +101,7 @@ import kotlin.math.roundToInt
 fun CrossScreenGestureLayer(
     isLocked: Boolean,
     isPlaying: Boolean,
+    isRibbonZoneActive: Boolean = false,
     currentPositionMs: Long,
     durationMs: Long,
     virtualVolume: Float,
@@ -140,6 +141,7 @@ fun CrossScreenGestureLayer(
     val zoomScaleState by rememberUpdatedState(zoomScale)
     val zoomOffsetXState by rememberUpdatedState(zoomOffsetX)
     val zoomOffsetYState by rememberUpdatedState(zoomOffsetY)
+    val isRibbonZoneActiveState by rememberUpdatedState(isRibbonZoneActive)
 
     var activeGesture by remember { mutableStateOf(GestureState.IDLE) }
     var seekStartPosMs by remember { mutableLongStateOf(0L) }
@@ -169,6 +171,8 @@ fun CrossScreenGestureLayer(
 
     val edgeHorizontalPx = with(density) { 28.dp.toPx() }
     val edgeVerticalPx = with(density) { 36.dp.toPx() }
+    val ribbonZoneTopPx = with(density) { 56.dp.toPx() }
+    val ribbonZoneBottomPx = with(density) { 124.dp.toPx() }
     val touchSlopPx = with(density) { 10.dp.toPx() }
 
     Box(
@@ -181,6 +185,10 @@ fun CrossScreenGestureLayer(
                     val screenH = size.height.toFloat().coerceAtLeast(1f)
                     val startX = down.position.x
                     val startY = down.position.y
+
+                    if (!isLocked && isRibbonZoneActiveState && startY in ribbonZoneTopPx..ribbonZoneBottomPx) {
+                        return@awaitEachGesture
+                    }
 
                     if (isLocked) {
                         var movedTooMuch = false

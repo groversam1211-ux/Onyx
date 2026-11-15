@@ -226,37 +226,7 @@ fun MorePowerGridRightDrawer(
         title = "Tools",
         icon = Icons.Default.Tune,
         onClose = onClose,
-        modifier = Modifier.testTag("more_power_grid_drawer"),
-        headerTrailingContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                    .padding(horizontal = 3.dp, vertical = 2.dp)
-            ) {
-                DecoderMode.entries.forEach { mode ->
-                    val selected = activeDecoder == mode
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (selected) Color.White else Color.Transparent)
-                            .clickable { onSelectDecoder(mode) }
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                            .testTag("popover_decoder_${mode.name}")
-                    ) {
-                        Text(
-                            text = mode.badge,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            color = if (selected) Color.Black else Color.White.copy(alpha = 0.72f)
-                        )
-                    }
-                }
-            }
-        }
+        modifier = Modifier.testTag("more_power_grid_drawer")
     ) {
         // 1. 4-COLUMN GRID OF CIRCULAR OUTLINE BUTTONS (46dp circle, 1dp white@35% border, 20dp white icon, 11sp white label)
         FlowRow(

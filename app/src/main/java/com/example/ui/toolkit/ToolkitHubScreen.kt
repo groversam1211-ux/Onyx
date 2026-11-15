@@ -244,7 +244,6 @@ fun ToolkitHubScreen(
         val categories = listOf(
             Triple(SettingsCategory.LIST, Icons.Default.Tune, accent),
             Triple(SettingsCategory.PLAYER, Icons.Default.Settings, accent),
-            Triple(SettingsCategory.DECODER, Icons.Default.Memory, NocturneAmber),
             Triple(SettingsCategory.AUDIO, Icons.Default.MusicNote, NocturneEmerald),
             Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, accent),
             Triple(SettingsCategory.GENERAL, Icons.Default.Code, NocturneCoral)
@@ -502,48 +501,6 @@ fun NetworkStreamHubScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Force HW+ vs SW selector for network streams
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Network Decoder Engine:",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = TextPrimary
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(DecoderMode.HW_PLUS, DecoderMode.HW, DecoderMode.SW).forEach { mode ->
-                            val active = selectedDecoder == mode
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (active) accent else NocturneCard)
-                                    .border(1.dp, if (active) NocturneCyan else NocturneBorder, CircleShape)
-                                    .clickable {
-                                        selectedDecoder = mode
-                                        onToggleHwPlusNetworkDefault(mode == DecoderMode.HW_PLUS)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = mode.badge,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = if (active) OledBlack else TextPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Row(
@@ -569,7 +526,7 @@ fun NetworkStreamHubScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Stream Now with ${selectedDecoder.badge}",
+                        text = "Play Stream",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,

@@ -97,17 +97,17 @@ enum class QuickActionItem(
     BACKGROUND_PLAY("bg_play", "Background Play", true),
     SCREEN_ROTATION("rotation", "Rotation", true),
     LOOP("loop", "Loop", true),
-    NIGHT_MODE("night_mode", "Night Dimmer", true),
-    EQUALIZER("equalizer", "Equalizer", true),
+    NIGHT_MODE("night_mode", "Night Mode", true),
+    CUSTOMISE_ITEMS("customise", "Customize", true),
     SHUFFLE("shuffle", "Shuffle", true),
     MUTE("mute", "Mute", true),
     SLEEP_TIMER("sleep_timer", "Sleep Timer", true),
     AB_REPEAT("ab_repeat", "A-B Repeat", true),
-    CUSTOMISE_ITEMS("customise", "Customize", false),
+    EQUALIZER("equalizer", "Equalizer", true),
     // Swappable Main HUD Slot Tools
     AUDIO_TRACK("hud_audio", "Audio Track", false, isDefaultHudSlot = true),
     SUBTITLES("hud_subtitles", "Subtitles", false, isDefaultHudSlot = true),
-    DECODER_BADGE("hud_decoder", "Decoder", false, isDefaultHudSlot = true),
+    DECODER_BADGE("hud_decoder", "Decoder", false, isDefaultHudSlot = false),
     SCREEN_LOCK("hud_lock", "Lock", false, isDefaultHudSlot = true),
     ASPECT_RATIO("hud_aspect", "Aspect Ratio", false, isDefaultHudSlot = true),
     PIP_MODE("hud_pip", "PiP Mode", false, isDefaultHudSlot = true),
@@ -121,7 +121,6 @@ enum class HudSlotPosition(
 ) {
     TOP_SLOT_1("top_slot_1", "Top Bar 1", QuickActionItem.AUDIO_TRACK),
     TOP_SLOT_2("top_slot_2", "Top Bar 2", QuickActionItem.SUBTITLES),
-    TOP_SLOT_3("top_slot_3", "Top Bar 3", QuickActionItem.DECODER_BADGE),
     BOTTOM_LEFT_SLOT("bottom_left_slot", "Bottom Left", QuickActionItem.SCREEN_LOCK),
     BOTTOM_RIGHT_SLOT_1("bottom_right_slot_1", "Bottom Right 1", QuickActionItem.ASPECT_RATIO),
     BOTTOM_RIGHT_SLOT_2("bottom_right_slot_2", "Bottom Right 2", QuickActionItem.PIP_MODE)
@@ -464,7 +463,6 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     UI_THEMES("UI & Themes", "Accent colors, glass blur, thumbnail style & layout density"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & HUD glass"),
-    DECODER("Decoder (HW / HW+ / SW)", "HW+ local/network defaults, fallback chain & A/V calibration"),
     AUDIO("Audio & Volume Boost", "200% boost limit, SW audio default, focus & headphone rules"),
     SUBTITLE("Subtitles", "Default font size, color swatch, opacity & auto-load .srt"),
     GENERAL("General & Tools", "Network stream, external file picker, clear history & telemetry HUD")

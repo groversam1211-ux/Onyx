@@ -235,14 +235,6 @@ fun NocturneSettingsScreen(
                 )
             }
 
-            SettingsCategory.DECODER -> {
-                DecoderSettingsSubScreen(
-                    settings = globalSettings,
-                    accentColor = accentColor,
-                    onUpdate = { viewModel.updateGlobalSettings(it) }
-                )
-            }
-
             SettingsCategory.AUDIO -> {
                 AudioSettingsSubScreen(
                     settings = globalSettings,
@@ -355,7 +347,7 @@ fun NocturneSettingsScreen(
             },
             text = {
                 Text(
-                    text = "All UI & Themes, List, Player, Decoder (HW+ Default), Audio, Subtitle, Equalizer, and Gesture settings will be restored to factory defaults.",
+                    text = "All UI & Themes, List, Player, Audio, Subtitle, Equalizer, and Gesture settings will be restored to factory defaults.",
                     fontSize = 13.sp,
                     color = TextSecondary
                 )
@@ -388,7 +380,6 @@ private fun SettingsRootOverview(
         Triple(SettingsCategory.UI_THEMES, Icons.Default.Palette, TextPrimary),
         Triple(SettingsCategory.LIST, Icons.Default.ViewList, TextPrimary),
         Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
-        Triple(SettingsCategory.DECODER, Icons.Default.Memory, TextPrimary),
         Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
         Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
         Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary)
