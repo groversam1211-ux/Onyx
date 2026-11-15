@@ -94,11 +94,15 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -212,6 +216,7 @@ fun NocturneLibraryScreen(
     val favoriteStreamUris by viewModel.favoriteStreamUris.collectAsState()
     val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
     val isResolvingStream by viewModel.isResolvingStream.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsState()
     val isInAppPipActive by viewModel.isInAppPipActive.collectAsState()
 
@@ -569,6 +574,8 @@ fun NocturneLibraryScreen(
                                 globalSettings = globalSettings,
                                 lastPlayedVideo = lastPlayedVideo,
                                 selectedVideoUris = selectedVideoUris,
+                                isRefreshing = isRefreshing,
+                                onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
                                 onRequestPermission = requestVideoPermission,
                                 onOpenAppSettings = {
                                     try {
@@ -591,7 +598,7 @@ fun NocturneLibraryScreen(
                                 onRenameVideo = { videoToRename = it },
                                 onDeleteVideo = { videosToDelete = listOf(it) },
                                 onInspectVideo = { inspectedVideo = it },
-                                onRefreshScan = { viewModel.refreshLibrary() },
+                                onRefreshScan = { viewModel.refreshLibraryPullToRefresh() },
                                 onPickExternalVideo = {
                                     videoPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
@@ -1440,6 +1447,7 @@ private fun OnyxInAppPipFloatingWindow(
 // SECTION 1 & 2: HOME TAB — PERMISSION SCREEN & BORDERLESS FOLDERS / VIDEOS
 // ============================================================================
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OnyxHomeTabContent(
     hasStoragePermission: Boolean,
@@ -1451,6 +1459,8 @@ private fun OnyxHomeTabContent(
     globalSettings: NocturneGlobalSettings,
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
+    isRefreshing: Boolean,
+    onPullToRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onOpenFolder: (VideoFolder) -> Unit,
@@ -1466,6 +1476,8 @@ private fun OnyxHomeTabContent(
     onPickExternalVideo: () -> Unit,
     onOpenNetworkStream: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+
     // 1. If permission is not granted and no videos are loaded, show monochrome permission state screen
     if (!hasStoragePermission && allVideos.isEmpty()) {
         OnyxPermissionStateScreen(
@@ -1476,102 +1488,119 @@ private fun OnyxHomeTabContent(
         return
     }
 
-    // 2. If inside a specific folder, show its videos
-    if (selectedFolder != null) {
-        val folderVideos = selectedFolder.videos
-        OnyxVideosCollectionContent(
-            videos = folderVideos,
-            layoutMode = layoutMode,
-            globalSettings = globalSettings,
-            lastPlayedVideo = lastPlayedVideo,
-            selectedVideoUris = selectedVideoUris,
-            onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
-            onToggleSelectVideo = onToggleSelectVideo,
-            onAddToPlaylist = onAddToPlaylist,
-            onLockInVault = onLockInVault,
-            onToggleWatched = onToggleWatched,
-            onRenameVideo = onRenameVideo,
-            onDeleteVideo = onDeleteVideo,
-            onInspectVideo = onInspectVideo,
-            onRefreshScan = onRefreshScan,
-            onPickExternalVideo = onPickExternalVideo,
-            onOpenNetworkStream = onOpenNetworkStream
-        )
-        return
-    }
+    val pullRefreshState = rememberPullToRefreshState()
 
-    // 3. Root Home view: either Folders or All Videos depending on viewMode
-    if (allVideos.isEmpty()) {
-        OnyxEmptyStorageScreen(
-            onRescanClick = onRefreshScan,
-            onPickExternalVideoClick = onPickExternalVideo,
-            onOpenNetworkStreamClick = onOpenNetworkStream
-        )
-        return
-    }
-
-    if (viewMode == ViewMode.FILES) {
-        OnyxVideosCollectionContent(
-            videos = allVideos,
-            layoutMode = layoutMode,
-            globalSettings = globalSettings,
-            lastPlayedVideo = lastPlayedVideo,
-            selectedVideoUris = selectedVideoUris,
-            onPlayVideo = { video -> onPlayVideo(video, allVideos) },
-            onToggleSelectVideo = onToggleSelectVideo,
-            onAddToPlaylist = onAddToPlaylist,
-            onLockInVault = onLockInVault,
-            onToggleWatched = onToggleWatched,
-            onRenameVideo = onRenameVideo,
-            onDeleteVideo = onDeleteVideo,
-            onInspectVideo = onInspectVideo,
-            onRefreshScan = onRefreshScan,
-            onPickExternalVideo = onPickExternalVideo,
-            onOpenNetworkStream = onOpenNetworkStream
-        )
-    } else {
-        // Section 5 Case A: Support all 3 LayoutModes on the Folders list itself!
-        if (layoutMode == LayoutMode.GRID) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("folders_grid")
-            ) {
-                items(folders, key = { it.bucketId }) { folder ->
-                    OnyxCinemaFolderGridCard(
-                        folder = folder,
-                        globalSettings = globalSettings,
-                        onClick = { onOpenFolder(folder) }
-                    )
-                }
-            }
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onPullToRefresh,
+        state = pullRefreshState,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullRefreshState,
+                isRefreshing = isRefreshing,
+                containerColor = onyxTheme.glassElevatedColor,
+                color = onyxTheme.accentColor,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("home_pull_to_refresh_box")
+    ) {
+        // 2. If inside a specific folder, show its videos
+        if (selectedFolder != null) {
+            val folderVideos = selectedFolder.videos
+            OnyxVideosCollectionContent(
+                videos = folderVideos,
+                layoutMode = layoutMode,
+                globalSettings = globalSettings,
+                lastPlayedVideo = lastPlayedVideo,
+                selectedVideoUris = selectedVideoUris,
+                onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
+                onToggleSelectVideo = onToggleSelectVideo,
+                onAddToPlaylist = onAddToPlaylist,
+                onLockInVault = onLockInVault,
+                onToggleWatched = onToggleWatched,
+                onRenameVideo = onRenameVideo,
+                onDeleteVideo = onDeleteVideo,
+                onInspectVideo = onInspectVideo,
+                onRefreshScan = onRefreshScan,
+                onPickExternalVideo = onPickExternalVideo,
+                onOpenNetworkStream = onOpenNetworkStream
+            )
+        } else if (allVideos.isEmpty()) {
+            // 3. Root Home view when empty
+            OnyxEmptyStorageScreen(
+                onRescanClick = onRefreshScan,
+                onPickExternalVideoClick = onPickExternalVideo,
+                onOpenNetworkStreamClick = onOpenNetworkStream
+            )
+        } else if (viewMode == ViewMode.FILES) {
+            OnyxVideosCollectionContent(
+                videos = allVideos,
+                layoutMode = layoutMode,
+                globalSettings = globalSettings,
+                lastPlayedVideo = lastPlayedVideo,
+                selectedVideoUris = selectedVideoUris,
+                onPlayVideo = { video -> onPlayVideo(video, allVideos) },
+                onToggleSelectVideo = onToggleSelectVideo,
+                onAddToPlaylist = onAddToPlaylist,
+                onLockInVault = onLockInVault,
+                onToggleWatched = onToggleWatched,
+                onRenameVideo = onRenameVideo,
+                onDeleteVideo = onDeleteVideo,
+                onInspectVideo = onInspectVideo,
+                onRefreshScan = onRefreshScan,
+                onPickExternalVideo = onPickExternalVideo,
+                onOpenNetworkStream = onOpenNetworkStream
+            )
         } else {
-            val compactFolder = layoutMode == LayoutMode.COMPACT_LIST
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 28.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("folders_list")
-            ) {
-                item {
-                    OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
+            // Section 5 Case A: Support all 3 LayoutModes on the Folders list itself!
+            if (layoutMode == LayoutMode.GRID) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("folders_grid")
+                ) {
+                    items(folders, key = { it.bucketId }) { folder ->
+                        OnyxCinemaFolderGridCard(
+                            folder = folder,
+                            globalSettings = globalSettings,
+                            onClick = { onOpenFolder(folder) }
+                        )
+                    }
                 }
-                items(folders, key = { it.bucketId }) { folder ->
-                    OnyxBorderlessFolderRow(
-                        folder = folder,
-                        compact = compactFolder,
-                        globalSettings = globalSettings,
-                        onClick = { onOpenFolder(folder) }
-                    )
-                    HorizontalDivider(
-                        color = OnyxHairlineDivider,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = if (compactFolder) 80.dp else 94.dp, end = 16.dp)
-                    )
+            } else {
+                val compactFolder = layoutMode == LayoutMode.COMPACT_LIST
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 28.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("folders_list")
+                ) {
+                    item {
+                        OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
+                    }
+                    items(folders, key = { it.bucketId }) { folder ->
+                        OnyxBorderlessFolderRow(
+                            folder = folder,
+                            compact = compactFolder,
+                            globalSettings = globalSettings,
+                            onClick = { onOpenFolder(folder) }
+                        )
+                        HorizontalDivider(
+                            color = OnyxHairlineDivider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(
+                                start = 16.dp + onyxTheme.rowFolderThumbWidth + 14.dp,
+                                end = 16.dp
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -1841,9 +1870,21 @@ private fun OnyxBorderlessFolderRow(
     val subtitleText = metaParts.joinToString(" • ")
 
     val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
-    val rowVerticalPadding = if (compact) 6.dp else onyxTheme.rowVerticalPadding
-    val thumbH = if (compact) 40.dp else (onyxTheme.rowThumbnailHeight * 0.86f).coerceIn(40.dp, 60.dp)
-    val thumbW = (thumbH * 1.33f).coerceIn(52.dp, 82.dp)
+    val rowVerticalPadding = if (compact) {
+        (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
+    } else {
+        onyxTheme.rowVerticalPadding
+    }
+    val thumbH = if (compact) {
+        (onyxTheme.rowThumbnailHeight * 0.85f).coerceAtLeast(40.dp)
+    } else {
+        onyxTheme.rowThumbnailHeight
+    }
+    val thumbW = if (compact) {
+        (onyxTheme.rowFolderThumbWidth * 0.85f).coerceAtLeast(54.dp)
+    } else {
+        onyxTheme.rowFolderThumbWidth
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1917,6 +1958,24 @@ private fun OnyxBorderlessFolderRow(
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
                             color = TextPrimary
+                        )
+                    }
+                }
+                if (globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(onyxTheme.accentColor.copy(alpha = 0.2f))
+                            .border(0.6.dp, onyxTheme.accentColor, RoundedCornerShape(5.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    ) {
+                        Text(
+                            text = "LAST",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.sp,
+                            color = onyxTheme.accentColor
                         )
                     }
                 }
@@ -2213,7 +2272,11 @@ private fun OnyxBorderlessVideoRow(
     val metadataLine = metadataParts.joinToString(" • ").ifEmpty { video.bucketName }
 
     val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
-    val rowVerticalPadding = if (compact) 6.dp else onyxTheme.rowVerticalPadding
+    val rowVerticalPadding = if (compact) {
+        (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
+    } else {
+        onyxTheme.rowVerticalPadding
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2239,8 +2302,16 @@ private fun OnyxBorderlessVideoRow(
         }
 
         // Left side: 16:9 specular-framed real video thumbnail scaled by ListRowDensity
-        val thumbH = if (compact) 44.dp else onyxTheme.rowThumbnailHeight
-        val thumbW = (thumbH * 1.71f).coerceIn(74.dp, 120.dp)
+        val thumbH = if (compact) {
+            (onyxTheme.rowThumbnailHeight * 0.85f).coerceAtLeast(42.dp)
+        } else {
+            onyxTheme.rowThumbnailHeight
+        }
+        val thumbW = if (compact) {
+            (onyxTheme.rowVideoThumbWidth * 0.85f).coerceAtLeast(72.dp)
+        } else {
+            onyxTheme.rowVideoThumbWidth
+        }
         Box(
             modifier = Modifier
                 .width(thumbW)
@@ -2801,7 +2872,7 @@ private fun OnyxHistoryVideoRow(
     var showMenu by remember { mutableStateOf(false) }
     val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
     val thumbH = onyxTheme.rowThumbnailHeight
-    val thumbW = (thumbH * 1.71f).coerceIn(74.dp, 120.dp)
+    val thumbW = onyxTheme.rowVideoThumbWidth
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2815,8 +2886,10 @@ private fun OnyxHistoryVideoRow(
             modifier = Modifier
                 .width(thumbW)
                 .height(thumbH)
+                .shadow(elevation = 4.dp, shape = thumbShape)
                 .clip(thumbShape)
                 .background(Color(0xFF141416))
+                .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
         ) {
             VideoAsyncThumbnail(
                 video = video,
@@ -3104,9 +3177,21 @@ private fun OnyxSearchTabContent(
                     globalSettings = globalSettings,
                     isSelected = uriStr in selectedVideoUris,
                     isMultiSelectMode = selectedVideoUris.isNotEmpty(),
-                    onClick = { onPlayVideo(video, filteredVideos) },
+                    onClick = {
+                        if (selectedVideoUris.isNotEmpty()) {
+                            onToggleSelectVideo(uriStr)
+                        } else {
+                            onPlayVideo(video, filteredVideos)
+                        }
+                    },
                     onLongClick = { onToggleSelectVideo(uriStr) },
-                    onThumbnailClick = { onPlayVideo(video, filteredVideos) },
+                    onThumbnailClick = {
+                        if (globalSettings.selectThumbnailToMultiSelect || selectedVideoUris.isNotEmpty()) {
+                            onToggleSelectVideo(uriStr)
+                        } else {
+                            onPlayVideo(video, filteredVideos)
+                        }
+                    },
                     onPlay = { onPlayVideo(video, filteredVideos) },
                     onAddToPlaylist = { onAddToPlaylist(uriStr) },
                     onLockInVault = { onLockInVault(uriStr) },

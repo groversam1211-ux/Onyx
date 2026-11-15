@@ -594,6 +594,8 @@ class NocturnePrefs(context: Context) {
         get() {
             val baseModeRaw = prefs.getString("onyx_base_theme_mode", com.example.model.AppBaseThemeMode.AMOLED.name)
             val accentRaw = prefs.getString("stage3_set_accent", AccentThemeOption.OBSIDIAN_MONOCHROME.name)
+            val controlsThemeRaw = prefs.getString("onyx_player_controls_theme", com.example.model.PlayerControlsTheme.DEFAULT_ONYX_CLASSIC.name)
+            val sliderThemeRaw = prefs.getString("onyx_player_slider_theme", com.example.model.PlayerSliderTheme.DEFAULT.name)
             val newTagRaw = prefs.getString("stage3_set_new_tag", NewTagPeriod.DAYS_7.name)
             val hudStyleRaw = prefs.getString("stage3_set_hud_style", HudGlassStyle.DEEP_OBSIDIAN.name)
             val orientRaw = prefs.getString("stage3_set_orientation", DefaultOrientationOption.AUTO_VIDEO_ASPECT.name)
@@ -615,6 +617,10 @@ class NocturnePrefs(context: Context) {
                     ?: com.example.model.AppBaseThemeMode.AMOLED,
                 accentTheme = AccentThemeOption.entries.find { it.name == accentRaw }
                     ?: AccentThemeOption.OBSIDIAN_MONOCHROME,
+                playerControlsTheme = com.example.model.PlayerControlsTheme.entries.find { it.name == controlsThemeRaw }
+                    ?: com.example.model.PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
+                playerSliderTheme = com.example.model.PlayerSliderTheme.entries.find { it.name == sliderThemeRaw }
+                    ?: com.example.model.PlayerSliderTheme.DEFAULT,
                 hudGlassStyle = HudGlassStyle.entries.find { it.name == hudStyleRaw } ?: HudGlassStyle.DEEP_OBSIDIAN,
                 glassBorderGlowIntensity = prefs.getFloat("onyx_glass_border_glow", 0.35f),
                 thumbnailCornerStyle = com.example.model.ThumbnailCornerStyle.entries.find { it.name == cornerStyleRaw }
@@ -666,6 +672,8 @@ class NocturnePrefs(context: Context) {
             prefs.edit()
                 .putString("onyx_base_theme_mode", value.baseThemeMode.name)
                 .putString("stage3_set_accent", value.accentTheme.name)
+                .putString("onyx_player_controls_theme", value.playerControlsTheme.name)
+                .putString("onyx_player_slider_theme", value.playerSliderTheme.name)
                 .putString("stage3_set_hud_style", value.hudGlassStyle.name)
                 .putFloat("onyx_glass_border_glow", value.glassBorderGlowIntensity)
                 .putString("onyx_thumbnail_corner_style", value.thumbnailCornerStyle.name)

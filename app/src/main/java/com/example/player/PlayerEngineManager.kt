@@ -275,6 +275,15 @@ class PlayerEngineManager(
     private var scrubReleaseJob: Job? = null
     private var activeStreamQuality: StreamQualityOption? = null
 
+    private val _resolvedVideoUrl = MutableStateFlow<String?>(null)
+    val resolvedVideoUrl: StateFlow<String?> = _resolvedVideoUrl.asStateFlow()
+
+    private val _resolvedAudioUrl = MutableStateFlow<String?>(null)
+    val resolvedAudioUrl: StateFlow<String?> = _resolvedAudioUrl.asStateFlow()
+
+    private val _requiredUserAgent = MutableStateFlow(NetworkStreamResolver.ANDROID_VR_USER_AGENT)
+    val requiredUserAgent: StateFlow<String> = _requiredUserAgent.asStateFlow()
+
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
@@ -441,12 +450,10 @@ class PlayerEngineManager(
             .build()
 
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(_requiredUserAgent.value.ifBlank { NetworkStreamResolver.ANDROID_VR_USER_AGENT })
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
-            .setUserAgent(
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-            )
+            .setConnectTimeoutMs(8000)
+            .setReadTimeoutMs(8000)
         val mediaSourceFactory = DefaultMediaSourceFactory(
             DefaultDataSource.Factory(context, httpDataSourceFactory)
         )
@@ -598,16 +605,24 @@ class PlayerEngineManager(
         video: VideoItem,
         quality: StreamQualityOption?
     ): MediaSource {
-        val ua = quality?.userAgent?.takeIf { it.isNotBlank() } ?: NetworkStreamResolver.BROWSER_USER_AGENT
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(ua)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
+        val resolvedVideo = quality?.streamUrl?.takeIf { it.isNotBlank() }
+            ?: _resolvedVideoUrl.value?.takeIf { it.isNotBlank() }
+            ?: video.uri.toString()
+        val resolvedAudio = quality?.audioStreamUrl?.takeIf { it.isNotBlank() }
+            ?: _resolvedAudioUrl.value?.takeIf { it.isNotBlank() }
+        val requiredUserAgent = quality?.userAgent?.takeIf { it.isNotBlank() }
+            ?: _requiredUserAgent.value.ifBlank { NetworkStreamResolver.ANDROID_VR_USER_AGENT }
 
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(requiredUserAgent)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(8000)
+            .setReadTimeoutMs(8000)
+
+        val resolvedUri = Uri.parse(resolvedVideo)
         val baseMediaItem = MediaItem.Builder()
-            .setUri(video.uri)
-            .setMediaId(video.uri.toString())
+            .setUri(resolvedUri)
+            .setMediaId(resolvedVideo)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(video.title)
@@ -616,23 +631,31 @@ class PlayerEngineManager(
             )
             .build()
 
-        // 1. Section 4.2: True MergingMediaSource for 4K (2160p) / 2K (1440p) / 1080p split adaptive streams
-        val separateAudioUrl = quality?.audioStreamUrl?.takeIf { it.isNotBlank() }
-        if (separateAudioUrl != null) {
-            val progressiveFactory = ProgressiveMediaSource.Factory(httpFactory)
+        // 1. Section 1.2: If both resolvedVideoUrl and resolvedAudioUrl are present (1080p / 1440p / 2160p 4K),
+        // construct two ProgressiveMediaSource.Factory(httpDataSourceFactory) sources and pass MergingMediaSource(videoSource, audioSource)
+        if (resolvedAudio != null) {
+            val progressiveFactory = ProgressiveMediaSource.Factory(httpDataSourceFactory)
             val videoSource = progressiveFactory.createMediaSource(baseMediaItem)
-            val audioSource = progressiveFactory.createMediaSource(MediaItem.fromUri(separateAudioUrl))
+            val audioSource = progressiveFactory.createMediaSource(MediaItem.fromUri(resolvedAudio))
             return MergingMediaSource(videoSource, audioSource)
         }
 
-        // 2. Section 4.2: HlsMediaSource for HLS manifests (.m3u8 or YouTube hlsManifestUrl)
-        val uriStr = video.uri.toString()
-        if (quality?.isHlsManifest == true || uriStr.contains(".m3u8", ignoreCase = true) || uriStr.contains("manifest.googlevideo.com", ignoreCase = true)) {
-            return HlsMediaSource.Factory(httpFactory).createMediaSource(baseMediaItem)
+        // 2. Section 1.2: If hlsManifestUrl (.m3u8) is selected, use HlsMediaSource.Factory(httpDataSourceFactory)
+        if (
+            quality?.isHlsManifest == true ||
+            resolvedVideo.contains(".m3u8", ignoreCase = true) ||
+            resolvedVideo.contains("manifest.googlevideo.com", ignoreCase = true)
+        ) {
+            return HlsMediaSource.Factory(httpDataSourceFactory).createMediaSource(baseMediaItem)
         }
 
-        // 3. Default MediaSource (Local Content/File URIs or Progressive HTTP MP4/MKV/WebM)
-        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        // 3. Direct Progressive HTTP/HTTPS stream (e.g. 720p/360p googlevideo.com or direct MP4/WebM)
+        if (resolvedVideo.startsWith("http://", ignoreCase = true) || resolvedVideo.startsWith("https://", ignoreCase = true)) {
+            return ProgressiveMediaSource.Factory(httpDataSourceFactory).createMediaSource(baseMediaItem)
+        }
+
+        // 4. Local Content/File URIs
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
         return DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(baseMediaItem)
     }
 
@@ -643,8 +666,48 @@ class PlayerEngineManager(
         startFromBeginning: Boolean = false,
         streamQuality: StreamQualityOption? = null
     ) {
+        val rawUriStr = video.uri.toString()
+        // Never pass a raw youtube.com/watch... or social HTML page URL into MediaItem.fromUri()
+        if (streamQuality == null && NetworkStreamResolver.isRawWebpageWatchUrl(rawUriStr)) {
+            scope.launch {
+                val resolved = NetworkStreamResolver.resolveStream(rawUriStr, video.title)
+                val bestOption = resolved.qualities.firstOrNull { !it.isAudioOnly && it.height in 720..1080 }
+                    ?: resolved.qualities.firstOrNull { !it.isAudioOnly }
+                    ?: resolved.qualities.firstOrNull()
+                if (bestOption != null) {
+                    val resolvedItem = video.copy(
+                        uri = Uri.parse(bestOption.streamUrl),
+                        title = resolved.title.ifBlank { video.title },
+                        durationMs = if (resolved.durationSec > 0L) resolved.durationSec * 1000L else video.durationMs,
+                        height = if (bestOption.height > 0) bestOption.height else video.height,
+                        width = if (bestOption.height > 0) (bestOption.height * 16) / 9 else video.width,
+                        isSampleStream = true
+                    )
+                    loadAndPlayVideo(
+                        video = resolvedItem,
+                        queue = queue,
+                        overrideDecoder = overrideDecoder,
+                        startFromBeginning = startFromBeginning,
+                        streamQuality = bestOption
+                    )
+                } else {
+                    showGlassToast("Could not extract playable video stream from link", isCritical = true)
+                }
+            }
+            return
+        }
+
         syncWithSystemVolume(forceEvenIfBoosted = false)
         activeStreamQuality = streamQuality
+        _resolvedVideoUrl.value = streamQuality?.streamUrl ?: rawUriStr
+        _resolvedAudioUrl.value = streamQuality?.audioStreamUrl
+        _requiredUserAgent.value = streamQuality?.userAgent?.takeIf { it.isNotBlank() }
+            ?: if (rawUriStr.contains("googlevideo.com", ignoreCase = true)) {
+                NetworkStreamResolver.ANDROID_VR_USER_AGENT
+            } else {
+                NetworkStreamResolver.DEFAULT_BROWSER_USER_AGENT
+            }
+
         val global = prefs.globalSettings
         val preferredDefault = if (video.isSampleStream) {
             if (global.hwPlusNetworkDefault) DecoderMode.HW_PLUS else prefs.defaultDecoderMode

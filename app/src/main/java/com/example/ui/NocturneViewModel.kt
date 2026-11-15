@@ -6,8 +6,11 @@ import android.app.RecoverableSecurityException
 import android.content.ContentValues
 import android.content.IntentSender
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -42,10 +45,14 @@ import com.example.model.ViewMode
 import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.player.PlayerEngineManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class NocturneViewModel(application: Application) : AndroidViewModel(application) {
     val prefs = NocturnePrefs(application)
@@ -84,6 +91,20 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private var mediaStoreDebounceJob: Job? = null
+    private val mediaStoreContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            onMediaStoreChanged()
+        }
+
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            onMediaStoreChanged()
+        }
+    }
 
     private val _activeTab = MutableStateFlow(BottomTab.HOME)
     val activeTab: StateFlow<BottomTab> = _activeTab.asStateFlow()
@@ -202,6 +223,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     val isResolvingStream: StateFlow<Boolean> = _isResolvingStream.asStateFlow()
 
     init {
+        try {
+            application.contentResolver.registerContentObserver(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                true,
+                mediaStoreContentObserver
+            )
+        } catch (_: Exception) {
+        }
         refreshLibrary()
     }
 
@@ -228,7 +257,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun recheckStoragePermission() {
         val granted = checkVideoPermission(getApplication())
+        val prev = _hasStoragePermission.value
         updateStoragePermission(granted)
+        if (granted && prev && _rawScannedVideos.value.isNotEmpty()) {
+            onMediaStoreChanged()
+        }
     }
 
     private fun initializeBrightness(app: Application): Float {
@@ -252,13 +285,49 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshLibrary() {
         viewModelScope.launch {
-            _isScanning.value = true
+            if (_rawScannedVideos.value.isEmpty()) {
+                _isScanning.value = true
+            }
             _hasStoragePermission.value = checkVideoPermission(getApplication())
-            val scanned = scanner.scanFullLibrary()
+            val scanned = withContext(Dispatchers.IO) {
+                scanner.scanFullLibrary()
+            }
             _rawScannedVideos.value = scanned
             _customStreamEntries.value = prefs.getCustomStreams()
             applySortingAndGrouping(scanned)
             _isScanning.value = false
+        }
+    }
+
+    fun refreshLibraryPullToRefresh() {
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            _hasStoragePermission.value = checkVideoPermission(getApplication())
+            val scanned = withContext(Dispatchers.IO) {
+                scanner.scanFullLibrary()
+            }
+            _rawScannedVideos.value = scanned
+            _customStreamEntries.value = prefs.getCustomStreams()
+            applySortingAndGrouping(scanned)
+            delay(180L)
+            _isRefreshing.value = false
+        }
+    }
+
+    fun onMediaStoreChanged() {
+        mediaStoreDebounceJob?.cancel()
+        mediaStoreDebounceJob = viewModelScope.launch {
+            delay(250L)
+            val granted = checkVideoPermission(getApplication())
+            _hasStoragePermission.value = granted
+            if (!granted) return@launch
+            val scanned = withContext(Dispatchers.IO) {
+                scanner.scanFullLibrary()
+            }
+            if (scanned != _rawScannedVideos.value) {
+                _rawScannedVideos.value = scanned
+                applySortingAndGrouping(scanned)
+            }
         }
     }
 
@@ -529,12 +598,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         if (NetworkStreamResolver.isMultiQualityCandidate(trimmedUrl)) {
             viewModelScope.launch {
                 _isResolvingStream.value = true
-                val resolved = NetworkStreamResolver.resolveStreamMetadata(
-                    rawUrl = trimmedUrl,
-                    customTitle = customTitle,
-                    overrideDecoder = overrideDecoder,
-                    context = getApplication()
-                )
+                val resolved = withContext(Dispatchers.IO) {
+                    NetworkStreamResolver.resolveStreamMetadata(
+                        rawUrl = trimmedUrl,
+                        customTitle = customTitle,
+                        overrideDecoder = overrideDecoder,
+                        context = getApplication()
+                    )
+                }
                 _isResolvingStream.value = false
                 if (resolved.qualities.size > 1) {
                     _pendingStreamResolution.value = resolved
@@ -554,7 +625,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val entry = CustomStreamEntry(
             uriString = trimmedUrl,
             title = title,
-            folderName = "URL Streams",
+            folderName = "Network Stream",
             durationMs = 180_000L,
             width = 1920,
             height = 1080,
@@ -565,6 +636,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         )
         prefs.addCustomStream(entry)
         _customStreamEntries.value = prefs.getCustomStreams()
+        val directQuality = StreamQualityOption(
+            label = "Direct Stream",
+            resolutionHeight = 1080,
+            streamUrl = trimmedUrl,
+            isHlsManifest = trimmedUrl.contains(".m3u8", ignoreCase = true)
+        )
         val item = VideoItem(
             id = System.currentTimeMillis(),
             uri = Uri.parse(trimmedUrl),
@@ -577,14 +654,18 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             width = 1920,
             height = 1080,
             frameRate = 60f,
-            bucketId = "url_streams",
-            bucketName = "URL Streams",
+            bucketId = "network_stream_transient",
+            bucketName = "Network Stream",
             path = trimmedUrl,
             isSampleStream = true
         )
-        refreshLibrary()
         playerEngine.applyMaxVideoResolutionHeight(null)
-        openVideoInPlayer(item, listOf(item), overrideDecoder = overrideDecoder)
+        openVideoInPlayer(
+            video = item,
+            queue = listOf(item),
+            overrideDecoder = overrideDecoder,
+            streamQuality = directQuality
+        )
     }
 
     fun confirmStreamQualityAndPlay(
@@ -595,14 +676,15 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val nowSec = System.currentTimeMillis() / 1000L
         val resHeight = selectedQuality.resolutionHeight.takeIf { it > 0 } ?: 1080
         val resWidth = selectedQuality.resolutionWidth.takeIf { it > 0 } ?: ((resHeight * 16) / 9)
+        val durationMs = if (resolved.durationSec > 0L) resolved.durationSec * 1000L else 180_000L
         val entry = CustomStreamEntry(
             uriString = resolved.originalUrl,
             title = resolved.title,
-            folderName = "URL Streams",
-            durationMs = 180_000L,
+            folderName = "Network Stream",
+            durationMs = durationMs,
             width = resWidth,
             height = resHeight,
-            frameRate = 60f,
+            frameRate = selectedQuality.fps.toFloat().coerceAtLeast(30f),
             sizeBytes = 0L,
             addedSec = nowSec,
             thumbnailUrl = resolved.thumbnailUrl
@@ -616,19 +698,18 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             uri = playbackUri,
             title = resolved.title,
             displayName = resolved.title,
-            durationMs = 180_000L,
+            durationMs = durationMs,
             sizeBytes = 0L,
             dateAddedSec = nowSec,
             dateModifiedSec = nowSec,
             width = resWidth,
             height = resHeight,
-            frameRate = 60f,
-            bucketId = "url_streams",
-            bucketName = "URL Streams",
+            frameRate = selectedQuality.fps.toFloat().coerceAtLeast(30f),
+            bucketId = "network_stream_transient",
+            bucketName = "Network Stream",
             path = resolved.originalUrl,
             isSampleStream = true
         )
-        refreshLibrary()
         openVideoInPlayer(
             video = item,
             queue = listOf(item),
@@ -648,7 +729,6 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun removeStreamFromHistory(uriString: String) {
         prefs.removeCustomStream(uriString)
         _customStreamEntries.value = prefs.getCustomStreams()
-        refreshLibrary()
     }
 
     fun toggleVideoWatchedStatus(video: VideoItem) {
@@ -1235,6 +1315,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
+        try {
+            getApplication<Application>().contentResolver.unregisterContentObserver(mediaStoreContentObserver)
+        } catch (_: Exception) {
+        }
         playerEngine.release()
     }
 }

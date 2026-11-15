@@ -15,6 +15,23 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.LruCache
 import android.util.Size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.VideoFolder
@@ -131,6 +148,63 @@ object VideoThumbnailCache {
         val cy = h / 2f
         canvas.drawCircle(cx, cy, 24f, circlePaint)
         return bmp
+    }
+}
+
+@Composable
+fun NetworkStreamThumbnail(
+    entry: CustomStreamEntry,
+    modifier: Modifier = Modifier
+) {
+    val bmp by produceState<Bitmap?>(initialValue = null, key1 = entry.uriString, key2 = entry.thumbnailUrl) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val thumbUrl = entry.thumbnailUrl.ifBlank {
+                    NetworkStreamResolver.extractYoutubeVideoId(entry.uriString)?.let { ytId ->
+                        "https://i.ytimg.com/vi/$ytId/hqdefault.jpg"
+                    }.orEmpty()
+                }
+                if (thumbUrl.isNotBlank()) {
+                    val conn = (java.net.URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                        instanceFollowRedirects = true
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            android.graphics.BitmapFactory.decodeStream(conn.inputStream)
+                        } else null
+                    } finally {
+                        conn.disconnect()
+                    }
+                } else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF141418))
+    ) {
+        val loaded = bmp
+        if (loaded != null) {
+            Image(
+                bitmap = loaded.asImageBitmap(),
+                contentDescription = entry.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = "STREAM",
+                color = Color(0xFFA1A1AA),
+                fontSize = 9.sp
+            )
+        }
     }
 }
 
@@ -262,8 +336,12 @@ class VideoLibraryScanner(
         } catch (_: Exception) {
         }
 
-        // 2. Load any user-imported local files or user-entered streams from NocturnePrefs
+        // 2. Load any user-imported local files only (NEVER inject "URL Streams" or http/https network URLs into local library)
         prefs.getCustomStreams().forEachIndexed { idx, entry ->
+            val isNetworkUrl = entry.uriString.startsWith("http://", ignoreCase = true) ||
+                entry.uriString.startsWith("https://", ignoreCase = true) ||
+                entry.folderName.equals("URL Streams", ignoreCase = true)
+            if (isNetworkUrl) return@forEachIndexed
             if (entry.uriString in deletedUris) return@forEachIndexed
             if (results.any { it.uri.toString() == entry.uriString }) return@forEachIndexed
             val saved = prefs.getVideoProgress(entry.uriString)
@@ -288,7 +366,7 @@ class VideoLibraryScanner(
                     lastPositionMs = saved?.positionMs ?: 0L,
                     watchCount = saved?.watchCount ?: 0,
                     lastPlayedTimestamp = saved?.lastPlayedTimestamp ?: 0L,
-                    isSampleStream = entry.uriString.startsWith("http"),
+                    isSampleStream = false,
                     explicitWatched = saved?.explicitWatched,
                     newThresholdSeconds = newThresholdSec
                 )

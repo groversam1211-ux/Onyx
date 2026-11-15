@@ -21,6 +21,8 @@ import com.example.model.AppBaseThemeMode
 import com.example.model.HudGlassStyle
 import com.example.model.ListRowDensity
 import com.example.model.NocturneGlobalSettings
+import com.example.model.PlayerControlsTheme
+import com.example.model.PlayerSliderTheme
 import com.example.model.ThumbnailCornerStyle
 
 @Immutable
@@ -29,6 +31,8 @@ data class OnyxThemeState(
     val isLightTheme: Boolean = false,
     val backgroundCanvasColor: Color = Color(0xFF000000),
     val accentOption: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME,
+    val playerControlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
+    val playerSliderTheme: PlayerSliderTheme = PlayerSliderTheme.DEFAULT,
     val accentColor: Color = Color(AccentThemeOption.OBSIDIAN_MONOCHROME.hexColor),
     val onAccentColor: Color = Color(0xFF000000),
     val glassStyle: HudGlassStyle = HudGlassStyle.DEEP_OBSIDIAN,
@@ -47,6 +51,8 @@ data class OnyxThemeState(
     val listRowDensity: ListRowDensity = ListRowDensity.COMFORTABLE,
     val rowVerticalPadding: Dp = 11.dp,
     val rowThumbnailHeight: Dp = 56.dp,
+    val rowVideoThumbWidth: Dp = 96.dp,
+    val rowFolderThumbWidth: Dp = 72.dp,
     val topAtmosphericHeaderGlow: Boolean = true,
     val showFloatingResumeMiniBar: Boolean = true
 ) {
@@ -199,6 +205,8 @@ fun computeOnyxThemeState(settings: NocturneGlobalSettings): OnyxThemeState {
         isLightTheme = isLight,
         backgroundCanvasColor = backgroundCanvas,
         accentOption = settings.accentTheme,
+        playerControlsTheme = settings.playerControlsTheme,
+        playerSliderTheme = settings.playerSliderTheme,
         accentColor = accent,
         onAccentColor = onAccent,
         glassStyle = settings.hudGlassStyle,
@@ -217,6 +225,8 @@ fun computeOnyxThemeState(settings: NocturneGlobalSettings): OnyxThemeState {
         listRowDensity = settings.listRowDensity,
         rowVerticalPadding = settings.listRowDensity.verticalPaddingDp.dp,
         rowThumbnailHeight = settings.listRowDensity.thumbHeightDp.dp,
+        rowVideoThumbWidth = settings.listRowDensity.videoThumbWidthDp.dp,
+        rowFolderThumbWidth = settings.listRowDensity.folderThumbWidthDp.dp,
         topAtmosphericHeaderGlow = settings.topAtmosphericHeaderGlow,
         showFloatingResumeMiniBar = settings.showFloatingResumeMiniBar
     )

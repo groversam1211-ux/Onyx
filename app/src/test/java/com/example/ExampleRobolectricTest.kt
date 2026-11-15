@@ -328,6 +328,16 @@ class ExampleRobolectricTest {
         assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://www.instagram.com/reel/C8abc123/"))
         assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://www.tiktok.com/@user/video/123456"))
         assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://x.com/user/status/123456"))
+
+        // Verify 7x7 PlayerControlsTheme and PlayerSliderTheme persistence
+        assertEquals(7, com.example.model.PlayerControlsTheme.entries.size)
+        assertEquals(7, com.example.model.PlayerSliderTheme.entries.size)
+        prefs.globalSettings = prefs.globalSettings.copy(
+            playerControlsTheme = com.example.model.PlayerControlsTheme.DYNAMIC_ACCENT_GLOW,
+            playerSliderTheme = com.example.model.PlayerSliderTheme.WAVY
+        )
+        assertEquals(com.example.model.PlayerControlsTheme.DYNAMIC_ACCENT_GLOW, prefs.globalSettings.playerControlsTheme)
+        assertEquals(com.example.model.PlayerSliderTheme.WAVY, prefs.globalSettings.playerSliderTheme)
     }
 }
 

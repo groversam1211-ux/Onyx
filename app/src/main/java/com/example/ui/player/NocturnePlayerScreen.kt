@@ -30,6 +30,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import android.view.WindowManager
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -119,13 +122,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -161,16 +168,21 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.NetworkStreamResolver
 import com.example.model.AspectRatioMode
+import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
 import com.example.model.HudAutoHideDelay
 import com.example.model.HudSlotPosition
 import com.example.model.LiveDecoderTelemetry
 import com.example.model.LoopMode
+import com.example.model.PlayerControlsTheme
+import com.example.model.PlayerSliderTheme
 import com.example.model.QuickActionItem
 import com.example.model.ScreenRotationMode
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
 import com.example.model.formatDuration
+import kotlin.math.PI
+import kotlin.math.sin
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.StreamQualityPickerDialog
 import com.example.ui.library.UrlStreamDialog
@@ -286,7 +298,12 @@ fun NocturnePlayerScreen(
     val uiScope = rememberCoroutineScope()
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
-    val displayedPositionMs = if (isScrubbing) scrubPositionMs else currentPosMs
+    val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
+    val displayedPositionMs = if (isScrubbing) {
+        scrubPositionMs
+    } else {
+        (currentPosMs + calibrationOffsetMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+    }
 
     // Section 5.4: Top-level floating drag icon state in root Box
     var activeDraggedHudItem by remember { mutableStateOf<QuickActionItem?>(null) }
@@ -481,6 +498,19 @@ fun NocturnePlayerScreen(
                     }
                 }
             }
+        }
+    }
+
+    LaunchedEffect(globalSettings.cutoutMode) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val activity = context as? Activity ?: return@LaunchedEffect
+            val window = activity.window ?: return@LaunchedEffect
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = when (globalSettings.cutoutMode) {
+                CutoutMode.EXTEND_INTO_CUTOUT -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                CutoutMode.LETTERBOX_CUTOUT -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
+            }
+            window.attributes = lp
         }
     }
 
@@ -751,6 +781,9 @@ fun NocturnePlayerScreen(
             isBoostEnabled = isBoostEnabled,
             virtualBrightness = virtualBrightness,
             gestureConfig = gestureConfig,
+            playerControlsTheme = globalSettings.playerControlsTheme,
+            accentColor = parentOnyxTheme.accentColor,
+            quickZoomEnabled = globalSettings.quickZoomEnabled,
             zoomScale = zoomScale,
             zoomOffsetX = zoomOffsetX,
             zoomOffsetY = zoomOffsetY,
@@ -1196,6 +1229,8 @@ fun NocturnePlayerScreen(
                                     isActive = isActive,
                                     isAccentHighlighted = (item == QuickActionItem.BACKGROUND_PLAY && isBackgroundPlay) ||
                                         (item == QuickActionItem.CUSTOMISE_ITEMS && isHudCustomizeMode),
+                                    controlsTheme = globalSettings.playerControlsTheme,
+                                    userAccentColor = parentOnyxTheme.accentColor,
                                     playbackSpeed = playbackSpeed,
                                     activeDecoderBadge = activeDecoder.badge,
                                     loopMode = loopMode,
@@ -1371,11 +1406,18 @@ fun NocturnePlayerScreen(
                         color = TextPrimary
                     )
 
-                    // Section 3: Zero-Jitter 144Hz Capsule Scrubber with Floating-Point Accumulator & 55ms CLOSEST_SYNC Preview
+                    // Section 3 & 4: Zero-Jitter Single-Axis Canvas Scrubber with 7 PlayerSliderTheme Styles
                     OnyxCapsuleTimelineScrubber(
                         currentPositionMs = displayedPositionMs,
                         durationMs = safeDur,
-                        playedTrackColor = Color.White.copy(alpha = 0.90f),
+                        sliderTheme = globalSettings.playerSliderTheme,
+                        isPlaying = isPlaying,
+                        playedTrackColor = if (globalSettings.playerControlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) {
+                            parentOnyxTheme.accentColor
+                        } else {
+                            Color.White.copy(alpha = 0.92f)
+                        },
+                        accentColor = parentOnyxTheme.accentColor,
                         onScrubStart = { startMs ->
                             isScrubbing = true
                             scrubPositionMs = startMs
@@ -1431,64 +1473,22 @@ fun NocturnePlayerScreen(
                 val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
                 if (isPortrait) {
-                    // PORTRAIT 2-ROW BOTTOM CONTROL LAYOUT:
-                    Row(
+                    // PORTRAIT 2-ROW BOTTOM CONTROL LAYOUT (7 PlayerControlsTheme Styles):
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(vertical = 4.dp)
                     ) {
-                        IconButton(
-                            onClick = { playerEngine.playPrevious() },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                .testTag("previous_video_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SkipPrevious,
-                                contentDescription = "Previous Video",
-                                tint = TextPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(58.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                                .clickable { playerEngine.togglePlayPause() }
-                                .testTag("play_pause_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = OledBlack,
-                                modifier = Modifier.size(29.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { playerEngine.playNext() },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                .testTag("next_video_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SkipNext,
-                                contentDescription = "Next Video",
-                                tint = TextPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        ThemedTransportCluster(
+                            theme = globalSettings.playerControlsTheme,
+                            isPlaying = isPlaying,
+                            isPortrait = true,
+                            accentColor = parentOnyxTheme.accentColor,
+                            onPrevious = { playerEngine.playPrevious() },
+                            onPlayPause = { playerEngine.togglePlayPause() },
+                            onNext = { playerEngine.playNext() }
+                        )
                     }
 
                     // PORTRAIT MODE BOTTOM ROW: 4 SYMMETRICAL ICONS INCLUDING PiP MODE
@@ -1500,56 +1500,60 @@ fun NocturnePlayerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Slot 1 (Far Left): Screen Lock
-                        val slot1Item = effectiveHudSlots[HudSlotPosition.BOTTOM_LEFT_SLOT] ?: QuickActionItem.SCREEN_LOCK
-                        CustomizableHudSlotView(
-                            slotPosition = HudSlotPosition.BOTTOM_LEFT_SLOT,
-                            assignedItem = slot1Item,
-                            isCustomizeMode = isHudCustomizeMode,
-                            isSelectedTargetSlot = selectedEmptySlot == HudSlotPosition.BOTTOM_LEFT_SLOT,
-                            isHoveredByDrag = hoveredHudSlot == HudSlotPosition.BOTTOM_LEFT_SLOT,
-                            activeDecoderBadge = activeDecoder.badge,
-                            playbackSpeed = playbackSpeed,
-                            loopMode = loopMode,
-                            isMuted = isMuted,
-                            isHighlighted = false,
-                            buttonSize = 42.dp,
-                            iconSize = 22.dp,
-                            onBoundsChanged = { rect ->
-                                hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
-                            },
-                            onExecuteItem = { item -> executeQuickOrHudAction(item) },
-                            onRemoveToRibbon = {
-                                draftHudSlots = draftHudSlots.toMutableMap().apply {
-                                    put(HudSlotPosition.BOTTOM_LEFT_SLOT, null)
+                        if (globalSettings.showScreenLockButton || isHudCustomizeMode) {
+                            val slot1Item = effectiveHudSlots[HudSlotPosition.BOTTOM_LEFT_SLOT] ?: QuickActionItem.SCREEN_LOCK
+                            CustomizableHudSlotView(
+                                slotPosition = HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                assignedItem = slot1Item,
+                                isCustomizeMode = isHudCustomizeMode,
+                                isSelectedTargetSlot = selectedEmptySlot == HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                isHoveredByDrag = hoveredHudSlot == HudSlotPosition.BOTTOM_LEFT_SLOT,
+                                activeDecoderBadge = activeDecoder.badge,
+                                playbackSpeed = playbackSpeed,
+                                loopMode = loopMode,
+                                isMuted = isMuted,
+                                isHighlighted = false,
+                                buttonSize = 42.dp,
+                                iconSize = 22.dp,
+                                onBoundsChanged = { rect ->
+                                    hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
+                                },
+                                onExecuteItem = { item -> executeQuickOrHudAction(item) },
+                                onRemoveToRibbon = {
+                                    draftHudSlots = draftHudSlots.toMutableMap().apply {
+                                        put(HudSlotPosition.BOTTOM_LEFT_SLOT, null)
+                                    }
+                                    selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                },
+                                onSelectEmptySlot = {
+                                    selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
+                                },
+                                onDragStartInRoot = { item, rootPos ->
+                                    activeDraggedHudItem = item
+                                    activeDragFingerRootOffset = rootPos
+                                },
+                                onDragMoveInRoot = { rootPos ->
+                                    activeDragFingerRootOffset = rootPos
+                                },
+                                onDropAtRootPosition = { rootPoint ->
+                                    activeDraggedHudItem = null
+                                    val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
+                                        rect.inflate(26f).contains(rootPoint)
+                                    }?.key
+                                    if (targetSlot != null && targetSlot != HudSlotPosition.BOTTOM_LEFT_SLOT) {
+                                        val mutable = draftHudSlots.toMutableMap()
+                                        val cur = mutable[HudSlotPosition.BOTTOM_LEFT_SLOT]
+                                        val dest = mutable[targetSlot]
+                                        mutable[targetSlot] = cur
+                                        mutable[HudSlotPosition.BOTTOM_LEFT_SLOT] = dest
+                                        draftHudSlots = mutable
+                                        selectedEmptySlot = null
+                                    }
                                 }
-                                selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
-                            },
-                            onSelectEmptySlot = {
-                                selectedEmptySlot = HudSlotPosition.BOTTOM_LEFT_SLOT
-                            },
-                            onDragStartInRoot = { item, rootPos ->
-                                activeDraggedHudItem = item
-                                activeDragFingerRootOffset = rootPos
-                            },
-                            onDragMoveInRoot = { rootPos ->
-                                activeDragFingerRootOffset = rootPos
-                            },
-                            onDropAtRootPosition = { rootPoint ->
-                                activeDraggedHudItem = null
-                                val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
-                                    rect.inflate(26f).contains(rootPoint)
-                                }?.key
-                                if (targetSlot != null && targetSlot != HudSlotPosition.BOTTOM_LEFT_SLOT) {
-                                    val mutable = draftHudSlots.toMutableMap()
-                                    val cur = mutable[HudSlotPosition.BOTTOM_LEFT_SLOT]
-                                    val dest = mutable[targetSlot]
-                                    mutable[targetSlot] = cur
-                                    mutable[HudSlotPosition.BOTTOM_LEFT_SLOT] = dest
-                                    draftHudSlots = mutable
-                                    selectedEmptySlot = null
-                                }
-                            }
-                        )
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.size(42.dp))
+                        }
 
                         // Slot 2 (Middle-Left): Popup Window / PiP Mode
                         val slot2Item = effectiveHudSlots[HudSlotPosition.BOTTOM_RIGHT_SLOT_2] ?: QuickActionItem.PIP_MODE
@@ -1747,62 +1751,20 @@ fun NocturnePlayerScreen(
                             }
                         }
 
-                        // Center Transport Cluster: Strictly Modifier.align(Alignment.Center) with 0.dp offset
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        // Center Transport Cluster: Strictly Modifier.align(Alignment.Center) with 7 PlayerControlsTheme styles
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.align(Alignment.Center)
                         ) {
-                            IconButton(
-                                onClick = { playerEngine.playPrevious() },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.10f))
-                                    .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                    .testTag("previous_video_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SkipPrevious,
-                                    contentDescription = "Previous Video",
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(60.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White)
-                                    .clickable { playerEngine.togglePlayPause() }
-                                    .testTag("play_pause_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pause" else "Play",
-                                    tint = OledBlack,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { playerEngine.playNext() },
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.10f))
-                                    .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                    .testTag("next_video_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SkipNext,
-                                    contentDescription = "Next Video",
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            ThemedTransportCluster(
+                                theme = globalSettings.playerControlsTheme,
+                                isPlaying = isPlaying,
+                                isPortrait = false,
+                                accentColor = parentOnyxTheme.accentColor,
+                                onPrevious = { playerEngine.playPrevious() },
+                                onPlayPause = { playerEngine.togglePlayPause() },
+                                onNext = { playerEngine.playNext() }
+                            )
                         }
 
                         // Right Slot (Alignment.CenterEnd): Active right-side HUD buttons (Aspect Ratio, PiP)
@@ -2304,15 +2266,489 @@ fun NocturnePlayerScreen(
     }
 }
 
+@Composable
+private fun ThemedTransportCluster(
+    theme: PlayerControlsTheme,
+    isPlaying: Boolean,
+    isPortrait: Boolean,
+    accentColor: Color,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit
+) {
+    val playIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow
+    val playContentDesc = if (isPlaying) "Pause" else "Play"
+    val centerSize = if (isPortrait) 58.dp else 60.dp
+    val spacing = if (isPortrait) 22.dp else 18.dp
+
+    when (theme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(centerSize)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable(onClick = onPlayPause)
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = OledBlack,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+            val squircle = RoundedCornerShape(14.dp)
+            val specularBorder = Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.10f))
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(squircle)
+                        .background(Color(0xDD1A1C24))
+                        .border(0.9.dp, specularBorder, squircle)
+                        .clickable(onClick = onPrevious)
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(centerSize)
+                        .clip(squircle)
+                        .background(Color(0xF0252834))
+                        .border(1.2.dp, specularBorder, squircle)
+                        .clickable(onClick = onPlayPause)
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(squircle)
+                        .background(Color(0xDD1A1C24))
+                        .border(0.9.dp, specularBorder, squircle)
+                        .clickable(onClick = onNext)
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.Transparent)
+                        .border(1.3.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+                        .clickable(onClick = onPrevious)
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(centerSize)
+                        .clip(CircleShape)
+                        .background(Color.Transparent)
+                        .border(1.5.dp, accentColor, CircleShape)
+                        .clickable(onClick = onPlayPause)
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = accentColor,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.Transparent)
+                        .border(1.3.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+                        .clickable(onClick = onNext)
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.CINEMA_DOCK -> {
+            // Unified floating smoked-glass stadium dock capsule (height = 66.dp, RoundedCornerShape(33.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .height(66.dp)
+                    .clip(RoundedCornerShape(33.dp))
+                    .background(Color(0xE814161E))
+                    .border(1.dp, accentColor.copy(alpha = 0.42f), RoundedCornerShape(33.dp))
+                    .padding(horizontal = 16.dp)
+            ) {
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .clickable(onClick = onPlayPause)
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = OledBlack,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.SEGMENTED_PILL -> {
+            // Wide horizontal stadium pill (72.dp x 48.dp) flanked by D-shaped / capsule Prev & Next buttons (46.dp x 42.dp)
+            val leftPill = RoundedCornerShape(topStart = 21.dp, bottomStart = 21.dp, topEnd = 10.dp, bottomEnd = 10.dp)
+            val rightPill = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 21.dp, bottomEnd = 21.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(46.dp)
+                        .height(42.dp)
+                        .clip(leftPill)
+                        .background(Color(0xDD1C1E28))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), leftPill)
+                        .clickable(onClick = onPrevious)
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.White)
+                        .clickable(onClick = onPlayPause)
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = OledBlack,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(46.dp)
+                        .height(42.dp)
+                        .clip(rightPill)
+                        .background(Color(0xDD1C1E28))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), rightPill)
+                        .clickable(onClick = onNext)
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.TACTILE_MATTE -> {
+            // Deep opaque carbon-matte (#0B0B0E) buttons with dual concentric bevel rings (1.5dp outer dark border + 0.8dp inner accent ring)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0B0B0E))
+                        .border(1.5.dp, Color(0xFF282A34), CircleShape)
+                        .padding(3.dp)
+                        .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape)
+                        .clickable(onClick = onPrevious)
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(centerSize)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0B0B0E))
+                        .border(1.5.dp, Color(0xFF2C2E3A), CircleShape)
+                        .padding(4.dp)
+                        .border(0.9.dp, accentColor, CircleShape)
+                        .clickable(onClick = onPlayPause)
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = accentColor,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF0B0B0E))
+                        .border(1.5.dp, Color(0xFF282A34), CircleShape)
+                        .padding(3.dp)
+                        .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape)
+                        .clickable(onClick = onNext)
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+            // Center Play/Pause button adopts active Curated Accent Color with soft radial outer glow
+            val onAccentIconColor = if (
+                (0.299f * accentColor.red + 0.587f * accentColor.green + 0.114f * accentColor.blue) > 0.58f
+            ) OledBlack else Color.White
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.18f))
+                        .border(1.1.dp, accentColor.copy(alpha = 0.65f), CircleShape)
+                        .clickable(onClick = onPrevious)
+                        .testTag("previous_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipPrevious,
+                        contentDescription = "Previous Video",
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = CircleShape,
+                            ambientColor = accentColor,
+                            spotColor = accentColor
+                        )
+                        .size(centerSize)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                        .border(1.4.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                        .clickable(onClick = onPlayPause)
+                        .testTag("play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = playIcon,
+                        contentDescription = playContentDesc,
+                        tint = onAccentIconColor,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.18f))
+                        .border(1.1.dp, accentColor.copy(alpha = 0.65f), CircleShape)
+                        .clickable(onClick = onNext)
+                        .testTag("next_video_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Next Video",
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ============================================================================
-// SECTION 3: ZERO-JITTER 144HZ CAPSULE TIMELINE SCRUBBER WITH FLOATING-POINT ACCUMULATOR
+// SECTION 4: ZERO-JITTER SINGLE-AXIS CANVAS TIMELINE SCRUBBER (7 STYLES)
 // ============================================================================
 
 @Composable
 private fun OnyxCapsuleTimelineScrubber(
     currentPositionMs: Long,
     durationMs: Long,
+    sliderTheme: PlayerSliderTheme = PlayerSliderTheme.DEFAULT,
+    isPlaying: Boolean = false,
     playedTrackColor: Color,
+    accentColor: Color = Color.White,
     onScrubStart: (Long) -> Unit = {},
     onScrubMove: (Long, Boolean) -> Unit = { _, _ -> },
     onScrubEnd: (Long) -> Unit = {},
@@ -2327,12 +2763,38 @@ private fun OnyxCapsuleTimelineScrubber(
     val liveFraction = (currentPositionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
     val dragFraction = (scrubPositionFloat / safeDur.toFloat()).coerceIn(0f, 1f)
     val displayFraction = if (isDragging) dragFraction else liveFraction
-    val density = LocalDensity.current
 
-    BoxWithConstraints(
+    // Smooth wave phase driven by withInfiniteAnimationFrameMillis ONLY when isPlaying && !isDragging
+    var wavePhase by remember { mutableFloatStateOf(0f) }
+    val animateWave = isPlaying && !isDragging &&
+        (sliderTheme == PlayerSliderTheme.WAVY || sliderTheme == PlayerSliderTheme.SQUIGGLY)
+
+    LaunchedEffect(animateWave) {
+        if (animateWave) {
+            var prevMillis = -1L
+            while (true) {
+                withInfiniteAnimationFrameMillis { frameMillis ->
+                    if (prevMillis >= 0L) {
+                        val dtSec = (frameMillis - prevMillis).coerceIn(0L, 64L) / 1000f
+                        wavePhase = (wavePhase + dtSec * 4.2f) % (2f * PI.toFloat())
+                    }
+                    prevMillis = frameMillis
+                }
+            }
+        }
+    }
+
+    val slimThicknessDp by animateFloatAsState(
+        targetValue = if (isDragging) 10f else 7f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
+        label = "slimThickness"
+    )
+
+    Box(
         contentAlignment = Alignment.CenterStart,
         modifier = modifier
-            .height(28.dp)
+            .fillMaxWidth()
+            .height(32.dp)
             .pointerInput(safeDur) {
                 detectTapGestures { offset ->
                     val widthPx = size.width.toFloat().coerceAtLeast(1f)
@@ -2380,49 +2842,320 @@ private fun OnyxCapsuleTimelineScrubber(
             }
             .testTag("custom_capsule_scrubber")
     ) {
-        val totalWidthDp = maxWidth
-        val thumbWidthDp = 4.dp
-        val thumbOffsetX = ((totalWidthDp - thumbWidthDp) * displayFraction).coerceAtLeast(0.dp)
-
-        // 1. Unplayed Track: 6dp rounded capsule (3dp corner radius), White at 24% alpha
-        Box(
-            contentAlignment = Alignment.CenterStart,
+        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color.White.copy(alpha = 0.24f))
+                .height(32.dp)
+                .testTag("scrubber_vertical_pill_thumb")
         ) {
-            // 2. Played Fill Track: aligned inside the 6dp track
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(displayFraction)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(playedTrackColor)
-            )
-        }
+            val centerY = size.height / 2f
+            val totalW = size.width.coerceAtLeast(1f)
+            val thumbX = (totalW * displayFraction).coerceIn(0f, totalW)
+            val unplayedColor = Color.White.copy(alpha = 0.24f)
 
-        // 3. Thumb Indicator: Crisp vertical rounded pill bar (4.dp width x 18.dp height, 2.dp corner radius, pure #FFFFFF)
-        Box(
-            modifier = Modifier
-                .offset {
-                    IntOffset(
-                        x = with(density) { thumbOffsetX.roundToPx() },
-                        y = 0
+            when (sliderTheme) {
+                PlayerSliderTheme.DEFAULT -> {
+                    val trackH = 6.dp.toPx()
+                    drawRoundRect(
+                        color = unplayedColor,
+                        topLeft = Offset(0f, centerY - trackH / 2f),
+                        size = Size(totalW, trackH),
+                        cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                    )
+                    if (thumbX > 0f) {
+                        drawRoundRect(
+                            color = playedTrackColor,
+                            topLeft = Offset(0f, centerY - trackH / 2f),
+                            size = Size(thumbX, trackH),
+                            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                        )
+                    }
+                    // Tiny end-dot on unplayed side
+                    if (thumbX < totalW - 6.dp.toPx()) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.55f),
+                            radius = 1.8.dp.toPx(),
+                            center = Offset(totalW - 3.dp.toPx(), centerY)
+                        )
+                    }
+                    // Crisp 4dp x 18dp vertical rounded pill thumb strictly centered at (thumbX, centerY)
+                    val tw = 4.dp.toPx()
+                    val th = 18.dp.toPx()
+                    val clampedThumbX = thumbX.coerceIn(tw / 2f, totalW - tw / 2f)
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(clampedThumbX - tw / 2f, centerY - th / 2f),
+                        size = Size(tw, th),
+                        cornerRadius = CornerRadius(tw / 2f, tw / 2f)
                     )
                 }
-                .width(4.dp)
-                .height(18.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color.White)
-                .testTag("scrubber_vertical_pill_thumb")
-        )
+
+                PlayerSliderTheme.WAVY -> {
+                    val amp = 3.5.dp.toPx()
+                    val waveLen = 28.dp.toPx().coerceAtLeast(4f)
+                    val strokeW = 3.dp.toPx()
+
+                    // Unplayed straight line with end-dot
+                    if (thumbX < totalW) {
+                        drawLine(
+                            color = unplayedColor,
+                            start = Offset(thumbX, centerY),
+                            end = Offset(totalW, centerY),
+                            strokeWidth = strokeW,
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.55f),
+                            radius = 2.dp.toPx(),
+                            center = Offset(totalW - 2.dp.toPx(), centerY)
+                        )
+                    }
+
+                    // Played wave clipped cleanly between 0f and thumbX
+                    if (thumbX > 1f) {
+                        clipRect(left = 0f, top = 0f, right = thumbX, bottom = size.height) {
+                            val wavePath = Path().apply {
+                                val startY = centerY + amp * sin(wavePhase)
+                                moveTo(0f, startY)
+                                var x = 2f
+                                while (x <= thumbX + 2f) {
+                                    val y = centerY + amp * sin((2f * PI.toFloat() * x) / waveLen + wavePhase)
+                                    lineTo(x, y)
+                                    x += 2f
+                                }
+                            }
+                            drawPath(
+                                path = wavePath,
+                                color = playedTrackColor,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+
+                    // 13dp solid circular thumb centered at (thumbX, centerY)
+                    val radiusPx = 6.5.dp.toPx()
+                    val clampedX = thumbX.coerceIn(radiusPx, totalW - radiusPx)
+                    drawCircle(
+                        color = Color.White,
+                        radius = radiusPx,
+                        center = Offset(clampedX, centerY)
+                    )
+                }
+
+                PlayerSliderTheme.SLIM -> {
+                    // Clean thumb-less 7dp continuous rounded capsule bar (expanding to 10dp while scrubbing)
+                    val barH = slimThicknessDp.dp.toPx()
+                    drawRoundRect(
+                        color = unplayedColor,
+                        topLeft = Offset(0f, centerY - barH / 2f),
+                        size = Size(totalW, barH),
+                        cornerRadius = CornerRadius(barH / 2f, barH / 2f)
+                    )
+                    if (thumbX > 0f) {
+                        drawRoundRect(
+                            color = playedTrackColor,
+                            topLeft = Offset(0f, centerY - barH / 2f),
+                            size = Size(thumbX.coerceAtLeast(barH), barH),
+                            cornerRadius = CornerRadius(barH / 2f, barH / 2f)
+                        )
+                    }
+                }
+
+                PlayerSliderTheme.SQUIGGLY -> {
+                    val amp = 4.dp.toPx()
+                    val waveLen = 16.dp.toPx().coerceAtLeast(4f)
+                    val strokeW = 3.dp.toPx()
+
+                    if (thumbX < totalW) {
+                        drawLine(
+                            color = unplayedColor,
+                            start = Offset(thumbX, centerY),
+                            end = Offset(totalW, centerY),
+                            strokeWidth = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+
+                    if (thumbX > 1f) {
+                        clipRect(left = 0f, top = 0f, right = thumbX, bottom = size.height) {
+                            val squigglePath = Path().apply {
+                                val startY = centerY + amp * sin(wavePhase)
+                                moveTo(0f, startY)
+                                var x = 1.5f
+                                while (x <= thumbX + 1.5f) {
+                                    val y = centerY + amp * sin((2f * PI.toFloat() * x) / waveLen + wavePhase)
+                                    lineTo(x, y)
+                                    x += 1.5f
+                                }
+                            }
+                            drawPath(
+                                path = squigglePath,
+                                color = playedTrackColor,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+
+                    // Crisp 3.5dp x 18dp vertical bar thumb centered at (thumbX, centerY)
+                    val tw = 3.5.dp.toPx()
+                    val th = 18.dp.toPx()
+                    val clampedX = thumbX.coerceIn(tw / 2f, totalW - tw / 2f)
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(clampedX - tw / 2f, centerY - th / 2f),
+                        size = Size(tw, th),
+                        cornerRadius = CornerRadius(tw / 2f, tw / 2f)
+                    )
+                }
+
+                PlayerSliderTheme.PRECISION_RING -> {
+                    val trackH = 4.dp.toPx()
+                    val ringRadius = 7.dp.toPx() // 14dp diameter
+                    val clampedX = thumbX.coerceIn(ringRadius, totalW - ringRadius)
+
+                    // Played line stops cleanly at left outer edge of ring
+                    val playedEnd = (clampedX - ringRadius).coerceAtLeast(0f)
+                    if (playedEnd > 0f) {
+                        drawLine(
+                            color = playedTrackColor,
+                            start = Offset(0f, centerY),
+                            end = Offset(playedEnd, centerY),
+                            strokeWidth = trackH,
+                            cap = StrokeCap.Round
+                        )
+                    }
+
+                    // Unplayed line starts cleanly at right outer edge of ring
+                    val unplayedStart = (clampedX + ringRadius).coerceAtMost(totalW)
+                    if (unplayedStart < totalW) {
+                        drawLine(
+                            color = unplayedColor,
+                            start = Offset(unplayedStart, centerY),
+                            end = Offset(totalW, centerY),
+                            strokeWidth = trackH,
+                            cap = StrokeCap.Round
+                        )
+                    }
+
+                    // Hollow circular target-ring thumb (14dp diameter, 3dp stroke width, dark inner core)
+                    drawCircle(
+                        color = Color(0xFF0A0A0E),
+                        radius = ringRadius,
+                        center = Offset(clampedX, centerY)
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = ringRadius,
+                        center = Offset(clampedX, centerY),
+                        style = Stroke(width = 3.dp.toPx())
+                    )
+                }
+
+                PlayerSliderTheme.SEGMENTED -> {
+                    // 5dp track divided into subtle equal micro-segments (2dp gaps every 24dp)
+                    val trackH = 5.dp.toPx()
+                    val segLen = 24.dp.toPx()
+                    val gapLen = 2.dp.toPx()
+                    var x = 0f
+                    while (x < totalW) {
+                        val segEnd = (x + segLen).coerceAtMost(totalW)
+                        if (segEnd <= thumbX) {
+                            drawLine(
+                                color = playedTrackColor,
+                                start = Offset(x, centerY),
+                                end = Offset(segEnd, centerY),
+                                strokeWidth = trackH,
+                                cap = StrokeCap.Butt
+                            )
+                        } else if (x >= thumbX) {
+                            drawLine(
+                                color = unplayedColor,
+                                start = Offset(x, centerY),
+                                end = Offset(segEnd, centerY),
+                                strokeWidth = trackH,
+                                cap = StrokeCap.Butt
+                            )
+                        } else {
+                            drawLine(
+                                color = playedTrackColor,
+                                start = Offset(x, centerY),
+                                end = Offset(thumbX, centerY),
+                                strokeWidth = trackH,
+                                cap = StrokeCap.Butt
+                            )
+                            drawLine(
+                                color = unplayedColor,
+                                start = Offset(thumbX, centerY),
+                                end = Offset(segEnd, centerY),
+                                strokeWidth = trackH,
+                                cap = StrokeCap.Butt
+                            )
+                        }
+                        x += segLen + gapLen
+                    }
+
+                    // 12dp rounded-diamond/squircle thumb centered at (thumbX, centerY)
+                    val sq = 12.dp.toPx()
+                    val clampedX = thumbX.coerceIn(sq / 2f, totalW - sq / 2f)
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(clampedX - sq / 2f, centerY - sq / 2f),
+                        size = Size(sq, sq),
+                        cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx())
+                    )
+                }
+
+                PlayerSliderTheme.LASER_FILAMENT -> {
+                    // Ultra-thin 2.5dp high-contrast filament line with soft accent halo glow along played path + 16dp x 6dp glider thumb
+                    val filamentH = 2.5.dp.toPx()
+                    drawLine(
+                        color = unplayedColor,
+                        start = Offset(thumbX, centerY),
+                        end = Offset(totalW, centerY),
+                        strokeWidth = filamentH,
+                        cap = StrokeCap.Round
+                    )
+                    if (thumbX > 0f) {
+                        // Soft accent halo glow along played path
+                        drawLine(
+                            color = accentColor.copy(alpha = 0.34f),
+                            start = Offset(0f, centerY),
+                            end = Offset(thumbX, centerY),
+                            strokeWidth = 9.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = playedTrackColor,
+                            start = Offset(0f, centerY),
+                            end = Offset(thumbX, centerY),
+                            strokeWidth = filamentH,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    // 16dp x 6dp horizontal capsule glider thumb centered at (thumbX, centerY)
+                    val gw = 16.dp.toPx()
+                    val gh = 6.dp.toPx()
+                    val clampedX = thumbX.coerceIn(gw / 2f, totalW - gw / 2f)
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.45f),
+                        topLeft = Offset(clampedX - (gw + 4.dp.toPx()) / 2f, centerY - (gh + 4.dp.toPx()) / 2f),
+                        size = Size(gw + 4.dp.toPx(), gh + 4.dp.toPx()),
+                        cornerRadius = CornerRadius((gh + 4.dp.toPx()) / 2f)
+                    )
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(clampedX - gw / 2f, centerY - gh / 2f),
+                        size = Size(gw, gh),
+                        cornerRadius = CornerRadius(gh / 2f, gh / 2f)
+                    )
+                }
+            }
+        }
     }
 }
 
 // ============================================================================
-// SECTION 1: RIGHT-ANCHORED CONTINUOUS RIBBON TOOL ITEM (CONSTANT 48DP WIDTH, NO JUMP)
+// SECTION 1 & 3: RIGHT-ANCHORED CONTINUOUS RIBBON TOOL ITEM (CONSTANT 48DP WIDTH, 7 STYLES)
 // ============================================================================
 
 @Composable
@@ -2431,6 +3164,8 @@ private fun ContinuousRibbonToolItem(
     isActive: Boolean,
     expandProgress: Float,
     isAccentHighlighted: Boolean = false,
+    controlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
+    userAccentColor: Color = Color.White,
     playbackSpeed: Float,
     activeDecoderBadge: String,
     loopMode: LoopMode,
@@ -2438,7 +3173,21 @@ private fun ContinuousRibbonToolItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accentColor = LocalOnyxThemeState.current.accentColor
+    val accentColor = if (controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) {
+        userAccentColor
+    } else {
+        LocalOnyxThemeState.current.accentColor
+    }
+    val isLit = isActive || isAccentHighlighted
+
+    val buttonShape = when (controlsTheme) {
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> RoundedCornerShape(14.dp)
+        PlayerControlsTheme.SEGMENTED_PILL -> RoundedCornerShape(17.dp)
+        else -> CircleShape
+    }
+    val btnWidth = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
+    val btnHeight = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -2449,23 +3198,64 @@ private fun ContinuousRibbonToolItem(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
+                .width(btnWidth)
+                .height(btnHeight)
+                .then(
+                    if (controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && isLit) {
+                        Modifier.shadow(
+                            elevation = 10.dp,
+                            shape = buttonShape,
+                            ambientColor = userAccentColor,
+                            spotColor = userAccentColor
+                        )
+                    } else if (controlsTheme == PlayerControlsTheme.CINEMA_DOCK && isLit) {
+                        Modifier.border(2.2.dp, userAccentColor.copy(alpha = 0.45f), buttonShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(buttonShape)
                 .background(
-                    when {
-                        isAccentHighlighted -> accentColor.copy(alpha = 0.28f)
-                        isActive -> Color(0xE62E2E38)
-                        else -> Color(0xCC16161B)
+                    when (controlsTheme) {
+                        PlayerControlsTheme.MINIMAL_WIREFRAME -> Color.Transparent
+                        PlayerControlsTheme.TACTILE_MATTE -> Color(0xFF0B0B0E)
+                        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+                            if (isLit) userAccentColor.copy(alpha = 0.30f) else Color(0xCC16161B)
+                        }
+                        else -> {
+                            when {
+                                isAccentHighlighted -> accentColor.copy(alpha = 0.28f)
+                                isActive -> Color(0xE62E2E38)
+                                else -> Color(0xCC16161B)
+                            }
+                        }
                     }
                 )
                 .border(
-                    width = if (isAccentHighlighted) 1.2.dp else 0.7.dp,
-                    color = when {
-                        isAccentHighlighted -> accentColor
-                        isActive -> Color.White.copy(alpha = 0.65f)
-                        else -> Color.White.copy(alpha = 0.16f)
+                    width = when (controlsTheme) {
+                        PlayerControlsTheme.MINIMAL_WIREFRAME -> 1.3.dp
+                        PlayerControlsTheme.TACTILE_MATTE -> 1.4.dp
+                        else -> if (isLit) 1.2.dp else 0.7.dp
                     },
-                    shape = CircleShape
+                    color = when (controlsTheme) {
+                        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+                            if (isLit) userAccentColor else Color.White.copy(alpha = 0.55f)
+                        }
+                        PlayerControlsTheme.TACTILE_MATTE -> {
+                            if (isLit) userAccentColor else Color(0xFF282A34)
+                        }
+                        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+                            if (isLit) userAccentColor else userAccentColor.copy(alpha = 0.35f)
+                        }
+                        else -> {
+                            when {
+                                isAccentHighlighted -> accentColor
+                                isActive -> Color.White.copy(alpha = 0.65f)
+                                else -> Color.White.copy(alpha = 0.16f)
+                            }
+                        }
+                    },
+                    shape = buttonShape
                 )
         ) {
             when (item) {
@@ -2475,7 +3265,11 @@ private fun ContinuousRibbonToolItem(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
-                        color = Color.White
+                        color = if (controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && isLit) {
+                            userAccentColor
+                        } else {
+                            Color.White
+                        }
                     )
                 }
                 QuickActionItem.DECODER_BADGE -> {
@@ -2492,6 +3286,7 @@ private fun ContinuousRibbonToolItem(
                         imageVector = iconForQuickAction(item, loopMode, isMuted),
                         contentDescription = item.label,
                         tint = when {
+                            controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && isLit -> userAccentColor
                             isAccentHighlighted -> accentColor
                             isActive -> Color.White
                             else -> Color(0xFFE2E2EA)
@@ -2517,6 +3312,7 @@ private fun ContinuousRibbonToolItem(
                 fontWeight = FontWeight.Medium,
                 fontSize = 10.sp,
                 color = when {
+                    controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && isLit -> userAccentColor
                     isAccentHighlighted -> accentColor
                     isActive -> Color.White
                     else -> Color(0xFFD0D0DC)

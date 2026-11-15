@@ -131,11 +131,16 @@ data class StreamQualityOption(
     val resolutionHeight: Int,
     val streamUrl: String,
     val isWebEmbedFallback: Boolean = false,
-    val resolutionWidth: Int = (resolutionHeight * 16) / 9,
+    val resolutionWidth: Int = if (resolutionHeight > 0) (resolutionHeight * 16) / 9 else 0,
     val audioStreamUrl: String? = null,
     val userAgent: String? = null,
-    val isHlsManifest: Boolean = false
-)
+    val isHlsManifest: Boolean = false,
+    val mimeType: String = "video/mp4",
+    val isAudioOnly: Boolean = false,
+    val fps: Int = 30
+) {
+    val height: Int get() = resolutionHeight
+}
 
 data class ResolvedStreamMetadata(
     val originalUrl: String,
@@ -143,7 +148,10 @@ data class ResolvedStreamMetadata(
     val thumbnailUrl: String,
     val youtubeVideoId: String?,
     val qualities: List<StreamQualityOption>,
-    val overrideDecoder: DecoderMode? = null
+    val overrideDecoder: DecoderMode? = null,
+    val author: String = "",
+    val durationSec: Long = 0L,
+    val isYoutube: Boolean = youtubeVideoId != null
 )
 
 enum class GestureState {
@@ -340,9 +348,77 @@ enum class ListRowDensity(
     val videoThumbWidthDp: Int,
     val folderThumbWidthDp: Int
 ) {
-    COMPACT("Compact", verticalPaddingDp = 6, thumbHeightDp = 46, videoThumbWidthDp = 78, folderThumbWidthDp = 62),
+    COMPACT("Compact", verticalPaddingDp = 5, thumbHeightDp = 44, videoThumbWidthDp = 78, folderThumbWidthDp = 62),
     COMFORTABLE("Comfortable", verticalPaddingDp = 11, thumbHeightDp = 56, videoThumbWidthDp = 96, folderThumbWidthDp = 72),
-    SPACIOUS_CINEMA("Spacious Cinema", verticalPaddingDp = 16, thumbHeightDp = 68, videoThumbWidthDp = 116, folderThumbWidthDp = 86)
+    SPACIOUS_CINEMA("Spacious", verticalPaddingDp = 18, thumbHeightDp = 70, videoThumbWidthDp = 118, folderThumbWidthDp = 88)
+}
+
+enum class PlayerControlsTheme(
+    val label: String,
+    val subtitle: String
+) {
+    DEFAULT_ONYX_CLASSIC(
+        label = "Default (Onyx Classic)",
+        subtitle = "Solid white 60dp circle Play/Pause, smoked-glass circles & pill meters"
+    ),
+    FROSTED_SQUIRCLE(
+        label = "Frosted Squircle",
+        subtitle = "Smooth 14dp squircle glass buttons & liquid-fill glass chambers"
+    ),
+    MINIMAL_WIREFRAME(
+        label = "Minimal Wireframe",
+        subtitle = "Zero-fill transparent buttons with 1.3dp ring outlines & 4dp tracks"
+    ),
+    CINEMA_DOCK(
+        label = "Cinema Dock",
+        subtitle = "Unified floating smoked-glass stadium dock capsule & tick-marked meters"
+    ),
+    SEGMENTED_PILL(
+        label = "Segmented Pill",
+        subtitle = "Wide stadium Play/Pause pill, capsule Prev/Next & detached top badge"
+    ),
+    TACTILE_MATTE(
+        label = "Tactile Matte",
+        subtitle = "Deep carbon-matte #0B0B0E buttons with dual bevel rings & studio fader"
+    ),
+    DYNAMIC_ACCENT_GLOW(
+        label = "Dynamic Accent Glow",
+        subtitle = "Curated Accent Color with soft radial outer glow & tinted glass borders"
+    )
+}
+
+enum class PlayerSliderTheme(
+    val label: String,
+    val subtitle: String
+) {
+    DEFAULT(
+        label = "Default",
+        subtitle = "6dp rounded capsule track with 4x18dp vertical pill thumb & end-dot"
+    ),
+    WAVY(
+        label = "Wavy",
+        subtitle = "Flowing sinusoidal wave on played track with 13dp circular thumb"
+    ),
+    SLIM(
+        label = "Slim",
+        subtitle = "Clean thumb-less 7dp continuous rounded capsule bar"
+    ),
+    SQUIGGLY(
+        label = "Squiggly",
+        subtitle = "High-frequency expressive wave with 3.5x18dp vertical bar thumb"
+    ),
+    PRECISION_RING(
+        label = "Precision Ring",
+        subtitle = "4dp track with hollow 14dp circular target-ring thumb"
+    ),
+    SEGMENTED(
+        label = "Segmented",
+        subtitle = "5dp micro-segmented track with 12dp rounded-diamond thumb"
+    ),
+    LASER_FILAMENT(
+        label = "Laser Filament",
+        subtitle = "Ultra-thin 2.5dp filament line with accent halo & 16x6dp glider"
+    )
 }
 
 enum class NewTagPeriod(val label: String, val durationSeconds: Long) {
@@ -388,6 +464,8 @@ data class NocturneGlobalSettings(
     // UI & Themes settings
     val baseThemeMode: AppBaseThemeMode = AppBaseThemeMode.AMOLED,
     val accentTheme: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME,
+    val playerControlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
+    val playerSliderTheme: PlayerSliderTheme = PlayerSliderTheme.DEFAULT,
     val hudGlassStyle: HudGlassStyle = HudGlassStyle.DEEP_OBSIDIAN,
     val glassBorderGlowIntensity: Float = 0.35f,
     val thumbnailCornerStyle: ThumbnailCornerStyle = ThumbnailCornerStyle.BALANCED_10DP,
@@ -460,10 +538,10 @@ enum class MediaManagerFilter(val label: String) {
 
 enum class SettingsCategory(val title: String, val subtitle: String) {
     ROOT("Settings", "Global Onyx Configuration"),
-    UI_THEMES("UI & Themes", "Accent colors, glass blur, thumbnail style & layout density"),
+    UI_THEMES("UI & Themes", "Accent colors, 7x7 player controls & slider themes, thumbnail & density"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
-    PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & HUD glass"),
-    AUDIO("Audio & Volume Boost", "200% boost limit, SW audio default, focus & headphone rules"),
+    PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & scrubbing"),
+    AUDIO("Audio & Volume Boost", "200% boost limit, output channels, focus & headphone rules"),
     SUBTITLE("Subtitles", "Default font size, color swatch, opacity & auto-load .srt"),
     GENERAL("General & Tools", "Network stream, external file picker, clear history & telemetry HUD")
 }

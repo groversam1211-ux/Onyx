@@ -57,9 +57,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,10 +84,12 @@ import com.example.model.GestureCustomizationConfig
 import com.example.model.GestureState
 import com.example.model.IndicatorSideLayout
 import com.example.model.LongPressAction
+import com.example.model.PlayerControlsTheme
 import com.example.model.SingleTapAction
 import com.example.model.formatDeltaMs
 import com.example.model.formatDuration
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorderHighlight
 import com.example.ui.theme.NocturneCoral
@@ -108,6 +117,9 @@ fun CrossScreenGestureLayer(
     isBoostEnabled: Boolean,
     virtualBrightness: Float,
     gestureConfig: GestureCustomizationConfig,
+    playerControlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
+    accentColor: Color = Color.White,
+    quickZoomEnabled: Boolean = true,
     zoomScale: Float,
     zoomOffsetX: Float,
     zoomOffsetY: Float,
@@ -138,6 +150,7 @@ fun CrossScreenGestureLayer(
     val virtualBrightState by rememberUpdatedState(virtualBrightness)
     val isBoostState by rememberUpdatedState(isBoostEnabled)
     val configState by rememberUpdatedState(gestureConfig)
+    val quickZoomState by rememberUpdatedState(quickZoomEnabled)
     val zoomScaleState by rememberUpdatedState(zoomScale)
     val zoomOffsetXState by rememberUpdatedState(zoomOffsetX)
     val zoomOffsetYState by rememberUpdatedState(zoomOffsetY)
@@ -221,6 +234,8 @@ fun CrossScreenGestureLayer(
                     var localOffY = zoomOffsetYState
                     var prevPinchDist = 0f
                     var prevCentroid: Offset? = null
+                    var isOneFingerQuickZoom = false
+                    var initialQuickZoomScale = localScale
 
                     val longPressJob = scope.launch {
                         delay(400L)
@@ -237,7 +252,16 @@ fun CrossScreenGestureLayer(
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onQuickLockScreen()
                                 }
-                                LongPressAction.DISABLED -> {}
+                                LongPressAction.DISABLED -> {
+                                    if (quickZoomState) {
+                                        isOneFingerQuickZoom = true
+                                        initialQuickZoomScale = localScale
+                                        state = GestureState.ZOOM_PAN
+                                        activeGesture = GestureState.ZOOM_PAN
+                                        showZoomPill = true
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                }
                             }
                         }
                     }
@@ -253,7 +277,7 @@ fun CrossScreenGestureLayer(
                             val cfg = configState
 
                             // 1. Two-Finger Pinch-to-Zoom & Pan
-                            if (pressedChanges.size >= 2 && cfg.pinchZoomPanEnabled) {
+                            if (pressedChanges.size >= 2 && (cfg.pinchZoomPanEnabled || quickZoomState)) {
                                 longPressJob.cancel()
                                 if (state == GestureState.LONG_PRESS_SPEED) {
                                     onSpeedHoldChange(false, cfg.longPressSpeedMultiplier)
@@ -384,6 +408,20 @@ fun CrossScreenGestureLayer(
 
                                 GestureState.LONG_PRESS_SPEED -> {
                                     change.consume()
+                                    if (quickZoomState && abs(delta.y) > 0.5f) {
+                                        val zoomDelta = (-delta.y / screenH) * 1.8f
+                                        localScale = (localScale + zoomDelta).coerceIn(1.0f, 3.0f)
+                                        onZoomChange(localScale, localOffX, localOffY)
+                                    }
+                                }
+
+                                GestureState.ZOOM_PAN -> {
+                                    if (isOneFingerQuickZoom) {
+                                        change.consume()
+                                        val zoomDelta = (-delta.y / screenH) * 2.0f
+                                        localScale = (localScale + zoomDelta).coerceIn(0.8f, 3.0f)
+                                        onZoomChange(localScale, localOffX, localOffY)
+                                    }
                                 }
 
                                 else -> {}
@@ -397,6 +435,9 @@ fun CrossScreenGestureLayer(
                     when (state) {
                         GestureState.LONG_PRESS_SPEED -> {
                             onSpeedHoldChange(false, cfg.longPressSpeedMultiplier)
+                            if (quickZoomState && abs(localScale - 1.0f) > 0.02f) {
+                                onResetZoom()
+                            }
                             activeGesture = GestureState.IDLE
                         }
 
@@ -411,6 +452,9 @@ fun CrossScreenGestureLayer(
                         }
 
                         GestureState.ZOOM_PAN -> {
+                            if (isOneFingerQuickZoom) {
+                                onZoomChange(initialQuickZoomScale, 0f, 0f)
+                            }
                             activeGesture = GestureState.IDLE
                             zoomPillHideJob?.cancel()
                             showZoomPill = false
@@ -511,7 +555,7 @@ fun CrossScreenGestureLayer(
         val volumeAlignment = if (isCrossHanded) Alignment.CenterStart else Alignment.CenterEnd
         val brightnessAlignment = if (isCrossHanded) Alignment.CenterEnd else Alignment.CenterStart
 
-        // 1. VOLUME INDICATOR CAPSULE (Section 6: Symmetrical 46.dp inset from physical screen edge, no cutout asymmetry)
+        // 1. VOLUME INDICATOR CAPSULE (7 PlayerControlsTheme Designs)
         AnimatedVisibility(
             visible = activeGesture == GestureState.VERTICAL_VOLUME,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
@@ -537,69 +581,25 @@ fun CrossScreenGestureLayer(
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f),
                 label = "volFill"
             )
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .width(38.dp)
-                    .height(156.dp)
-                    .clip(RoundedCornerShape(19.dp))
-                    .background(NocturneGlassStrong)
-                    .border(
-                        width = 1.dp,
-                        color = if (isBoostActive) NocturneAmber.copy(alpha = 0.7f) else NocturneBorderHighlight,
-                        shape = RoundedCornerShape(19.dp)
-                    )
-                    .padding(vertical = 10.dp, horizontal = 4.dp)
-            ) {
-                Text(
-                    text = "$volPercent",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = if (isBoostActive) NocturneAmber else TextPrimary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .width(6.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(fillFraction)
-                            .clip(CircleShape)
-                            .background(
-                                brush = if (isBoostActive) {
-                                    Brush.verticalGradient(listOf(NocturneCoral, NocturneAmber, NocturneViolet))
-                                } else {
-                                    Brush.verticalGradient(listOf(NocturneCyan, NocturneViolet))
-                                }
-                            )
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Icon(
-                    imageVector = when {
-                        volPercent == 0 -> Icons.AutoMirrored.Filled.VolumeOff
-                        volPercent > 100 -> Icons.Default.Bolt
-                        volPercent < 50 -> Icons.AutoMirrored.Filled.VolumeDown
-                        else -> Icons.AutoMirrored.Filled.VolumeUp
-                    },
-                    contentDescription = "Volume",
-                    tint = if (isBoostActive) NocturneAmber else TextPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
+            val volIcon = when {
+                volPercent == 0 -> Icons.AutoMirrored.Filled.VolumeOff
+                volPercent > 100 -> Icons.Default.Bolt
+                volPercent < 50 -> Icons.AutoMirrored.Filled.VolumeDown
+                else -> Icons.AutoMirrored.Filled.VolumeUp
             }
+
+            ThemedVerticalGestureMeter(
+                theme = playerControlsTheme,
+                readoutText = "$volPercent",
+                fillFraction = fillFraction,
+                icon = volIcon,
+                accentColor = accentColor,
+                isOverdrive = isBoostActive,
+                isBrightness = false
+            )
         }
 
-        // 2. BRIGHTNESS INDICATOR CAPSULE (Section 6: Symmetrical 46.dp inset from physical screen edge, no cutout asymmetry)
+        // 2. BRIGHTNESS INDICATOR CAPSULE (7 PlayerControlsTheme Designs)
         AnimatedVisibility(
             visible = activeGesture == GestureState.VERTICAL_BRIGHTNESS,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
@@ -615,63 +615,21 @@ fun CrossScreenGestureLayer(
                 )
         ) {
             val brightnessPercent = (virtualBrightness * 100f).roundToInt().coerceIn(0, 100)
-            val readoutText = "$brightnessPercent"
             val normalizedFill by animateFloatAsState(
                 targetValue = (brightnessPercent / 100f).coerceIn(0f, 1f),
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f),
                 label = "brightFill"
             )
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .width(38.dp)
-                    .height(156.dp)
-                    .clip(RoundedCornerShape(19.dp))
-                    .background(NocturneGlassStrong)
-                    .border(
-                        width = 1.dp,
-                        color = NocturneBorderHighlight,
-                        shape = RoundedCornerShape(19.dp)
-                    )
-                    .padding(vertical = 10.dp, horizontal = 4.dp)
-            ) {
-                Text(
-                    text = readoutText,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = TextPrimary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .width(6.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(normalizedFill)
-                            .clip(CircleShape)
-                            .background(
-                                brush = Brush.verticalGradient(listOf(NocturneAmber, NocturneCyan))
-                            )
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Icon(
-                    imageVector = Icons.Default.LightMode,
-                    contentDescription = "Brightness",
-                    tint = NocturneAmber,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            ThemedVerticalGestureMeter(
+                theme = playerControlsTheme,
+                readoutText = "$brightnessPercent",
+                fillFraction = normalizedFill,
+                icon = Icons.Default.LightMode,
+                accentColor = accentColor,
+                isOverdrive = false,
+                isBrightness = true
+            )
         }
 
         // 3. TOP-CENTER HORIZONTAL PRECISION SEEK PILL
@@ -810,7 +768,7 @@ fun CrossScreenGestureLayer(
             }
         }
 
-        // 6. LEFT DOUBLE-TAP RADIAL GLASS RIPPLE
+        // 6. LEFT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
         AnimatedVisibility(
             visible = showLeftRipple,
             enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
@@ -819,36 +777,16 @@ fun CrossScreenGestureLayer(
                 .align(Alignment.CenterStart)
                 .padding(start = 42.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .size(110.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(NocturneViolet.copy(alpha = 0.42f), Color.Transparent)
-                        )
-                    )
-                    .border(1.dp, NocturneViolet.copy(alpha = 0.45f), CircleShape)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FastRewind,
-                    contentDescription = "Rewind",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(32.dp)
-                )
-                Text(
-                    text = "${accumulatedSkipSec}s",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = TextPrimary
-                )
-            }
+            ThemedDoubleTapSkipBadge(
+                theme = playerControlsTheme,
+                icon = Icons.Default.FastRewind,
+                label = "${accumulatedSkipSec}s",
+                accentColor = accentColor,
+                isForward = false
+            )
         }
 
-        // 7. RIGHT DOUBLE-TAP RADIAL GLASS RIPPLE
+        // 7. RIGHT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
         AnimatedVisibility(
             visible = showRightRipple,
             enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
@@ -857,33 +795,13 @@ fun CrossScreenGestureLayer(
                 .align(Alignment.CenterEnd)
                 .padding(end = 42.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .size(110.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(NocturneCyan.copy(alpha = 0.42f), Color.Transparent)
-                        )
-                    )
-                    .border(1.dp, NocturneCyan.copy(alpha = 0.45f), CircleShape)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FastForward,
-                    contentDescription = "Fast Forward",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(32.dp)
-                )
-                Text(
-                    text = "+${accumulatedSkipSec}s",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = TextPrimary
-                )
-            }
+            ThemedDoubleTapSkipBadge(
+                theme = playerControlsTheme,
+                icon = Icons.Default.FastForward,
+                label = "+${accumulatedSkipSec}s",
+                accentColor = accentColor,
+                isForward = true
+            )
         }
 
         // 8. CENTER DOUBLE-TAP PLAY/PAUSE BADGE ANIMATION
@@ -905,9 +823,500 @@ fun CrossScreenGestureLayer(
                     imageVector = if (isPlaying) Icons.Default.PlayArrow else Icons.Default.Pause,
                     contentDescription = "Play/Pause",
                     tint = TextPrimary,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(44.dp)
                 )
             }
         }
     }
 }
+
+@Composable
+private fun ThemedVerticalGestureMeter(
+    theme: PlayerControlsTheme,
+    readoutText: String,
+    fillFraction: Float,
+    icon: ImageVector,
+    accentColor: Color,
+    isOverdrive: Boolean,
+    isBrightness: Boolean
+) {
+    val activeFillColor = when {
+        isOverdrive -> NocturneAmber
+        isBrightness && theme == PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> NocturneAmber
+        else -> accentColor
+    }
+
+    when (theme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(38.dp)
+                    .height(156.dp)
+                    .clip(RoundedCornerShape(19.dp))
+                    .background(NocturneGlassStrong)
+                    .border(
+                        width = 1.dp,
+                        color = if (isOverdrive) NocturneAmber.copy(alpha = 0.7f) else NocturneBorderHighlight,
+                        shape = RoundedCornerShape(19.dp)
+                    )
+                    .padding(vertical = 10.dp, horizontal = 4.dp)
+            ) {
+                Text(
+                    text = readoutText,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = if (isOverdrive) NocturneAmber else TextPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .width(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(fillFraction)
+                            .clip(CircleShape)
+                            .background(
+                                brush = if (isOverdrive) {
+                                    Brush.verticalGradient(listOf(NocturneCoral, NocturneAmber, NocturneViolet))
+                                } else if (isBrightness) {
+                                    Brush.verticalGradient(listOf(NocturneAmber, NocturneCyan))
+                                } else {
+                                    Brush.verticalGradient(listOf(NocturneCyan, NocturneViolet))
+                                }
+                            )
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isOverdrive || isBrightness) NocturneAmber else TextPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+            // 42dp-wide 14dp-rounded vertical glass chamber that fills entirely from bottom to top like liquid glass
+            val chamberShape = RoundedCornerShape(14.dp)
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(160.dp)
+                    .clip(chamberShape)
+                    .background(Color(0xDD15171F))
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.10f))
+                        ),
+                        shape = chamberShape
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(fillFraction)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    activeFillColor.copy(alpha = 0.65f),
+                                    activeFillColor.copy(alpha = 0.32f)
+                                )
+                            )
+                        )
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 10.dp)
+                ) {
+                    Text(
+                        text = readoutText,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+            // Ultra-minimal 4dp exposed vertical track with a floating numeric percentage badge beside the thumb
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.height(156.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xCC0A0A0E))
+                        .border(1.2.dp, activeFillColor, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "$readoutText%",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = activeFillColor
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxHeight()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .width(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.20f)),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(fillFraction)
+                                .clip(CircleShape)
+                                .background(activeFillColor)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = activeFillColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.CINEMA_DOCK -> {
+            // Vertical meter with crisp horizontal tick marks along the vertical bar
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(162.dp)
+                    .clip(RoundedCornerShape(21.dp))
+                    .background(Color(0xEE14151C))
+                    .border(1.dp, activeFillColor.copy(alpha = 0.45f), RoundedCornerShape(21.dp))
+                    .padding(vertical = 10.dp, horizontal = 6.dp)
+            ) {
+                Text(
+                    text = readoutText,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val tickCount = 12
+                    val stepY = size.height / tickCount.toFloat()
+                    val cx = size.width / 2f
+                    for (i in 0..tickCount) {
+                        val y = size.height - (i * stepY)
+                        val tickFrac = i.toFloat() / tickCount.toFloat()
+                        val lit = tickFrac <= fillFraction + 0.02f
+                        val halfW = if (i % 3 == 0) 8.dp.toPx() else 5.dp.toPx()
+                        drawLine(
+                            color = if (lit) activeFillColor else Color.White.copy(alpha = 0.20f),
+                            start = Offset(cx - halfW, y),
+                            end = Offset(cx + halfW, y),
+                            strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = activeFillColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        PlayerControlsTheme.SEGMENTED_PILL -> {
+            // Split into a detached top number circle + bottom vertical pill track
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xEE181A22))
+                        .border(1.dp, activeFillColor.copy(alpha = 0.7f), CircleShape)
+                ) {
+                    Text(
+                        text = readoutText,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = Color.White
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(122.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xEE181A22))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                        .padding(vertical = 8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .width(8.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(fillFraction)
+                                .clip(CircleShape)
+                                .background(activeFillColor)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.TACTILE_MATTE -> {
+            // Studio-fader slot with a horizontal knurled fader cap on the fill level
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(162.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF0B0B0E))
+                    .border(1.5.dp, Color(0xFF282A34), RoundedCornerShape(12.dp))
+                    .padding(2.dp)
+                    .border(0.8.dp, activeFillColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .padding(vertical = 8.dp, horizontal = 4.dp)
+            ) {
+                Text(
+                    text = readoutText,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = activeFillColor
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val cx = size.width / 2f
+                    // Fader slot
+                    drawRoundRect(
+                        color = Color(0xFF1C1E26),
+                        topLeft = Offset(cx - 2.dp.toPx(), 0f),
+                        size = Size(4.dp.toPx(), size.height),
+                        cornerRadius = CornerRadius(2.dp.toPx())
+                    )
+                    val capY = (size.height * (1f - fillFraction)).coerceIn(4.dp.toPx(), size.height - 4.dp.toPx())
+                    // Lit lower slot
+                    drawRoundRect(
+                        color = activeFillColor,
+                        topLeft = Offset(cx - 2.dp.toPx(), capY),
+                        size = Size(4.dp.toPx(), (size.height - capY).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(2.dp.toPx())
+                    )
+                    // Horizontal knurled fader cap
+                    val capW = 20.dp.toPx()
+                    val capH = 7.dp.toPx()
+                    drawRoundRect(
+                        color = Color(0xFFEAECEF),
+                        topLeft = Offset(cx - capW / 2f, capY - capH / 2f),
+                        size = Size(capW, capH),
+                        cornerRadius = CornerRadius(2.dp.toPx())
+                    )
+                    drawLine(
+                        color = Color(0xFF0B0B0E),
+                        start = Offset(cx - 5.dp.toPx(), capY),
+                        end = Offset(cx + 5.dp.toPx(), capY),
+                        strokeWidth = 1.2.dp.toPx()
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+            // Dynamically adopts active Curated Accent Color with soft radial outer glow and accent-tinted frosted borders
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = RoundedCornerShape(20.dp),
+                        ambientColor = activeFillColor,
+                        spotColor = activeFillColor
+                    )
+                    .width(40.dp)
+                    .height(158.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xEE161820),
+                                activeFillColor.copy(alpha = 0.22f)
+                            )
+                        )
+                    )
+                    .border(1.3.dp, activeFillColor.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
+                    .padding(vertical = 10.dp, horizontal = 4.dp)
+            ) {
+                Text(
+                    text = readoutText,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = activeFillColor
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .width(7.dp)
+                        .clip(CircleShape)
+                        .background(activeFillColor.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(fillFraction)
+                            .clip(CircleShape)
+                            .background(activeFillColor)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = activeFillColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemedDoubleTapSkipBadge(
+    theme: PlayerControlsTheme,
+    icon: ImageVector,
+    label: String,
+    accentColor: Color,
+    isForward: Boolean
+) {
+    val badgeShape = when (theme) {
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> RoundedCornerShape(24.dp)
+        PlayerControlsTheme.SEGMENTED_PILL -> RoundedCornerShape(32.dp)
+        PlayerControlsTheme.TACTILE_MATTE -> RoundedCornerShape(18.dp)
+        else -> CircleShape
+    }
+    val glowColor = when (theme) {
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW,
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> accentColor
+        else -> if (isForward) NocturneCyan else NocturneViolet
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .size(width = if (theme == PlayerControlsTheme.SEGMENTED_PILL) 118.dp else 106.dp, height = 96.dp)
+            .clip(badgeShape)
+            .background(
+                when (theme) {
+                    PlayerControlsTheme.MINIMAL_WIREFRAME -> Color(0x8808080C)
+                    PlayerControlsTheme.TACTILE_MATTE -> Color(0xEE0B0B0E)
+                    else -> Color.Transparent
+                }
+            )
+            .then(
+                if (theme != PlayerControlsTheme.MINIMAL_WIREFRAME && theme != PlayerControlsTheme.TACTILE_MATTE) {
+                    Modifier.background(
+                        Brush.radialGradient(
+                            listOf(glowColor.copy(alpha = 0.42f), Color(0xAA101218))
+                        )
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .border(
+                width = if (theme == PlayerControlsTheme.MINIMAL_WIREFRAME) 1.4.dp else 1.dp,
+                color = glowColor.copy(alpha = if (theme == PlayerControlsTheme.MINIMAL_WIREFRAME) 0.9f else 0.55f),
+                shape = badgeShape
+            )
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (theme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) accentColor else TextPrimary,
+            modifier = Modifier.size(30.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = if (theme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) accentColor else TextPrimary
+        )
+    }
+}
+
