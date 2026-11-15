@@ -446,14 +446,16 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         queue: List<VideoItem> = _allVideos.value,
         overrideDecoder: DecoderMode? = null,
         startFromBeginning: Boolean = false,
-        musicOnly: Boolean = false
+        musicOnly: Boolean = false,
+        streamQuality: StreamQualityOption? = null
     ) {
         playerEngine.setMusicOnlyMode(musicOnly)
         playerEngine.loadAndPlayVideo(
             video = video,
             queue = queue,
             overrideDecoder = overrideDecoder,
-            startFromBeginning = startFromBeginning
+            startFromBeginning = startFromBeginning,
+            streamQuality = streamQuality
         )
         _currentVideoBookmarks.value = prefs.getBookmarks(video.uri.toString())
         _isInAppPipActive.value = false
@@ -528,7 +530,8 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 val resolved = NetworkStreamResolver.resolveStreamMetadata(
                     rawUrl = trimmedUrl,
                     customTitle = customTitle,
-                    overrideDecoder = overrideDecoder
+                    overrideDecoder = overrideDecoder,
+                    context = getApplication()
                 )
                 _isResolvingStream.value = false
                 if (resolved.qualities.size > 1) {
@@ -589,7 +592,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _pendingStreamResolution.value = null
         val nowSec = System.currentTimeMillis() / 1000L
         val resHeight = selectedQuality.resolutionHeight.takeIf { it > 0 } ?: 1080
-        val resWidth = (resHeight * 16) / 9
+        val resWidth = selectedQuality.resolutionWidth.takeIf { it > 0 } ?: ((resHeight * 16) / 9)
         val entry = CustomStreamEntry(
             uriString = resolved.originalUrl,
             title = resolved.title,
@@ -624,12 +627,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             isSampleStream = true
         )
         refreshLibrary()
-        openVideoInPlayer(item, listOf(item), overrideDecoder = resolved.overrideDecoder)
-        if (!selectedQuality.label.contains("Auto", ignoreCase = true) && !selectedQuality.isWebEmbedFallback) {
-            playerEngine.applyMaxVideoResolutionHeight(resHeight)
-        } else {
-            playerEngine.applyMaxVideoResolutionHeight(null)
-        }
+        openVideoInPlayer(
+            video = item,
+            queue = listOf(item),
+            overrideDecoder = resolved.overrideDecoder,
+            streamQuality = selectedQuality
+        )
     }
 
     fun dismissStreamQualityDialog() {

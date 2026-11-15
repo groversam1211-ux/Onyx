@@ -6,6 +6,7 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -28,9 +29,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.model.AspectRatioMode
@@ -44,6 +49,7 @@ import com.example.model.NocturneGlobalSettings
 import com.example.model.ResumeMode
 import com.example.model.ScreenRotationMode
 import com.example.model.StereoMode
+import com.example.model.StreamQualityOption
 import com.example.model.SubtitleCue
 import com.example.model.TrackItem
 import com.example.model.VideoItem
@@ -260,6 +266,13 @@ class PlayerEngineManager(
 
     private val _isMusicOnlyMode = MutableStateFlow(false)
     val isMusicOnlyMode: StateFlow<Boolean> = _isMusicOnlyMode.asStateFlow()
+
+    private val _isUserScrubbing = MutableStateFlow(false)
+    val isUserScrubbing: StateFlow<Boolean> = _isUserScrubbing.asStateFlow()
+    @Volatile
+    private var lastScrubEndRealtimeMs: Long = 0L
+    private var scrubReleaseJob: Job? = null
+    private var activeStreamQuality: StreamQualityOption? = null
 
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: Equalizer? = null
@@ -565,24 +578,74 @@ class PlayerEngineManager(
         }
     }
 
-    fun applyMaxVideoResolutionHeight(maxHeight: Int?) {
+    fun applyMaxVideoResolutionHeight(maxHeight: Int?, maxWidth: Int? = null, enforceMinSize: Boolean = false) {
         val player = _exoPlayer.value ?: return
         val builder = player.trackSelectionParameters.buildUpon()
         if (maxHeight != null && maxHeight > 0) {
-            builder.setMaxVideoSize(Int.MAX_VALUE, maxHeight)
+            val targetW = maxWidth?.takeIf { it > 0 } ?: ((maxHeight * 16) / 9)
+            builder.setMaxVideoSize(targetW, maxHeight)
+            if (enforceMinSize) {
+                builder.setMinVideoSize((targetW * 3) / 4, (maxHeight * 3) / 4)
+            } else {
+                builder.setMinVideoSize(0, 0)
+            }
         } else {
             builder.clearVideoSizeConstraints()
         }
         player.trackSelectionParameters = builder.build()
     }
 
+    private fun buildMediaSourceForVideo(
+        video: VideoItem,
+        quality: StreamQualityOption?
+    ): MediaSource {
+        val ua = quality?.userAgent?.takeIf { it.isNotBlank() } ?: NetworkStreamResolver.BROWSER_USER_AGENT
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(ua)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+
+        val baseMediaItem = MediaItem.Builder()
+            .setUri(video.uri)
+            .setMediaId(video.uri.toString())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(video.title)
+                    .setSubtitle(video.bucketName)
+                    .build()
+            )
+            .build()
+
+        // 1. Section 4.2: True MergingMediaSource for 4K (2160p) / 2K (1440p) / 1080p split adaptive streams
+        val separateAudioUrl = quality?.audioStreamUrl?.takeIf { it.isNotBlank() }
+        if (separateAudioUrl != null) {
+            val progressiveFactory = ProgressiveMediaSource.Factory(httpFactory)
+            val videoSource = progressiveFactory.createMediaSource(baseMediaItem)
+            val audioSource = progressiveFactory.createMediaSource(MediaItem.fromUri(separateAudioUrl))
+            return MergingMediaSource(videoSource, audioSource)
+        }
+
+        // 2. Section 4.2: HlsMediaSource for HLS manifests (.m3u8 or YouTube hlsManifestUrl)
+        val uriStr = video.uri.toString()
+        if (quality?.isHlsManifest == true || uriStr.contains(".m3u8", ignoreCase = true) || uriStr.contains("manifest.googlevideo.com", ignoreCase = true)) {
+            return HlsMediaSource.Factory(httpFactory).createMediaSource(baseMediaItem)
+        }
+
+        // 3. Default MediaSource (Local Content/File URIs or Progressive HTTP MP4/MKV/WebM)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        return DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(baseMediaItem)
+    }
+
     fun loadAndPlayVideo(
         video: VideoItem,
         queue: List<VideoItem>,
         overrideDecoder: DecoderMode? = null,
-        startFromBeginning: Boolean = false
+        startFromBeginning: Boolean = false,
+        streamQuality: StreamQualityOption? = null
     ) {
         syncWithSystemVolume(forceEvenIfBoosted = false)
+        activeStreamQuality = streamQuality
         val global = prefs.globalSettings
         val preferredDefault = if (video.isSampleStream) {
             if (global.hwPlusNetworkDefault) DecoderMode.HW_PLUS else prefs.defaultDecoderMode
@@ -665,18 +728,19 @@ class PlayerEngineManager(
             return
         }
 
-        val mediaItem = MediaItem.Builder()
-            .setUri(video.uri)
-            .setMediaId(video.uri.toString())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(video.title)
-                    .setSubtitle(video.bucketName)
-                    .build()
+        // Apply track selection parameters for HLS or unrestricted MergingMediaSource
+        if (streamQuality != null && streamQuality.isHlsManifest && !streamQuality.label.startsWith("Auto", ignoreCase = true)) {
+            applyMaxVideoResolutionHeight(
+                maxHeight = streamQuality.resolutionHeight,
+                maxWidth = streamQuality.resolutionWidth,
+                enforceMinSize = true
             )
-            .build()
+        } else {
+            applyMaxVideoResolutionHeight(null)
+        }
 
-        player.setMediaItem(mediaItem)
+        val mediaSource = buildMediaSourceForVideo(video, streamQuality)
+        player.setMediaSource(mediaSource)
         player.prepare()
         if (resumePos > 0L) {
             player.seekTo(resumePos)
@@ -723,17 +787,19 @@ class PlayerEngineManager(
         val newPlayer = createExoPlayerInstance(mode)
         _exoPlayer.value = newPlayer
 
-        val mediaItem = MediaItem.Builder()
-            .setUri(video.uri)
-            .setMediaId(video.uri.toString())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(video.title)
-                    .build()
+        val quality = activeStreamQuality
+        if (quality != null && quality.isHlsManifest && !quality.label.startsWith("Auto", ignoreCase = true)) {
+            applyMaxVideoResolutionHeight(
+                maxHeight = quality.resolutionHeight,
+                maxWidth = quality.resolutionWidth,
+                enforceMinSize = true
             )
-            .build()
+        } else {
+            applyMaxVideoResolutionHeight(null)
+        }
 
-        newPlayer.setMediaItem(mediaItem)
+        val mediaSource = buildMediaSourceForVideo(video, quality)
+        newPlayer.setMediaSource(mediaSource)
         newPlayer.prepare()
         if (targetPosMs > 0L) {
             newPlayer.seekTo(targetPosMs)
@@ -751,16 +817,21 @@ class PlayerEngineManager(
                 if (player != null) {
                     val pos = player.currentPosition.coerceAtLeast(0L)
                     val dur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: _durationMs.value
-                    _currentPositionMs.value = pos
+                    val canPollPosition = !_isUserScrubbing.value &&
+                        (SystemClock.elapsedRealtime() - lastScrubEndRealtimeMs) >= 200L
+                    if (canPollPosition) {
+                        _currentPositionMs.value = pos
+                    }
                     if (dur > 0L) _durationMs.value = dur
 
+                    val effectiveSubPos = if (_isUserScrubbing.value) _currentPositionMs.value else pos
                     // Update active subtitle cue at 60fps
-                    updateActiveSubtitleOverlay(pos)
+                    updateActiveSubtitleOverlay(effectiveSubPos)
 
                     // Enforce A-B Repeat Loop
                     val pointA = _abPointAMs.value
                     val pointB = _abPointBMs.value
-                    if (pointA != null && pointB != null && pointB > pointA && pos >= pointB) {
+                    if (pointA != null && pointB != null && pointB > pointA && pos >= pointB && !_isUserScrubbing.value) {
                         seekTo(pointA)
                     }
 
@@ -855,15 +926,82 @@ class PlayerEngineManager(
     }
 
     fun pause() {
-        _exoPlayer.value?.pause()
-        externalAudioPlayer?.pause()
+        _exoPlayer.value?.let {
+            it.playWhenReady = false
+            it.pause()
+        }
+        externalAudioPlayer?.let {
+            it.playWhenReady = false
+            it.pause()
+        }
+        _isPlaying.value = false
+    }
+
+    fun enforceBackgroundPauseIfRequired(isBackgroundPlayEnabled: Boolean, isInPipMode: Boolean) {
+        if (!isBackgroundPlayEnabled && !isInPipMode) {
+            saveCurrentProgressSnapshot()
+            _exoPlayer.value?.let {
+                it.playWhenReady = false
+                it.pause()
+            }
+            externalAudioPlayer?.let {
+                it.playWhenReady = false
+                it.pause()
+            }
+            _isPlaying.value = false
+        }
+    }
+
+    fun beginScrubbing() {
+        scrubReleaseJob?.cancel()
+        _isUserScrubbing.value = true
+        _exoPlayer.value?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+    }
+
+    fun updateScrubPreviewPosition(positionMs: Long, performHardwareSeek: Boolean) {
+        val dur = _durationMs.value.coerceAtLeast(1L)
+        val clamped = positionMs.coerceIn(0L, dur)
+        _currentPositionMs.value = clamped
+        updateActiveSubtitleOverlay(clamped)
+        if (performHardwareSeek) {
+            _exoPlayer.value?.seekTo(clamped)
+            externalAudioPlayer?.let { ext ->
+                val syncTarget = (clamped - _audioSyncOffsetMs.value).coerceAtLeast(0L)
+                ext.seekTo(syncTarget)
+            }
+        }
+    }
+
+    fun endScrubbing(finalPositionMs: Long) {
+        val dur = _durationMs.value.coerceAtLeast(1L)
+        val clamped = finalPositionMs.coerceIn(0L, dur)
+        _currentPositionMs.value = clamped
+        _exoPlayer.value?.let { player ->
+            player.seekTo(clamped)
+            player.setSeekParameters(
+                if (prefs.globalSettings.fastKeyframeScrubbing) SeekParameters.CLOSEST_SYNC else SeekParameters.DEFAULT
+            )
+        }
+        externalAudioPlayer?.let { ext ->
+            val syncTarget = (clamped - _audioSyncOffsetMs.value).coerceAtLeast(0L)
+            ext.seekTo(syncTarget)
+        }
+        updateActiveSubtitleOverlay(clamped)
+        lastScrubEndRealtimeMs = SystemClock.elapsedRealtime()
+        scrubReleaseJob?.cancel()
+        scrubReleaseJob = scope.launch {
+            delay(180L)
+            lastScrubEndRealtimeMs = SystemClock.elapsedRealtime()
+            _isUserScrubbing.value = false
+        }
     }
 
     fun seekTo(positionMs: Long) {
         val dur = _durationMs.value.coerceAtLeast(1L)
         val clamped = positionMs.coerceIn(0L, dur)
-        _exoPlayer.value?.seekTo(clamped)
         _currentPositionMs.value = clamped
+        lastScrubEndRealtimeMs = SystemClock.elapsedRealtime()
+        _exoPlayer.value?.seekTo(clamped)
         updateActiveSubtitleOverlay(clamped)
         externalAudioPlayer?.let { ext ->
             val syncTarget = (clamped - _audioSyncOffsetMs.value).coerceAtLeast(0L)

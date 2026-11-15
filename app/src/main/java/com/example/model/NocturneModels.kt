@@ -131,7 +131,11 @@ data class StreamQualityOption(
     val label: String,
     val resolutionHeight: Int,
     val streamUrl: String,
-    val isWebEmbedFallback: Boolean = false
+    val isWebEmbedFallback: Boolean = false,
+    val resolutionWidth: Int = (resolutionHeight * 16) / 9,
+    val audioStreamUrl: String? = null,
+    val userAgent: String? = null,
+    val isHlsManifest: Boolean = false
 )
 
 data class ResolvedStreamMetadata(

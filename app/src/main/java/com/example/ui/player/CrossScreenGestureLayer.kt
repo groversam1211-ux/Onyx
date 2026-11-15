@@ -118,6 +118,9 @@ fun CrossScreenGestureLayer(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekRelative: (Long) -> Unit,
+    onScrubStart: (Long) -> Unit = {},
+    onScrubMove: (Long, Boolean) -> Unit = { pos, _ -> onSeekTo(pos) },
+    onScrubEnd: (Long) -> Unit = { pos -> onSeekTo(pos) },
     onVolumeChange: (Float) -> Unit,
     onBrightnessChange: (Float) -> Unit,
     onSpeedHoldChange: (Boolean, Float) -> Unit,
@@ -201,6 +204,8 @@ fun CrossScreenGestureLayer(
                     var state = GestureState.IDLE
                     var totalDx = 0f
                     var totalDy = 0f
+                    var scrubPositionFloat = currentPosState.toFloat()
+                    var lastPreviewSeekRealtimeMs = 0L
                     var localVirtualVol = virtualVolState
                     var localVirtualBright = virtualBrightState
                     var localScale = zoomScaleState
@@ -293,9 +298,13 @@ fun CrossScreenGestureLayer(
                                     if (abs(totalDx) > abs(totalDy) * 1.2f && cfg.horizontalSeekEnabled) {
                                         state = GestureState.HORIZONTAL_SEEK
                                         activeGesture = GestureState.HORIZONTAL_SEEK
-                                        seekStartPosMs = currentPosState
-                                        seekTargetPosMs = currentPosState
+                                        val initialPos = currentPosState
+                                        seekStartPosMs = initialPos
+                                        seekTargetPosMs = initialPos
+                                        scrubPositionFloat = initialPos.toFloat()
                                         seekDeltaMs = 0L
+                                        lastPreviewSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                                        onScrubStart(initialPos)
                                         totalDx = 0f
                                     } else if (abs(totalDy) > abs(totalDx) * 1.2f) {
                                         if (startX > screenW * 0.5f && cfg.volumeSwipeEnabled) {
@@ -332,12 +341,17 @@ fun CrossScreenGestureLayer(
                                 GestureState.HORIZONTAL_SEEK -> {
                                     change.consume()
                                     val safeDur = durationState.coerceAtLeast(1_000L)
-                                    val fullSwipeMs = cfg.horizontalScrubSensitivity.fullSwipeDurationMs
-                                    val rawDeltaMs = ((totalDx / screenW) * fullSwipeMs.toFloat()).toLong()
-                                    val clampedTarget = (seekStartPosMs + rawDeltaMs).coerceIn(0L, safeDur)
+                                    val msPerPixel = cfg.horizontalScrubSensitivity.fullSwipeDurationMs.toFloat() / screenW
+                                    scrubPositionFloat = (scrubPositionFloat + delta.x * msPerPixel).coerceIn(0f, safeDur.toFloat())
+                                    val clampedTarget = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                                     seekTargetPosMs = clampedTarget
                                     seekDeltaMs = clampedTarget - seekStartPosMs
-                                    onSeekTo(clampedTarget)
+                                    val nowRealtime = android.os.SystemClock.elapsedRealtime()
+                                    val shouldHardwareSeek = (nowRealtime - lastPreviewSeekRealtimeMs) >= 55L
+                                    if (shouldHardwareSeek) {
+                                        lastPreviewSeekRealtimeMs = nowRealtime
+                                    }
+                                    onScrubMove(clampedTarget, shouldHardwareSeek)
                                 }
 
                                 GestureState.VERTICAL_VOLUME -> {
@@ -379,7 +393,7 @@ fun CrossScreenGestureLayer(
                         }
 
                         GestureState.HORIZONTAL_SEEK -> {
-                            onSeekTo(seekTargetPosMs)
+                            onScrubEnd(seekTargetPosMs)
                             activeGesture = GestureState.IDLE
                         }
 
@@ -489,14 +503,20 @@ fun CrossScreenGestureLayer(
         val volumeAlignment = if (isCrossHanded) Alignment.CenterStart else Alignment.CenterEnd
         val brightnessAlignment = if (isCrossHanded) Alignment.CenterEnd else Alignment.CenterStart
 
-        // 1. VOLUME INDICATOR CAPSULE (22.dp from physical screen boundary)
+        // 1. VOLUME INDICATOR CAPSULE (Section 6: Symmetrical 46.dp inset from physical screen edge, no cutout asymmetry)
         AnimatedVisibility(
             visible = activeGesture == GestureState.VERTICAL_VOLUME,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
             exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
             modifier = Modifier
                 .align(volumeAlignment)
-                .padding(horizontal = 22.dp)
+                .then(
+                    if (volumeAlignment == Alignment.CenterStart) {
+                        Modifier.padding(start = 46.dp)
+                    } else {
+                        Modifier.padding(end = 46.dp)
+                    }
+                )
         ) {
             val volPercent = (virtualVolume * 100f).roundToInt().coerceIn(0, 200)
             val isBoostActive = volPercent > 100
@@ -571,14 +591,20 @@ fun CrossScreenGestureLayer(
             }
         }
 
-        // 2. BRIGHTNESS INDICATOR CAPSULE (22.dp from physical screen boundary, strictly 0..100)
+        // 2. BRIGHTNESS INDICATOR CAPSULE (Section 6: Symmetrical 46.dp inset from physical screen edge, no cutout asymmetry)
         AnimatedVisibility(
             visible = activeGesture == GestureState.VERTICAL_BRIGHTNESS,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
             exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
             modifier = Modifier
                 .align(brightnessAlignment)
-                .padding(horizontal = 22.dp)
+                .then(
+                    if (brightnessAlignment == Alignment.CenterEnd) {
+                        Modifier.padding(end = 46.dp)
+                    } else {
+                        Modifier.padding(start = 46.dp)
+                    }
+                )
         ) {
             val brightnessPercent = (virtualBrightness * 100f).roundToInt().coerceIn(0, 100)
             val readoutText = "$brightnessPercent"
