@@ -209,6 +209,7 @@ fun NocturneLibraryScreen(
     val vaultVideos by viewModel.vaultVideos.collectAsState()
     val customStreamEntries by viewModel.customStreamEntries.collectAsState()
     val favoriteStreamUris by viewModel.favoriteStreamUris.collectAsState()
+    val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsState()
     val isInAppPipActive by viewModel.isInAppPipActive.collectAsState()
 
@@ -860,6 +861,17 @@ fun NocturneLibraryScreen(
                     viewModel.addAndPlayStreamUrl(url, title)
                 },
                 onDismiss = { showUrlStreamModal = false }
+            )
+        }
+
+        if (pendingStreamResolution != null) {
+            val resolved = pendingStreamResolution!!
+            StreamQualityPickerDialog(
+                resolved = resolved,
+                onSelectQuality = { quality ->
+                    viewModel.confirmStreamQualityAndPlay(resolved, quality)
+                },
+                onDismiss = { viewModel.dismissStreamQualityDialog() }
             )
         }
 

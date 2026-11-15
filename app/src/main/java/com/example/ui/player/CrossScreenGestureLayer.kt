@@ -1,6 +1,8 @@
 package com.example.ui.player
 
 import android.app.Activity
+import android.content.Context
+import android.media.AudioManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -299,7 +301,20 @@ fun CrossScreenGestureLayer(
                                         if (startX > screenW * 0.5f && cfg.volumeSwipeEnabled) {
                                             state = GestureState.VERTICAL_VOLUME
                                             activeGesture = GestureState.VERTICAL_VOLUME
-                                            localVirtualVol = virtualVolState
+                                            if (virtualVolState <= 1.0f) {
+                                                try {
+                                                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                                                    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                    val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                                    val currentSystemPercent = (curVol.toFloat() / maxVol.toFloat()) * 100f
+                                                    localVirtualVol = (currentSystemPercent / 100f).coerceIn(0f, 1f)
+                                                    onVolumeChange(localVirtualVol)
+                                                } catch (_: Exception) {
+                                                    localVirtualVol = virtualVolState
+                                                }
+                                            } else {
+                                                localVirtualVol = virtualVolState
+                                            }
                                         } else if (startX <= screenW * 0.5f && cfg.brightnessSwipeEnabled) {
                                             state = GestureState.VERTICAL_BRIGHTNESS
                                             activeGesture = GestureState.VERTICAL_BRIGHTNESS
@@ -376,10 +391,7 @@ fun CrossScreenGestureLayer(
                         GestureState.ZOOM_PAN -> {
                             activeGesture = GestureState.IDLE
                             zoomPillHideJob?.cancel()
-                            zoomPillHideJob = scope.launch {
-                                delay(800L)
-                                showZoomPill = false
-                            }
+                            showZoomPill = false
                         }
 
                         GestureState.IDLE -> {

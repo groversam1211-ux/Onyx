@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CustomStreamEntry
+import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.data.VideoLibraryScanner
 import com.example.model.BottomTab
@@ -25,10 +26,12 @@ import com.example.model.LibrarySubScreen
 import com.example.model.NocturneGlobalSettings
 import com.example.model.QuickActionItem
 import com.example.model.QuickFilter
+import com.example.model.ResolvedStreamMetadata
 import com.example.model.SearchQuickFilterPill
 import com.example.model.SettingsCategory
 import com.example.model.SortField
 import com.example.model.SortOrder
+import com.example.model.StreamQualityOption
 import com.example.model.SubtitleCustomization
 import com.example.model.VideoBookmark
 import com.example.model.VideoDisplaySettings
@@ -191,6 +194,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     private val _customStreamEntries = MutableStateFlow(prefs.getCustomStreams())
     val customStreamEntries: StateFlow<List<CustomStreamEntry>> = _customStreamEntries.asStateFlow()
+
+    private val _pendingStreamResolution = MutableStateFlow<ResolvedStreamMetadata?>(null)
+    val pendingStreamResolution: StateFlow<ResolvedStreamMetadata?> = _pendingStreamResolution.asStateFlow()
+
+    private val _isResolvingStream = MutableStateFlow(false)
+    val isResolvingStream: StateFlow<Boolean> = _isResolvingStream.asStateFlow()
 
     init {
         refreshLibrary()
@@ -512,8 +521,29 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     ) {
         val trimmedUrl = url.trim()
         if (trimmedUrl.isBlank()) return
+
+        if (NetworkStreamResolver.isMultiQualityCandidate(trimmedUrl)) {
+            viewModelScope.launch {
+                _isResolvingStream.value = true
+                val resolved = NetworkStreamResolver.resolveStreamMetadata(
+                    rawUrl = trimmedUrl,
+                    customTitle = customTitle,
+                    overrideDecoder = overrideDecoder
+                )
+                _isResolvingStream.value = false
+                if (resolved.qualities.size > 1) {
+                    _pendingStreamResolution.value = resolved
+                } else {
+                    val singleQuality = resolved.qualities.firstOrNull()
+                        ?: StreamQualityOption("Auto Best", 1080, trimmedUrl)
+                    confirmStreamQualityAndPlay(resolved, singleQuality)
+                }
+            }
+            return
+        }
+
         val title = customTitle.trim().ifBlank {
-            trimmedUrl.substringAfterLast('/').substringBefore('?').ifBlank { "Network Stream" }
+            trimmedUrl.substringAfterLast('/').substringBefore('?').replace("%20", " ").ifBlank { "Network Stream" }
         }
         val nowSec = System.currentTimeMillis() / 1000L
         val entry = CustomStreamEntry(
@@ -525,7 +555,8 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             height = 1080,
             frameRate = 60f,
             sizeBytes = 0L,
-            addedSec = nowSec
+            addedSec = nowSec,
+            thumbnailUrl = ""
         )
         prefs.addCustomStream(entry)
         _customStreamEntries.value = prefs.getCustomStreams()
@@ -547,7 +578,62 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             isSampleStream = true
         )
         refreshLibrary()
+        playerEngine.applyMaxVideoResolutionHeight(null)
         openVideoInPlayer(item, listOf(item), overrideDecoder = overrideDecoder)
+    }
+
+    fun confirmStreamQualityAndPlay(
+        resolved: ResolvedStreamMetadata,
+        selectedQuality: StreamQualityOption
+    ) {
+        _pendingStreamResolution.value = null
+        val nowSec = System.currentTimeMillis() / 1000L
+        val resHeight = selectedQuality.resolutionHeight.takeIf { it > 0 } ?: 1080
+        val resWidth = (resHeight * 16) / 9
+        val entry = CustomStreamEntry(
+            uriString = resolved.originalUrl,
+            title = resolved.title,
+            folderName = "URL Streams",
+            durationMs = 180_000L,
+            width = resWidth,
+            height = resHeight,
+            frameRate = 60f,
+            sizeBytes = 0L,
+            addedSec = nowSec,
+            thumbnailUrl = resolved.thumbnailUrl
+        )
+        prefs.addCustomStream(entry)
+        _customStreamEntries.value = prefs.getCustomStreams()
+
+        val playbackUri = Uri.parse(selectedQuality.streamUrl)
+        val item = VideoItem(
+            id = System.currentTimeMillis(),
+            uri = playbackUri,
+            title = resolved.title,
+            displayName = resolved.title,
+            durationMs = 180_000L,
+            sizeBytes = 0L,
+            dateAddedSec = nowSec,
+            dateModifiedSec = nowSec,
+            width = resWidth,
+            height = resHeight,
+            frameRate = 60f,
+            bucketId = "url_streams",
+            bucketName = "URL Streams",
+            path = resolved.originalUrl,
+            isSampleStream = true
+        )
+        refreshLibrary()
+        openVideoInPlayer(item, listOf(item), overrideDecoder = resolved.overrideDecoder)
+        if (!selectedQuality.label.contains("Auto", ignoreCase = true) && !selectedQuality.isWebEmbedFallback) {
+            playerEngine.applyMaxVideoResolutionHeight(resHeight)
+        } else {
+            playerEngine.applyMaxVideoResolutionHeight(null)
+        }
+    }
+
+    fun dismissStreamQualityDialog() {
+        _pendingStreamResolution.value = null
     }
 
     fun toggleFavoriteStream(uriString: String) {
@@ -796,6 +882,25 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         playerEngine.showGlassToast("Placed ${item.label} on HUD")
     }
 
+    fun applyHudSlotAssignments(newAssignments: Map<HudSlotPosition, QuickActionItem?>) {
+        val previousAssignments = _hudSlotAssignments.value
+        _hudSlotAssignments.value = newAssignments
+        prefs.saveHudSlotAssignments(newAssignments)
+
+        val currentRibbon = _pinnedRibbonItems.value.toMutableList()
+        val activeHudItems = newAssignments.values.filterNotNull().toSet()
+        // Remove any item from the ribbon that is now placed on the main HUD
+        currentRibbon.removeAll { it in activeHudItems }
+        // Add any item that was removed from the HUD back to the ribbon if not already present
+        previousAssignments.values.filterNotNull().forEach { oldHudItem ->
+            if (oldHudItem !in activeHudItems && !currentRibbon.contains(oldHudItem)) {
+                currentRibbon.add(0, oldHudItem)
+            }
+        }
+        _pinnedRibbonItems.value = currentRibbon
+        prefs.pinnedRibbonIds = currentRibbon.map { it.id }
+    }
+
     fun resetHudSlotsToDefault() {
         val defaultMap = HudSlotPosition.entries.associateWith { it.defaultItem }
         _hudSlotAssignments.value = defaultMap
@@ -804,7 +909,6 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val defaultRibbon = QuickActionItem.entries.filter { it.defaultPinned }
         _pinnedRibbonItems.value = defaultRibbon
         prefs.pinnedRibbonIds = defaultRibbon.map { it.id }
-        playerEngine.showGlassToast("HUD & Ribbon Restored to Default")
     }
 
     // ========================================================================

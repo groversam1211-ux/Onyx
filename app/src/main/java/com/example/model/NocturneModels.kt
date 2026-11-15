@@ -110,7 +110,8 @@ enum class QuickActionItem(
     DECODER_BADGE("hud_decoder", "Decoder", false, isDefaultHudSlot = true),
     SCREEN_LOCK("hud_lock", "Lock", false, isDefaultHudSlot = true),
     ASPECT_RATIO("hud_aspect", "Aspect Ratio", false, isDefaultHudSlot = true),
-    PIP_MODE("hud_pip", "PiP Mode", false, isDefaultHudSlot = true)
+    PIP_MODE("hud_pip", "PiP Mode", false, isDefaultHudSlot = true),
+    PLAYLISTS("hud_playlists", "Playlists", false)
 }
 
 enum class HudSlotPosition(
@@ -125,6 +126,22 @@ enum class HudSlotPosition(
     BOTTOM_RIGHT_SLOT_1("bottom_right_slot_1", "Bottom Right 1", QuickActionItem.ASPECT_RATIO),
     BOTTOM_RIGHT_SLOT_2("bottom_right_slot_2", "Bottom Right 2", QuickActionItem.PIP_MODE)
 }
+
+data class StreamQualityOption(
+    val label: String,
+    val resolutionHeight: Int,
+    val streamUrl: String,
+    val isWebEmbedFallback: Boolean = false
+)
+
+data class ResolvedStreamMetadata(
+    val originalUrl: String,
+    val title: String,
+    val thumbnailUrl: String,
+    val youtubeVideoId: String?,
+    val qualities: List<StreamQualityOption>,
+    val overrideDecoder: DecoderMode? = null
+)
 
 enum class GestureState {
     IDLE,

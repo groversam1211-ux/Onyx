@@ -26,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
@@ -60,12 +62,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CustomStreamEntry
+import com.example.data.NetworkStreamThumbnail
 import com.example.model.DecoderMode
 import com.example.model.LibrarySubScreen
 import com.example.model.MediaManagerFilter
@@ -384,10 +388,9 @@ fun NetworkStreamHubScreen(
     onRemoveStream: (String) -> Unit
 ) {
     val accent = LocalNocturneAccent.current
-    var urlInput by remember {
-        mutableStateOf("https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4")
-    }
-    var titleInput by remember { mutableStateOf("Tears of Steel 4K Stream") }
+    val clipboardManager = LocalClipboardManager.current
+    var urlInput by remember { mutableStateOf("") }
+    var titleInput by remember { mutableStateOf("") }
     var selectedDecoder by remember(hwPlusNetworkDefault) {
         mutableStateOf(if (hwPlusNetworkDefault) DecoderMode.HW_PLUS else DecoderMode.SW)
     }
@@ -410,7 +413,7 @@ fun NetworkStreamHubScreen(
                     .padding(16.dp)
             ) {
                 Text(
-                    text = "DIRECT STREAM LAUNCHER (.MP4 / .MKV / .M3U8 / .WEBM)",
+                    text = "UNIVERSAL STREAM LAUNCHER (YOUTUBE / .M3U8 / .MP4 / .MKV)",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -422,6 +425,48 @@ fun NetworkStreamHubScreen(
                     value = urlInput,
                     onValueChange = { urlInput = it },
                     label = { Text("Stream URL") },
+                    placeholder = {
+                        Text(
+                            text = "Paste YouTube link or direct .mp4 / .m3u8 URL",
+                            color = TextMuted,
+                            fontSize = 12.sp
+                        )
+                    },
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (urlInput.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { urlInput = "" },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear URL",
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    val clipText = clipboardManager.getText()?.text?.trim()
+                                    if (!clipText.isNullOrBlank()) {
+                                        urlInput = clipText
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("paste_stream_url_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentPaste,
+                                    contentDescription = "Paste URL",
+                                    tint = NocturneCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accent,
@@ -439,7 +484,14 @@ fun NetworkStreamHubScreen(
                 OutlinedTextField(
                     value = titleInput,
                     onValueChange = { titleInput = it },
-                    label = { Text("Custom Stream Title") },
+                    label = { Text("Custom Stream Title (Optional)") },
+                    placeholder = {
+                        Text(
+                            text = "Leave blank to auto-detect video title",
+                            color = TextMuted,
+                            fontSize = 12.sp
+                        )
+                    },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accent,
@@ -547,7 +599,7 @@ fun NetworkStreamHubScreen(
                         .padding(20.dp)
                 ) {
                     Text(
-                        text = "No custom network streams saved yet. Launch any URL above to save it to your history.",
+                        text = "No custom network streams saved yet. Launch any YouTube, HLS, or direct video URL above to save it to your history.",
                         fontSize = 13.sp,
                         color = TextSecondary
                     )
@@ -562,23 +614,28 @@ fun NetworkStreamHubScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(NocturneCard)
-                        .border(1.dp, if (isFav) NocturneAmber.copy(alpha = 0.6f) else NocturneBorder, RoundedCornerShape(16.dp))
+                        .border(
+                            width = 1.dp,
+                            color = if (isFav) NocturneAmber.copy(alpha = 0.6f) else NocturneBorder,
+                            shape = RoundedCornerShape(16.dp)
+                        )
                         .clickable {
                             onPlayStream(entry.uriString, entry.title, selectedDecoder)
                         }
-                        .padding(12.dp)
+                        .padding(10.dp)
+                        .testTag("recent_stream_card")
                 ) {
-                    IconButton(
-                        onClick = { onToggleFavoriteStream(entry.uriString) },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = "Favorite Stream",
-                            tint = if (isFav) NocturneAmber else TextSecondary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    // Left: 84.dp x 48.dp rounded (8.dp) video thumbnail
+                    NetworkStreamThumbnail(
+                        entry = entry,
+                        modifier = Modifier
+                            .width(84.dp)
+                            .height(48.dp)
+                    )
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    // Center: Actual video title + URL in muted grey underneath
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = entry.title,
@@ -589,6 +646,7 @@ fun NetworkStreamHubScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = entry.uriString,
                             fontFamily = JetBrainsMonoFontFamily,
@@ -596,6 +654,19 @@ fun NetworkStreamHubScreen(
                             color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Right: Favorite star button (☆ / ★) and Delete (🗑) button
+                    IconButton(
+                        onClick = { onToggleFavoriteStream(entry.uriString) },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
+                            contentDescription = "Favorite Stream",
+                            tint = if (isFav) NocturneAmber else TextSecondary,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     IconButton(

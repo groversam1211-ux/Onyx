@@ -55,7 +55,8 @@ data class CustomStreamEntry(
     val height: Int,
     val frameRate: Float,
     val sizeBytes: Long,
-    val addedSec: Long
+    val addedSec: Long,
+    val thumbnailUrl: String = ""
 )
 
 class NocturnePrefs(context: Context) {
@@ -951,6 +952,7 @@ class NocturnePrefs(context: Context) {
                     put("frameRate", item.frameRate.toDouble())
                     put("sizeBytes", item.sizeBytes)
                     put("addedSec", item.addedSec)
+                    put("thumbnailUrl", item.thumbnailUrl)
                 }
             )
         }
@@ -974,7 +976,8 @@ class NocturnePrefs(context: Context) {
                             height = obj.optInt("height", 1080),
                             frameRate = obj.optDouble("frameRate", 60.0).toFloat(),
                             sizeBytes = obj.optLong("sizeBytes", 0L),
-                            addedSec = obj.optLong("addedSec", System.currentTimeMillis() / 1000L)
+                            addedSec = obj.optLong("addedSec", System.currentTimeMillis() / 1000L),
+                            thumbnailUrl = obj.optString("thumbnailUrl", "")
                         )
                     )
                 }

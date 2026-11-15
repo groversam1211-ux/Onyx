@@ -20,6 +20,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -28,6 +30,8 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
@@ -266,18 +270,57 @@ class PlayerEngineManager(
     private var toastJob: Job? = null
 
     private fun initializeVirtualVolume(): Float {
-        val saved = prefs.virtualVolume
-        if (saved in 0f..2f) return saved
-        val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val curSys = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        return (curSys.toFloat() / maxSys.toFloat()).coerceIn(0f, 1f)
+        return try {
+            val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val curSys = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val sysFraction = (curSys.toFloat() / maxSys.toFloat()).coerceIn(0f, 1f)
+            prefs.virtualVolume = sysFraction
+            sysFraction
+        } catch (_: Exception) {
+            0.5f
+        }
     }
 
-    fun showGlassToast(message: String) {
+    fun syncWithSystemVolume(forceEvenIfBoosted: Boolean = false): Float {
+        if (!forceEvenIfBoosted && _virtualVolume.value > 1.0f && _isVolumeBoostEnabled.value) {
+            return _virtualVolume.value
+        }
+        return try {
+            val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val curSys = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val currentSystemFraction = (curSys.toFloat() / maxSys.toFloat()).coerceIn(0f, 1f)
+            _virtualVolume.value = currentSystemFraction
+            prefs.virtualVolume = currentSystemFraction
+            applyLoudnessBoost(currentSystemFraction)
+            currentSystemFraction
+        } catch (_: Exception) {
+            _virtualVolume.value
+        }
+    }
+
+    fun showGlassToast(message: String, isCritical: Boolean = false) {
+        val lower = message.lowercase()
+        val allowedCritical = isCritical ||
+            lower.contains("press back again") ||
+            lower.contains("screen locked") ||
+            lower.contains("controls unlocked") ||
+            lower.contains("screen unlocked") ||
+            lower.contains("playback notice") ||
+            lower.contains("error") ||
+            lower.contains("could not") ||
+            lower.contains("deleted") ||
+            lower.contains("renamed") ||
+            lower.contains("private vault") ||
+            lower.contains("playlist") ||
+            lower.contains("favorites") ||
+            lower.contains("watch later") ||
+            lower.contains("history")
+        if (!allowedCritical) return
+
         toastJob?.cancel()
         _toastMessage.value = message
         toastJob = scope.launch {
-            delay(2_400L)
+            delay(2_200L)
             _toastMessage.value = null
         }
     }
@@ -377,7 +420,19 @@ class PlayerEngineManager(
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+            .setUserAgent(
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            )
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            DefaultDataSource.Factory(context, httpDataSourceFactory)
+        )
+
         return ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, global.pauseOnAudioFocusLoss)
             .setHandleAudioBecomingNoisy(global.autoPauseOnHeadphoneDisconnect)
@@ -430,6 +485,19 @@ class PlayerEngineManager(
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
+                        val curItem = _currentVideo.value
+                        val ytId = curItem?.let {
+                            NetworkStreamResolver.extractYoutubeVideoId(it.path)
+                                ?: NetworkStreamResolver.extractYoutubeVideoId(it.uri.toString())
+                        }
+                        if (ytId != null && curItem.uri.scheme != "youtube") {
+                            val fallbackEmbedUri = Uri.parse("youtube://embed/$ytId?vq=hd1080")
+                            player.stop()
+                            _currentVideo.value = curItem.copy(uri = fallbackEmbedUri)
+                            _isPlaying.value = true
+                            return
+                        }
+
                         val cfg = prefs.globalSettings
                         val fallbackPos = player.currentPosition.coerceAtLeast(0L)
                         val nextMode = when (_activeDecoder.value) {
@@ -440,14 +508,13 @@ class PlayerEngineManager(
                         if (nextMode != null && nextMode != _activeDecoder.value) {
                             _activeDecoder.value = nextMode
                             prefs.defaultDecoderMode = nextMode
-                            showGlassToast("Switched to ${nextMode.badge} Decoder for compatibility")
                             rebuildPlayerAtPosition(
                                 mode = nextMode,
                                 targetPosMs = fallbackPos,
                                 autoPlay = true
                             )
                         } else {
-                            showGlassToast("Playback notice: ${error.errorCodeName}")
+                            showGlassToast("Playback notice: ${error.errorCodeName}", isCritical = true)
                         }
                     }
                 })
@@ -498,12 +565,24 @@ class PlayerEngineManager(
         }
     }
 
+    fun applyMaxVideoResolutionHeight(maxHeight: Int?) {
+        val player = _exoPlayer.value ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (maxHeight != null && maxHeight > 0) {
+            builder.setMaxVideoSize(Int.MAX_VALUE, maxHeight)
+        } else {
+            builder.clearVideoSizeConstraints()
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
     fun loadAndPlayVideo(
         video: VideoItem,
         queue: List<VideoItem>,
         overrideDecoder: DecoderMode? = null,
         startFromBeginning: Boolean = false
     ) {
+        syncWithSystemVolume(forceEvenIfBoosted = false)
         val global = prefs.globalSettings
         val preferredDefault = if (video.isSampleStream) {
             if (global.hwPlusNetworkDefault) DecoderMode.HW_PLUS else prefs.defaultDecoderMode
@@ -559,6 +638,24 @@ class PlayerEngineManager(
             else -> validSavedPos
         }
 
+        // If this is an embedded YouTube stream (`youtube://embed/...`), let the embedded YouTube player handle playback
+        if (video.uri.scheme == "youtube") {
+            _exoPlayer.value?.stop()
+            _isPlaying.value = true
+            _currentPositionMs.value = resumePos
+            _durationMs.value = video.durationMs
+            prefs.saveVideoProgress(
+                uri = Uri.parse(video.path.ifBlank { video.uri.toString() }),
+                title = video.title,
+                folderName = video.bucketName,
+                positionMs = resumePos,
+                durationMs = video.durationMs,
+                incrementPlayCount = true
+            )
+            onProgressSaved()
+            return
+        }
+
         val player = _exoPlayer.value ?: createExoPlayerInstance(targetDecoder).also {
             _exoPlayer.value = it
         }
@@ -612,6 +709,12 @@ class PlayerEngineManager(
 
     private fun rebuildPlayerAtPosition(mode: DecoderMode, targetPosMs: Long, autoPlay: Boolean) {
         val video = _currentVideo.value ?: return
+        if (video.uri.scheme == "youtube") {
+            _exoPlayer.value?.stop()
+            _isPlaying.value = autoPlay
+            _currentPositionMs.value = targetPosMs
+            return
+        }
         val oldPlayer = _exoPlayer.value
         oldPlayer?.stop()
         oldPlayer?.release()

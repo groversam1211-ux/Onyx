@@ -26,15 +26,18 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ViewHeadline
@@ -62,8 +65,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -72,8 +77,10 @@ import com.example.model.AppBaseThemeMode
 import com.example.model.HudGlassStyle
 import com.example.model.LayoutMode
 import com.example.model.NocturneGlobalSettings
+import com.example.model.ResolvedStreamMetadata
 import com.example.model.SortField
 import com.example.model.SortOrder
+import com.example.model.StreamQualityOption
 import com.example.model.VideoItem
 import com.example.model.ViewMode
 import com.example.model.formatDuration
@@ -879,6 +886,7 @@ fun UrlStreamDialog(
     onPlayStream: (url: String, title: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val clipboardManager = LocalClipboardManager.current
     var streamUrl by remember { mutableStateOf("") }
     var streamTitle by remember { mutableStateOf("") }
 
@@ -919,6 +927,7 @@ fun UrlStreamDialog(
                 value = streamTitle,
                 onValueChange = { streamTitle = it },
                 label = { Text("Stream Title (optional)") },
+                placeholder = { Text("Leave blank to auto-detect title", color = TextMuted, fontSize = 12.sp) },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = TextPrimary,
@@ -934,7 +943,26 @@ fun UrlStreamDialog(
             OutlinedTextField(
                 value = streamUrl,
                 onValueChange = { streamUrl = it },
-                label = { Text("Video URL (.mp4, .mkv, .m3u8)") },
+                label = { Text("Video URL (YouTube, .mp4, .mkv, .m3u8)") },
+                placeholder = { Text("https://youtu.be/... or direct stream URL", color = TextMuted, fontSize = 12.sp) },
+                trailingIcon = {
+                    IconButton(
+                        onClick = {
+                            val clipText = clipboardManager.getText()?.text?.trim()
+                            if (!clipText.isNullOrBlank()) {
+                                streamUrl = clipText
+                            }
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentPaste,
+                            contentDescription = "Paste URL",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                },
                 singleLine = false,
                 maxLines = 3,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -970,6 +998,110 @@ fun UrlStreamDialog(
                     modifier = Modifier.testTag("play_url_stream_button")
                 ) {
                     Text("Play Stream", fontWeight = FontWeight.Bold, color = TextPrimary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StreamQualityPickerDialog(
+    resolved: ResolvedStreamMetadata,
+    onSelectQuality: (StreamQualityOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 380.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF51A1A20))
+                .border(1.dp, Color(0xFF34343E), RoundedCornerShape(22.dp))
+                .padding(20.dp)
+                .testTag("stream_quality_picker_dialog")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.HighQuality,
+                        contentDescription = null,
+                        tint = onyxTheme.accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Select Video Quality",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = resolved.title,
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            resolved.qualities.forEach { option ->
+                val isAuto = option.label.contains("Auto", ignoreCase = true)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isAuto) Color(0xFF282832) else Color(0xFF1F1F27))
+                        .border(
+                            width = 1.dp,
+                            color = if (isAuto) onyxTheme.accentColor.copy(alpha = 0.65f) else Color(0xFF2E2E38),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelectQuality(option) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("quality_option_${option.resolutionHeight}")
+                ) {
+                    Column {
+                        Text(
+                            text = option.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = if (isAuto) "Adaptive best available stream" else "${option.resolutionHeight}p progressive / HLS stream",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = TextSecondary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Play ${option.label}",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
