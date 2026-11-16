@@ -114,6 +114,8 @@ fun CrossScreenGestureLayer(
     isLocked: Boolean,
     isPlaying: Boolean,
     isRibbonZoneActive: Boolean = false,
+    isRibbonExpanded: Boolean = false,
+    collapsedRibbonMaxWidthPx: Float = 0f,
     currentPositionMs: Long,
     durationMs: Long,
     virtualVolume: Float,
@@ -158,6 +160,8 @@ fun CrossScreenGestureLayer(
     val zoomOffsetXState by rememberUpdatedState(zoomOffsetX)
     val zoomOffsetYState by rememberUpdatedState(zoomOffsetY)
     val isRibbonZoneActiveState by rememberUpdatedState(isRibbonZoneActive)
+    val isRibbonExpandedState by rememberUpdatedState(isRibbonExpanded)
+    val collapsedRibbonMaxWidthPxState by rememberUpdatedState(collapsedRibbonMaxWidthPx)
 
     var activeGesture by remember { mutableStateOf(GestureState.IDLE) }
     var seekStartPosMs by remember { mutableLongStateOf(0L) }
@@ -185,10 +189,22 @@ fun CrossScreenGestureLayer(
         activity.window.attributes = lp
     }
 
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            val activity = context as? Activity
+            activity?.window?.let { win ->
+                val lp = win.attributes
+                lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                win.attributes = lp
+            }
+        }
+    }
+
     val edgeHorizontalPx = with(density) { 28.dp.toPx() }
     val edgeVerticalPx = with(density) { 36.dp.toPx() }
     val ribbonZoneTopPx = with(density) { 56.dp.toPx() }
     val ribbonZoneBottomPx = with(density) { 124.dp.toPx() }
+    val defaultCollapsedRightPx = with(density) { 340.dp.toPx() }
     val touchSlopPx = with(density) { 10.dp.toPx() }
 
     Box(
@@ -202,7 +218,20 @@ fun CrossScreenGestureLayer(
                     val startX = down.position.x
                     val startY = down.position.y
 
-                    if (!isLocked && isRibbonZoneActiveState && startY in ribbonZoneTopPx..ribbonZoneBottomPx) {
+                    val activeRibbonRightLimitPx = if (isRibbonExpandedState) {
+                        screenW
+                    } else if (collapsedRibbonMaxWidthPxState > 0f) {
+                        collapsedRibbonMaxWidthPxState
+                    } else {
+                        defaultCollapsedRightPx
+                    }
+
+                    if (
+                        !isLocked &&
+                        isRibbonZoneActiveState &&
+                        startY in ribbonZoneTopPx..ribbonZoneBottomPx &&
+                        startX <= activeRibbonRightLimitPx
+                    ) {
                         return@awaitEachGesture
                     }
 

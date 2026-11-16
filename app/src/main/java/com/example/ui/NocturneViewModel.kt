@@ -7,12 +7,15 @@ import android.content.ContentValues
 import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -244,6 +247,13 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _isResolvingStream = MutableStateFlow(false)
     val isResolvingStream: StateFlow<Boolean> = _isResolvingStream.asStateFlow()
 
+    private val _showManageStoragePermissionDialog = MutableStateFlow(false)
+    val showManageStoragePermissionDialog: StateFlow<Boolean> = _showManageStoragePermissionDialog.asStateFlow()
+
+    fun dismissManageStoragePermissionDialog() {
+        _showManageStoragePermissionDialog.value = false
+    }
+
     init {
         val initialGranted = checkVideoPermission(application)
         _hasStoragePermission.value = initialGranted
@@ -256,6 +266,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 mediaStoreContentObserver
             )
         } catch (_: Exception) {
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            cleanupLegacyOnyxRestoreFolders(application)
         }
         if (initialGranted) {
             _isScanning.value = true
@@ -776,19 +789,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                         confirmStreamQualityAndPlay(resolved, resolved.qualities.first())
                     }
                     else -> {
-                        // Even if empty, construct default quality and launch Engine B
-                        val fallbackQuality = StreamQualityOption(
-                            label = "1080p Full HD",
-                            resolutionHeight = 1080,
-                            resolutionWidth = 1920,
-                            streamUrl = trimmedUrl,
-                            isWebEmbedFallback = true,
-                            originalWebUrl = trimmedUrl
-                        )
-                        confirmStreamQualityAndPlay(
-                            resolved.copy(qualities = listOf(fallbackQuality)),
-                            fallbackQuality
-                        )
+                        playerEngine.showGlassToast("Unable to extract playable video stream", isCritical = true)
                     }
                 }
             }
@@ -1219,6 +1220,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         onNeedIntentSender: ((IntentSender) -> Unit)? = null
     ) {
         if (uris.isEmpty()) return
+        val app = getApplication<Application>()
+
+        // Spec 3 (Part A): On Android 11+ (API 30+), check if Environment.isExternalStorageManager() is true.
+        // If false, prompt the user with a clean dialog to grant All Files Access so Vault can delete/restore directly.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            _showManageStoragePermissionDialog.value = true
+        }
+
         val matchedVideos = _rawScannedVideos.value.filter { it.uri.toString() in uris }
         val allIdentifiers = mutableListOf<String>().apply {
             addAll(uris)
@@ -1236,8 +1245,8 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         }
         applySortingAndGrouping(_rawScannedVideos.value)
 
-        // Spec 7.1: Physically relocate files into hidden internal `.onyx_vault` directory on Dispatchers.IO
-        val app = getApplication<Application>()
+        // Spec 3 (Part A): Physically move/copy files into private `context.filesDir/.onyx_vault/vault_item_${uuid}.bin`
+        // and delete the original public file using BOTH File(originalFilePath).delete() AND contentResolver.delete() + MediaScannerConnection.scanFile()
         viewModelScope.launch(Dispatchers.IO) {
             val vaultDir = File(app.filesDir, ".onyx_vault").apply {
                 mkdirs()
@@ -1248,26 +1257,23 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             }
             val failedDeleteUris = mutableListOf<Uri>()
             var firstRecoverableSender: IntentSender? = null
+            val deletedOriginalPaths = mutableListOf<String>()
 
             matchedVideos.forEach { video ->
                 val uriStr = video.uri.toString()
-                val safeName = video.displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "vault_${video.id}.mp4" }
-                val destFile = File(vaultDir, "${System.currentTimeMillis()}_$safeName")
+                val originalFilePath = video.path.ifBlank {
+                    resolveRealPathFromContentUri(app, video.uri).orEmpty()
+                }
+                val obfuscatedBinFile = File(vaultDir, "vault_item_${UUID.randomUUID()}.bin")
                 var copiedOk = false
-                try {
-                    app.contentResolver.openInputStream(video.uri)?.use { input ->
-                        FileOutputStream(destFile).use { output ->
-                            input.copyTo(output, bufferSize = 64 * 1024)
-                            output.flush()
-                            copiedOk = true
-                        }
-                    }
-                } catch (_: Exception) {
-                    val srcFile = File(video.path)
+
+                // 1. Try direct file move/copy if originalFilePath is readable
+                if (originalFilePath.isNotBlank()) {
+                    val srcFile = File(originalFilePath)
                     if (srcFile.exists() && srcFile.canRead()) {
                         try {
                             FileInputStream(srcFile).use { input ->
-                                FileOutputStream(destFile).use { output ->
+                                FileOutputStream(obfuscatedBinFile).use { output ->
                                     input.copyTo(output, bufferSize = 64 * 1024)
                                     output.flush()
                                     copiedOk = true
@@ -1278,13 +1284,27 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
 
+                // 2. Fallback to ContentResolver stream copy if needed
+                if (!copiedOk) {
+                    try {
+                        app.contentResolver.openInputStream(video.uri)?.use { input ->
+                            FileOutputStream(obfuscatedBinFile).use { output ->
+                                input.copyTo(output, bufferSize = 64 * 1024)
+                                output.flush()
+                                copiedOk = true
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+
                 val entry = VaultMediaEntry(
                     originalUriString = uriStr,
                     originalFileName = video.displayName,
-                    originalPath = video.path,
+                    originalPath = originalFilePath,
                     originalBucketId = video.bucketId,
                     originalBucketName = video.bucketName,
-                    vaultFilePath = if (copiedOk && destFile.exists()) destFile.absolutePath else video.path,
+                    vaultFilePath = if (copiedOk && obfuscatedBinFile.exists()) obfuscatedBinFile.absolutePath else originalFilePath,
                     title = video.title,
                     durationMs = video.durationMs,
                     sizeBytes = video.sizeBytes,
@@ -1295,26 +1315,52 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 )
                 prefs.addVaultMediaEntry(entry)
 
-                if (copiedOk) {
+                if (copiedOk && obfuscatedBinFile.exists() && obfuscatedBinFile.length() > 0L) {
+                    var deletedFromDisk = false
+                    if (originalFilePath.isNotBlank()) {
+                        try {
+                            val origFile = File(originalFilePath)
+                            if (origFile.exists()) {
+                                deletedFromDisk = origFile.delete()
+                            }
+                            deletedOriginalPaths.add(originalFilePath)
+                        } catch (_: Exception) {
+                        }
+                    }
                     try {
                         if (video.uri.scheme == "content") {
                             val deletedRows = app.contentResolver.delete(video.uri, null, null)
-                            if (deletedRows == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                failedDeleteUris.add(video.uri)
+                            if (deletedRows == 0 && !deletedFromDisk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                val canManageAll = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+                                if (!canManageAll) {
+                                    failedDeleteUris.add(video.uri)
+                                }
                             }
-                        } else if (video.path.isNotBlank()) {
-                            File(video.path).delete()
                         }
                     } catch (secEx: SecurityException) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            failedDeleteUris.add(video.uri)
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
-                            if (firstRecoverableSender == null) {
-                                firstRecoverableSender = secEx.userAction.actionIntent.intentSender
+                        if (!deletedFromDisk) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                failedDeleteUris.add(video.uri)
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
+                                if (firstRecoverableSender == null) {
+                                    firstRecoverableSender = secEx.userAction.actionIntent.intentSender
+                                }
                             }
                         }
                     } catch (_: Exception) {
                     }
+                }
+            }
+
+            if (deletedOriginalPaths.isNotEmpty()) {
+                try {
+                    MediaScannerConnection.scanFile(
+                        app,
+                        deletedOriginalPaths.toTypedArray(),
+                        null,
+                        null
+                    )
+                } catch (_: Exception) {
                 }
             }
 
@@ -1333,12 +1379,18 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * Spec 4 — Vault Part B: Restore Videos ONLY to Their Original Folder (NEVER Create an "Onyx" Folder).
+     */
     fun restoreVideosFromPrivateVault(uris: Collection<String>) {
         if (uris.isEmpty()) return
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             val allVaultEntries = prefs.getVaultMediaEntries()
             val urisToUnlock = mutableListOf<String>()
+            val restoredPathsToScan = mutableListOf<String>()
+            val restoredMimesToScan = mutableListOf<String>()
+
             uris.forEach { targetUriStr ->
                 urisToUnlock.add(targetUriStr)
                 val matchedEntry = allVaultEntries.find { entry ->
@@ -1351,47 +1403,192 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                     if (matchedEntry.originalPath.isNotBlank()) {
                         urisToUnlock.add(matchedEntry.originalPath)
                     }
+
                     val vaultFile = File(matchedEntry.vaultFilePath)
+                    val targetOriginalPath = matchedEntry.originalPath.takeIf {
+                        it.isNotBlank() && !it.contains("/Movies/Onyx", ignoreCase = true) && !it.endsWith("/Onyx/${matchedEntry.originalFileName}", ignoreCase = true)
+                    } ?: run {
+                        val safeFolder = matchedEntry.originalBucketName
+                            .takeIf { it.isNotBlank() && !it.equals("Onyx", ignoreCase = true) }
+                            ?: "Video"
+                        "/storage/emulated/0/$safeFolder/${matchedEntry.originalFileName.ifBlank { "${matchedEntry.title}.mp4" }}"
+                    }
+
                     if (vaultFile.exists() && vaultFile.absolutePath.contains("/.onyx_vault/")) {
-                        // Copy back from `.onyx_vault` to public MediaStore (`Movies/Onyx`)
+                        var restoredDirectly = false
+                        val destOriginalFile = File(targetOriginalPath)
                         try {
-                            val values = ContentValues().apply {
-                                put(MediaStore.Video.Media.DISPLAY_NAME, matchedEntry.originalFileName)
-                                put(MediaStore.Video.Media.TITLE, matchedEntry.title)
-                                put(MediaStore.Video.Media.MIME_TYPE, matchedEntry.mimeType)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Onyx")
-                                    put(MediaStore.Video.Media.IS_PENDING, 1)
-                                }
-                            }
-                            val resolver = app.contentResolver
-                            val insertedUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                            if (insertedUri != null) {
-                                resolver.openOutputStream(insertedUri)?.use { out ->
-                                    FileInputStream(vaultFile).use { input ->
-                                        input.copyTo(out, bufferSize = 64 * 1024)
-                                        out.flush()
+                            destOriginalFile.parentFile?.mkdirs()
+                            if (vaultFile.renameTo(destOriginalFile) && destOriginalFile.exists()) {
+                                restoredDirectly = true
+                            } else {
+                                FileInputStream(vaultFile).use { input ->
+                                    FileOutputStream(destOriginalFile).use { output ->
+                                        input.copyTo(output, bufferSize = 64 * 1024)
+                                        output.flush()
+                                        restoredDirectly = true
                                     }
                                 }
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    val doneValues = ContentValues().apply {
-                                        put(MediaStore.Video.Media.IS_PENDING, 0)
-                                    }
-                                    resolver.update(insertedUri, doneValues, null, null)
+                                if (restoredDirectly) {
+                                    vaultFile.delete()
                                 }
-                                vaultFile.delete()
                             }
                         } catch (_: Exception) {
+                            restoredDirectly = false
                         }
+
+                        // Fallback to MediaStore ONLY if direct file write was blocked, using the exact original relative path (NEVER "Movies/Onyx" or "Onyx")
+                        if (!restoredDirectly) {
+                            try {
+                                val relativeFolder = extractRelativeFolderFromPath(
+                                    originalPath = targetOriginalPath,
+                                    fallbackBucketName = matchedEntry.originalBucketName
+                                )
+                                val values = ContentValues().apply {
+                                    put(MediaStore.Video.Media.DISPLAY_NAME, destOriginalFile.name)
+                                    put(MediaStore.Video.Media.TITLE, matchedEntry.title)
+                                    put(MediaStore.Video.Media.MIME_TYPE, matchedEntry.mimeType.ifBlank { "video/mp4" })
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relativeFolder.isNotBlank()) {
+                                        put(MediaStore.Video.Media.RELATIVE_PATH, relativeFolder)
+                                        put(MediaStore.Video.Media.IS_PENDING, 1)
+                                    }
+                                }
+                                val resolver = app.contentResolver
+                                val insertedUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                                if (insertedUri != null) {
+                                    resolver.openOutputStream(insertedUri)?.use { out ->
+                                        FileInputStream(vaultFile).use { input ->
+                                            input.copyTo(out, bufferSize = 64 * 1024)
+                                            out.flush()
+                                        }
+                                    }
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                        val doneValues = ContentValues().apply {
+                                            put(MediaStore.Video.Media.IS_PENDING, 0)
+                                        }
+                                        resolver.update(insertedUri, doneValues, null, null)
+                                    }
+                                    vaultFile.delete()
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+
+                        // Remove any duplicate restored copies in legacy /Movies/Onyx or /Onyx folders
+                        cleanupDuplicateInLegacyOnyxFolders(app, destOriginalFile.name)
+
+                        restoredPathsToScan.add(destOriginalFile.absolutePath)
+                        restoredMimesToScan.add(matchedEntry.mimeType.ifBlank { "video/mp4" })
                     }
+
                     prefs.removeVaultMediaEntry(targetUriStr)
                     prefs.removeVaultMediaEntry(matchedEntry.originalUriString)
                 }
             }
+
+            cleanupLegacyOnyxRestoreFolders(app)
+
             val updated = prefs.unlockVideosFromVault(urisToUnlock)
+            if (restoredPathsToScan.isNotEmpty()) {
+                try {
+                    val latch = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    var remaining = restoredPathsToScan.size
+                    MediaScannerConnection.scanFile(
+                        app,
+                        restoredPathsToScan.toTypedArray(),
+                        restoredMimesToScan.toTypedArray()
+                    ) { _, _ ->
+                        remaining--
+                        if (remaining <= 0 && !latch.isCompleted) {
+                            latch.complete(Unit)
+                        }
+                    }
+                    kotlinx.coroutines.withTimeoutOrNull(1200L) {
+                        latch.await()
+                    }
+                } catch (_: Exception) {
+                }
+            }
             withContext(Dispatchers.Main) {
                 _lockedVaultUris.value = updated
                 refreshLibrary()
+            }
+        }
+    }
+
+    private fun resolveRealPathFromContentUri(app: Application, uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path
+        return try {
+            app.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.Video.Media.DATA),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val col = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+                    if (col >= 0) cursor.getString(col) else null
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractRelativeFolderFromPath(originalPath: String, fallbackBucketName: String): String {
+        val normalized = originalPath.replace('\\', '/')
+        val storagePrefixes = listOf("/storage/emulated/0/", "/sdcard/")
+        for (prefix in storagePrefixes) {
+            if (normalized.startsWith(prefix, ignoreCase = true)) {
+                val relWithFile = normalized.substring(prefix.length)
+                val folderPart = relWithFile.substringBeforeLast('/', "").trim('/')
+                if (folderPart.isNotBlank() &&
+                    !folderPart.equals("Movies/Onyx", ignoreCase = true) &&
+                    !folderPart.equals("Onyx", ignoreCase = true)
+                ) {
+                    return "$folderPart/"
+                }
+            }
+        }
+        val cleanBucket = fallbackBucketName.trim('/').takeIf {
+            it.isNotBlank() && !it.equals("Onyx", ignoreCase = true) && !it.equals("Internal Storage", ignoreCase = true)
+        } ?: "Movies"
+        return "$cleanBucket/"
+    }
+
+    private fun cleanupDuplicateInLegacyOnyxFolders(app: Application, fileName: String) {
+        if (fileName.isBlank()) return
+        val legacyDirs = listOf(
+            File("/storage/emulated/0/Movies/Onyx"),
+            File("/storage/emulated/0/Onyx")
+        )
+        for (dir in legacyDirs) {
+            try {
+                val dupFile = File(dir, fileName)
+                if (dupFile.exists()) {
+                    val path = dupFile.absolutePath
+                    dupFile.delete()
+                    MediaScannerConnection.scanFile(app, arrayOf(path), null, null)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun cleanupLegacyOnyxRestoreFolders(app: Application) {
+        val legacyDirs = listOf(
+            File("/storage/emulated/0/Movies/Onyx"),
+            File("/storage/emulated/0/Onyx")
+        )
+        for (dir in legacyDirs) {
+            try {
+                if (dir.exists() && dir.isDirectory && dir.listFiles().isNullOrEmpty()) {
+                    val path = dir.absolutePath
+                    dir.delete()
+                    MediaScannerConnection.scanFile(app, arrayOf(path), null, null)
+                }
+            } catch (_: Exception) {
             }
         }
     }
@@ -1564,16 +1761,21 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleAspectRatioEnabled(mode: AspectRatioMode) {
         updateGlobalSettings { current ->
-            val nextSet = current.enabledAspectRatios.toMutableSet()
-            if (nextSet.contains(mode.name)) {
-                // Spec 10: Ensure at least 1 aspect ratio remains checked at all times
-                if (nextSet.size > 1) {
-                    nextSet.remove(mode.name)
+            val normalizedSet = current.enabledAspectRatios.mapNotNull { token ->
+                AspectRatioMode.entries.find {
+                    it.label.equals(token, ignoreCase = true) ||
+                        it.name.equals(token, ignoreCase = true)
+                }?.label
+            }.toMutableSet()
+            if (normalizedSet.contains(mode.label)) {
+                // Spec 5: Prevent turning off the last remaining active ratio
+                if (normalizedSet.size > 1) {
+                    normalizedSet.remove(mode.label)
                 }
             } else {
-                nextSet.add(mode.name)
+                normalizedSet.add(mode.label)
             }
-            current.copy(enabledAspectRatios = nextSet)
+            current.copy(enabledAspectRatios = normalizedSet)
         }
     }
 

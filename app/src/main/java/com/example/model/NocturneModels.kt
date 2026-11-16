@@ -125,8 +125,9 @@ enum class HudSlotPosition(
     TOP_SLOT_1("top_slot_1", "Top Bar 1", QuickActionItem.AUDIO_TRACK),
     TOP_SLOT_2("top_slot_2", "Top Bar 2", QuickActionItem.SUBTITLES),
     BOTTOM_LEFT_SLOT("bottom_left_slot", "Bottom Left", QuickActionItem.SCREEN_LOCK),
-    BOTTOM_RIGHT_SLOT_1("bottom_right_slot_1", "Bottom Right 1", QuickActionItem.ASPECT_RATIO),
-    BOTTOM_RIGHT_SLOT_2("bottom_right_slot_2", "Bottom Right 2", QuickActionItem.PIP_MODE)
+    BOTTOM_RIGHT_SLOT_1("bottom_right_slot_1", "Bottom Right 1", QuickActionItem.PIP_MODE),
+    BOTTOM_RIGHT_SLOT_2("bottom_right_slot_2", "Bottom Right 2", QuickActionItem.SCREEN_ROTATION),
+    BOTTOM_RIGHT_SLOT_3("bottom_right_slot_3", "Bottom Right 3", QuickActionItem.ASPECT_RATIO)
 }
 
 data class StreamQualityOption(
@@ -139,6 +140,7 @@ data class StreamQualityOption(
     val userAgent: String? = null,
     val isHlsManifest: Boolean = false,
     val mimeType: String = "video/mp4",
+    val audioMimeType: String = "audio/mp4",
     val isAudioOnly: Boolean = false,
     val fps: Int = 30,
     val requestHeaders: Map<String, String> = emptyMap(),
@@ -523,7 +525,7 @@ data class NocturneGlobalSettings(
         val DEFAULT_VIDEO_EXTENSIONS = setOf(
             "mp4", "mkv", "avi", "mov", "webm", "flv", "ts", "m4v", "3gp"
         )
-        val DEFAULT_ASPECT_RATIOS: Set<String> = AspectRatioMode.entries.map { it.name }.toSet()
+        val DEFAULT_ASPECT_RATIOS: Set<String> = AspectRatioMode.entries.map { it.label }.toSet()
     }
 }
 

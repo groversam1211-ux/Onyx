@@ -229,7 +229,7 @@ class NocturnePrefs(context: Context) {
     }
 
     fun getHudSlotAssignments(): Map<HudSlotPosition, QuickActionItem?> {
-        val raw = prefs.getString("onyx_hud_slot_assignments_v2", null)
+        val raw = prefs.getString("onyx_hud_slot_assignments_v3", null)
         if (raw.isNullOrBlank()) {
             return HudSlotPosition.entries.associateWith { it.defaultItem }
         }
@@ -237,7 +237,7 @@ class NocturnePrefs(context: Context) {
             val obj = JSONObject(raw)
             HudSlotPosition.entries.associateWith { slot ->
                 if (!obj.has(slot.name) || obj.isNull(slot.name)) {
-                    null
+                    slot.defaultItem
                 } else {
                     val itemName = obj.optString(slot.name, "")
                     if (itemName.isBlank() || itemName == "NONE" || itemName == QuickActionItem.DECODER_BADGE.name) null
@@ -255,7 +255,7 @@ class NocturnePrefs(context: Context) {
             val item = assignments[slot]
             obj.put(slot.name, if (item == QuickActionItem.DECODER_BADGE) "NONE" else (item?.name ?: "NONE"))
         }
-        prefs.edit().putString("onyx_hud_slot_assignments_v2", obj.toString()).apply()
+        prefs.edit().putString("onyx_hud_slot_assignments_v3", obj.toString()).apply()
     }
 
     // ========================================================================
@@ -736,10 +736,20 @@ class NocturnePrefs(context: Context) {
             val cornerStyleRaw = prefs.getString("onyx_thumbnail_corner_style", com.example.model.ThumbnailCornerStyle.BALANCED_10DP.name)
             val rowDensityRaw = prefs.getString("onyx_list_row_density", com.example.model.ListRowDensity.COMFORTABLE.name)
 
-            val savedAspectRatios = prefs.getStringSet(
-                "onyx_enabled_aspect_ratios",
+            val rawSavedAspectRatios = prefs.getStringSet(
+                "onyx_enabled_aspect_ratios_v2",
+                null
+            )?.toSet()
+            val savedAspectRatios = if (rawSavedAspectRatios.isNullOrEmpty()) {
                 NocturneGlobalSettings.DEFAULT_ASPECT_RATIOS
-            )?.toSet()?.takeIf { it.isNotEmpty() } ?: NocturneGlobalSettings.DEFAULT_ASPECT_RATIOS
+            } else {
+                rawSavedAspectRatios.mapNotNull { token ->
+                    AspectRatioMode.entries.find {
+                        it.label.equals(token, ignoreCase = true) ||
+                            it.name.equals(token, ignoreCase = true)
+                    }?.label
+                }.toSet().ifEmpty { NocturneGlobalSettings.DEFAULT_ASPECT_RATIOS }
+            }
 
             return NocturneGlobalSettings(
                 baseThemeMode = com.example.model.AppBaseThemeMode.entries.find { it.name == baseModeRaw }
@@ -799,7 +809,12 @@ class NocturnePrefs(context: Context) {
             )
         }
         set(value) {
-            val safeAspectSet = value.enabledAspectRatios.ifEmpty { setOf(AspectRatioMode.FIT.name) }
+            val safeAspectSet = value.enabledAspectRatios.mapNotNull { token ->
+                AspectRatioMode.entries.find {
+                    it.label.equals(token, ignoreCase = true) ||
+                        it.name.equals(token, ignoreCase = true)
+                }?.label
+            }.toSet().ifEmpty { setOf(AspectRatioMode.FIT.label) }
             prefs.edit()
                 .putString("onyx_base_theme_mode", value.baseThemeMode.name)
                 .putString("stage3_set_accent", value.accentTheme.name)
@@ -831,7 +846,7 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("stage3_set_fast_scrub", value.fastKeyframeScrubbing)
                 .putBoolean("stage3_set_quick_zoom", value.quickZoomEnabled)
                 .putString("stage3_set_resume_mode", value.resumeMode.name)
-                .putStringSet("onyx_enabled_aspect_ratios", safeAspectSet)
+                .putStringSet("onyx_enabled_aspect_ratios_v2", safeAspectSet)
                 .putBoolean("stage3_set_hwplus_local", value.hwPlusLocalDefault)
                 .putBoolean("stage3_set_hwplus_network", value.hwPlusNetworkDefault)
                 .putBoolean("stage3_set_try_hw_fallback", value.tryHwIfHwPlusFails)

@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -136,6 +138,7 @@ fun NocturneSettingsScreen(
     var showGesturesModal by remember { mutableStateOf(false) }
     var showFolderScanDialog by remember { mutableStateOf(false) }
     var showExtensionsDialog by remember { mutableStateOf(false) }
+    var showAspectRatiosDialog by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showFactoryResetConfirm by remember { mutableStateOf(false) }
 
@@ -244,9 +247,7 @@ fun NocturneSettingsScreen(
                     onToggleDoubleTapBack = { checked ->
                         viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
                     },
-                    onToggleAspectRatio = { mode ->
-                        viewModel.toggleAspectRatioEnabled(mode)
-                    },
+                    onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
                     onOpenGesturesHub = { showGesturesModal = true }
                 )
             }
@@ -309,6 +310,14 @@ fun NocturneSettingsScreen(
             enabledExtensions = globalSettings.enabledFileExtensions,
             onToggleExtension = { viewModel.toggleFileExtensionEnabled(it) },
             onDismiss = { showExtensionsDialog = false }
+        )
+    }
+
+    if (showAspectRatiosDialog) {
+        AspectRatiosSelectionDialog(
+            enabledAspectRatios = globalSettings.enabledAspectRatios,
+            onToggleAspectRatio = { mode -> viewModel.toggleAspectRatioEnabled(mode) },
+            onDismiss = { showAspectRatiosDialog = false }
         )
     }
 
@@ -1564,7 +1573,7 @@ private fun PlayerSettingsSubScreen(
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onToggleBatteryClock: (Boolean) -> Unit,
     onToggleDoubleTapBack: (Boolean) -> Unit,
-    onToggleAspectRatio: (AspectRatioMode) -> Unit,
+    onOpenAspectRatiosDialog: () -> Unit,
     onOpenGesturesHub: () -> Unit
 ) {
     LazyColumn(
@@ -1752,36 +1761,52 @@ private fun PlayerSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "ACTIVE VIDEO ASPECT RATIOS") {
-                Text(
-                    text = "Select which aspect ratios are included when cycling the Aspect Ratio button in the video player",
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-                val aspectRatioDisplayOrder = listOf(
-                    AspectRatioMode.FIT to "Fit (Default)",
-                    AspectRatioMode.STRETCH to "Fill / Stretch",
-                    AspectRatioMode.FILL_CROP to "Zoom / Crop to Fill",
-                    AspectRatioMode.RATIO_16_9 to "16:9 Widescreen",
-                    AspectRatioMode.RATIO_4_3 to "4:3 Standard",
-                    AspectRatioMode.RATIO_21_9 to "21:9 Cinema Ultrawide",
-                    AspectRatioMode.RATIO_18_9 to "18:9 Modern FullVision",
-                    AspectRatioMode.RATIO_1_1 to "1:1 Square",
-                    AspectRatioMode.ORIGINAL_100 to "100% Original Pixel Size"
-                )
-                aspectRatioDisplayOrder.forEach { (mode, displayTitle) ->
-                    val isChecked = mode.label in settings.enabledAspectRatios
-                    SettingsCheckboxRow(
-                        title = displayTitle,
-                        subtitle = "Include ${mode.label} in player aspect ratio cycle",
-                        checked = isChecked,
-                        accentColor = accentColor,
-                        onCheckedChange = {
-                            onToggleAspectRatio(mode)
-                        },
-                        testTag = "setting_aspect_ratio_${mode.name.lowercase()}"
-                    )
+            val summaryRatioOrder = listOf(
+                AspectRatioMode.FIT to "Fit (Default)",
+                AspectRatioMode.STRETCH to "Fill / Stretch",
+                AspectRatioMode.FILL_CROP to "Zoom",
+                AspectRatioMode.RATIO_16_9 to "16:9",
+                AspectRatioMode.RATIO_4_3 to "4:3",
+                AspectRatioMode.RATIO_21_9 to "21:9",
+                AspectRatioMode.RATIO_18_9 to "18:9",
+                AspectRatioMode.RATIO_1_1 to "1:1",
+                AspectRatioMode.ORIGINAL_100 to "100%"
+            )
+            val enabledSummaryText = summaryRatioOrder
+                .filter { (mode, _) ->
+                    mode.label in settings.enabledAspectRatios || mode.name in settings.enabledAspectRatios
+                }
+                .joinToString(", ") { it.second }
+                .ifBlank { "Fit (Default)" }
+
+            SettingsSectionCard(title = "VIDEO ASPECT RATIOS") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .clickable { onOpenAspectRatiosDialog() }
+                        .padding(14.dp)
+                        .testTag("setting_player_aspect_ratios_button")
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Player → Aspect ratios",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = enabledSummaryText,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = NocturneCyan
+                        )
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
                 }
             }
         }
@@ -2547,6 +2572,84 @@ private fun FileExtensionsDialog(
                         Switch(
                             checked = checked,
                             onCheckedChange = { onToggleExtension(ext) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = OledBlack,
+                                checkedTrackColor = NocturneCyan
+                            )
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun AspectRatiosSelectionDialog(
+    enabledAspectRatios: Set<String>,
+    onToggleAspectRatio: (AspectRatioMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val aspectRatioRows = listOf(
+        AspectRatioMode.FIT to "Fit (Default)",
+        AspectRatioMode.STRETCH to "Fill / Stretch",
+        AspectRatioMode.FILL_CROP to "Zoom / Crop",
+        AspectRatioMode.RATIO_16_9 to "16:9 Widescreen",
+        AspectRatioMode.RATIO_4_3 to "4:3 Standard",
+        AspectRatioMode.RATIO_21_9 to "21:9 Cinema",
+        AspectRatioMode.RATIO_18_9 to "18:9 FullVision",
+        AspectRatioMode.RATIO_1_1 to "1:1 Square",
+        AspectRatioMode.ORIGINAL_100 to "100% Original"
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NocturneCardElevated,
+        title = {
+            Text(
+                text = "Player → Aspect Ratios",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = "Select aspect ratios included when cycling the Aspect Ratio button in the player:",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+                aspectRatioRows.forEach { (mode, displayTitle) ->
+                    val checked = mode.label in enabledAspectRatios || mode.name in enabledAspectRatios
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NocturneCard)
+                            .clickable { onToggleAspectRatio(mode) }
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .testTag("setting_aspect_ratio_${mode.name.lowercase()}")
+                    ) {
+                        Text(
+                            text = displayTitle,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = TextPrimary
+                        )
+                        Switch(
+                            checked = checked,
+                            onCheckedChange = { onToggleAspectRatio(mode) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = OledBlack,
                                 checkedTrackColor = NocturneCyan

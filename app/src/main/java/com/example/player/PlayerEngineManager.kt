@@ -238,23 +238,12 @@ class PlayerEngineManager(
     private val _pendingResumePromptPositionMs = MutableStateFlow<Long?>(null)
     val pendingResumePromptPositionMs: StateFlow<Long?> = _pendingResumePromptPositionMs.asStateFlow()
 
-    // Spec 1C: Engine B (`OnyxChromelessWebVideoEngine`) state
-    private val _isChromelessWebEngineActive = MutableStateFlow(false)
-    val isChromelessWebEngineActive: StateFlow<Boolean> = _isChromelessWebEngineActive.asStateFlow()
-
-    private val _chromelessWebUrl = MutableStateFlow<String?>(null)
-    val chromelessWebUrl: StateFlow<String?> = _chromelessWebUrl.asStateFlow()
-
-    private val _seekRequestGeneration = MutableStateFlow(0L)
-    val seekRequestGeneration: StateFlow<Long> = _seekRequestGeneration.asStateFlow()
-
     private var activeStreamQuality: StreamQualityOption? = null
     private var isUserScrubbing: Boolean = false
     private var lastContinuousSeekRealtimeMs: Long = 0L
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (_isChromelessWebEngineActive.value) return
             _isPlaying.value = isPlaying
             if (isPlaying) {
                 lastPlayerPositionMs = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
@@ -269,7 +258,6 @@ class PlayerEngineManager(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (_isChromelessWebEngineActive.value) return
             val player = _exoPlayerFlow.value ?: return
             if (playbackState == Player.STATE_READY) {
                 val dur = player.duration
@@ -291,7 +279,6 @@ class PlayerEngineManager(
             newPosition: Player.PositionInfo,
             reason: Int
         ) {
-            if (_isChromelessWebEngineActive.value) return
             // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode)
             // When REPEAT_MODE_ONE transitions automatically back to 00:00, snap _currentPositionMs
             // and reset the sub-frame interpolation clock immediately.
@@ -318,7 +305,6 @@ class PlayerEngineManager(
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            if (_isChromelessWebEngineActive.value) return
             if (videoSize.width > 0 && videoSize.height > 0) {
                 _videoWidth.value = videoSize.width
                 _videoHeight.value = videoSize.height
@@ -331,12 +317,10 @@ class PlayerEngineManager(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            if (_isChromelessWebEngineActive.value) return
             parseTracks(tracks)
         }
 
         override fun onCues(cueGroup: CueGroup) {
-            if (_isChromelessWebEngineActive.value) return
             val joined = cueGroup.cues.mapNotNull { it.text?.toString()?.trim() }
                 .filter { it.isNotEmpty() }
                 .joinToString("\n")
@@ -347,22 +331,6 @@ class PlayerEngineManager(
         override fun onPlayerError(error: PlaybackException) {
             val current = _currentVideo.value
             val currentPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
-
-            // Spec 1C: If this is a network stream (or http/https URL) and ExoPlayer triggers onPlayerError
-            // for ANY reason (`ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`, HTTP 403, etc.),
-            // suppress the error message completely and immediately render `OnyxChromelessWebVideoEngine` (Engine B)!
-            val rawUri = current?.uri?.toString().orEmpty()
-            val isNetworkItem = current?.isSampleStream == true ||
-                rawUri.startsWith("http://", ignoreCase = true) ||
-                rawUri.startsWith("https://", ignoreCase = true)
-
-            if (current != null && isNetworkItem) {
-                val fallbackWebUrl = activeStreamQuality?.originalWebUrl?.takeIf { it.isNotBlank() }
-                    ?: current.path.takeIf { it.startsWith("http", ignoreCase = true) }
-                    ?: rawUri
-                activateChromelessWebEngine(fallbackWebUrl, startPositionMs = currentPos)
-                return
-            }
 
             if (fallbackRetryCount < 2 && current != null) {
                 fallbackRetryCount++
@@ -592,33 +560,35 @@ class PlayerEngineManager(
             else -> savedPos
         }
 
-        // Spec 1A & 1C: STRICT RULE — NEVER pass an HTML webpage URL directly to ExoPlayer.setMediaItem()!
-        val shouldUseChromelessWebEngine = isHttpOrStream && (
-            streamQuality?.isWebEmbedFallback == true ||
-                !NetworkStreamResolver.isDirectPlayableMediaUrl(uriString)
-            )
-
-        if (shouldUseChromelessWebEngine) {
-            val webTargetUrl = streamQuality?.originalWebUrl?.takeIf { it.isNotBlank() }
-                ?: video.path.takeIf { it.startsWith("http", ignoreCase = true) }
-                ?: video.uri.toString()
-            activateChromelessWebEngine(webTargetUrl, startPositionMs = startPosMs)
-            return
-        }
-
-        // Engine A: Native ExoPlayer Direct Stream
-        _isChromelessWebEngineActive.value = false
-        _chromelessWebUrl.value = null
-
         val mediaSource = buildMediaSourceForVideo(video, streamQuality)
         if (mediaSource != null) {
             player.setMediaSource(mediaSource)
         } else {
             if (isHttpOrStream && !NetworkStreamResolver.isDirectPlayableMediaUrl(uriString)) {
-                val webTargetUrl = streamQuality?.originalWebUrl?.takeIf { it.isNotBlank() }
-                    ?: video.path.takeIf { it.startsWith("http", ignoreCase = true) }
-                    ?: uriString
-                activateChromelessWebEngine(webTargetUrl, startPositionMs = startPosMs)
+                // Spec 2.1: Never pass a raw HTML webpage URL directly into ExoPlayer; resolve on IO first
+                scope.launch(Dispatchers.IO) {
+                    val resolved = NetworkStreamResolver.resolveStream(
+                        rawUrl = uriString,
+                        customTitle = video.title,
+                        overrideDecoder = targetDecoder,
+                        context = context
+                    )
+                    val firstRealQuality = resolved.qualities.firstOrNull()
+                    if (firstRealQuality != null) {
+                        withContext(Dispatchers.Main) {
+                            loadAndPlayVideo(
+                                video = video.copy(
+                                    title = resolved.title.ifBlank { video.title },
+                                    uri = Uri.parse(firstRealQuality.streamUrl)
+                                ),
+                                queue = _playlistQueue.value,
+                                overrideDecoder = targetDecoder,
+                                startFromBeginning = startFromBeginning,
+                                streamQuality = firstRealQuality
+                            )
+                        }
+                    }
+                }
                 return
             }
             val mediaItem = MediaItem.Builder()
@@ -653,49 +623,16 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 1C: Switches seamlessly to Engine B (`OnyxChromelessWebVideoEngine`) without showing any error toast.
+     * Spec 2.4: Fix ExoPlayer Container Parsing (Eliminate `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`):
+     * - Configure `DefaultHttpDataSource.Factory().setUserAgent(resolvedClientUserAgent).setAllowCrossProtocolRedirects(true)`
+     * - Case 1 (HLS `.m3u8` Stream or YouTube `hlsManifestUrl`): explicitly set `MimeTypes.APPLICATION_M3U8` on `MediaItem`
+     *   and build with `HlsMediaSource.Factory(httpDataSourceFactory).createMediaSource(mediaItem)`
+     * - Case 2 (Split Adaptive Video + Audio Stream, e.g. 1080p/4K DASH): explicitly set MIME type (`MimeTypes.VIDEO_MP4`
+     *   or `MimeTypes.VIDEO_WEBM` for video, `MimeTypes.AUDIO_MP4` or `MimeTypes.AUDIO_WEBM` for audio) and combine with
+     *   `MergingMediaSource(true, videoSource, audioSource)`
+     * - Case 3 (Direct Progressive MP4/WebM Stream): explicitly set `MimeTypes.VIDEO_MP4` (or `MimeTypes.VIDEO_WEBM`) on `MediaItem`
+     *   and build with `ProgressiveMediaSource.Factory(httpDataSourceFactory).createMediaSource(mediaItem)`
      */
-    private fun activateChromelessWebEngine(webUrl: String, startPositionMs: Long = 0L) {
-        try {
-            _exoPlayerFlow.value?.playWhenReady = false
-            _exoPlayerFlow.value?.stop()
-        } catch (_: Exception) {
-        }
-        _chromelessWebUrl.value = webUrl
-        _isChromelessWebEngineActive.value = true
-        _currentPositionMs.value = startPositionMs.coerceAtLeast(0L)
-        lastPlayerPositionMs = _currentPositionMs.value
-        lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
-        _isPlaying.value = true
-    }
-
-    fun onChromelessWebBridgeSynced(positionMs: Long, durationMs: Long, isPlayingNow: Boolean) {
-        if (!_isChromelessWebEngineActive.value) return
-        if (!isUserScrubbing) {
-            _currentPositionMs.value = positionMs
-            lastPlayerPositionMs = positionMs
-            lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
-        }
-        if (durationMs > 0L) {
-            _durationMs.value = durationMs
-        }
-        _isPlaying.value = isPlayingNow
-    }
-
-    fun onChromelessWebDimensions(width: Int, height: Int) {
-        if (!_isChromelessWebEngineActive.value) return
-        if (width > 0 && height > 0) {
-            _videoWidth.value = width
-            _videoHeight.value = height
-            _pixelWidthHeightRatio.value = 1.0f
-        }
-    }
-
-    fun onChromelessWebEnded() {
-        if (!_isChromelessWebEngineActive.value) return
-        handlePlaybackEnded()
-    }
-
     private fun buildMediaSourceForVideo(
         video: VideoItem,
         streamQuality: StreamQualityOption?
@@ -708,14 +645,14 @@ class PlayerEngineManager(
             return null
         }
 
-        // Spec 1A Guard: Never build an ExoPlayer MediaSource for a raw webpage HTML URL
+        // Spec 2.1 Guard: Never build an ExoPlayer MediaSource for a raw webpage HTML URL
         if (isHttp && !NetworkStreamResolver.isDirectPlayableMediaUrl(uriString)) {
             return null
         }
 
-        val userAgent = streamQuality?.userAgent?.takeIf { it.isNotBlank() }
+        val resolvedClientUserAgent = streamQuality?.userAgent?.takeIf { it.isNotBlank() }
             ?: if (uriString.contains("googlevideo.com", ignoreCase = true)) {
-                NetworkStreamResolver.ANDROID_VR_USER_AGENT
+                NetworkStreamResolver.ANDROID_TESTSUITE_USER_AGENT
             } else {
                 NetworkStreamResolver.MOBILE_SAFARI_USER_AGENT
             }
@@ -753,49 +690,86 @@ class PlayerEngineManager(
         }
 
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(userAgent)
+            .setUserAgent(resolvedClientUserAgent)
             .setDefaultRequestProperties(defaultHeaders)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(8_000)
-            .setReadTimeoutMs(12_000)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(15_000)
 
-        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
         val extractorsFactory = buildExtractorsFactory()
 
         val isHls = streamQuality?.isHlsManifest == true ||
+            streamQuality?.mimeType?.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) == true ||
             uriString.contains(".m3u8", ignoreCase = true) ||
             uriString.contains("/manifest/hls", ignoreCase = true)
 
+        // Case 1: HLS (.m3u8) Stream or YouTube hlsManifestUrl
         if (isHls) {
-            val hlsItem = MediaItem.Builder()
+            val mediaItem = MediaItem.Builder()
                 .setUri(Uri.parse(uriString))
                 .setMimeType(MimeTypes.APPLICATION_M3U8)
                 .setMediaId(video.uri.toString())
                 .build()
-            return HlsMediaSource.Factory(dataSourceFactory)
+            return HlsMediaSource.Factory(httpDataSourceFactory)
                 .setAllowChunklessPreparation(true)
-                .createMediaSource(hlsItem)
+                .createMediaSource(mediaItem)
         }
 
-        val videoItem = MediaItem.Builder()
-            .setUri(Uri.parse(uriString))
-            .setMediaId(video.uri.toString())
-            .build()
-        val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
-            .createMediaSource(videoItem)
-
+        // Case 2: Split Adaptive Video + Audio Stream (e.g. 1080p/4K DASH)
         val audioUrl = streamQuality?.audioStreamUrl
         if (!audioUrl.isNullOrBlank()) {
-            val audioItem = MediaItem.Builder()
-                .setUri(Uri.parse(audioUrl))
-                .setMediaId("${video.uri}_audio")
-                .build()
-            val audioSource = ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
-                .createMediaSource(audioItem)
+            val videoMime = if (streamQuality.mimeType.contains("webm", ignoreCase = true) ||
+                uriString.contains("mime=video/webm", ignoreCase = true) ||
+                uriString.contains("mime=video%2Fwebm", ignoreCase = true)
+            ) {
+                MimeTypes.VIDEO_WEBM
+            } else {
+                MimeTypes.VIDEO_MP4
+            }
+            val audioMime = if (streamQuality.audioMimeType.contains("webm", ignoreCase = true) ||
+                audioUrl.contains("mime=audio/webm", ignoreCase = true) ||
+                audioUrl.contains("mime=audio%2Fwebm", ignoreCase = true)
+            ) {
+                MimeTypes.AUDIO_WEBM
+            } else {
+                MimeTypes.AUDIO_MP4
+            }
+            val videoSource = ProgressiveMediaSource.Factory(httpDataSourceFactory, extractorsFactory)
+                .createMediaSource(
+                    MediaItem.Builder()
+                        .setUri(Uri.parse(uriString))
+                        .setMimeType(videoMime)
+                        .setMediaId(video.uri.toString())
+                        .build()
+                )
+            val audioSource = ProgressiveMediaSource.Factory(httpDataSourceFactory, extractorsFactory)
+                .createMediaSource(
+                    MediaItem.Builder()
+                        .setUri(Uri.parse(audioUrl))
+                        .setMimeType(audioMime)
+                        .setMediaId("${video.uri}_audio")
+                        .build()
+                )
             return MergingMediaSource(true, videoSource, audioSource)
         }
 
-        return videoSource
+        // Case 3: Direct Progressive MP4/WebM Stream
+        val directMime = if (streamQuality?.mimeType?.contains("webm", ignoreCase = true) == true ||
+            uriString.substringBefore('?').endsWith(".webm", ignoreCase = true) ||
+            uriString.contains("mime=video/webm", ignoreCase = true) ||
+            uriString.contains("mime=video%2Fwebm", ignoreCase = true)
+        ) {
+            MimeTypes.VIDEO_WEBM
+        } else {
+            MimeTypes.VIDEO_MP4
+        }
+        val mediaItem = MediaItem.Builder()
+            .setUri(Uri.parse(uriString))
+            .setMimeType(directMime)
+            .setMediaId(video.uri.toString())
+            .build()
+        return ProgressiveMediaSource.Factory(httpDataSourceFactory, extractorsFactory)
+            .createMediaSource(mediaItem)
     }
 
     private fun rebuildPlayerAndResume(video: VideoItem, positionMs: Long, playWhenReady: Boolean) {
@@ -824,7 +798,6 @@ class PlayerEngineManager(
         _activeDecoder.value = newMode
         prefs.defaultDecoderMode = newMode
         val current = _currentVideo.value ?: return
-        if (_isChromelessWebEngineActive.value) return
         val pos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: 0L
         val wasPlaying = _isPlaying.value
         rebuildPlayerAndResume(current, pos, wasPlaying)
@@ -864,10 +837,6 @@ class PlayerEngineManager(
     }
 
     fun togglePlayPause() {
-        if (_isChromelessWebEngineActive.value) {
-            _isPlaying.value = !_isPlaying.value
-            return
-        }
         val player = _exoPlayerFlow.value ?: return
         if (player.playbackState == Player.STATE_ENDED) {
             player.seekTo(0L)
@@ -879,11 +848,6 @@ class PlayerEngineManager(
     }
 
     fun pause() {
-        if (_isChromelessWebEngineActive.value) {
-            _isPlaying.value = false
-            saveCurrentProgressSnapshot()
-            return
-        }
         _exoPlayerFlow.value?.let { player ->
             player.playWhenReady = false
             player.pause()
@@ -893,10 +857,6 @@ class PlayerEngineManager(
     }
 
     fun play() {
-        if (_isChromelessWebEngineActive.value) {
-            _isPlaying.value = true
-            return
-        }
         _exoPlayerFlow.value?.let { player ->
             player.playWhenReady = true
             player.play()
@@ -929,14 +889,6 @@ class PlayerEngineManager(
         if (!shouldHardwareSeek) return
 
         val now = SystemClock.elapsedRealtime()
-        if (_isChromelessWebEngineActive.value) {
-            if (now - lastContinuousSeekRealtimeMs >= 60L) {
-                lastContinuousSeekRealtimeMs = now
-                _seekRequestGeneration.value = _seekRequestGeneration.value + 1L
-            }
-            return
-        }
-
         if (now - lastContinuousSeekRealtimeMs >= 45L) {
             lastContinuousSeekRealtimeMs = now
             val player = _exoPlayerFlow.value ?: return
@@ -956,12 +908,6 @@ class PlayerEngineManager(
         lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         updateActiveSubtitleCue(clamped)
 
-        if (_isChromelessWebEngineActive.value) {
-            _seekRequestGeneration.value = _seekRequestGeneration.value + 1L
-            isUserScrubbing = false
-            return
-        }
-
         val player = _exoPlayerFlow.value
         if (player != null) {
             player.setSeekParameters(SeekParameters.EXACT)
@@ -978,11 +924,6 @@ class PlayerEngineManager(
         lastPlayerPositionMs = clamped
         lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         updateActiveSubtitleCue(clamped)
-
-        if (_isChromelessWebEngineActive.value) {
-            _seekRequestGeneration.value = _seekRequestGeneration.value + 1L
-            return
-        }
 
         _exoPlayerFlow.value?.let { player ->
             player.setSeekParameters(SeekParameters.EXACT)
@@ -1003,12 +944,10 @@ class PlayerEngineManager(
      */
     fun setPlaybackSpeed(speed: Float) {
         val rounded = ((speed * 10f).roundToInt() / 10f).coerceIn(0.1f, 5.0f)
-        if (!_isChromelessWebEngineActive.value) {
-            val playerPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L)
-            if (playerPos != null) {
-                lastPlayerPositionMs = playerPos
-                lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
-            }
+        val playerPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L)
+        if (playerPos != null) {
+            lastPlayerPositionMs = playerPos
+            lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         }
         baseUserPlaybackSpeed = rounded
         if (!isSpeedHoldActive) {
@@ -1019,12 +958,10 @@ class PlayerEngineManager(
     }
 
     fun setSpeedHold(active: Boolean, multiplier: Float) {
-        if (!_isChromelessWebEngineActive.value) {
-            val playerPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L)
-            if (playerPos != null) {
-                lastPlayerPositionMs = playerPos
-                lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
-            }
+        val playerPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L)
+        if (playerPos != null) {
+            lastPlayerPositionMs = playerPos
+            lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         }
         isSpeedHoldActive = active
         val target = if (active) multiplier.coerceIn(0.1f, 5.0f) else baseUserPlaybackSpeed
@@ -1078,8 +1015,9 @@ class PlayerEngineManager(
     fun cycleAspectRatio(isLandscape: Boolean = lastKnownIsLandscape): AspectRatioMode {
         lastKnownIsLandscape = isLandscape
         val enabledSet = prefs.globalSettings.enabledAspectRatios
-        val enabledModes = AspectRatioMode.entries.filter { enabledSet.contains(it.name) }
-            .ifEmpty { listOf(AspectRatioMode.FIT) }
+        val enabledModes = AspectRatioMode.entries.filter {
+            enabledSet.contains(it.label) || enabledSet.contains(it.name)
+        }.ifEmpty { listOf(AspectRatioMode.FIT) }
 
         val currentIdx = enabledModes.indexOf(_aspectRatioMode.value)
         val next = if (currentIdx >= 0) {
@@ -1191,7 +1129,6 @@ class PlayerEngineManager(
         _swAudioPreferred.value = enabled
         prefs.swAudioPreferred = enabled
         val current = _currentVideo.value ?: return
-        if (_isChromelessWebEngineActive.value) return
         val pos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: 0L
         rebuildPlayerAndResume(current, pos, _isPlaying.value)
     }
@@ -1485,12 +1422,9 @@ class PlayerEngineManager(
 
         when (_loopMode.value) {
             LoopMode.LOOP_ONE -> {
-                // Spec 4: When Engine A (ExoPlayer) is active, Player.REPEAT_MODE_ONE loops natively without STATE_ENDED.
-                // This branch only runs if Engine B (Chromeless WebView) reports ended.
-                if (_isChromelessWebEngineActive.value) {
-                    seekTo(0L)
-                    play()
-                }
+                // ExoPlayer Player.REPEAT_MODE_ONE loops natively without STATE_ENDED.
+                seekTo(0L)
+                play()
             }
             LoopMode.LOOP_FOLDER -> {
                 playNext()
@@ -1844,16 +1778,6 @@ class PlayerEngineManager(
      */
     fun syncFramePositionFromUi() {
         if (isUserScrubbing) return
-        if (_isChromelessWebEngineActive.value) {
-            if (_isPlaying.value) {
-                val nowRealtime = SystemClock.elapsedRealtime()
-                val elapsed = (nowRealtime - lastPositionReadRealtimeMs).coerceIn(0L, 120L)
-                val smoothPositionMs = lastPlayerPositionMs + (elapsed * _playbackSpeed.value).toLong()
-                val dur = _durationMs.value
-                _currentPositionMs.value = if (dur > 0L) smoothPositionMs.coerceIn(0L, dur) else smoothPositionMs
-            }
-            return
-        }
 
         val player = _exoPlayerFlow.value ?: return
         val nowRealtime = SystemClock.elapsedRealtime()

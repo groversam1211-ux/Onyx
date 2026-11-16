@@ -222,6 +222,7 @@ fun NocturneLibraryScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsState()
     val isInAppPipActive by viewModel.isInAppPipActive.collectAsState()
+    val showManageStoragePermissionDialog by viewModel.showManageStoragePermissionDialog.collectAsState()
 
     val currentEngineVideo by viewModel.playerEngine.currentVideo.collectAsState()
     val currentEnginePosMs by viewModel.playerEngine.currentPositionMs.collectAsState()
@@ -897,6 +898,88 @@ fun NocturneLibraryScreen(
                 },
                 onDismiss = { viewModel.dismissStreamQualityDialog() }
             )
+        }
+
+        if (showManageStoragePermissionDialog) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { viewModel.dismissManageStoragePermissionDialog() }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color(0xFF121216))
+                        .border(1.dp, OnyxBorder, RoundedCornerShape(24.dp))
+                        .padding(22.dp)
+                ) {
+                    Text(
+                        text = "Grant Storage Access",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Grant Storage Access so Vault can hide files from external File Managers and restore them directly to their original folders.",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { viewModel.dismissManageStoragePermissionDialog() }
+                        ) {
+                            Text(
+                                text = "Later",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                color = TextSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                viewModel.dismissManageStoragePermissionDialog()
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    try {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {
+                                        try {
+                                            val fallbackIntent = Intent(
+                                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(fallbackIntent)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = Color.Black
+                            ),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = "Grant Access",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (showGesturesHubModal) {

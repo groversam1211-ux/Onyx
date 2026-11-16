@@ -256,10 +256,10 @@ fun OnyxPrecisionSplashOverlay(
             .background(Color(0xFF000000))
             .testTag("onyx_precision_splash_overlay")
     ) {
-        // 160.dp x 160.dp multi-part vector Canvas matching exact Android 12+ system splash icon bounds on Frame 0
+        // 168.dp x 168.dp multi-part vector Canvas starting immediately on Frame 0 (0ms)
         Canvas(
             modifier = Modifier
-                .size(160.dp)
+                .size(168.dp)
                 .graphicsLayer {
                     scaleX = splashScale.value
                     scaleY = splashScale.value
@@ -275,7 +275,7 @@ fun OnyxPrecisionSplashOverlay(
             val playDxVp = playShiftVp * cos(sliceAngleRad).toFloat()
             val playDyVp = playShiftVp * sin(sliceAngleRad).toFloat() * 0.28f
 
-            // Map 108x108 viewport coordinates to the 160.dp x 160.dp Canvas
+            // Map 108x108 viewport coordinates to the 168.dp x 168.dp Canvas
             scale(
                 scaleX = size.width / 108f,
                 scaleY = size.height / 108f,
