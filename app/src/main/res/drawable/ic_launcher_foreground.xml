@@ -1,8 +1,105 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/img_nocturne_icon_1794580234912"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 1. Elevated Dark Carbon Squircle Badge (#141619 top-left to #0A0B0D bottom-right) -->
+    <path
+        android:pathData="M36,20 L72,20 A16,16 0 0,1 88,36 L88,72 A16,16 0 0,1 72,88 L36,88 A16,16 0 0,1 20,72 L20,36 A16,16 0 0,1 36,20 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="20"
+                android:startY="20"
+                android:endX="88"
+                android:endY="88"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#141619" />
+                <item android:offset="0.55" android:color="#0E1013" />
+                <item android:offset="1.0" android:color="#0A0B0D" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp 1.2dp Metallic Specular Rim Highlight (#484C54 top-left fading to #1C1E22 bottom-right) -->
+    <path
+        android:pathData="M36,20.6 L72,20.6 A15.4,15.4 0 0,1 87.4,36 L87.4,72 A15.4,15.4 0 0,1 72,87.4 L36,87.4 A15.4,15.4 0 0,1 20.6,72 L20.6,36 A15.4,15.4 0 0,1 36,20.6 Z"
+        android:strokeWidth="1.2"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="20"
+                android:startY="20"
+                android:endX="88"
+                android:endY="88"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#484C54" />
+                <item android:offset="0.45" android:color="#2C3037" />
+                <item android:offset="1.0" android:color="#1C1E22" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 2. Subtle Diagonal Drop Shadow (#050608 at 60% alpha) behind Play Apex & Segments -->
+    <path
+        android:fillColor="#99050608"
+        android:pathData="M54.5,41.0 L82.8,56.8 L75.2,68.2 L48.5,79.5 L44.0,76.0 L54.0,67.5 Z" />
+
+    <!-- 3. 3D Recessed Slate Bevel Shadows Inside the Diagonal Cuts (#565C66 and #2E323B) -->
+    <!-- Upper Diagonal Cut Recessed Slate Facet -->
+    <path
+        android:fillColor="#565C66"
+        android:pathData="M45.0,30.2 L49.4,33.6 L53.6,39.8 L49.6,39.8 Z" />
+    <path
+        android:fillColor="#2E323B"
+        android:pathData="M49.4,33.6 L55.8,37.4 L53.6,39.8 Z" />
+
+    <!-- Lower-Right Diagonal Slice Recessed Slate Wall & Inner Step -->
+    <path
+        android:fillColor="#565C66"
+        android:pathData="M63.8,63.2 L74.2,57.2 L73.0,62.8 L60.4,69.6 Z" />
+    <path
+        android:fillColor="#2E323B"
+        android:pathData="M54.0,68.2 L63.8,63.2 L60.4,69.6 L48.2,77.2 Z" />
+
+    <!-- 4. Left Main Arc of the Geometric 'O' (#F7F8FA) with -30/+30 degree slice terminations -->
+    <path
+        android:fillColor="#F7F8FA"
+        android:pathData="M45.0,30.2 C35.2,33.4 29.2,42.6 29.2,54.0 C29.2,65.6 35.5,75.0 46.2,78.0 L53.6,68.4 C45.2,67.8 40.4,62.0 40.4,54.0 C40.4,45.8 45.2,40.2 50.2,39.8 Z" />
+    <!-- Subtle inner-left 3D bevel highlight on Left 'O' Arc -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45.0,30.2 L50.2,39.8 C45.2,40.2 40.4,45.8 40.4,54.0 C40.4,56.5 40.9,58.8 41.8,60.8 C40.2,58.6 39.4,56.0 39.4,53.2 C39.4,44.8 44.2,39.2 49.2,38.8 L44.4,30.5 Z" />
+
+    <!-- 5. Upper-Right Curved Wedge of the 'O' (Sliced at -30 deg parallel to Play upper edge) -->
+    <path
+        android:fillColor="#F7F8FA"
+        android:pathData="M47.2,29.4 C50.0,28.8 52.8,28.6 55.6,29.0 C66.2,30.4 73.6,38.2 74.6,49.4 L47.2,29.4 Z" />
+    <path
+        android:fillColor="#D4D8DF"
+        android:pathData="M47.2,29.4 L74.6,49.4 L74.2,50.3 L46.5,30.0 Z" />
+
+    <!-- 6. Lower-Right Curved Wedge of the 'O' (Sliced at +30 deg parallel to Play lower edge) -->
+    <path
+        android:fillColor="#F7F8FA"
+        android:pathData="M73.8,61.6 C71.6,71.4 63.6,78.2 52.8,78.8 C50.6,78.9 48.8,78.7 47.6,78.4 L73.8,61.6 Z" />
+    <path
+        android:fillColor="#CFD4DC"
+        android:pathData="M47.6,78.4 L73.8,61.6 L73.4,62.8 L48.8,78.6 Z" />
+
+    <!-- 7. Center Forward-Pointing Equilateral Cinema Play Triangle (#FFFFFF) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54.0,39.6 L78.8,54.0 L54.0,68.4 Z" />
+    <!-- Crisp Bottom-Right Bevel Highlight on Play Triangle -->
+    <path
+        android:fillColor="#D5D9E0"
+        android:pathData="M54.0,66.8 L76.2,53.8 L78.8,54.0 L54.0,68.4 Z" />
+    <!-- Subtle Top-Left Edge Specular Line on Play Triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54.0,39.6 L78.8,54.0 L76.8,54.2 L54.0,41.0 Z" />
+
+</vector>

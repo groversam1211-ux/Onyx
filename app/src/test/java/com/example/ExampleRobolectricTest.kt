@@ -338,6 +338,10 @@ class ExampleRobolectricTest {
         )
         assertEquals(com.example.model.PlayerControlsTheme.DYNAMIC_ACCENT_GLOW, prefs.globalSettings.playerControlsTheme)
         assertEquals(com.example.model.PlayerSliderTheme.WAVY, prefs.globalSettings.playerSliderTheme)
+
+        // Verify ViewModel synchronous Frame 0 permission check flag
+        val vm = com.example.ui.NocturneViewModel(context as android.app.Application)
+        assertTrue(vm.hasCheckedPermissions)
     }
 }
 

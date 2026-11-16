@@ -13,6 +13,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -67,6 +70,17 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _hasStoragePermission = MutableStateFlow(checkVideoPermission(application))
     val hasStoragePermission: StateFlow<Boolean> = _hasStoragePermission.asStateFlow()
 
+    var hasCheckedPermissions by mutableStateOf(true)
+        private set
+    var isInitialScanComplete by mutableStateOf(false)
+        private set
+
+    private val _hasCheckedPermissions = MutableStateFlow(true)
+    val hasCheckedPermissionsFlow: StateFlow<Boolean> = _hasCheckedPermissions.asStateFlow()
+
+    private val _isInitialScanComplete = MutableStateFlow(false)
+    val isInitialScanCompleteFlow: StateFlow<Boolean> = _isInitialScanComplete.asStateFlow()
+
     // Unfiltered raw scanned list (includes vault items & hidden folders for management screens)
     private val _rawScannedVideos = MutableStateFlow<List<VideoItem>>(emptyList())
 
@@ -89,7 +103,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _selectedFolder = MutableStateFlow<VideoFolder?>(null)
     val selectedFolder: StateFlow<VideoFolder?> = _selectedFolder.asStateFlow()
 
-    private val _isScanning = MutableStateFlow(false)
+    private val _isScanning = MutableStateFlow(_hasStoragePermission.value)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -223,6 +237,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     val isResolvingStream: StateFlow<Boolean> = _isResolvingStream.asStateFlow()
 
     init {
+        val initialGranted = checkVideoPermission(application)
+        _hasStoragePermission.value = initialGranted
+        hasCheckedPermissions = true
+        _hasCheckedPermissions.value = true
         try {
             application.contentResolver.registerContentObserver(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
@@ -231,7 +249,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             )
         } catch (_: Exception) {
         }
-        refreshLibrary()
+        if (initialGranted) {
+            _isScanning.value = true
+            refreshLibrary()
+        } else {
+            _isScanning.value = false
+        }
     }
 
     private fun checkVideoPermission(app: Application): Boolean {
@@ -250,7 +273,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun updateStoragePermission(granted: Boolean) {
         val prev = _hasStoragePermission.value
         _hasStoragePermission.value = granted
-        if (granted && (!prev || _rawScannedVideos.value.isEmpty())) {
+        hasCheckedPermissions = true
+        _hasCheckedPermissions.value = true
+        if (granted && (!prev || _rawScannedVideos.value.isEmpty() || !isInitialScanComplete)) {
+            _isScanning.value = true
             refreshLibrary()
         }
     }
@@ -284,11 +310,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshLibrary() {
+        if (_rawScannedVideos.value.isEmpty()) {
+            _isScanning.value = true
+        }
         viewModelScope.launch {
-            if (_rawScannedVideos.value.isEmpty()) {
-                _isScanning.value = true
-            }
-            _hasStoragePermission.value = checkVideoPermission(getApplication())
+            val granted = checkVideoPermission(getApplication())
+            _hasStoragePermission.value = granted
+            hasCheckedPermissions = true
+            _hasCheckedPermissions.value = true
             val scanned = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
@@ -296,19 +325,28 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             _customStreamEntries.value = prefs.getCustomStreams()
             applySortingAndGrouping(scanned)
             _isScanning.value = false
+            if (granted) {
+                isInitialScanComplete = true
+                _isInitialScanComplete.value = true
+            }
         }
     }
 
     fun refreshLibraryPullToRefresh() {
         viewModelScope.launch {
             _isRefreshing.value = true
-            _hasStoragePermission.value = checkVideoPermission(getApplication())
+            val granted = checkVideoPermission(getApplication())
+            _hasStoragePermission.value = granted
             val scanned = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
             _rawScannedVideos.value = scanned
             _customStreamEntries.value = prefs.getCustomStreams()
             applySortingAndGrouping(scanned)
+            if (granted) {
+                isInitialScanComplete = true
+                _isInitialScanComplete.value = true
+            }
             delay(180L)
             _isRefreshing.value = false
         }

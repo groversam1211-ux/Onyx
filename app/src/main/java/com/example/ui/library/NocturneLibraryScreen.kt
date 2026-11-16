@@ -216,6 +216,9 @@ fun NocturneLibraryScreen(
     val favoriteStreamUris by viewModel.favoriteStreamUris.collectAsState()
     val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
     val isResolvingStream by viewModel.isResolvingStream.collectAsState()
+    val isScanning by viewModel.isScanning.collectAsState()
+    val isInitialScanComplete by viewModel.isInitialScanCompleteFlow.collectAsState()
+    val hasCheckedPermissions by viewModel.hasCheckedPermissionsFlow.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsState()
     val isInAppPipActive by viewModel.isInAppPipActive.collectAsState()
@@ -565,7 +568,10 @@ fun NocturneLibraryScreen(
                     when (activeTab) {
                         BottomTab.HOME -> {
                             OnyxHomeTabContent(
+                                hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
                                 hasStoragePermission = hasStoragePermission,
+                                isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,
+                                isScanning = isScanning,
                                 allVideos = allVideos,
                                 folders = folders,
                                 selectedFolder = selectedFolder,
@@ -1450,7 +1456,10 @@ private fun OnyxInAppPipFloatingWindow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OnyxHomeTabContent(
+    hasCheckedPermissions: Boolean,
     hasStoragePermission: Boolean,
+    isInitialScanComplete: Boolean,
+    isScanning: Boolean,
     allVideos: List<VideoItem>,
     folders: List<VideoFolder>,
     selectedFolder: VideoFolder?,
@@ -1478,12 +1487,33 @@ private fun OnyxHomeTabContent(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
 
+    // Strict Section 4 Gate: Never flash permission or empty state before initial permission & scan gate
+    if (!hasCheckedPermissions) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF000000))
+        )
+        return
+    }
+
     // 1. If permission is not granted and no videos are loaded, show monochrome permission state screen
     if (!hasStoragePermission && allVideos.isEmpty()) {
         OnyxPermissionStateScreen(
             onGrantAccessClick = onRequestPermission,
             onOpenAppSettingsClick = onOpenAppSettings,
             onPickExternalVideoClick = onPickExternalVideo
+        )
+        return
+    }
+
+    // Strict Empty-State Rendering Rule:
+    // NEVER compose or display the "No Local Videos Found" screen while isInitialScanComplete == false or isScanning == true
+    if ((!isInitialScanComplete || isScanning) && folders.isEmpty() && allVideos.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF000000))
         )
         return
     }
@@ -1528,8 +1558,8 @@ private fun OnyxHomeTabContent(
                 onPickExternalVideo = onPickExternalVideo,
                 onOpenNetworkStream = onOpenNetworkStream
             )
-        } else if (allVideos.isEmpty()) {
-            // 3. Root Home view when empty
+        } else if (hasStoragePermission && isInitialScanComplete && !isScanning && folders.isEmpty() && allVideos.isEmpty()) {
+            // 3. Root Home view when genuinely empty after scan completion
             OnyxEmptyStorageScreen(
                 onRescanClick = onRefreshScan,
                 onPickExternalVideoClick = onPickExternalVideo,
@@ -2123,6 +2153,8 @@ private fun OnyxVideosCollectionContent(
     globalSettings: NocturneGlobalSettings,
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
+    isInitialScanComplete: Boolean = true,
+    isScanning: Boolean = false,
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onAddToPlaylist: (String) -> Unit,
@@ -2136,6 +2168,14 @@ private fun OnyxVideosCollectionContent(
     onOpenNetworkStream: () -> Unit
 ) {
     if (videos.isEmpty()) {
+        if (!isInitialScanComplete || isScanning) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF000000))
+            )
+            return
+        }
         OnyxEmptyStorageScreen(
             onRescanClick = onRefreshScan,
             onPickExternalVideoClick = onPickExternalVideo,
