@@ -27,9 +27,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -469,10 +468,9 @@ private fun ToggleSettingRow(
             color = TextPrimary,
             modifier = Modifier.weight(1f)
         )
-        Switch(
+        OnyxSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = NocturneCyan)
+            onCheckedChange = onCheckedChange
         )
     }
 }

@@ -957,10 +957,9 @@ fun BackgroundMusicModeScreen(
                         )
                     }
                 }
-                Switch(
+                com.example.ui.components.OnyxSwitch(
                     checked = isBackgroundPlayEnabled,
-                    onCheckedChange = { onToggleBackgroundPlay() },
-                    colors = SwitchDefaults.colors(checkedThumbColor = NocturneCyan)
+                    onCheckedChange = { onToggleBackgroundPlay() }
                 )
             }
         }

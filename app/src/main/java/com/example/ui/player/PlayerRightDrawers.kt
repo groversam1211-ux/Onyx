@@ -43,9 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -361,15 +360,9 @@ fun AudioTrackRightDrawer(
                     color = Color.White.copy(alpha = 0.55f)
                 )
             }
-            Switch(
+            OnyxSwitch(
                 checked = swAudioPreferred,
-                onCheckedChange = onToggleSwAudio,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.Black,
-                    checkedTrackColor = Color.White,
-                    uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                    uncheckedTrackColor = Color.White.copy(alpha = 0.18f)
-                )
+                onCheckedChange = onToggleSwAudio
             )
         }
 
@@ -597,33 +590,31 @@ fun AudioTrackRightDrawer(
                 color = Color.White,
                 modifier = Modifier.weight(1f)
             )
-            Switch(
+            OnyxSwitch(
                 checked = dialogueDrcEnabled,
-                onCheckedChange = onToggleDialogueDrc,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.Black,
-                    checkedTrackColor = Color.White
-                )
+                onCheckedChange = onToggleDialogueDrc
             )
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onToggleAvSync(!avSyncEnabled) }
-                .padding(vertical = 6.dp)
+                .padding(vertical = 10.dp)
         ) {
-            Checkbox(
-                checked = avSyncEnabled,
-                onCheckedChange = onToggleAvSync,
-                colors = CheckboxDefaults.colors(checkedColor = Color.White, checkmarkColor = Color.Black)
-            )
             Text(
                 text = "AV Sync Calibration",
                 fontFamily = SpaceGroteskFontFamily,
-                fontSize = 14.sp,
-                color = Color.White
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            OnyxSwitch(
+                checked = avSyncEnabled,
+                onCheckedChange = onToggleAvSync
             )
         }
     }
@@ -1027,7 +1018,7 @@ fun SubtitleRightDrawer(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Bold Typography", fontSize = 14.sp, color = Color.White)
-                    Switch(
+                    OnyxSwitch(
                         checked = customization.isBold,
                         onCheckedChange = { bold -> onUpdateCustomization { it.copy(isBold = bold) } }
                     )

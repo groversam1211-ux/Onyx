@@ -206,6 +206,7 @@ import com.example.ui.theme.OledBlack
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.vault.VaultPinPadLockView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -283,6 +284,9 @@ fun NocturnePlayerScreen(
     val liveTelemetry by playerEngine.liveTelemetry.collectAsState()
     val pendingResumePromptPosMs by playerEngine.pendingResumePromptPositionMs.collectAsState()
     val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
+    val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
+    val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
+    val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -309,6 +313,7 @@ fun NocturnePlayerScreen(
     var activeRightDrawer by remember { mutableStateOf(ActiveRightDrawer.NONE) }
     var showNetworkStreamDialog by remember { mutableStateOf(false) }
     var lastBackPressTimeMs by remember { mutableLongStateOf(0L) }
+    var lastHudHiddenTimeMs by remember { mutableLongStateOf(0L) }
     var isSystemPipMode by remember { mutableStateOf(false) }
 
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
@@ -442,9 +447,12 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Spec 9: Strictly 2 Back presses to exit player in fullscreen (never 3)
+    // Point 4: Strictly 2 Back Swipes to Exit Player in Fullscreen (Never 3)
     BackHandler(enabled = true) {
         when {
+            isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked -> {
+                handleExitPlayer()
+            }
             isLocked -> {
                 showLockedPadlock = true
                 playerEngine.showGlassToast("Screen Locked — tap padlock to unlock", isCritical = true)
@@ -460,17 +468,15 @@ fun NocturnePlayerScreen(
             activeModal != ActivePlayerModal.NONE -> {
                 activeModal = ActivePlayerModal.NONE
             }
-            gestureConfig.doubleTapBackToExit -> {
+            else -> {
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (now - lastBackPressTimeMs <= 2_500L) {
+                val systemBarJustSwiped = !isHudVisible || (now - lastHudHiddenTimeMs < 2_200L)
+                if (!gestureConfig.doubleTapBackToExit || systemBarJustSwiped || (now - lastBackPressTimeMs <= 2_500L)) {
                     handleExitPlayer()
                 } else {
                     lastBackPressTimeMs = now
                     playerEngine.showGlassToast("Press back again to exit", isCritical = true)
                 }
-            }
-            else -> {
-                handleExitPlayer()
             }
         }
     }
@@ -509,8 +515,11 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Section 4 & Spec 9: Synchronize Android's system bars with transient swipe behavior so Back press is never swallowed by OS bars
+    // Section 4 & Point 4: Synchronize Android's system bars with transient swipe behavior and track lastHudHiddenTimeMs
     LaunchedEffect(isHudVisible, view) {
+        if (!isHudVisible) {
+            lastHudHiddenTimeMs = android.os.SystemClock.elapsedRealtime()
+        }
         val activity = context as? Activity ?: return@LaunchedEffect
         val window = activity.window ?: return@LaunchedEffect
         if (!view.isInEditMode) {
@@ -2493,6 +2502,39 @@ fun NocturnePlayerScreen(
                 },
                 onDismiss = { viewModel.dismissStreamQualityDialog() }
             )
+        }
+
+        // Point 3B: Vault PIN Lock overlay over paused player when returning from background after > 5 seconds
+        if (isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF000000))
+                    .zIndex(99f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                VaultPinPadLockView(
+                    hasRecoveryPhrase = viewModel.prefs.hasVaultRecoveryPhrase,
+                    onVerifyPin = { pin ->
+                        val unlocked = viewModel.attemptUnlockVaultWithPin(pin)
+                        if (unlocked) {
+                            exoPlayer?.play()
+                        }
+                        unlocked
+                    },
+                    onVerifyRecoveryPhrase = { phrase ->
+                        val unlocked = viewModel.attemptUnlockVaultWithRecovery(phrase)
+                        if (unlocked) {
+                            exoPlayer?.play()
+                        }
+                        unlocked
+                    }
+                )
+            }
         }
     }
     }

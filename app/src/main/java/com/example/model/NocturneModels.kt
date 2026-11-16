@@ -542,6 +542,8 @@ data class VaultMediaEntry(
     val width: Int,
     val height: Int,
     val dateAddedSec: Long,
+    val dateModifiedSec: Long = dateAddedSec,
+    val originalLastModifiedMs: Long = dateAddedSec * 1000L,
     val mimeType: String = "video/mp4"
 )
 

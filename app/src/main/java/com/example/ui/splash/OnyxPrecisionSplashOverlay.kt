@@ -4,247 +4,137 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val LuxuryCubicOutEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+private val PrecisionOutBackEasing = CubicBezierEasing(0.18f, 0.89f, 0.32f, 1.08f)
 
 /**
- * Spec 11: Classy, Slower 144Hz Architectural Startup Animation (1200ms — Zero Size Jump)
- *
- * 1. Zero-Jump Frame-0 Alignment (160.dp x 160.dp):
- *    - Frame 0 of OnyxPrecisionSplashOverlay renders the exact Onyx squircle + sliced-'O' & Play
- *      monogram at 160.dp x 160.dp on pure #000000 so there is zero size jump when Android hands
- *      off from the system window to Compose.
- * 2. Slow, Luxury 3-Stage 3D Architectural Emblem Animation (1200ms Total):
- *    - Stage 1 (0ms to 540ms — Architectural Facet Expansion & Rim-Light Orbit):
- *      - Renders the Onyx icon as a multi-part vector Canvas with 4 independent precision layers:
- *        (1) Dark Carbon Squircle with a 360° orbiting platinum specular rim-light (SweepGradient)
- *        (2) Left 'O' Crescent gliding -4.dp to the left
- *        (3) Upper & Lower Sliced Wedges gliding 3.dp outward along their radial axes
- *        (4) Center Play Prism gliding +6.dp forward along the 30° slice vector with a subtle
- *            silver-slate inner depth glow (#64748B) inside the opened slice channels
- *    - Stage 2 (540ms to 920ms — Precision Magnetic Lock & Specular Sheen):
- *      - The four interlocking facets smoothly glide back together and lock into the exact monogram
- *        geometry using Spring.DampingRatioLowBouncy while a crisp diagonal white light sheen sweeps
- *        across the Play triangle's bevel face.
- *    - Stage 3 (920ms to 1200ms — Gentle Cross-Dissolve into Home):
- *      - Once isInitialScanComplete == true, cross-fades the splash overlay (alpha 1.0f -> 0.0f over
- *        280ms, scale 1.0f -> 1.06f) while the Home folders underneath glide gently into place
- *        (translationY 16.dp -> 0.dp).
+ * Point 2: Single-Frame Startup Animation at Native Launch Icon Scale (200.dp, 1450ms):
+ * - Renders the Onyx squircle + sliced-'O' & Play monogram at 200.dp x 200.dp centered on #000000
+ *   so its size matches the exact native Android launch icon footprint with zero shrink or zoom-out jump.
+ * - Stage 1 (0ms to 650ms — Precision Facet Separation & Specular Border Sweep):
+ *   The 200.dp outer squircle remains rock-steady at scale 1.0f while the 3 interlocking white geometric
+ *   segments separate outward by 5.dp along their 30° diagonal cut axes, and the platinum specular light
+ *   beam orbits 360° around the squircle's metallic border.
+ * - Stage 2 (650ms to 1100ms — Magnetic Lock & Bevel Sheen):
+ *   The 3 geometric facets glide smoothly back together and lock into place with a crisp diagonal white
+ *   light sheen sweeping across the Play prism.
+ * - Stage 3 (1100ms to 1450ms — Dissolve Into Home):
+ *   Smoothly fades out the splash overlay (alpha 1f -> 0f) directly into the populated Home folders.
  */
 @Composable
 fun OnyxPrecisionSplashOverlay(
-    isInitialScanComplete: Boolean,
-    hasStoragePermission: Boolean,
+    isInitialScanComplete: Boolean = true,
+    hasStoragePermission: Boolean = true,
     onDissolveStarted: () -> Unit = {},
-    onSplashFinished: () -> Unit,
+    onSplashFinished: () -> Unit = {},
+    onFinished: () -> Unit = onSplashFinished,
     modifier: Modifier = Modifier
 ) {
-    // Stage 1 & 2 Animatables (Frame 0 starts at exact 0f separation and 1.0f scale -> zero jump)
-    val facetSeparation = remember { Animatable(0.0f) }
-    val rimOrbitDeg = remember { Animatable(0.0f) }
-    val innerChannelGlowAlpha = remember { Animatable(0.0f) }
-    val bevelSheenProgress = remember { Animatable(-0.5f) }
+    // Stage 1 & 2: Facet separation progress (0f -> 1f outward by 5.dp in 0..650ms, then 1f -> 0f lock in 650..1100ms)
+    val facetSpreadProgress = remember { Animatable(0f) }
 
-    // Stage 3 Animatables (920ms to 1200ms -> 280ms cross-dissolve)
-    val splashScale = remember { Animatable(1.0f) }
+    // Stage 1: 360° orbiting platinum specular light beam around the squircle's metallic border (0ms to 650ms)
+    val rimSweepProgress = remember { Animatable(0f) }
+
+    // Stage 2: Diagonal white light sheen sweeping across the Play prism & facets (650ms to 1100ms)
+    val sheenProgress = remember { Animatable(0f) }
+
+    // Subtle internal inner-core pulse at magnetic lock (650ms to 1100ms)
+    val lockGlowAlpha = remember { Animatable(0f) }
+
+    // Stage 3: Smoothly fade out the splash overlay (alpha 1f -> 0f) from 1100ms to 1450ms
     val splashAlpha = remember { Animatable(1.0f) }
 
-    var isReadyToDissolve by remember { mutableStateOf(false) }
-
-    // Pre-parsed precision vector paths in 108x108 viewport coordinates (matching @drawable/ic_launcher_foreground)
-    val dropShadowPath = remember {
-        PathParser().parsePathString(
-            "M54.5,41.0 L82.8,56.8 L75.2,68.2 L48.5,79.5 L44.0,76.0 L54.0,67.5 Z"
-        ).toPath()
-    }
-    val upperCutSlate1Path = remember {
-        PathParser().parsePathString(
-            "M45.0,30.2 L49.4,33.6 L53.6,39.8 L49.6,39.8 Z"
-        ).toPath()
-    }
-    val upperCutSlate2Path = remember {
-        PathParser().parsePathString(
-            "M49.4,33.6 L55.8,37.4 L53.6,39.8 Z"
-        ).toPath()
-    }
-    val lowerCutSlate1Path = remember {
-        PathParser().parsePathString(
-            "M63.8,63.2 L74.2,57.2 L73.0,62.8 L60.4,69.6 Z"
-        ).toPath()
-    }
-    val lowerCutSlate2Path = remember {
-        PathParser().parsePathString(
-            "M54.0,68.2 L63.8,63.2 L60.4,69.6 L48.2,77.2 Z"
-        ).toPath()
-    }
-    val leftCrescentMainPath = remember {
-        PathParser().parsePathString(
-            "M45.0,30.2 C35.2,33.4 29.2,42.6 29.2,54.0 C29.2,65.6 35.5,75.0 46.2,78.0 L53.6,68.4 C45.2,67.8 40.4,62.0 40.4,54.0 C40.4,45.8 45.2,40.2 50.2,39.8 Z"
-        ).toPath()
-    }
-    val leftCrescentBevelPath = remember {
-        PathParser().parsePathString(
-            "M45.0,30.2 L50.2,39.8 C45.2,40.2 40.4,45.8 40.4,54.0 C40.4,56.5 40.9,58.8 41.8,60.8 C40.2,58.6 39.4,56.0 39.4,53.2 C39.4,44.8 44.2,39.2 49.2,38.8 L44.4,30.5 Z"
-        ).toPath()
-    }
-    val upperWedgeMainPath = remember {
-        PathParser().parsePathString(
-            "M47.2,29.4 C50.0,28.8 52.8,28.6 55.6,29.0 C66.2,30.4 73.6,38.2 74.6,49.4 L47.2,29.4 Z"
-        ).toPath()
-    }
-    val upperWedgeBevelPath = remember {
-        PathParser().parsePathString(
-            "M47.2,29.4 L74.6,49.4 L74.2,50.3 L46.5,30.0 Z"
-        ).toPath()
-    }
-    val lowerWedgeMainPath = remember {
-        PathParser().parsePathString(
-            "M73.8,61.6 C71.6,71.4 63.6,78.2 52.8,78.8 C50.6,78.9 48.8,78.7 47.6,78.4 L73.8,61.6 Z"
-        ).toPath()
-    }
-    val lowerWedgeBevelPath = remember {
-        PathParser().parsePathString(
-            "M47.6,78.4 L73.8,61.6 L73.4,62.8 L48.8,78.6 Z"
-        ).toPath()
-    }
-    val playTriangleMainPath = remember {
-        PathParser().parsePathString(
-            "M54.0,39.6 L78.8,54.0 L54.0,68.4 Z"
-        ).toPath()
-    }
-    val playTriangleBottomBevelPath = remember {
-        PathParser().parsePathString(
-            "M54.0,66.8 L76.2,53.8 L78.8,54.0 L54.0,68.4 Z"
-        ).toPath()
-    }
-    val playTriangleTopSpecularPath = remember {
-        PathParser().parsePathString(
-            "M54.0,39.6 L78.8,54.0 L76.8,54.2 L54.0,41.0 Z"
-        ).toPath()
-    }
-
-    LaunchedEffect(isInitialScanComplete, hasStoragePermission) {
-        if (isInitialScanComplete || !hasStoragePermission) {
-            isReadyToDissolve = true
-        }
-    }
-
     LaunchedEffect(Unit) {
-        // Stage 1 (0ms to 540ms — Architectural Facet Expansion & 360° Rim-Light Orbit):
         coroutineScope {
+            // Stage 1 (0ms -> 650ms): 3 interlocking white geometric segments separate outward by 5.dp
+            // while the platinum specular light beam orbits 360° around the squircle's metallic border.
             launch {
-                facetSeparation.animateTo(
-                    targetValue = 1.0f,
-                    animationSpec = tween(durationMillis = 540, easing = LuxuryCubicOutEasing)
+                facetSpreadProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+                )
+                // Stage 2 (650ms -> 1100ms): 3 geometric facets glide smoothly back together and lock into place
+                facetSpreadProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 450, easing = PrecisionOutBackEasing)
                 )
             }
-            launch {
-                innerChannelGlowAlpha.animateTo(
-                    targetValue = 0.85f,
-                    animationSpec = tween(durationMillis = 540, easing = LuxuryCubicOutEasing)
-                )
-            }
-            launch {
-                rimOrbitDeg.animateTo(
-                    targetValue = 360f,
-                    animationSpec = tween(durationMillis = 920, easing = LinearEasing)
-                )
-            }
-        }
 
-        // Stage 2 (540ms to 920ms — Precision Magnetic Lock & Specular Sheen):
-        coroutineScope {
             launch {
-                facetSeparation.animateTo(
-                    targetValue = 0.0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = 340f
+                rimSweepProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 650, easing = LinearEasing)
+                )
+            }
+
+            // Stage 2 (650ms -> 1100ms): Magnetic Lock & Diagonal White Light Sheen across Play prism
+            launch {
+                delay(650L)
+                launch {
+                    lockGlowAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 200, easing = LinearOutSlowInEasing)
                     )
+                    lockGlowAlpha.animateTo(
+                        targetValue = 0.25f,
+                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+                    )
+                }
+                sheenProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
                 )
             }
-            launch {
-                innerChannelGlowAlpha.animateTo(
-                    targetValue = 0.0f,
-                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                bevelSheenProgress.animateTo(
-                    targetValue = 1.5f,
-                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
-                )
-            }
-        }
 
-        // Wait until initial MediaStore scan is complete (bounded for safety)
-        if (!isReadyToDissolve) {
-            withTimeoutOrNull(1400L) {
-                snapshotFlow { isReadyToDissolve }.first { it }
-            }
-        }
-
-        // Stage 3 (920ms to 1200ms — Gentle Cross-Dissolve into Home over 280ms):
-        onDissolveStarted()
-        coroutineScope {
+            // Stage 3 (1100ms -> 1450ms): Smoothly fade out the splash overlay (alpha 1f -> 0f)
             launch {
-                splashScale.animateTo(
-                    targetValue = 1.06f,
-                    animationSpec = tween(durationMillis = 280, easing = LuxuryCubicOutEasing)
-                )
-            }
-            launch {
+                delay(1100L)
+                onDissolveStarted()
                 splashAlpha.animateTo(
-                    targetValue = 0.0f,
-                    animationSpec = tween(durationMillis = 280, easing = LuxuryCubicOutEasing)
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing)
                 )
             }
         }
-
-        onSplashFinished()
+        onFinished()
     }
-
-    if (splashAlpha.value <= 0.005f) return
 
     Box(
         contentAlignment = Alignment.Center,
@@ -254,209 +144,330 @@ fun OnyxPrecisionSplashOverlay(
                 alpha = splashAlpha.value
             }
             .background(Color(0xFF000000))
+            .pointerInput(Unit) {
+                // Consume all touch events while splash gate is active
+                detectTapGestures { }
+            }
             .testTag("onyx_precision_splash_overlay")
     ) {
-        // 168.dp x 168.dp multi-part vector Canvas starting immediately on Frame 0 (0ms)
+        // Native Launch Icon Scale: 200.dp x 200.dp rock-steady at scale 1.0f on #000000
         Canvas(
-            modifier = Modifier
-                .size(168.dp)
-                .graphicsLayer {
-                    scaleX = splashScale.value
-                    scaleY = splashScale.value
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-                .testTag("onyx_precision_splash_canvas")
+            modifier = Modifier.size(200.dp)
         ) {
-            val sep = facetSeparation.value
-            val leftShiftVp = (-4.dp.toPx() / (size.width / 108f)) * sep
-            val wedgeShiftVp = (3.dp.toPx() / (size.width / 108f)) * sep
-            val playShiftVp = (6.dp.toPx() / (size.width / 108f)) * sep
-            val sliceAngleRad = Math.toRadians(30.0)
-            val playDxVp = playShiftVp * cos(sliceAngleRad).toFloat()
-            val playDyVp = playShiftVp * sin(sliceAngleRad).toFloat() * 0.28f
+            val scale = size.width / 108f
+            val spreadDpInPx = 5.dp.toPx() * facetSpreadProgress.value
+            // Convert pixel spread into the 108x108 coordinate space
+            val spreadUnits = if (scale > 0f) spreadDpInPx / scale else 0f
 
-            // Map 108x108 viewport coordinates to the 168.dp x 168.dp Canvas
-            scale(
-                scaleX = size.width / 108f,
-                scaleY = size.height / 108f,
-                pivot = Offset.Zero
-            ) {
-                // =========================================================================
-                // LAYER 1: DARK CARBON SQUIRCLE + 360° ORBITING PLATINUM SPECULAR RIM-LIGHT
-                // =========================================================================
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        0.0f to Color(0xFF141619),
-                        0.55f to Color(0xFF0E1013),
-                        1.0f to Color(0xFF0A0B0D),
-                        start = Offset(20f, 20f),
-                        end = Offset(88f, 88f)
-                    ),
-                    topLeft = Offset(20f, 20f),
-                    size = Size(68f, 68f),
-                    cornerRadius = CornerRadius(16f, 16f)
-                )
+            // 30° diagonal cut axes for the 3 interlocking geometric segments:
+            // 1. Left 'C' Crescent moves outward-left along 180°
+            val leftOffsetX = -spreadUnits
+            val leftOffsetY = 0f
 
-                // Base metallic rim highlight (#484C54 -> #2C3037 -> #1C1E22)
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        0.0f to Color(0xFF484C54),
-                        0.45f to Color(0xFF2C3037),
-                        1.0f to Color(0xFF1C1E22),
-                        start = Offset(20f, 20f),
-                        end = Offset(88f, 88f)
-                    ),
-                    topLeft = Offset(20.6f, 20.6f),
-                    size = Size(66.8f, 66.8f),
-                    cornerRadius = CornerRadius(15.4f, 15.4f),
-                    style = Stroke(width = 1.2f)
-                )
+            // 2. Top-Right Diagonal Blade moves outward along -30° (up-right perpendicular to upper diagonal cut)
+            val bladeAngleRad = (-30.0 * PI / 180.0).toFloat()
+            val topRightOffsetX = cos(bladeAngleRad) * spreadUnits
+            val topRightOffsetY = sin(bladeAngleRad) * spreadUnits
 
-                // 360° Orbiting Platinum Specular Rim-Light (SweepGradient)
-                val orbitAlpha = (0.35f + 0.55f * sep.coerceIn(0f, 1f)).coerceIn(0f, 0.90f)
-                rotate(degrees = rimOrbitDeg.value, pivot = Offset(54f, 54f)) {
-                    drawRoundRect(
-                        brush = Brush.sweepGradient(
-                            0.00f to Color.Transparent,
-                            0.12f to Color(0xFF94A3B8).copy(alpha = orbitAlpha * 0.55f),
-                            0.22f to Color(0xFFF8FAFC).copy(alpha = orbitAlpha),
-                            0.32f to Color(0xFF94A3B8).copy(alpha = orbitAlpha * 0.55f),
-                            0.45f to Color.Transparent,
-                            1.00f to Color.Transparent,
-                            center = Offset(54f, 54f)
-                        ),
-                        topLeft = Offset(20.6f, 20.6f),
-                        size = Size(66.8f, 66.8f),
-                        cornerRadius = CornerRadius(15.4f, 15.4f),
-                        style = Stroke(width = 1.35f)
-                    )
+            // 3. Center-Right Play Prism moves outward along +20° (right-down along its prism axis)
+            val prismAngleRad = (20.0 * PI / 180.0).toFloat()
+            val playOffsetX = cos(prismAngleRad) * spreadUnits
+            val playOffsetY = sin(prismAngleRad) * spreadUnits
+
+            withTransform({
+                scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+            }) {
+                // ============================================================
+                // 1. OUTER MATTE GRAPHITE-OBSIDIAN SQUIRCLE (Steady 1.0f Scale)
+                // ============================================================
+                val squircleRect = Rect(left = 10f, top = 10f, right = 98f, bottom = 98f)
+                val squircleCorner = CornerRadius(22f, 22f)
+                val squirclePath = Path().apply {
+                    addRoundRect(RoundRect(rect = squircleRect, cornerRadius = squircleCorner))
                 }
 
-                // =========================================================================
-                // SUBTLE SILVER-SLATE INNER DEPTH GLOW (#64748B) INSIDE OPENED SLICE CHANNELS
-                // =========================================================================
-                drawPath(
-                    path = dropShadowPath,
-                    color = Color(0x99050608)
-                )
-                drawPath(
-                    path = upperCutSlate1Path,
-                    color = Color(0xFF565C66)
-                )
-                drawPath(
-                    path = upperCutSlate2Path,
-                    color = Color(0xFF2E323B)
-                )
-                drawPath(
-                    path = lowerCutSlate1Path,
-                    color = Color(0xFF565C66)
-                )
-                drawPath(
-                    path = lowerCutSlate2Path,
-                    color = Color(0xFF2E323B)
+                // Cast shadow beneath squircle
+                drawRoundRect(
+                    color = Color(0xCC000000),
+                    topLeft = Offset(10f, 12.5f),
+                    size = Size(88f, 88f),
+                    cornerRadius = squircleCorner
                 )
 
-                val channelGlow = innerChannelGlowAlpha.value.coerceIn(0f, 1f)
-                if (channelGlow > 0.01f) {
+                // Squircle body fill: vertical linear gradient (#1F2229 top-left to #0E1014 bottom-right)
+                drawPath(
+                    path = squirclePath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF1F2229),
+                            Color(0xFF15181F),
+                            Color(0xFF0E1014)
+                        ),
+                        start = Offset(10f, 10f),
+                        end = Offset(98f, 98f)
+                    )
+                )
+
+                // Subtle static base metallic rim border
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0x66FFFFFF),
+                            Color(0x249AA0AC),
+                            Color(0x4DFFFFFF)
+                        ),
+                        start = Offset(10f, 10f),
+                        end = Offset(98f, 98f)
+                    ),
+                    topLeft = Offset(10f, 10f),
+                    size = Size(88f, 88f),
+                    cornerRadius = squircleCorner,
+                    style = Stroke(width = 1.0f)
+                )
+
+                // Stage 1 (0ms -> 650ms): 360° Orbiting Platinum Specular Light Beam around the squircle border
+                val angleRad = (rimSweepProgress.value * 2.0 * PI).toFloat()
+                val beamCenter = Offset(
+                    x = 54f + cos(angleRad) * 44f,
+                    y = 54f + sin(angleRad) * 44f
+                )
+                val oppositeCenter = Offset(
+                    x = 54f - cos(angleRad) * 44f,
+                    y = 54f - sin(angleRad) * 44f
+                )
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0xFFE5E9F2).copy(alpha = 0.92f),
+                            Color.White,
+                            Color(0xFF8E96A8).copy(alpha = 0.45f),
+                            Color.Transparent
+                        ),
+                        start = oppositeCenter,
+                        end = beamCenter
+                    ),
+                    topLeft = Offset(10f, 10f),
+                    size = Size(88f, 88f),
+                    cornerRadius = squircleCorner,
+                    style = Stroke(width = 1.45f, cap = StrokeCap.Round)
+                )
+
+                // ============================================================
+                // 2. INNER ABYSSAL CAVITY & 30° DIAGONAL BEVEL DEPTH PLANES
+                // ============================================================
+                val innerVoidPath = Path().apply {
+                    addOval(Rect(left = 34f, top = 31f, right = 68f, bottom = 77f))
+                }
+                drawPath(
+                    path = innerVoidPath,
+                    color = Color(0xFF07080A)
+                )
+
+                // Subtle magnetic lock core pulse when facets snap into place
+                if (lockGlowAlpha.value > 0.01f) {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            0.0f to Color(0xFF64748B).copy(alpha = 0.52f * channelGlow),
-                            0.55f to Color(0xFF475569).copy(alpha = 0.26f * channelGlow),
-                            1.0f to Color.Transparent,
-                            center = Offset(55f, 54f),
-                            radius = 22f
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.22f * lockGlowAlpha.value),
+                                Color.Transparent
+                            ),
+                            center = Offset(54f, 54f),
+                            radius = 30f
                         ),
-                        radius = 22f,
-                        center = Offset(55f, 54f)
+                        radius = 30f,
+                        center = Offset(54f, 54f)
                     )
                 }
 
-                // =========================================================================
-                // LAYER 2: LEFT 'O' CRESCENT (Glides -4.dp to the left)
-                // =========================================================================
-                translate(left = leftShiftVp, top = 0f) {
+                // Upper-middle recessed slate bevel inside diagonal cut
+                val upperBevelPath = Path().apply {
+                    moveTo(41.5f + leftOffsetX * 0.5f, 22.8f)
+                    lineTo(48.8f + leftOffsetX * 0.5f, 35.5f)
+                    lineTo(54.2f, 38.6f)
+                    lineTo(46.2f, 24.5f)
+                    close()
+                }
+                drawPath(
+                    path = upperBevelPath,
+                    color = Color(0xFF5A5E66)
+                )
+
+                // Lower-right recessed slate bevel under play triangle
+                val lowerBevelPath = Path().apply {
+                    moveTo(60.0f, 74.2f)
+                    lineTo(79.6f, 62.9f)
+                    lineTo(78.2f, 70.0f)
+                    lineTo(47.2f, 84.8f)
+                    close()
+                }
+                drawPath(
+                    path = lowerBevelPath,
+                    color = Color(0xFF4E525A)
+                )
+
+                val whiteFacetBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFFFFFFF),
+                        Color(0xFFF3F5F8),
+                        Color(0xFFDCE0E6)
+                    ),
+                    start = Offset(22f, 20f),
+                    end = Offset(86f, 88f)
+                )
+
+                // ============================================================
+                // 3. SEGMENT 1: LEFT BOLD 'C' CRESCENT ARC
+                // ============================================================
+                withTransform({
+                    translate(left = leftOffsetX, top = leftOffsetY)
+                }) {
+                    val leftCrescentShadow = Path().apply {
+                        moveTo(41.5f, 24.3f)
+                        cubicTo(27.5f, 28.7f, 22.0f, 41.3f, 22.0f, 55.5f)
+                        cubicTo(22.0f, 71.3f, 30.8f, 83.7f, 44.5f, 86.7f)
+                        lineTo(51.8f, 75.3f)
+                        cubicTo(40.2f, 73.3f, 35.5f, 65.0f, 35.5f, 55.5f)
+                        cubicTo(35.5f, 45.3f, 40.5f, 38.0f, 48.8f, 37.0f)
+                        close()
+                    }
+                    drawPath(path = leftCrescentShadow, color = Color(0x88000000))
+
+                    val leftCrescentPath = Path().apply {
+                        moveTo(41.5f, 22.8f)
+                        cubicTo(27.5f, 27.2f, 22.0f, 39.8f, 22.0f, 54.0f)
+                        cubicTo(22.0f, 69.8f, 30.8f, 82.2f, 44.5f, 85.2f)
+                        lineTo(51.8f, 73.8f)
+                        cubicTo(40.2f, 71.8f, 35.5f, 63.5f, 35.5f, 54.0f)
+                        cubicTo(35.5f, 43.8f, 40.5f, 36.5f, 48.8f, 35.5f)
+                        close()
+                    }
+                    drawPath(path = leftCrescentPath, brush = whiteFacetBrush)
+                }
+
+                // ============================================================
+                // 4. SEGMENT 2: TOP-RIGHT SLICED DIAGONAL BLADE + BOTTOM-RIGHT WEDGE
+                // ============================================================
+                withTransform({
+                    translate(left = topRightOffsetX, top = topRightOffsetY)
+                }) {
+                    val topRightBladePath = Path().apply {
+                        moveTo(43.8f, 22.0f)
+                        cubicTo(59.5f, 19.5f, 75.8f, 29.2f, 80.2f, 47.5f)
+                        lineTo(43.8f, 22.0f)
+                        close()
+                    }
+                    drawPath(path = topRightBladePath, brush = whiteFacetBrush)
+
+                    val bottomRightWedgePath = Path().apply {
+                        moveTo(78.2f, 70.0f)
+                        cubicTo(72.5f, 80.2f, 60.5f, 86.2f, 47.2f, 84.8f)
+                        lineTo(78.2f, 70.0f)
+                        close()
+                    }
+                    drawPath(path = bottomRightWedgePath, brush = whiteFacetBrush)
+                }
+
+                // ============================================================
+                // 5. SEGMENT 3: CENTER-RIGHT PLAY PRISM TRIANGLE
+                // ============================================================
+                withTransform({
+                    translate(left = playOffsetX, top = playOffsetY)
+                }) {
+                    val playPrismShadow = Path().apply {
+                        moveTo(54.2f, 36.2f)
+                        lineTo(84.5f, 59.8f)
+                        lineTo(54.2f, 76.2f)
+                        close()
+                    }
+                    drawPath(path = playPrismShadow, color = Color(0x99000000))
+
+                    val playPrismPath = Path().apply {
+                        moveTo(54.2f, 34.2f)
+                        lineTo(84.5f, 57.8f)
+                        lineTo(54.2f, 74.2f)
+                        close()
+                    }
+                    drawPath(path = playPrismPath, brush = whiteFacetBrush)
+
+                    // Crisp 3D bevel highlight along the Play triangle edges
                     drawPath(
-                        path = leftCrescentMainPath,
-                        color = Color(0xFFF7F8FA)
-                    )
-                    drawPath(
-                        path = leftCrescentBevelPath,
-                        color = Color(0xFFFFFFFF)
+                        path = playPrismPath,
+                        color = Color.White,
+                        style = Stroke(width = 0.65f, join = StrokeJoin.Round)
                     )
                 }
 
-                // =========================================================================
-                // LAYER 3: UPPER & LOWER SLICED WEDGES (Glide 3.dp outward along radial axes)
-                // =========================================================================
-                val diagFactor = 0.7071f // cos(45°) / sin(45°)
-                // Upper-Right Wedge
-                translate(
-                    left = wedgeShiftVp * diagFactor,
-                    top = -wedgeShiftVp * diagFactor
-                ) {
-                    drawPath(
-                        path = upperWedgeMainPath,
-                        color = Color(0xFFF7F8FA)
-                    )
-                    drawPath(
-                        path = upperWedgeBevelPath,
-                        color = Color(0xFFD4D8DF)
-                    )
-                }
+                // ============================================================
+                // 6. STAGE 2 (650ms -> 1100ms): DIAGONAL SPECULAR LIGHT SHEEN
+                // ============================================================
+                val s = sheenProgress.value
+                if (s > 0.01f && s < 0.99f) {
+                    val allMonogramFacets = Path().apply {
+                        moveTo(41.5f + leftOffsetX, 22.8f + leftOffsetY)
+                        cubicTo(
+                            27.5f + leftOffsetX, 27.2f + leftOffsetY,
+                            22.0f + leftOffsetX, 39.8f + leftOffsetY,
+                            22.0f + leftOffsetX, 54.0f + leftOffsetY
+                        )
+                        cubicTo(
+                            22.0f + leftOffsetX, 69.8f + leftOffsetY,
+                            30.8f + leftOffsetX, 82.2f + leftOffsetY,
+                            44.5f + leftOffsetX, 85.2f + leftOffsetY
+                        )
+                        lineTo(51.8f + leftOffsetX, 73.8f + leftOffsetY)
+                        cubicTo(
+                            40.2f + leftOffsetX, 71.8f + leftOffsetY,
+                            35.5f + leftOffsetX, 63.5f + leftOffsetY,
+                            35.5f + leftOffsetX, 54.0f + leftOffsetY
+                        )
+                        cubicTo(
+                            35.5f + leftOffsetX, 43.8f + leftOffsetY,
+                            40.5f + leftOffsetX, 36.5f + leftOffsetY,
+                            48.8f + leftOffsetX, 35.5f + leftOffsetY
+                        )
+                        close()
 
-                // Lower-Right Wedge
-                translate(
-                    left = wedgeShiftVp * diagFactor,
-                    top = wedgeShiftVp * diagFactor
-                ) {
-                    drawPath(
-                        path = lowerWedgeMainPath,
-                        color = Color(0xFFF7F8FA)
-                    )
-                    drawPath(
-                        path = lowerWedgeBevelPath,
-                        color = Color(0xFFCFD4DC)
-                    )
-                }
+                        moveTo(43.8f + topRightOffsetX, 22.0f + topRightOffsetY)
+                        cubicTo(
+                            59.5f + topRightOffsetX, 19.5f + topRightOffsetY,
+                            75.8f + topRightOffsetX, 29.2f + topRightOffsetY,
+                            80.2f + topRightOffsetX, 47.5f + topRightOffsetY
+                        )
+                        lineTo(43.8f + topRightOffsetX, 22.0f + topRightOffsetY)
+                        close()
 
-                // =========================================================================
-                // LAYER 4: CENTER PLAY PRISM (Glides +6.dp forward along 30° slice vector + Bevel Sheen)
-                // =========================================================================
-                translate(left = playDxVp, top = playDyVp) {
-                    drawPath(
-                        path = playTriangleMainPath,
-                        color = Color(0xFFFFFFFF)
-                    )
-                    drawPath(
-                        path = playTriangleBottomBevelPath,
-                        color = Color(0xFFD5D9E0)
-                    )
-                    drawPath(
-                        path = playTriangleTopSpecularPath,
-                        color = Color(0xFFFFFFFF)
-                    )
+                        moveTo(78.2f + topRightOffsetX, 70.0f + topRightOffsetY)
+                        cubicTo(
+                            72.5f + topRightOffsetX, 80.2f + topRightOffsetY,
+                            60.5f + topRightOffsetX, 86.2f + topRightOffsetY,
+                            47.2f + topRightOffsetX, 84.8f + topRightOffsetY
+                        )
+                        lineTo(78.2f + topRightOffsetX, 70.0f + topRightOffsetY)
+                        close()
 
-                    // Stage 2: Crisp diagonal white light sheen sweeping across Play triangle bevel face
-                    val sheen = bevelSheenProgress.value
-                    if (sheen > -0.4f && sheen < 1.4f) {
-                        clipPath(playTriangleMainPath) {
-                            val sx = 48f + sheen * 36f
-                            val sy = 36f + sheen * 36f
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    0.0f to Color.Transparent,
-                                    0.35f to Color(0xFFE2E8F0).copy(alpha = 0.35f),
-                                    0.50f to Color.White.copy(alpha = 0.85f),
-                                    0.65f to Color(0xFFE2E8F0).copy(alpha = 0.35f),
-                                    1.0f to Color.Transparent,
-                                    start = Offset(sx - 9f, sy - 9f),
-                                    end = Offset(sx + 9f, sy + 9f)
+                        moveTo(54.2f + playOffsetX, 34.2f + playOffsetY)
+                        lineTo(84.5f + playOffsetX, 57.8f + playOffsetY)
+                        lineTo(54.2f + playOffsetX, 74.2f + playOffsetY)
+                        close()
+                    }
+
+                    clipPath(allMonogramFacets) {
+                        val sheenStart = 12f + (s * 88f)
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.95f),
+                                    Color(0xFFE4ECFF).copy(alpha = 0.55f),
+                                    Color.Transparent
                                 ),
-                                topLeft = Offset(50f, 36f),
-                                size = Size(32f, 36f),
-                                blendMode = BlendMode.SrcAtop
-                            )
-                        }
+                                start = Offset(sheenStart - 16f, sheenStart - 16f),
+                                end = Offset(sheenStart + 16f, sheenStart + 16f)
+                            ),
+                            topLeft = Offset(14f, 14f),
+                            size = Size(80f, 80f)
+                        )
                     }
                 }
             }

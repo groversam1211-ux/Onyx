@@ -275,21 +275,8 @@ fun NocturneLibraryScreen(
         if (!hasStoragePermission && !hasAutoPromptedPermission) {
             hasAutoPromptedPermission = true
             requestVideoPermission()
-        }
-    }
-
-    // Re-check permission and rescan on ON_RESUME; Smart Auto-Lock Vault on ON_STOP (unless playing a Vault video)
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> viewModel.recheckStoragePermission()
-                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgroundedOrStopped()
-                else -> {}
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+        } else if (hasStoragePermission) {
+            viewModel.checkUpfrontStoragePermissionsOnStartup()
         }
     }
 
@@ -913,7 +900,7 @@ fun NocturneLibraryScreen(
                         .padding(22.dp)
                 ) {
                     Text(
-                        text = "Grant Storage Access",
+                        text = "Grant Full Storage Access",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
@@ -921,7 +908,7 @@ fun NocturneLibraryScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Grant Storage Access so Vault can hide files from external File Managers and restore them directly to their original folders.",
+                        text = "Grant Full Storage Access once so Onyx can delete videos in 1 tap without secondary OS popups and move Vault files seamlessly.",
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 13.sp,
                         color = TextSecondary

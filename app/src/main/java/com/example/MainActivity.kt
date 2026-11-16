@@ -1,7 +1,9 @@
 package com.example
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -18,15 +20,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.model.LibrarySubScreen
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
 import com.example.ui.player.NocturnePlayerScreen
@@ -39,6 +48,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawableResource(android.R.color.black)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.remove()
+            }
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
@@ -49,11 +63,67 @@ class MainActivity : ComponentActivity() {
         handleIncomingVideoIntent(intent)
 
         setContent {
+            val lifecycleOwner = LocalLifecycleOwner.current
             val globalSettings by viewModel.globalSettings.collectAsState()
             val hasStoragePermission by viewModel.hasStoragePermission.collectAsState()
             val isInitialScanComplete by viewModel.isInitialScanCompleteFlow.collectAsState()
+            val activeSubScreen by viewModel.activeSubScreen.collectAsState()
+            val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
+
             var isSplashFinished by rememberSaveable { mutableStateOf(false) }
             var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(false) }
+            var isAppInBackground by remember { mutableStateOf(false) }
+
+            val isVaultContextActive =
+                activeSubScreen == LibrarySubScreen.PRIVATE_VAULT || isPlayingFromVault
+
+            // Point 3C: Enable FLAG_SECURE ONLY while inside Vault or playing a Vault video; clear otherwise
+            LaunchedEffect(isVaultContextActive) {
+                if (isVaultContextActive) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
+            // Point 3B: 5-second background timer for Vault & Recents privacy shield
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_PAUSE -> {
+                            if (viewModel.activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT ||
+                                viewModel.isPlayingFromVault.value
+                            ) {
+                                isAppInBackground = true
+                            }
+                        }
+                        Lifecycle.Event.ON_STOP -> {
+                            isAppInBackground = true
+                            viewModel.onAppBackgroundedOrStopped()
+                        }
+                        Lifecycle.Event.ON_START -> {
+                            viewModel.onAppForegrounded()
+                            isAppInBackground = false
+                        }
+                        Lifecycle.Event.ON_RESUME -> {
+                            isAppInBackground = false
+                            viewModel.recheckStoragePermission()
+                        }
+                        else -> {}
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                }
+            }
+
+            // Point 5A: Request upfront storage permissions right after the startup animation completes
+            LaunchedEffect(isSplashFinished, hasStoragePermission) {
+                if (isSplashFinished && hasStoragePermission) {
+                    viewModel.checkUpfrontStoragePermissionsOnStartup()
+                }
+            }
 
             val homeEntranceTranslationYDp by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = if (hasSplashDissolveStarted || isSplashFinished) 0f else 16f,
@@ -126,7 +196,16 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // 144Hz 3-Stage Architectural Startup Animation Overlay (1200ms)
+                    // Point 3C: Solid #000000 privacy shield when Vault or Vault playback is backgrounded
+                    if (isVaultContextActive && isAppInBackground) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xFF000000))
+                        )
+                    }
+
+                    // Point 2: Single-Frame Startup Animation at Native Launch Icon Scale (200.dp, 1450ms)
                     if (!isSplashFinished) {
                         OnyxPrecisionSplashOverlay(
                             isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,

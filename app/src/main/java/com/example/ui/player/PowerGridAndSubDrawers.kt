@@ -58,9 +58,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -314,10 +313,9 @@ fun MorePowerGridRightDrawer(
                 fontSize = 14.sp,
                 color = Color.White
             )
-            Switch(
+            OnyxSwitch(
                 checked = isBackgroundPlay,
                 onCheckedChange = onToggleBackgroundPlay,
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White),
                 modifier = Modifier.testTag("switch_background_audio_play")
             )
         }
@@ -336,10 +334,9 @@ fun MorePowerGridRightDrawer(
                 fontSize = 14.sp,
                 color = Color.White
             )
-            Switch(
+            OnyxSwitch(
                 checked = displaySettings.showQuickShortcutsRibbon,
                 onCheckedChange = onToggleShortcutsRibbon,
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White),
                 modifier = Modifier.testTag("switch_shortcuts_ribbon")
             )
         }
@@ -358,10 +355,9 @@ fun MorePowerGridRightDrawer(
                 fontSize = 14.sp,
                 color = Color.White
             )
-            Switch(
+            OnyxSwitch(
                 checked = displaySettings.videoDisplayEnabled,
                 onCheckedChange = onToggleVideoDisplay,
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White),
                 modifier = Modifier.testTag("switch_video_display")
             )
         }
@@ -532,7 +528,7 @@ fun DisplaySettingsRightDrawer(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Mirror Horizontally", fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                 }
-                Switch(
+                OnyxSwitch(
                     checked = settings.mirrorHorizontally,
                     onCheckedChange = { m -> onUpdate { it.copy(mirrorHorizontally = m) } }
                 )
@@ -599,18 +595,19 @@ fun DisplaySettingsRightDrawer(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Show Battery % & Local Clock", fontSize = 13.sp, color = TextPrimary)
-                Switch(
+                OnyxSwitch(
                     checked = settings.showBatteryAndClock,
                     onCheckedChange = { b -> onUpdate { it.copy(showBatteryAndClock = b) } }
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Show Remaining Time on Timeline", fontSize = 13.sp, color = TextPrimary)
-                Switch(
+                OnyxSwitch(
                     checked = settings.showRemainingTimeOnTimeline,
                     onCheckedChange = { r -> onUpdate { it.copy(showRemainingTimeOnTimeline = r) } }
                 )
@@ -1003,7 +1000,7 @@ fun ProEqualizerRightDrawer(
                 IconButton(onClick = onReset, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.Refresh, contentDescription = "Reset EQ", tint = TextSecondary)
                 }
-                Switch(checked = enabled, onCheckedChange = onToggleEnabled)
+                OnyxSwitch(checked = enabled, onCheckedChange = onToggleEnabled)
             }
         }
 

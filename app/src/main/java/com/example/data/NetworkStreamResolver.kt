@@ -57,7 +57,7 @@ object NetworkStreamResolver {
         "com.google.android.youtube/1.9 (Linux; U; Android 14; en_US) gzip"
 
     const val ANDROID_VR_USER_AGENT =
-        "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
     const val MOBILE_SAFARI_USER_AGENT =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -68,6 +68,7 @@ object NetworkStreamResolver {
     private const val TELEGRAM_BOT_USER_AGENT = "TelegramBot (like TwitterBot)"
 
     private val YOUTUBE_ID_PATTERNS = listOf(
+        Regex("(?:v=|youtu\\.be/|shorts/|embed/)([a-zA-Z0-9_-]{11})"),
         Regex("""(?:youtube\.com/watch\?(?:[^#]*&)?v=|m\.youtube\.com/watch\?(?:[^#]*&)?v=|youtu\.be/|youtube\.com/shorts/|m\.youtube\.com/shorts/|youtube\.com/embed/|youtube\.com/live/)([A-Za-z0-9_-]{11})""", RegexOption.IGNORE_CASE),
         Regex("""^([A-Za-z0-9_-]{11})$""")
     )
@@ -414,7 +415,7 @@ object NetworkStreamResolver {
             }
         }
 
-        val directResult = withTimeoutOrNull(3800L) {
+        val directResult = withTimeoutOrNull(4000L) {
             resolveYoutubeStreamParallel(
                 originalUrl = originalUrl,
                 videoId = videoId,
@@ -586,7 +587,7 @@ object NetworkStreamResolver {
             urlString = endpoint,
             jsonBody = payload.toString(),
             headers = headers,
-            timeoutMs = 2000
+            timeoutMs = 3500
         ) ?: return null
 
         return parseInnertubePlayerResponse(
@@ -661,7 +662,7 @@ object NetworkStreamResolver {
     }
 
     /**
-     * Source 1C: YouTube Innertube `ANDROID_VR` Client (`1.60.19`).
+     * Source 1C: YouTube Innertube `ANDROID_VR` Client (`1.62.27`).
      */
     private fun fetchYoutubeInnertubeAndroidVr(
         originalUrl: String,
@@ -678,12 +679,12 @@ object NetworkStreamResolver {
             put("context", JSONObject().apply {
                 put("client", JSONObject().apply {
                     put("clientName", "ANDROID_VR")
-                    put("clientVersion", "1.60.19")
-                    put("androidSdkVersion", 32)
-                    put("osName", "Android")
-                    put("osVersion", "12L")
+                    put("clientVersion", "1.62.27")
                     put("deviceMake", "Oculus")
                     put("deviceModel", "Quest 3")
+                    put("osName", "Android")
+                    put("osVersion", "12L")
+                    put("androidSdkVersion", 32)
                     put("hl", "en")
                     put("gl", "US")
                 })
@@ -696,7 +697,7 @@ object NetworkStreamResolver {
             "Origin" to "https://www.youtube.com",
             "Referer" to "https://www.youtube.com/",
             "X-YouTube-Client-Name" to "28",
-            "X-YouTube-Client-Version" to "1.60.19"
+            "X-YouTube-Client-Version" to "1.62.27"
         )
         if (youtubeCookie.isNotBlank()) {
             headers["Cookie"] = youtubeCookie
@@ -706,7 +707,7 @@ object NetworkStreamResolver {
             urlString = endpoint,
             jsonBody = payload.toString(),
             headers = headers,
-            timeoutMs = 2000
+            timeoutMs = 3500
         ) ?: return null
 
         return parseInnertubePlayerResponse(
@@ -1686,10 +1687,20 @@ object NetworkStreamResolver {
         }
     }
 
+    private val GOOGLEVIDEO_RANGE_STRIP_REGEX = Regex("""&(?:range|rn|rbuf)=[^&]+""")
+
+    private fun stripGooglevideoChunkParams(url: String): String {
+        return if (url.contains("googlevideo.com/videoplayback", ignoreCase = true)) {
+            GOOGLEVIDEO_RANGE_STRIP_REGEX.replace(url, "")
+        } else {
+            url
+        }
+    }
+
     /**
-     * Spec 2.3 (Source 3): Headless offscreen URL sniffer (ONLY to extract the raw `<video>.currentSrc` `.mp4` string
-     * on `Dispatchers.Main`, then immediately destroy the headless `WebView` and pass the raw `.mp4` URL into native
-     * `ExoPlayer` — never display a `WebView` on screen!).
+     * Point 1D: Invisible 1x1 offscreen WebView Stream-Sniffer Fallback (visibility = View.GONE, never shown to user).
+     * Intercepts googlevideo.com/videoplayback (stripping &range=, &rn=, &rbuf=), .mp4, .m3u8, or cdninstagram.com,
+     * and polls evaluateJavascript every 150ms for up to 2.5s.
      */
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun sniffStreamWithOffscreenWebView(
@@ -1699,10 +1710,13 @@ object NetworkStreamResolver {
         overrideDecoder: DecoderMode?
     ): ResolvedStreamMetadata? = withContext(Dispatchers.Main) {
         val capturedDeferred = CompletableDeferred<Pair<String, Map<String, String>>?>()
+        var capturedAudioStreamUrl: String? = null
         var webView: WebView? = null
 
         try {
             webView = WebView(context.applicationContext).apply {
+                visibility = android.view.View.GONE
+                layoutParams = android.view.ViewGroup.LayoutParams(1, 1)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
@@ -1720,21 +1734,30 @@ object NetworkStreamResolver {
                 ): WebResourceResponse? {
                     val reqUrl = request?.url?.toString().orEmpty()
                     if (isSniffedMediaStreamCandidate(reqUrl)) {
-                        val cookie = try {
-                            CookieManager.getInstance().getCookie(reqUrl)
-                                ?: CookieManager.getInstance().getCookie(targetUrl)
-                        } catch (_: Exception) {
-                            null
-                        }
-                        val headers = mutableMapOf(
-                            "User-Agent" to userAgent,
-                            "Referer" to targetUrl
-                        )
-                        if (!cookie.isNullOrBlank()) {
-                            headers["Cookie"] = cookie
-                        }
-                        if (!capturedDeferred.isCompleted) {
-                            capturedDeferred.complete(reqUrl to headers)
+                        val lower = reqUrl.lowercase(Locale.US)
+                        val isGoogleVideo = lower.contains("googlevideo.com/videoplayback")
+                        val fullStreamUrl = stripGooglevideoChunkParams(reqUrl)
+
+                        if (isGoogleVideo && (lower.contains("mime=audio") || lower.contains("mime=audio%2f"))) {
+                            capturedAudioStreamUrl = fullStreamUrl
+                        } else {
+                            val cookie = try {
+                                CookieManager.getInstance().getCookie(reqUrl)
+                                    ?: CookieManager.getInstance().getCookie(targetUrl)
+                            } catch (_: Exception) {
+                                null
+                            }
+                            val refererUrl = if (isGoogleVideo) "https://www.youtube.com/" else targetUrl
+                            val headers = mutableMapOf(
+                                "User-Agent" to userAgent,
+                                "Referer" to refererUrl
+                            )
+                            if (!cookie.isNullOrBlank()) {
+                                headers["Cookie"] = cookie
+                            }
+                            if (!capturedDeferred.isCompleted) {
+                                capturedDeferred.complete(fullStreamUrl to headers)
+                            }
                         }
                     }
                     return super.shouldInterceptRequest(view, request)
@@ -1748,7 +1771,7 @@ object NetworkStreamResolver {
                             var v = document.querySelector('video');
                             if (v) {
                                 v.muted = true;
-                                try { v.play(); } catch(e) {}
+                                if (v.paused) { try { v.play(); } catch(e) {} }
                                 return v.currentSrc || v.src || '';
                             }
                             var s = document.querySelector('video source');
@@ -1756,7 +1779,8 @@ object NetworkStreamResolver {
                         })();
                         """.trimIndent()
                     ) { result ->
-                        val cleaned = result?.trim()?.removeSurrounding("\"").orEmpty()
+                        val rawCleaned = result?.trim()?.removeSurrounding("\"").orEmpty()
+                        val cleaned = stripGooglevideoChunkParams(rawCleaned)
                         if (cleaned.startsWith("http") && !cleaned.startsWith("blob:") && isDirectPlayableMediaUrl(cleaned) && !capturedDeferred.isCompleted) {
                             val cookie = try {
                                 CookieManager.getInstance().getCookie(targetUrl)
@@ -1779,13 +1803,24 @@ object NetworkStreamResolver {
             activeWebView.loadUrl(targetUrl)
 
             val pollerJob = launch {
-                repeat(8) {
-                    delay(200L)
+                repeat(17) {
+                    delay(150L)
                     if (capturedDeferred.isCompleted) return@launch
                     activeWebView.evaluateJavascript(
-                        "(function(){ var v = document.querySelector('video'); return v ? (v.currentSrc || v.src || '') : ''; })();"
+                        """
+                        (function() {
+                            var v = document.querySelector('video');
+                            if (v) {
+                                v.muted = true;
+                                if (v.paused) { try { v.play(); } catch(e) {} }
+                                return v.currentSrc || v.src || '';
+                            }
+                            return '';
+                        })();
+                        """.trimIndent()
                     ) { result ->
-                        val cleaned = result?.trim()?.removeSurrounding("\"").orEmpty()
+                        val rawCleaned = result?.trim()?.removeSurrounding("\"").orEmpty()
+                        val cleaned = stripGooglevideoChunkParams(rawCleaned)
                         if (cleaned.startsWith("http") && !cleaned.startsWith("blob:") && isDirectPlayableMediaUrl(cleaned) && !capturedDeferred.isCompleted) {
                             val cookie = try {
                                 CookieManager.getInstance().getCookie(targetUrl)
@@ -1805,7 +1840,7 @@ object NetworkStreamResolver {
                 }
             }
 
-            val captured = withTimeoutOrNull(1800L) {
+            val captured = withTimeoutOrNull(2500L) {
                 capturedDeferred.await()
             }
             pollerJob.cancel()
@@ -1813,7 +1848,12 @@ object NetworkStreamResolver {
             if (captured != null) {
                 val (streamUrl, headers) = captured
                 val isHls = streamUrl.contains(".m3u8", ignoreCase = true) ||
-                    streamUrl.contains("/manifest/hls", ignoreCase = true)
+                    streamUrl.contains("/manifest/hls", ignoreCase = true) ||
+                    streamUrl.contains("manifest.googlevideo.com", ignoreCase = true)
+                val isWebm = streamUrl.contains("mime=video/webm", ignoreCase = true) ||
+                    streamUrl.contains("mime=video%2fwebm", ignoreCase = true)
+                val audioUrl = capturedAudioStreamUrl
+                val audioMime = if (audioUrl?.contains("webm", ignoreCase = true) == true) "audio/webm" else "audio/mp4"
                 val title = customTitle.trim().ifBlank { "Web Stream" }
                 ResolvedStreamMetadata(
                     originalUrl = targetUrl,
@@ -1822,12 +1862,18 @@ object NetworkStreamResolver {
                     durationSec = 0L,
                     qualities = listOf(
                         StreamQualityOption(
-                            label = if (isHls) "Auto (HLS Adaptive)" else "1080p Full HD",
-                            resolutionHeight = 1080,
-                            resolutionWidth = 1920,
+                            label = if (isHls) "Auto (HLS Adaptive)" else "720p HD",
+                            resolutionHeight = 720,
+                            resolutionWidth = 1280,
                             fps = 30,
                             streamUrl = streamUrl,
-                            mimeType = if (isHls) "application/x-mpegURL" else "video/mp4",
+                            audioStreamUrl = audioUrl,
+                            mimeType = when {
+                                isHls -> "application/x-mpegURL"
+                                isWebm -> "video/webm"
+                                else -> "video/mp4"
+                            },
+                            audioMimeType = audioMime,
                             isHlsManifest = isHls,
                             userAgent = headers["User-Agent"] ?: MOBILE_SAFARI_USER_AGENT,
                             requestHeaders = headers,

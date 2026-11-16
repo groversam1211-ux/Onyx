@@ -62,8 +62,9 @@ data class CustomStreamEntry(
 )
 
 class NocturnePrefs(context: Context) {
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("nocturne_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("nocturne_prefs", Context.MODE_PRIVATE)
 
     var defaultDecoderMode: DecoderMode
         get() {
@@ -477,13 +478,30 @@ class NocturnePrefs(context: Context) {
         return updated
     }
 
+    var hasShownInitialStorageOnboarding: Boolean
+        get() = prefs.getBoolean("onyx_has_shown_initial_storage_onboarding", false)
+        set(value) {
+            prefs.edit().putBoolean("onyx_has_shown_initial_storage_onboarding", value).apply()
+        }
+
     fun getVaultMediaEntries(): List<VaultMediaEntry> {
-        val raw = prefs.getString("vault_items_json", null) ?: return emptyList()
+        val raw = prefs.getString("vault_items_json", null) ?: run {
+            val metadataFile = java.io.File(appContext.filesDir, ".onyx_vault/vault_metadata.json")
+            if (metadataFile.exists()) {
+                try { metadataFile.readText() } catch (_: Exception) { null }
+            } else null
+        } ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
+                    val addedSec = obj.optLong("dateAddedSec", System.currentTimeMillis() / 1000L)
+                    val modifiedSec = obj.optLong("dateModifiedSec", addedSec)
+                    val origLastModMs = obj.optLong(
+                        "originalLastModified",
+                        obj.optLong("originalLastModifiedMs", modifiedSec * 1000L)
+                    )
                     add(
                         VaultMediaEntry(
                             originalUriString = obj.optString("originalUriString", ""),
@@ -497,7 +515,9 @@ class NocturnePrefs(context: Context) {
                             sizeBytes = obj.optLong("sizeBytes", 0L),
                             width = obj.optInt("width", 1920),
                             height = obj.optInt("height", 1080),
-                            dateAddedSec = obj.optLong("dateAddedSec", System.currentTimeMillis() / 1000L),
+                            dateAddedSec = addedSec,
+                            dateModifiedSec = modifiedSec,
+                            originalLastModifiedMs = origLastModMs,
                             mimeType = obj.optString("mimeType", "video/mp4")
                         )
                     )
@@ -525,11 +545,20 @@ class NocturnePrefs(context: Context) {
                     put("width", item.width)
                     put("height", item.height)
                     put("dateAddedSec", item.dateAddedSec)
+                    put("dateModifiedSec", item.dateModifiedSec)
+                    put("originalLastModified", item.originalLastModifiedMs)
+                    put("originalLastModifiedMs", item.originalLastModifiedMs)
                     put("mimeType", item.mimeType)
                 }
             )
         }
-        prefs.edit().putString("vault_items_json", arr.toString()).apply()
+        val jsonStr = arr.toString()
+        prefs.edit().putString("vault_items_json", jsonStr).apply()
+        try {
+            val vaultDir = java.io.File(appContext.filesDir, ".onyx_vault").apply { mkdirs() }
+            java.io.File(vaultDir, "vault_metadata.json").writeText(jsonStr)
+        } catch (_: Exception) {
+        }
     }
 
     fun addVaultMediaEntry(entry: VaultMediaEntry): List<VaultMediaEntry> {

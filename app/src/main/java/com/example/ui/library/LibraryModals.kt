@@ -488,14 +488,9 @@ private fun MetadataCheckboxRow(
             color = TextPrimary,
             fontWeight = FontWeight.Medium
         )
-        Checkbox(
+        com.example.ui.components.OnyxSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = CheckboxDefaults.colors(
-                checkedColor = onyxTheme.accentColor,
-                uncheckedColor = TextSecondary,
-                checkmarkColor = onyxTheme.onAccentColor
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }

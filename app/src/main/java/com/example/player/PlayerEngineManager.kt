@@ -652,12 +652,14 @@ class PlayerEngineManager(
 
         val resolvedClientUserAgent = streamQuality?.userAgent?.takeIf { it.isNotBlank() }
             ?: if (uriString.contains("googlevideo.com", ignoreCase = true)) {
-                NetworkStreamResolver.ANDROID_TESTSUITE_USER_AGENT
+                NetworkStreamResolver.ANDROID_VR_USER_AGENT
             } else {
                 NetworkStreamResolver.MOBILE_SAFARI_USER_AGENT
             }
 
-        val defaultHeaders = mutableMapOf<String, String>()
+        val defaultHeaders = mutableMapOf<String, String>(
+            "Referer" to "https://www.youtube.com/"
+        )
         if (uriString.contains("googlevideo.com", ignoreCase = true) ||
             uriString.contains("youtube.com", ignoreCase = true)
         ) {
@@ -701,7 +703,8 @@ class PlayerEngineManager(
         val isHls = streamQuality?.isHlsManifest == true ||
             streamQuality?.mimeType?.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) == true ||
             uriString.contains(".m3u8", ignoreCase = true) ||
-            uriString.contains("/manifest/hls", ignoreCase = true)
+            uriString.contains("/manifest/hls", ignoreCase = true) ||
+            uriString.contains("manifest.googlevideo.com", ignoreCase = true)
 
         // Case 1: HLS (.m3u8) Stream or YouTube hlsManifestUrl
         if (isHls) {

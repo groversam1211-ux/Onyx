@@ -250,8 +250,19 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _showManageStoragePermissionDialog = MutableStateFlow(false)
     val showManageStoragePermissionDialog: StateFlow<Boolean> = _showManageStoragePermissionDialog.asStateFlow()
 
+    private var vaultBackgroundedAtMs: Long = 0L
+
     fun dismissManageStoragePermissionDialog() {
         _showManageStoragePermissionDialog.value = false
+    }
+
+    fun checkUpfrontStoragePermissionsOnStartup() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager() && !prefs.hasShownInitialStorageOnboarding) {
+                prefs.hasShownInitialStorageOnboarding = true
+                _showManageStoragePermissionDialog.value = true
+            }
+        }
     }
 
     init {
@@ -577,8 +588,26 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onAppBackgroundedOrStopped() {
-        if (!_isPlayingFromVault.value) {
+        val isVaultScreenOpen = _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT
+        if (isVaultScreenOpen || _isPlayingFromVault.value) {
+            vaultBackgroundedAtMs = android.os.SystemClock.elapsedRealtime()
+            playerEngine.pause()
+        } else {
             _isVaultUnlocked.value = false
+        }
+    }
+
+    fun onAppForegrounded() {
+        val isVaultScreenOpen = _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT
+        if ((isVaultScreenOpen || _isPlayingFromVault.value) && vaultBackgroundedAtMs > 0L) {
+            val elapsedMs = android.os.SystemClock.elapsedRealtime() - vaultBackgroundedAtMs
+            vaultBackgroundedAtMs = 0L
+            if (elapsedMs > 5000L) {
+                _isVaultUnlocked.value = false
+                playerEngine.pause()
+            } else {
+                // Keep _isVaultUnlocked.value = true so quick app switches under 5 seconds don't force re-entering PIN
+            }
         }
     }
 
@@ -965,47 +994,28 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         deleteVideos(listOf(video), onNeedIntentSender)
     }
 
+    /**
+     * Point 5B: Single-Confirmation Instant Delete (Zero OS Secondary Popup):
+     * Immediately removes the deleted video(s) from _rawScannedVideos, _allVideos, and _folders and clears selection mode (< 50ms),
+     * then deletes the file on Dispatchers.IO via File(video.path).delete() + contentResolver.delete() + MediaScannerConnection.scanFile()
+     * without launching MediaStore.createDeleteRequest when full storage access is granted or direct File.delete() succeeds.
+     */
     fun deleteVideos(
         videos: List<VideoItem>,
         onNeedIntentSender: ((IntentSender) -> Unit)? = null
     ) {
         if (videos.isEmpty()) return
-        val resolver = getApplication<Application>().contentResolver
-        val failedContentUris = mutableListOf<Uri>()
-        var firstRecoverableSender: IntentSender? = null
+        val app = getApplication<Application>()
+        val resolver = app.contentResolver
 
-        videos.forEach { video ->
-            try {
-                if (video.uri.scheme == "content") {
-                    val deletedRows = resolver.delete(video.uri, null, null)
-                    if (deletedRows == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        failedContentUris.add(video.uri)
-                    }
-                }
-            } catch (secEx: SecurityException) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    failedContentUris.add(video.uri)
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
-                    if (firstRecoverableSender == null) {
-                        firstRecoverableSender = secEx.userAction.actionIntent.intentSender
-                    }
-                }
-            } catch (_: Exception) {
-            }
-            prefs.markVideoDeleted(video.uri.toString())
-        }
-
-        if (failedContentUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
-            try {
-                val pi = MediaStore.createDeleteRequest(resolver, failedContentUris)
-                onNeedIntentSender.invoke(pi.intentSender)
-            } catch (_: Exception) {
-            }
-        } else if (firstRecoverableSender != null && onNeedIntentSender != null) {
-            onNeedIntentSender.invoke(firstRecoverableSender!!)
-        }
-
+        // 1. Immediately update UI state (< 50ms) and clear selection mode
         val deletedUriSet = videos.map { it.uri }.toSet()
+        videos.forEach { video ->
+            prefs.markVideoDeleted(video.uri.toString())
+            if (video.path.isNotBlank()) {
+                prefs.markVideoDeleted(video.path)
+            }
+        }
         _rawScannedVideos.value = _rawScannedVideos.value.filterNot { it.uri in deletedUriSet }
         clearMultiSelection()
         applySortingAndGrouping(_rawScannedVideos.value)
@@ -1013,6 +1023,77 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             if (videos.size == 1) "Deleted \"${videos.first().title}\""
             else "Deleted ${videos.size} videos"
         )
+
+        // 2. Delete files directly on Dispatchers.IO
+        viewModelScope.launch(Dispatchers.IO) {
+            val hasAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+            val failedContentUris = mutableListOf<Uri>()
+            var firstRecoverableSender: IntentSender? = null
+            val scannedPaths = mutableListOf<String>()
+
+            videos.forEach { video ->
+                val resolvedPath = video.path.ifBlank {
+                    resolveRealPathFromContentUri(app, video.uri).orEmpty()
+                }
+                var deletedDirectlyFromDisk = false
+                if (resolvedPath.isNotBlank()) {
+                    try {
+                        val file = File(resolvedPath)
+                        if (file.exists()) {
+                            deletedDirectlyFromDisk = file.delete()
+                        }
+                        scannedPaths.add(resolvedPath)
+                    } catch (_: Exception) {
+                    }
+                }
+
+                try {
+                    if (video.uri.scheme == "content") {
+                        val deletedRows = resolver.delete(video.uri, null, null)
+                        if (deletedRows == 0 && !deletedDirectlyFromDisk && !hasAllFilesAccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            failedContentUris.add(video.uri)
+                        }
+                    }
+                } catch (secEx: SecurityException) {
+                    if (!deletedDirectlyFromDisk && !hasAllFilesAccess) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            failedContentUris.add(video.uri)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
+                            if (firstRecoverableSender == null) {
+                                firstRecoverableSender = secEx.userAction.actionIntent.intentSender
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            if (scannedPaths.isNotEmpty()) {
+                try {
+                    MediaScannerConnection.scanFile(
+                        app,
+                        scannedPaths.toTypedArray(),
+                        null,
+                        null
+                    )
+                } catch (_: Exception) {
+                }
+            }
+
+            if (!hasAllFilesAccess && (failedContentUris.isNotEmpty() || firstRecoverableSender != null) && onNeedIntentSender != null) {
+                withContext(Dispatchers.Main) {
+                    if (failedContentUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        try {
+                            val pi = MediaStore.createDeleteRequest(resolver, failedContentUris)
+                            onNeedIntentSender.invoke(pi.intentSender)
+                        } catch (_: Exception) {
+                        }
+                    } else if (firstRecoverableSender != null) {
+                        onNeedIntentSender.invoke(firstRecoverableSender!!)
+                    }
+                }
+            }
+        }
     }
 
     fun removeVideoFromWatchHistory(video: VideoItem) {
@@ -1298,6 +1379,13 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
 
+                val capturedLastModifiedMs = if (originalFilePath.isNotBlank()) {
+                    val f = File(originalFilePath)
+                    if (f.exists() && f.lastModified() > 0L) f.lastModified() else (video.dateModifiedSec * 1000L)
+                } else {
+                    video.dateModifiedSec * 1000L
+                }
+
                 val entry = VaultMediaEntry(
                     originalUriString = uriStr,
                     originalFileName = video.displayName,
@@ -1311,8 +1399,16 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                     width = video.width,
                     height = video.height,
                     dateAddedSec = video.dateAddedSec,
+                    dateModifiedSec = video.dateModifiedSec,
+                    originalLastModifiedMs = capturedLastModifiedMs,
                     mimeType = video.mimeType
                 )
+                if (copiedOk && obfuscatedBinFile.exists() && capturedLastModifiedMs > 0L) {
+                    try {
+                        obfuscatedBinFile.setLastModified(capturedLastModifiedMs)
+                    } catch (_: Exception) {
+                    }
+                }
                 prefs.addVaultMediaEntry(entry)
 
                 if (copiedOk && obfuscatedBinFile.exists() && obfuscatedBinFile.length() > 0L) {
@@ -1380,7 +1476,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Spec 4 — Vault Part B: Restore Videos ONLY to Their Original Folder (NEVER Create an "Onyx" Folder).
+     * Point 3A & Spec 4 — Vault Part B: Restore Videos ONLY to Their Original Folder & Restore Original File Timestamp.
      */
     fun restoreVideosFromPrivateVault(uris: Collection<String>) {
         if (uris.isEmpty()) return
@@ -1388,6 +1484,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             val allVaultEntries = prefs.getVaultMediaEntries()
             val urisToUnlock = mutableListOf<String>()
+            val restoredEntriesByPath = mutableMapOf<String, VaultMediaEntry>()
             val restoredPathsToScan = mutableListOf<String>()
             val restoredMimesToScan = mutableListOf<String>()
 
@@ -1414,6 +1511,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                         "/storage/emulated/0/$safeFolder/${matchedEntry.originalFileName.ifBlank { "${matchedEntry.title}.mp4" }}"
                     }
 
+                    val originalLastModMs = matchedEntry.originalLastModifiedMs.takeIf { it > 0L }
+                        ?: (matchedEntry.dateModifiedSec.takeIf { it > 0L }?.times(1000L))
+                        ?: (matchedEntry.dateAddedSec * 1000L)
+                    val originalModSec = (originalLastModMs / 1000L).coerceAtLeast(1L)
+                    val originalAddedSec = matchedEntry.dateAddedSec.takeIf { it > 0L } ?: originalModSec
+
                     if (vaultFile.exists() && vaultFile.absolutePath.contains("/.onyx_vault/")) {
                         var restoredDirectly = false
                         val destOriginalFile = File(targetOriginalPath)
@@ -1437,7 +1540,15 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                             restoredDirectly = false
                         }
 
-                        // Fallback to MediaStore ONLY if direct file write was blocked, using the exact original relative path (NEVER "Movies/Onyx" or "Onyx")
+                        // Point 3A: Restore original lastModified timestamp on the file BEFORE MediaScannerConnection.scanFile()
+                        if (restoredDirectly && destOriginalFile.exists() && originalLastModMs > 0L) {
+                            try {
+                                destOriginalFile.setLastModified(originalLastModMs)
+                            } catch (_: Exception) {
+                            }
+                        }
+
+                        // Fallback to MediaStore ONLY if direct file write was blocked, using the exact original relative path + original timestamps
                         if (!restoredDirectly) {
                             try {
                                 val relativeFolder = extractRelativeFolderFromPath(
@@ -1448,6 +1559,8 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                                     put(MediaStore.Video.Media.DISPLAY_NAME, destOriginalFile.name)
                                     put(MediaStore.Video.Media.TITLE, matchedEntry.title)
                                     put(MediaStore.Video.Media.MIME_TYPE, matchedEntry.mimeType.ifBlank { "video/mp4" })
+                                    put(MediaStore.Video.Media.DATE_ADDED, originalAddedSec)
+                                    put(MediaStore.Video.Media.DATE_MODIFIED, originalModSec)
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relativeFolder.isNotBlank()) {
                                         put(MediaStore.Video.Media.RELATIVE_PATH, relativeFolder)
                                         put(MediaStore.Video.Media.IS_PENDING, 1)
@@ -1462,12 +1575,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                                             out.flush()
                                         }
                                     }
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                        val doneValues = ContentValues().apply {
+                                    val doneValues = ContentValues().apply {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                             put(MediaStore.Video.Media.IS_PENDING, 0)
                                         }
-                                        resolver.update(insertedUri, doneValues, null, null)
+                                        put(MediaStore.Video.Media.DATE_ADDED, originalAddedSec)
+                                        put(MediaStore.Video.Media.DATE_MODIFIED, originalModSec)
                                     }
+                                    resolver.update(insertedUri, doneValues, null, null)
                                     vaultFile.delete()
                                 }
                             } catch (_: Exception) {
@@ -1477,6 +1592,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                         // Remove any duplicate restored copies in legacy /Movies/Onyx or /Onyx folders
                         cleanupDuplicateInLegacyOnyxFolders(app, destOriginalFile.name)
 
+                        restoredEntriesByPath[destOriginalFile.absolutePath] = matchedEntry
                         restoredPathsToScan.add(destOriginalFile.absolutePath)
                         restoredMimesToScan.add(matchedEntry.mimeType.ifBlank { "video/mp4" })
                     }
@@ -1497,13 +1613,35 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                         app,
                         restoredPathsToScan.toTypedArray(),
                         restoredMimesToScan.toTypedArray()
-                    ) { _, _ ->
+                    ) { scannedPath, scannedUri ->
+                        // Point 3A: Update MediaStore DATE_MODIFIED and DATE_ADDED in the scan completion callback
+                        try {
+                            val entry = restoredEntriesByPath[scannedPath]
+                            if (entry != null) {
+                                val origMs = entry.originalLastModifiedMs.takeIf { it > 0L }
+                                    ?: (entry.dateModifiedSec.takeIf { it > 0L }?.times(1000L))
+                                    ?: (entry.dateAddedSec * 1000L)
+                                if (origMs > 0L) {
+                                    File(scannedPath).setLastModified(origMs)
+                                }
+                                if (scannedUri != null && origMs > 0L) {
+                                    val origModSec = (origMs / 1000L).coerceAtLeast(1L)
+                                    val origAddedSec = entry.dateAddedSec.takeIf { it > 0L } ?: origModSec
+                                    val tsValues = ContentValues().apply {
+                                        put(MediaStore.Video.Media.DATE_MODIFIED, origModSec)
+                                        put(MediaStore.Video.Media.DATE_ADDED, origAddedSec)
+                                    }
+                                    app.contentResolver.update(scannedUri, tsValues, null, null)
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
                         remaining--
                         if (remaining <= 0 && !latch.isCompleted) {
                             latch.complete(Unit)
                         }
                     }
-                    kotlinx.coroutines.withTimeoutOrNull(1200L) {
+                    kotlinx.coroutines.withTimeoutOrNull(1400L) {
                         latch.await()
                     }
                 } catch (_: Exception) {

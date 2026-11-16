@@ -49,10 +49,9 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -2303,15 +2302,11 @@ private fun GeneralSettingsSubScreen(
                             )
                         }
                     }
-                    Switch(
+                    OnyxSwitch(
                         checked = settings.liveDecoderDebugOverlay,
                         onCheckedChange = { checked ->
                             onUpdate { it.copy(liveDecoderDebugOverlay = checked) }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = OledBlack,
-                            checkedTrackColor = TextPrimary
-                        )
+                        }
                     )
                 }
             }
@@ -2446,14 +2441,9 @@ private fun SettingsCheckboxRow(
                 color = TextSecondary
             )
         }
-        Checkbox(
+        OnyxSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = CheckboxDefaults.colors(
-                checkedColor = accentColor,
-                uncheckedColor = TextSecondary,
-                checkmarkColor = LocalOnyxThemeState.current.onAccentColor
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }
@@ -2487,19 +2477,19 @@ private fun FolderWhitelistDialog(
                     val isVisible = folder.bucketId !in hiddenBucketIds
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(NocturneCard)
                             .clickable { onToggleFolder(folder.bucketId) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Checkbox(
-                            checked = isVisible,
-                            onCheckedChange = { onToggleFolder(folder.bucketId) },
-                            colors = CheckboxDefaults.colors(checkedColor = NocturneCyan, checkmarkColor = OledBlack)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                        ) {
                             Text(
                                 text = folder.name,
                                 fontWeight = FontWeight.Bold,
@@ -2513,6 +2503,10 @@ private fun FolderWhitelistDialog(
                                 color = TextSecondary
                             )
                         }
+                        OnyxSwitch(
+                            checked = isVisible,
+                            onCheckedChange = { onToggleFolder(folder.bucketId) }
+                        )
                     }
                 }
             }
@@ -2569,13 +2563,9 @@ private fun FileExtensionsDialog(
                             fontSize = 13.sp,
                             color = TextPrimary
                         )
-                        Switch(
+                        OnyxSwitch(
                             checked = checked,
-                            onCheckedChange = { onToggleExtension(ext) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = OledBlack,
-                                checkedTrackColor = NocturneCyan
-                            )
+                            onCheckedChange = { onToggleExtension(ext) }
                         )
                     }
                 }
@@ -2637,7 +2627,7 @@ private fun AspectRatiosSelectionDialog(
                             .clip(RoundedCornerShape(10.dp))
                             .background(NocturneCard)
                             .clickable { onToggleAspectRatio(mode) }
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                             .testTag("setting_aspect_ratio_${mode.name.lowercase()}")
                     ) {
                         Text(
@@ -2647,13 +2637,9 @@ private fun AspectRatiosSelectionDialog(
                             fontSize = 13.sp,
                             color = TextPrimary
                         )
-                        Switch(
+                        OnyxSwitch(
                             checked = checked,
-                            onCheckedChange = { onToggleAspectRatio(mode) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = OledBlack,
-                                checkedTrackColor = NocturneCyan
-                            )
+                            onCheckedChange = { onToggleAspectRatio(mode) }
                         )
                     }
                 }

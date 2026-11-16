@@ -537,7 +537,7 @@ private fun VaultPinSetupView(
 }
 
 @Composable
-private fun VaultPinPadLockView(
+fun VaultPinPadLockView(
     hasRecoveryPhrase: Boolean,
     onVerifyPin: (String) -> Boolean,
     onVerifyRecoveryPhrase: (String) -> Boolean
