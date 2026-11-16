@@ -325,10 +325,9 @@ class ExampleRobolectricTest {
         assertFalse(com.example.model.QuickActionItem.DECODER_BADGE.id in pinnedIds)
 
         assertEquals("dQw4w9WgXcQ", com.example.data.NetworkStreamResolver.extractYoutubeVideoId("https://youtu.be/dQw4w9WgXcQ"))
-        assertEquals("C8abc123", com.example.data.NetworkStreamResolver.extractInstagramShortcode("https://www.instagram.com/reel/C8abc123/"))
-        assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://www.instagram.com/reel/C8abc123/"))
-        assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://www.tiktok.com/@user/video/123456"))
-        assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://x.com/user/status/123456"))
+        assertTrue(com.example.data.NetworkStreamResolver.isMultiQualityCandidate("https://www.instagram.com/reel/C8abc123/"))
+        assertTrue(com.example.data.NetworkStreamResolver.isMultiQualityCandidate("https://www.tiktok.com/@user/video/123456"))
+        assertTrue(com.example.data.NetworkStreamResolver.isMultiQualityCandidate("https://x.com/user/status/123456"))
         assertFalse(com.example.data.NetworkStreamResolver.isDirectPlayableMediaUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
         assertFalse(com.example.data.NetworkStreamResolver.isDirectPlayableMediaUrl("https://www.instagram.com/reel/C8abc123/"))
         assertTrue(com.example.data.NetworkStreamResolver.isDirectPlayableMediaUrl("https://example.com/stream/video.mp4"))

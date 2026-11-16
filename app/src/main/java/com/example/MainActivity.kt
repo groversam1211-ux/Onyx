@@ -118,6 +118,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Step 2: Background Initialization of YoutubeDL & FFmpeg on Dispatchers.IO
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        com.yausername.youtubedl_android.YoutubeDL.getInstance().init(applicationContext)
+                        com.yausername.ffmpeg.FFmpeg.getInstance().init(applicationContext)
+                        // Optional: Update yt-dlp to the latest stable binary
+                        com.yausername.youtubedl_android.YoutubeDL.getInstance().updateYoutubeDL(
+                            applicationContext,
+                            com.yausername.youtubedl_android.YoutubeDL.UpdateChannel.STABLE
+                        )
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+            }
+
             // Point 5A: Request upfront storage permissions right after the startup animation completes
             LaunchedEffect(isSplashFinished, hasStoragePermission) {
                 if (isSplashFinished && hasStoragePermission) {

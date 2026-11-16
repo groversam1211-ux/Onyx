@@ -51,6 +51,11 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -85,6 +90,8 @@ dependencies {
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.session)
+  implementation("com.github.yausername.youtubedl-android:library:0.17.0")
+  implementation("com.github.yausername.youtubedl-android:ffmpeg:0.17.0") // Needed for audio/video merging if required
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -98,4 +105,12 @@ dependencies {
   androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+configurations.all {
+  resolutionStrategy.eachDependency {
+    if (requested.group == "com.github.yausername.youtubedl-android") {
+      useTarget("io.github.junkfood02.youtubedl-android:${requested.name}:0.17.2")
+    }
+  }
 }

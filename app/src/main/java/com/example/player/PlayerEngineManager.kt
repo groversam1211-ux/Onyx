@@ -623,15 +623,14 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 2.4: Fix ExoPlayer Container Parsing (Eliminate `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`):
-     * - Configure `DefaultHttpDataSource.Factory().setUserAgent(resolvedClientUserAgent).setAllowCrossProtocolRedirects(true)`
-     * - Case 1 (HLS `.m3u8` Stream or YouTube `hlsManifestUrl`): explicitly set `MimeTypes.APPLICATION_M3U8` on `MediaItem`
-     *   and build with `HlsMediaSource.Factory(httpDataSourceFactory).createMediaSource(mediaItem)`
-     * - Case 2 (Split Adaptive Video + Audio Stream, e.g. 1080p/4K DASH): explicitly set MIME type (`MimeTypes.VIDEO_MP4`
-     *   or `MimeTypes.VIDEO_WEBM` for video, `MimeTypes.AUDIO_MP4` or `MimeTypes.AUDIO_WEBM` for audio) and combine with
-     *   `MergingMediaSource(true, videoSource, audioSource)`
-     * - Case 3 (Direct Progressive MP4/WebM Stream): explicitly set `MimeTypes.VIDEO_MP4` (or `MimeTypes.VIDEO_WEBM`) on `MediaItem`
-     *   and build with `ProgressiveMediaSource.Factory(httpDataSourceFactory).createMediaSource(mediaItem)`
+     * Step 4: ExoPlayer Playback (Merging Adaptive Streams vs Muxed):
+     * Builds the ExoPlayer MediaSource using `DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")`:
+     * a. If Video and Audio are separate (Adaptive):
+     *    val vSource = ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(videoUrl))
+     *    val aSource = ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(audioUrl))
+     *    MergingMediaSource(true, vSource, aSource)
+     * b. If the stream is muxed (contains both video and audio, like most Instagram links):
+     *    ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(singleUrl))
      */
     private fun buildMediaSourceForVideo(
         video: VideoItem,
@@ -645,134 +644,44 @@ class PlayerEngineManager(
             return null
         }
 
-        // Spec 2.1 Guard: Never build an ExoPlayer MediaSource for a raw webpage HTML URL
-        if (isHttp && !NetworkStreamResolver.isDirectPlayableMediaUrl(uriString)) {
+        if (isHttp && streamQuality == null && !NetworkStreamResolver.isDirectPlayableMediaUrl(uriString)) {
             return null
         }
 
-        val resolvedClientUserAgent = streamQuality?.userAgent?.takeIf { it.isNotBlank() }
-            ?: if (uriString.contains("googlevideo.com", ignoreCase = true)) {
-                NetworkStreamResolver.ANDROID_VR_USER_AGENT
-            } else {
-                NetworkStreamResolver.MOBILE_SAFARI_USER_AGENT
-            }
-
-        val defaultHeaders = mutableMapOf<String, String>(
-            "Referer" to "https://www.youtube.com/"
-        )
-        if (uriString.contains("googlevideo.com", ignoreCase = true) ||
-            uriString.contains("youtube.com", ignoreCase = true)
-        ) {
-            defaultHeaders["Origin"] = "https://www.youtube.com"
-            defaultHeaders["Referer"] = "https://www.youtube.com/"
-            val ytCookie = try {
-                CookieManager.getInstance().getCookie("https://www.youtube.com").orEmpty()
-            } catch (_: Throwable) {
-                ""
-            }
-            if (ytCookie.isNotBlank()) {
-                defaultHeaders["Cookie"] = ytCookie
-            }
-        } else if (uriString.contains("cdninstagram.com", ignoreCase = true) ||
-            uriString.contains("fbcdn.net", ignoreCase = true) ||
-            uriString.contains("instagram.com", ignoreCase = true)
-        ) {
-            defaultHeaders["Referer"] = "https://www.instagram.com/"
-            val igCookie = try {
-                CookieManager.getInstance().getCookie("https://www.instagram.com").orEmpty()
-            } catch (_: Throwable) {
-                ""
-            }
-            if (igCookie.isNotBlank()) {
-                defaultHeaders["Cookie"] = igCookie
-            }
-        }
-        streamQuality?.requestHeaders?.forEach { (k, v) ->
-            defaultHeaders[k] = v
-        }
-
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(resolvedClientUserAgent)
-            .setDefaultRequestProperties(defaultHeaders)
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
 
-        val extractorsFactory = buildExtractorsFactory()
+        val customHeaders = streamQuality?.requestHeaders?.filterValues { it.isNotBlank() }.orEmpty()
+        if (customHeaders.isNotEmpty()) {
+            httpFactory.setDefaultRequestProperties(customHeaders)
+        }
 
         val isHls = streamQuality?.isHlsManifest == true ||
-            streamQuality?.mimeType?.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) == true ||
             uriString.contains(".m3u8", ignoreCase = true) ||
-            uriString.contains("/manifest/hls", ignoreCase = true) ||
-            uriString.contains("manifest.googlevideo.com", ignoreCase = true)
+            uriString.contains("/manifest/hls", ignoreCase = true)
 
-        // Case 1: HLS (.m3u8) Stream or YouTube hlsManifestUrl
         if (isHls) {
-            val mediaItem = MediaItem.Builder()
+            val hlsItem = MediaItem.Builder()
                 .setUri(Uri.parse(uriString))
                 .setMimeType(MimeTypes.APPLICATION_M3U8)
-                .setMediaId(video.uri.toString())
                 .build()
-            return HlsMediaSource.Factory(httpDataSourceFactory)
+            return HlsMediaSource.Factory(httpFactory)
                 .setAllowChunklessPreparation(true)
-                .createMediaSource(mediaItem)
+                .createMediaSource(hlsItem)
         }
 
-        // Case 2: Split Adaptive Video + Audio Stream (e.g. 1080p/4K DASH)
         val audioUrl = streamQuality?.audioStreamUrl
         if (!audioUrl.isNullOrBlank()) {
-            val videoMime = if (streamQuality.mimeType.contains("webm", ignoreCase = true) ||
-                uriString.contains("mime=video/webm", ignoreCase = true) ||
-                uriString.contains("mime=video%2Fwebm", ignoreCase = true)
-            ) {
-                MimeTypes.VIDEO_WEBM
-            } else {
-                MimeTypes.VIDEO_MP4
-            }
-            val audioMime = if (streamQuality.audioMimeType.contains("webm", ignoreCase = true) ||
-                audioUrl.contains("mime=audio/webm", ignoreCase = true) ||
-                audioUrl.contains("mime=audio%2Fwebm", ignoreCase = true)
-            ) {
-                MimeTypes.AUDIO_WEBM
-            } else {
-                MimeTypes.AUDIO_MP4
-            }
-            val videoSource = ProgressiveMediaSource.Factory(httpDataSourceFactory, extractorsFactory)
-                .createMediaSource(
-                    MediaItem.Builder()
-                        .setUri(Uri.parse(uriString))
-                        .setMimeType(videoMime)
-                        .setMediaId(video.uri.toString())
-                        .build()
-                )
-            val audioSource = ProgressiveMediaSource.Factory(httpDataSourceFactory, extractorsFactory)
-                .createMediaSource(
-                    MediaItem.Builder()
-                        .setUri(Uri.parse(audioUrl))
-                        .setMimeType(audioMime)
-                        .setMediaId("${video.uri}_audio")
-                        .build()
-                )
-            return MergingMediaSource(true, videoSource, audioSource)
+            val vSource = ProgressiveMediaSource.Factory(httpFactory)
+                .createMediaSource(MediaItem.fromUri(uriString))
+            val aSource = ProgressiveMediaSource.Factory(httpFactory)
+                .createMediaSource(MediaItem.fromUri(audioUrl))
+            return MergingMediaSource(true, vSource, aSource)
         }
 
-        // Case 3: Direct Progressive MP4/WebM Stream
-        val directMime = if (streamQuality?.mimeType?.contains("webm", ignoreCase = true) == true ||
-            uriString.substringBefore('?').endsWith(".webm", ignoreCase = true) ||
-            uriString.contains("mime=video/webm", ignoreCase = true) ||
-            uriString.contains("mime=video%2Fwebm", ignoreCase = true)
-        ) {
-            MimeTypes.VIDEO_WEBM
-        } else {
-            MimeTypes.VIDEO_MP4
-        }
-        val mediaItem = MediaItem.Builder()
-            .setUri(Uri.parse(uriString))
-            .setMimeType(directMime)
-            .setMediaId(video.uri.toString())
-            .build()
-        return ProgressiveMediaSource.Factory(httpDataSourceFactory, extractorsFactory)
-            .createMediaSource(mediaItem)
+        return ProgressiveMediaSource.Factory(httpFactory)
+            .createMediaSource(MediaItem.fromUri(uriString))
     }
 
     private fun rebuildPlayerAndResume(video: VideoItem, positionMs: Long, playWhenReady: Boolean) {
