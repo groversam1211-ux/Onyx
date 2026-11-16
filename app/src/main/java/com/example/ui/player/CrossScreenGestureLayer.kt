@@ -2,6 +2,7 @@ package com.example.ui.player
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -57,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.shadow
@@ -552,6 +554,8 @@ fun CrossScreenGestureLayer(
                 }
             }
     ) {
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val meterEdgePadding = if (isLandscape) 46.dp else 12.dp
         val isCrossHanded = gestureConfig.indicatorSideLayout == IndicatorSideLayout.CROSS_HANDED
         val volumeAlignment = if (isCrossHanded) Alignment.CenterStart else Alignment.CenterEnd
         val brightnessAlignment = if (isCrossHanded) Alignment.CenterEnd else Alignment.CenterStart
@@ -565,9 +569,9 @@ fun CrossScreenGestureLayer(
                 .align(volumeAlignment)
                 .then(
                     if (volumeAlignment == Alignment.CenterStart) {
-                        Modifier.padding(start = 46.dp)
+                        Modifier.padding(start = meterEdgePadding)
                     } else {
-                        Modifier.padding(end = 46.dp)
+                        Modifier.padding(end = meterEdgePadding)
                     }
                 )
         ) {
@@ -609,9 +613,9 @@ fun CrossScreenGestureLayer(
                 .align(brightnessAlignment)
                 .then(
                     if (brightnessAlignment == Alignment.CenterEnd) {
-                        Modifier.padding(end = 46.dp)
+                        Modifier.padding(end = meterEdgePadding)
                     } else {
-                        Modifier.padding(start = 46.dp)
+                        Modifier.padding(start = meterEdgePadding)
                     }
                 )
         ) {

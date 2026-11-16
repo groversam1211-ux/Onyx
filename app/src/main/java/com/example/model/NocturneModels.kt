@@ -11,12 +11,15 @@ enum class DecoderMode(val badge: String, val label: String, val description: St
 }
 
 enum class AspectRatioMode(val label: String, val badge: String) {
-    FIT("Fit to Screen", "FIT"),
-    FILL_CROP("Crop / Fill", "CROP"),
-    STRETCH("Stretch", "STRETCH"),
+    FIT("Fit (Default)", "FIT"),
+    STRETCH("Fill / Stretch", "STRETCH"),
+    FILL_CROP("Zoom / Crop to Fill", "CROP"),
     RATIO_16_9("16:9 Widescreen", "16:9"),
-    RATIO_4_3("4:3 Cinema", "4:3"),
-    ORIGINAL_100("100% Original", "100%")
+    RATIO_4_3("4:3 Standard", "4:3"),
+    RATIO_21_9("21:9 Cinema Ultrawide", "21:9"),
+    RATIO_18_9("18:9 Modern FullVision", "18:9"),
+    RATIO_1_1("1:1 Square", "1:1"),
+    ORIGINAL_100("100% Original Pixel Size", "100%")
 }
 
 enum class LoopMode(val label: String) {
@@ -138,7 +141,8 @@ data class StreamQualityOption(
     val mimeType: String = "video/mp4",
     val isAudioOnly: Boolean = false,
     val fps: Int = 30,
-    val requestHeaders: Map<String, String> = emptyMap()
+    val requestHeaders: Map<String, String> = emptyMap(),
+    val originalWebUrl: String = ""
 ) {
     val height: Int get() = resolutionHeight
 }
@@ -497,6 +501,7 @@ data class NocturneGlobalSettings(
     val fastKeyframeScrubbing: Boolean = true,
     val quickZoomEnabled: Boolean = true,
     val resumeMode: ResumeMode = ResumeMode.RESUME_AUTOMATICALLY,
+    val enabledAspectRatios: Set<String> = DEFAULT_ASPECT_RATIOS,
 
     // C. Settings -> Decoder
     val hwPlusLocalDefault: Boolean = true,
@@ -518,8 +523,25 @@ data class NocturneGlobalSettings(
         val DEFAULT_VIDEO_EXTENSIONS = setOf(
             "mp4", "mkv", "avi", "mov", "webm", "flv", "ts", "m4v", "3gp"
         )
+        val DEFAULT_ASPECT_RATIOS: Set<String> = AspectRatioMode.entries.map { it.name }.toSet()
     }
 }
+
+data class VaultMediaEntry(
+    val originalUriString: String,
+    val originalFileName: String,
+    val originalPath: String,
+    val originalBucketId: String,
+    val originalBucketName: String,
+    val vaultFilePath: String,
+    val title: String,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val width: Int,
+    val height: Int,
+    val dateAddedSec: Long,
+    val mimeType: String = "video/mp4"
+)
 
 data class VideoPlaylist(
     val id: String,

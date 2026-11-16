@@ -454,7 +454,7 @@ private fun VaultPinSetupView(
             text = if (step == 1) {
                 "Enter a 4-digit PIN to encrypt access to your Private Folder"
             } else {
-                "Re-enter your 4-digit PIN and optional recovery phrase"
+                "Re-enter your 4-digit PIN to confirm"
             },
             fontSize = 13.sp,
             color = TextSecondary,
@@ -474,28 +474,6 @@ private fun VaultPinSetupView(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
                 color = NocturneCoral
-            )
-        }
-
-        if (step == 2) {
-            Spacer(modifier = Modifier.height(14.dp))
-            OutlinedTextField(
-                value = recoveryPhrase,
-                onValueChange = { recoveryPhrase = it },
-                label = { Text("Optional Recovery Passcode / Phrase") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accent,
-                    unfocusedBorderColor = NocturneBorder,
-                    focusedContainerColor = NocturneCard,
-                    unfocusedContainerColor = NocturneCard,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 320.dp)
             )
         }
 

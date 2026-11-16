@@ -218,6 +218,7 @@ class VideoLibraryScanner(
         val newThresholdSec = globalSettings.newTagPeriod.durationSeconds
         val enabledExts = globalSettings.enabledFileExtensions
         val deletedUris = prefs.deletedVideoUris
+        val vaultHiddenUris = prefs.vaultHiddenUris
 
         // Clean up any legacy demo file if present from older builds
         try {
@@ -278,7 +279,7 @@ class VideoLibraryScanner(
                     val id = cursor.getLong(idCol)
                     val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
                     val uriString = uri.toString()
-                    if (uriString in deletedUris) continue
+                    if (uriString in deletedUris || uriString in vaultHiddenUris) continue
 
                     val displayName = cursor.getString(nameCol) ?: "Video_$id.mp4"
                     val ext = displayName.substringAfterLast('.', "mp4").lowercase()
@@ -301,6 +302,7 @@ class VideoLibraryScanner(
                     val path = cursor.getString(dataCol)
                         ?: if (!relativePath.isNullOrBlank()) "/storage/emulated/0/$relativePath$displayName"
                         else "/storage/emulated/0/$bucketName/$displayName"
+                    if (path.contains("/.onyx_vault/") || path in vaultHiddenUris) continue
                     val mime = cursor.getString(mimeCol) ?: "video/mp4"
 
                     val saved = prefs.getVideoProgress(uriString)
@@ -342,7 +344,7 @@ class VideoLibraryScanner(
                 entry.uriString.startsWith("https://", ignoreCase = true) ||
                 entry.folderName.equals("URL Streams", ignoreCase = true)
             if (isNetworkUrl) return@forEachIndexed
-            if (entry.uriString in deletedUris) return@forEachIndexed
+            if (entry.uriString in deletedUris || entry.uriString in vaultHiddenUris || entry.uriString.contains("/.onyx_vault/")) return@forEachIndexed
             if (results.any { it.uri.toString() == entry.uriString }) return@forEachIndexed
             val saved = prefs.getVideoProgress(entry.uriString)
             val customTitle = prefs.getCustomVideoTitle(entry.uriString) ?: entry.title

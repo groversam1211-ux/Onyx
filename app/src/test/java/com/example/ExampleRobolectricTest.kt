@@ -351,6 +351,34 @@ class ExampleRobolectricTest {
         // Verify ViewModel synchronous Frame 0 permission check flag
         val vm = com.example.ui.NocturneViewModel(context as android.app.Application)
         assertTrue(vm.hasCheckedPermissions)
+
+        // Verify Spec 9 & 10: 9 AspectRatioMode entries + separate Landscape/Portrait aspect ratio persistence
+        assertEquals(9, com.example.model.AspectRatioMode.entries.size)
+        assertEquals(com.example.model.AspectRatioMode.FIT, prefs.playerAspectLandscape)
+        assertEquals(com.example.model.AspectRatioMode.FIT, prefs.playerAspectPortrait)
+        prefs.setOrientationAspectRatio(isLandscape = true, mode = com.example.model.AspectRatioMode.RATIO_21_9)
+        prefs.setOrientationAspectRatio(isLandscape = false, mode = com.example.model.AspectRatioMode.FILL_CROP)
+        assertEquals(com.example.model.AspectRatioMode.RATIO_21_9, prefs.getOrientationAspectRatio(isLandscape = true))
+        assertEquals(com.example.model.AspectRatioMode.FILL_CROP, prefs.getOrientationAspectRatio(isLandscape = false))
+
+        // Verify Spec 7: Private Vault smart auto-lock lifecycle & vaultHiddenUris
+        vm.setupOrUpdateVaultPin("1357", "")
+        assertTrue(vm.isVaultUnlocked.value)
+        vm.onExitVaultScreen()
+        assertFalse(vm.isVaultUnlocked.value)
+
+        // Verify Spec 8: Customize Modal Quick Ribbon order persistence
+        val customOrder = listOf(
+            com.example.model.QuickActionItem.EQUALIZER,
+            com.example.model.QuickActionItem.SPEED,
+            com.example.model.QuickActionItem.SCREENSHOT,
+            com.example.model.QuickActionItem.BACKGROUND_PLAY,
+            com.example.model.QuickActionItem.SCREEN_ROTATION,
+            com.example.model.QuickActionItem.LOOP,
+            com.example.model.QuickActionItem.CUSTOMISE_ITEMS
+        )
+        vm.applyHudSlotAssignments(vm.hudSlotAssignments.value, customOrder)
+        assertEquals(com.example.model.QuickActionItem.EQUALIZER, vm.pinnedRibbonItems.value.first())
     }
 }
 

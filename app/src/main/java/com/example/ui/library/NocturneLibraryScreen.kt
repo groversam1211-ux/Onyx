@@ -277,11 +277,13 @@ fun NocturneLibraryScreen(
         }
     }
 
-    // Re-check permission and rescan on ON_RESUME
+    // Re-check permission and rescan on ON_RESUME; Smart Auto-Lock Vault on ON_STOP (unless playing a Vault video)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.recheckStoragePermission()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.recheckStoragePermission()
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgroundedOrStopped()
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

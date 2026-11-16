@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.view.WindowCompat
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
@@ -52,6 +53,16 @@ class MainActivity : ComponentActivity() {
             val hasStoragePermission by viewModel.hasStoragePermission.collectAsState()
             val isInitialScanComplete by viewModel.isInitialScanCompleteFlow.collectAsState()
             var isSplashFinished by rememberSaveable { mutableStateOf(false) }
+            var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(false) }
+
+            val homeEntranceTranslationYDp by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (hasSplashDissolveStarted || isSplashFinished) 0f else 16f,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 280,
+                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                ),
+                label = "homeEntranceTranslationY"
+            )
 
             MyApplicationTheme(
                 accentOption = globalSettings.accentTheme,
@@ -64,7 +75,19 @@ class MainActivity : ComponentActivity() {
                         .background(Color(0xFF000000))
                 ) {
                     Surface(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .let { mod ->
+                                if (!isSplashFinished) {
+                                    mod.then(
+                                        Modifier.graphicsLayer {
+                                            translationY = homeEntranceTranslationYDp * density
+                                        }
+                                    )
+                                } else {
+                                    mod
+                                }
+                            },
                         color = if (!isSplashFinished && !isInitialScanComplete) {
                             Color(0xFF000000)
                         } else {
@@ -103,12 +126,16 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // 144Hz "Precision Slice & Lock" Startup Animation Overlay
+                    // 144Hz 3-Stage Architectural Startup Animation Overlay (1200ms)
                     if (!isSplashFinished) {
                         OnyxPrecisionSplashOverlay(
                             isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,
                             hasStoragePermission = hasStoragePermission,
-                            onSplashFinished = { isSplashFinished = true }
+                            onDissolveStarted = { hasSplashDissolveStarted = true },
+                            onSplashFinished = {
+                                hasSplashDissolveStarted = true
+                                isSplashFinished = true
+                            }
                         )
                     }
                 }

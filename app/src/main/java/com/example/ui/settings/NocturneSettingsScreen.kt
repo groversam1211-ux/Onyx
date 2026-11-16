@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
+import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
 import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
@@ -242,6 +243,9 @@ fun NocturneSettingsScreen(
                     },
                     onToggleDoubleTapBack = { checked ->
                         viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
+                    },
+                    onToggleAspectRatio = { mode ->
+                        viewModel.toggleAspectRatioEnabled(mode)
                     },
                     onOpenGesturesHub = { showGesturesModal = true }
                 )
@@ -1560,6 +1564,7 @@ private fun PlayerSettingsSubScreen(
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onToggleBatteryClock: (Boolean) -> Unit,
     onToggleDoubleTapBack: (Boolean) -> Unit,
+    onToggleAspectRatio: (AspectRatioMode) -> Unit,
     onOpenGesturesHub: () -> Unit
 ) {
     LazyColumn(
@@ -1742,6 +1747,41 @@ private fun PlayerSettingsSubScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionCard(title = "ACTIVE VIDEO ASPECT RATIOS") {
+                Text(
+                    text = "Select which aspect ratios are included when cycling the Aspect Ratio button in the video player",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                val aspectRatioDisplayOrder = listOf(
+                    AspectRatioMode.FIT to "Fit (Default)",
+                    AspectRatioMode.STRETCH to "Fill / Stretch",
+                    AspectRatioMode.FILL_CROP to "Zoom / Crop to Fill",
+                    AspectRatioMode.RATIO_16_9 to "16:9 Widescreen",
+                    AspectRatioMode.RATIO_4_3 to "4:3 Standard",
+                    AspectRatioMode.RATIO_21_9 to "21:9 Cinema Ultrawide",
+                    AspectRatioMode.RATIO_18_9 to "18:9 Modern FullVision",
+                    AspectRatioMode.RATIO_1_1 to "1:1 Square",
+                    AspectRatioMode.ORIGINAL_100 to "100% Original Pixel Size"
+                )
+                aspectRatioDisplayOrder.forEach { (mode, displayTitle) ->
+                    val isChecked = mode.label in settings.enabledAspectRatios
+                    SettingsCheckboxRow(
+                        title = displayTitle,
+                        subtitle = "Include ${mode.label} in player aspect ratio cycle",
+                        checked = isChecked,
+                        accentColor = accentColor,
+                        onCheckedChange = {
+                            onToggleAspectRatio(mode)
+                        },
+                        testTag = "setting_aspect_ratio_${mode.name.lowercase()}"
+                    )
                 }
             }
         }

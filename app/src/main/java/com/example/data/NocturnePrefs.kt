@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import com.example.model.AccentThemeOption
+import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
 import com.example.model.CenterDoubleTapAction
 import com.example.model.CutoutMode
@@ -29,6 +30,7 @@ import com.example.model.StereoMode
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleCustomization
+import com.example.model.VaultMediaEntry
 import com.example.model.VideoBookmark
 import com.example.model.VideoDisplaySettings
 import com.example.model.VideoPlaylist
@@ -185,6 +187,46 @@ class NocturnePrefs(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_PINNED_RIBBON, value.joinToString(",")).apply()
         }
+
+    // Section 9: Separate Landscape & Portrait Aspect Ratio Persistence
+    var playerAspectLandscape: AspectRatioMode
+        get() {
+            val raw = prefs.getString("player_aspect_landscape", "Fit") ?: "Fit"
+            return parseAspectRatioPreference(raw)
+        }
+        set(value) {
+            prefs.edit().putString("player_aspect_landscape", value.name).apply()
+        }
+
+    var playerAspectPortrait: AspectRatioMode
+        get() {
+            val raw = prefs.getString("player_aspect_portrait", "Fit") ?: "Fit"
+            return parseAspectRatioPreference(raw)
+        }
+        set(value) {
+            prefs.edit().putString("player_aspect_portrait", value.name).apply()
+        }
+
+    fun getOrientationAspectRatio(isLandscape: Boolean): AspectRatioMode {
+        return if (isLandscape) playerAspectLandscape else playerAspectPortrait
+    }
+
+    fun setOrientationAspectRatio(isLandscape: Boolean, mode: AspectRatioMode) {
+        if (isLandscape) {
+            playerAspectLandscape = mode
+        } else {
+            playerAspectPortrait = mode
+        }
+    }
+
+    private fun parseAspectRatioPreference(raw: String): AspectRatioMode {
+        if (raw.equals("Fit", ignoreCase = true)) return AspectRatioMode.FIT
+        return AspectRatioMode.entries.find {
+            it.name.equals(raw, ignoreCase = true) ||
+                it.label.equals(raw, ignoreCase = true) ||
+                it.badge.equals(raw, ignoreCase = true)
+        } ?: AspectRatioMode.FIT
+    }
 
     fun getHudSlotAssignments(): Map<HudSlotPosition, QuickActionItem?> {
         val raw = prefs.getString("onyx_hud_slot_assignments_v2", null)
@@ -414,6 +456,12 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putStringSet("stage3_vault_locked_uris", value.toSet()).apply()
         }
 
+    var vaultHiddenUris: Set<String>
+        get() = lockedVaultUris
+        set(value) {
+            lockedVaultUris = value
+        }
+
     fun lockVideosInVault(uris: Collection<String>): Set<String> {
         val updated = lockedVaultUris.toMutableSet().apply { addAll(uris) }
         lockedVaultUris = updated
@@ -426,6 +474,82 @@ class NocturnePrefs(context: Context) {
     fun unlockVideosFromVault(uris: Collection<String>): Set<String> {
         val updated = lockedVaultUris.toMutableSet().apply { removeAll(uris.toSet()) }
         lockedVaultUris = updated
+        return updated
+    }
+
+    fun getVaultMediaEntries(): List<VaultMediaEntry> {
+        val raw = prefs.getString("vault_items_json", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    add(
+                        VaultMediaEntry(
+                            originalUriString = obj.optString("originalUriString", ""),
+                            originalFileName = obj.optString("originalFileName", "Vault_Video.mp4"),
+                            originalPath = obj.optString("originalPath", ""),
+                            originalBucketId = obj.optString("originalBucketId", "movies"),
+                            originalBucketName = obj.optString("originalBucketName", "Movies"),
+                            vaultFilePath = obj.optString("vaultFilePath", ""),
+                            title = obj.optString("title", "Vault Video"),
+                            durationMs = obj.optLong("durationMs", 0L),
+                            sizeBytes = obj.optLong("sizeBytes", 0L),
+                            width = obj.optInt("width", 1920),
+                            height = obj.optInt("height", 1080),
+                            dateAddedSec = obj.optLong("dateAddedSec", System.currentTimeMillis() / 1000L),
+                            mimeType = obj.optString("mimeType", "video/mp4")
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveVaultMediaEntries(entries: List<VaultMediaEntry>) {
+        val arr = JSONArray()
+        entries.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("originalUriString", item.originalUriString)
+                    put("originalFileName", item.originalFileName)
+                    put("originalPath", item.originalPath)
+                    put("originalBucketId", item.originalBucketId)
+                    put("originalBucketName", item.originalBucketName)
+                    put("vaultFilePath", item.vaultFilePath)
+                    put("title", item.title)
+                    put("durationMs", item.durationMs)
+                    put("sizeBytes", item.sizeBytes)
+                    put("width", item.width)
+                    put("height", item.height)
+                    put("dateAddedSec", item.dateAddedSec)
+                    put("mimeType", item.mimeType)
+                }
+            )
+        }
+        prefs.edit().putString("vault_items_json", arr.toString()).apply()
+    }
+
+    fun addVaultMediaEntry(entry: VaultMediaEntry): List<VaultMediaEntry> {
+        val current = getVaultMediaEntries().toMutableList()
+        current.removeAll {
+            it.originalUriString == entry.originalUriString ||
+                (entry.vaultFilePath.isNotBlank() && it.vaultFilePath == entry.vaultFilePath)
+        }
+        current.add(0, entry)
+        saveVaultMediaEntries(current)
+        return current
+    }
+
+    fun removeVaultMediaEntry(uriOrVaultPath: String): List<VaultMediaEntry> {
+        val updated = getVaultMediaEntries().filterNot {
+            it.originalUriString == uriOrVaultPath ||
+                it.vaultFilePath == uriOrVaultPath ||
+                Uri.fromFile(java.io.File(it.vaultFilePath)).toString() == uriOrVaultPath
+        }
+        saveVaultMediaEntries(updated)
         return updated
     }
 
@@ -612,6 +736,11 @@ class NocturnePrefs(context: Context) {
             val cornerStyleRaw = prefs.getString("onyx_thumbnail_corner_style", com.example.model.ThumbnailCornerStyle.BALANCED_10DP.name)
             val rowDensityRaw = prefs.getString("onyx_list_row_density", com.example.model.ListRowDensity.COMFORTABLE.name)
 
+            val savedAspectRatios = prefs.getStringSet(
+                "onyx_enabled_aspect_ratios",
+                NocturneGlobalSettings.DEFAULT_ASPECT_RATIOS
+            )?.toSet()?.takeIf { it.isNotEmpty() } ?: NocturneGlobalSettings.DEFAULT_ASPECT_RATIOS
+
             return NocturneGlobalSettings(
                 baseThemeMode = com.example.model.AppBaseThemeMode.entries.find { it.name == baseModeRaw }
                     ?: com.example.model.AppBaseThemeMode.AMOLED,
@@ -651,6 +780,7 @@ class NocturnePrefs(context: Context) {
                 fastKeyframeScrubbing = prefs.getBoolean("stage3_set_fast_scrub", true),
                 quickZoomEnabled = prefs.getBoolean("stage3_set_quick_zoom", true),
                 resumeMode = ResumeMode.entries.find { it.name == resumeRaw } ?: ResumeMode.RESUME_AUTOMATICALLY,
+                enabledAspectRatios = savedAspectRatios,
 
                 hwPlusLocalDefault = prefs.getBoolean("stage3_set_hwplus_local", true),
                 hwPlusNetworkDefault = prefs.getBoolean("stage3_set_hwplus_network", true),
@@ -669,6 +799,7 @@ class NocturnePrefs(context: Context) {
             )
         }
         set(value) {
+            val safeAspectSet = value.enabledAspectRatios.ifEmpty { setOf(AspectRatioMode.FIT.name) }
             prefs.edit()
                 .putString("onyx_base_theme_mode", value.baseThemeMode.name)
                 .putString("stage3_set_accent", value.accentTheme.name)
@@ -700,6 +831,7 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("stage3_set_fast_scrub", value.fastKeyframeScrubbing)
                 .putBoolean("stage3_set_quick_zoom", value.quickZoomEnabled)
                 .putString("stage3_set_resume_mode", value.resumeMode.name)
+                .putStringSet("onyx_enabled_aspect_ratios", safeAspectSet)
                 .putBoolean("stage3_set_hwplus_local", value.hwPlusLocalDefault)
                 .putBoolean("stage3_set_hwplus_network", value.hwPlusNetworkDefault)
                 .putBoolean("stage3_set_try_hw_fallback", value.tryHwIfHwPlusFails)
@@ -752,6 +884,8 @@ class NocturnePrefs(context: Context) {
         videoDisplaySettings = VideoDisplaySettings()
         gestureConfig = GestureCustomizationConfig()
         globalSettings = NocturneGlobalSettings()
+        playerAspectLandscape = AspectRatioMode.FIT
+        playerAspectPortrait = AspectRatioMode.FIT
         pinnedRibbonIds = QuickActionItem.entries.filter { it.defaultPinned }.map { it.id }
         saveHudSlotAssignments(HudSlotPosition.entries.associateWith { it.defaultItem })
     }

@@ -23,6 +23,7 @@ import com.example.data.CustomStreamEntry
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.data.VideoLibraryScanner
+import com.example.model.AspectRatioMode
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
 import com.example.model.GestureCustomizationConfig
@@ -39,6 +40,7 @@ import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.StreamQualityOption
 import com.example.model.SubtitleCustomization
+import com.example.model.VaultMediaEntry
 import com.example.model.VideoBookmark
 import com.example.model.VideoDisplaySettings
 import com.example.model.VideoFolder
@@ -56,6 +58,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 class NocturneViewModel(application: Application) : AndroidViewModel(application) {
     val prefs = NocturnePrefs(application)
@@ -208,6 +213,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     private val _isVaultUnlocked = MutableStateFlow(false)
     val isVaultUnlocked: StateFlow<Boolean> = _isVaultUnlocked.asStateFlow()
+
+    private val _isPlayingFromVault = MutableStateFlow(false)
+    val isPlayingFromVault: StateFlow<Boolean> = _isPlayingFromVault.asStateFlow()
 
     private val _lockedVaultUris = MutableStateFlow(prefs.lockedVaultUris)
     val lockedVaultUris: StateFlow<Set<String>> = _lockedVaultUris.asStateFlow()
@@ -403,23 +411,71 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     private fun applySortingAndGrouping(rawVideos: List<VideoItem>) {
         val vaultSet = _lockedVaultUris.value
+        val vaultEntries = prefs.getVaultMediaEntries()
+        val vaultOriginalUris = vaultEntries.map { it.originalUriString }.toSet()
+        val vaultOriginalPaths = vaultEntries.mapNotNull { it.originalPath.takeIf { p -> p.isNotBlank() } }.toSet()
         val hiddenBuckets = _globalSettings.value.hiddenFolderBucketIds
         val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
 
         val normalizedRaw = rawVideos.map { it.copy(newThresholdSeconds = thresholdSec) }
 
-        // 1. Separate Private Vault videos from public videos
-        val lockedItems = normalizedRaw.filter { it.uri.toString() in vaultSet }
-        _vaultVideos.value = scanner.sortVideos(lockedItems, _sortField.value, _sortOrder.value)
+        // 1. Build Private Vault videos from relocated `.onyx_vault` entries + any matching raw items
+        val relocatedVaultItems = vaultEntries.mapIndexed { idx, entry ->
+            val vaultFile = File(entry.vaultFilePath)
+            val playUri = if (vaultFile.exists()) {
+                Uri.fromFile(vaultFile)
+            } else {
+                Uri.parse(entry.originalUriString)
+            }
+            val saved = prefs.getVideoProgress(entry.originalUriString)
+                ?: prefs.getVideoProgress(playUri.toString())
+            VideoItem(
+                id = 900_000L + idx,
+                uri = playUri,
+                title = entry.title,
+                displayName = entry.originalFileName,
+                durationMs = entry.durationMs,
+                sizeBytes = entry.sizeBytes,
+                dateAddedSec = entry.dateAddedSec,
+                dateModifiedSec = entry.dateAddedSec,
+                width = entry.width,
+                height = entry.height,
+                frameRate = 60f,
+                bucketId = entry.originalBucketId,
+                bucketName = entry.originalBucketName,
+                path = entry.vaultFilePath.ifBlank { entry.originalPath },
+                mimeType = entry.mimeType,
+                lastPositionMs = saved?.positionMs ?: 0L,
+                watchCount = saved?.watchCount ?: 0,
+                lastPlayedTimestamp = saved?.lastPlayedTimestamp ?: 0L,
+                isSampleStream = false,
+                explicitWatched = saved?.explicitWatched,
+                newThresholdSeconds = thresholdSec
+            )
+        }
+        val extraLockedFromRaw = normalizedRaw.filter { video ->
+            val u = video.uri.toString()
+            (u in vaultSet || video.path in vaultSet) && u !in vaultOriginalUris && video.path !in vaultOriginalPaths
+        }
+        val combinedVaultItems = (relocatedVaultItems + extraLockedFromRaw)
+            .distinctBy { it.uri.toString() }
+        _vaultVideos.value = scanner.sortVideos(combinedVaultItems, _sortField.value, _sortOrder.value)
 
-        // 2. Build all non-vault folders for the Settings Folder Whitelist screen
-        val nonVaultVideos = normalizedRaw.filterNot { it.uri.toString() in vaultSet }
+        // 2. Build all non-vault folders for the Settings Folder Whitelist screen (strictly excluding vault items)
+        val nonVaultVideos = normalizedRaw.filterNot { video ->
+            val u = video.uri.toString()
+            u in vaultSet ||
+                video.path in vaultSet ||
+                u in vaultOriginalUris ||
+                video.path in vaultOriginalPaths ||
+                video.path.contains("/.onyx_vault/")
+        }
         val lastUri = prefs.lastPlayedUri
         val highlightLast = _globalSettings.value.highlightLastMediaInFolder
         val allGroupedFolders = scanner.groupIntoFolders(
             videos = nonVaultVideos,
             lastPlayedUri = if (highlightLast) lastUri else null
-        )
+        ).filter { it.videos.isNotEmpty() }
         _allDiscoveredFolders.value = scanner.sortFolders(allGroupedFolders, _sortField.value, _sortOrder.value)
 
         // 3. Filter public videos by hidden folders and enabled extensions
@@ -432,10 +488,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val sortedPublic = scanner.sortVideos(publicVideos, _sortField.value, _sortOrder.value)
         _allVideos.value = sortedPublic
 
+        // Spec 7.1: If a folder has 0 visible videos remaining after moving its videos to the Vault, hide that folder
         val publicFolders = scanner.groupIntoFolders(
             videos = sortedPublic,
             lastPlayedUri = if (highlightLast) lastUri else null
-        )
+        ).filter { it.videos.isNotEmpty() }
         val sortedFolders = scanner.sortFolders(publicFolders, _sortField.value, _sortOrder.value)
         _folders.value = sortedFolders
 
@@ -443,7 +500,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             _selectedFolder.value = sortedFolders.find { it.bucketId == currentFolder.bucketId }
         }
 
-        val foundLast = if (lastUri != null && lastUri !in vaultSet) {
+        val foundLast = if (lastUri != null && lastUri !in vaultSet && lastUri !in vaultOriginalUris) {
             sortedPublic.find { it.uri.toString() == lastUri }
         } else {
             sortedPublic.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
@@ -474,6 +531,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectTab(tab: BottomTab) {
+        // Spec 7.3: Switching bottom tabs away from Private Vault locks the Vault immediately
+        if (_activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT) {
+            _isVaultUnlocked.value = false
+            _isPlayingFromVault.value = false
+        }
         _activeTab.value = tab
         _activeSubScreen.value = LibrarySubScreen.NONE
         _selectedFolder.value = null
@@ -484,10 +546,27 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openSubScreen(subScreen: LibrarySubScreen) {
+        // Spec 7.3: Exiting Private Vault to any other subScreen locks the Vault immediately
+        if (_activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT && subScreen != LibrarySubScreen.PRIVATE_VAULT) {
+            _isVaultUnlocked.value = false
+            _isPlayingFromVault.value = false
+        }
         if (subScreen == LibrarySubScreen.PRIVATE_VAULT) {
             _isVaultPinConfigured.value = prefs.isVaultPinConfigured
         }
         _activeSubScreen.value = subScreen
+    }
+
+    fun onExitVaultScreen() {
+        _isVaultUnlocked.value = false
+        _isPlayingFromVault.value = false
+        _activeSubScreen.value = LibrarySubScreen.NONE
+    }
+
+    fun onAppBackgroundedOrStopped() {
+        if (!_isPlayingFromVault.value) {
+            _isVaultUnlocked.value = false
+        }
     }
 
     fun openSettingsCategory(category: SettingsCategory) {
@@ -504,19 +583,19 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             QuickFilter.ALL_FOLDERS -> {
                 _viewMode.value = ViewMode.ALL_FOLDERS
                 _selectedFolder.value = null
-                _activeSubScreen.value = LibrarySubScreen.NONE
+                openSubScreen(LibrarySubScreen.NONE)
             }
             QuickFilter.ALL_VIDEOS -> {
                 _viewMode.value = ViewMode.FILES
                 _selectedFolder.value = null
-                _activeSubScreen.value = LibrarySubScreen.NONE
+                openSubScreen(LibrarySubScreen.NONE)
             }
             QuickFilter.RECENT_NEW -> {
                 _selectedFolder.value = null
-                _activeSubScreen.value = LibrarySubScreen.NONE
+                openSubScreen(LibrarySubScreen.NONE)
             }
             QuickFilter.VIDEO_PLAYLISTS -> {
-                _activeSubScreen.value = LibrarySubScreen.NONE
+                openSubScreen(LibrarySubScreen.NONE)
             }
             QuickFilter.PRIVACY_VAULT -> {
                 openSubScreen(LibrarySubScreen.PRIVATE_VAULT)
@@ -525,8 +604,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 openSubScreen(LibrarySubScreen.MUSIC_MODE_QUEUE)
             }
             QuickFilter.WATCH_HISTORY -> {
-                _activeTab.value = BottomTab.HISTORY
-                _activeSubScreen.value = LibrarySubScreen.NONE
+                selectTab(BottomTab.HISTORY)
             }
             QuickFilter.URL_STREAM -> {
                 openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
@@ -559,7 +637,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         streamQuality: StreamQualityOption? = null
     ) {
         val rawUriStr = video.uri.toString()
-        // Section 3.1: NEVER pass a YouTube, Instagram, or webpage HTML URL directly to MediaItem.fromUri()
+        // Spec 1A: NEVER pass a YouTube, Instagram, or webpage HTML URL directly to MediaItem.fromUri()
         if (streamQuality == null &&
             (rawUriStr.startsWith("http://", ignoreCase = true) || rawUriStr.startsWith("https://", ignoreCase = true)) &&
             !NetworkStreamResolver.isDirectPlayableMediaUrl(rawUriStr)
@@ -571,6 +649,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+
+        // Spec 7.3: Track if user started playing a video from inside the Private Vault
+        val isFromVault = _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT ||
+            rawUriStr.contains("/.onyx_vault/") ||
+            rawUriStr in _lockedVaultUris.value
+        _isPlayingFromVault.value = isFromVault
 
         playerEngine.setMusicOnlyMode(musicOnly)
         playerEngine.loadAndPlayVideo(
@@ -597,6 +681,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             playerEngine.pause()
         }
         _isPlayerFullScreenOpen.value = false
+        // Spec 7.3: When exiting a Vault video back to the Vault screen, keep `isVaultUnlocked = true`
+        // and reset `isPlayingFromVault = false`.
+        if (_isPlayingFromVault.value) {
+            _isVaultUnlocked.value = true
+            _isPlayingFromVault.value = false
+        }
     }
 
     fun enterInAppPipMode() {
@@ -659,6 +749,25 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 _isResolvingStream.value = false
+
+                // Spec 1B: Immediately save the real video title & thumbnail to Recent & Favorite Network Streams
+                val nowSec = System.currentTimeMillis() / 1000L
+                val durationMs = if (resolved.durationSec > 0L) resolved.durationSec * 1000L else 180_000L
+                val entry = CustomStreamEntry(
+                    uriString = resolved.originalUrl,
+                    title = resolved.title,
+                    folderName = "Network Stream",
+                    durationMs = durationMs,
+                    width = 1920,
+                    height = 1080,
+                    frameRate = 60f,
+                    sizeBytes = 0L,
+                    addedSec = nowSec,
+                    thumbnailUrl = resolved.thumbnailUrl
+                )
+                prefs.addCustomStream(entry)
+                _customStreamEntries.value = prefs.getCustomStreams()
+
                 when {
                     resolved.qualities.size > 1 -> {
                         _pendingStreamResolution.value = resolved
@@ -667,7 +776,19 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                         confirmStreamQualityAndPlay(resolved, resolved.qualities.first())
                     }
                     else -> {
-                        playerEngine.showGlassToast("Unable to extract video stream from link")
+                        // Even if empty, construct default quality and launch Engine B
+                        val fallbackQuality = StreamQualityOption(
+                            label = "1080p Full HD",
+                            resolutionHeight = 1080,
+                            resolutionWidth = 1920,
+                            streamUrl = trimmedUrl,
+                            isWebEmbedFallback = true,
+                            originalWebUrl = trimmedUrl
+                        )
+                        confirmStreamQualityAndPlay(
+                            resolved.copy(qualities = listOf(fallbackQuality)),
+                            fallbackQuality
+                        )
                     }
                 }
             }
@@ -1025,23 +1146,26 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         playerEngine.showGlassToast("Placed ${item.label} on HUD")
     }
 
-    fun applyHudSlotAssignments(newAssignments: Map<HudSlotPosition, QuickActionItem?>) {
+    fun applyHudSlotAssignments(
+        newAssignments: Map<HudSlotPosition, QuickActionItem?>,
+        newRibbonOrder: List<QuickActionItem>? = null
+    ) {
         val previousAssignments = _hudSlotAssignments.value
         _hudSlotAssignments.value = newAssignments
         prefs.saveHudSlotAssignments(newAssignments)
 
-        val currentRibbon = _pinnedRibbonItems.value.toMutableList()
+        val baseRibbon = (newRibbonOrder ?: _pinnedRibbonItems.value).toMutableList()
         val activeHudItems = newAssignments.values.filterNotNull().toSet()
         // Remove any item from the ribbon that is now placed on the main HUD
-        currentRibbon.removeAll { it in activeHudItems }
+        baseRibbon.removeAll { it in activeHudItems }
         // Add any item that was removed from the HUD back to the ribbon if not already present
         previousAssignments.values.filterNotNull().forEach { oldHudItem ->
-            if (oldHudItem !in activeHudItems && !currentRibbon.contains(oldHudItem)) {
-                currentRibbon.add(0, oldHudItem)
+            if (oldHudItem !in activeHudItems && !baseRibbon.contains(oldHudItem)) {
+                baseRibbon.add(0, oldHudItem)
             }
         }
-        _pinnedRibbonItems.value = currentRibbon
-        prefs.pinnedRibbonIds = currentRibbon.map { it.id }
+        _pinnedRibbonItems.value = baseRibbon
+        prefs.pinnedRibbonIds = baseRibbon.map { it.id }
     }
 
     fun resetHudSlotsToDefault() {
@@ -1055,15 +1179,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     // ========================================================================
-    // STAGE 3: PRIVATE FOLDER VAULT ACTIONS
+    // SPEC 7: PRIVATE FOLDER VAULT ACTIONS (.onyx_vault STORAGE & SMART LOCK)
     // ========================================================================
 
-    fun setupOrUpdateVaultPin(newPin: String, recoveryPhrase: String) {
+    fun setupOrUpdateVaultPin(newPin: String, recoveryPhrase: String = "") {
         if (newPin.length != 4) return
         prefs.setVaultPin(newPin, recoveryPhrase)
         _isVaultPinConfigured.value = true
         _isVaultUnlocked.value = true
-        playerEngine.showGlassToast("Private Vault 4-Digit PIN Saved")
     }
 
     fun attemptUnlockVaultWithPin(pin: String): Boolean {
@@ -1084,33 +1207,193 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun lockVaultImmediately() {
         _isVaultUnlocked.value = false
+        _isPlayingFromVault.value = false
         val currentPlayingUri = playerEngine.currentVideo.value?.uri?.toString()
-        if (currentPlayingUri != null && currentPlayingUri in _lockedVaultUris.value) {
+        if (currentPlayingUri != null && (currentPlayingUri in _lockedVaultUris.value || currentPlayingUri.contains("/.onyx_vault/"))) {
             playerEngine.pause()
         }
-        playerEngine.showGlassToast("Private Vault Locked")
     }
 
-    fun moveVideosToPrivateVault(uris: Collection<String>) {
+    fun moveVideosToPrivateVault(
+        uris: Collection<String>,
+        onNeedIntentSender: ((IntentSender) -> Unit)? = null
+    ) {
         if (uris.isEmpty()) return
-        val updated = prefs.lockVideosInVault(uris)
+        val matchedVideos = _rawScannedVideos.value.filter { it.uri.toString() in uris }
+        val allIdentifiers = mutableListOf<String>().apply {
+            addAll(uris)
+            matchedVideos.forEach { v ->
+                if (v.path.isNotBlank()) add(v.path)
+            }
+        }
+        val updated = prefs.lockVideosInVault(allIdentifiers)
         _lockedVaultUris.value = updated
         clearMultiSelection()
-        // If any currently playing video was moved to vault while locked, pause it
+
         val activeUri = playerEngine.currentVideo.value?.uri?.toString()
         if (activeUri != null && activeUri in uris && !_isVaultUnlocked.value) {
             playerEngine.pause()
         }
         applySortingAndGrouping(_rawScannedVideos.value)
-        playerEngine.showGlassToast("${uris.size} video(s) locked in Private Vault")
+
+        // Spec 7.1: Physically relocate files into hidden internal `.onyx_vault` directory on Dispatchers.IO
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val vaultDir = File(app.filesDir, ".onyx_vault").apply {
+                mkdirs()
+                try {
+                    File(this, ".nomedia").createNewFile()
+                } catch (_: Exception) {
+                }
+            }
+            val failedDeleteUris = mutableListOf<Uri>()
+            var firstRecoverableSender: IntentSender? = null
+
+            matchedVideos.forEach { video ->
+                val uriStr = video.uri.toString()
+                val safeName = video.displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "vault_${video.id}.mp4" }
+                val destFile = File(vaultDir, "${System.currentTimeMillis()}_$safeName")
+                var copiedOk = false
+                try {
+                    app.contentResolver.openInputStream(video.uri)?.use { input ->
+                        FileOutputStream(destFile).use { output ->
+                            input.copyTo(output, bufferSize = 64 * 1024)
+                            output.flush()
+                            copiedOk = true
+                        }
+                    }
+                } catch (_: Exception) {
+                    val srcFile = File(video.path)
+                    if (srcFile.exists() && srcFile.canRead()) {
+                        try {
+                            FileInputStream(srcFile).use { input ->
+                                FileOutputStream(destFile).use { output ->
+                                    input.copyTo(output, bufferSize = 64 * 1024)
+                                    output.flush()
+                                    copiedOk = true
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+
+                val entry = VaultMediaEntry(
+                    originalUriString = uriStr,
+                    originalFileName = video.displayName,
+                    originalPath = video.path,
+                    originalBucketId = video.bucketId,
+                    originalBucketName = video.bucketName,
+                    vaultFilePath = if (copiedOk && destFile.exists()) destFile.absolutePath else video.path,
+                    title = video.title,
+                    durationMs = video.durationMs,
+                    sizeBytes = video.sizeBytes,
+                    width = video.width,
+                    height = video.height,
+                    dateAddedSec = video.dateAddedSec,
+                    mimeType = video.mimeType
+                )
+                prefs.addVaultMediaEntry(entry)
+
+                if (copiedOk) {
+                    try {
+                        if (video.uri.scheme == "content") {
+                            val deletedRows = app.contentResolver.delete(video.uri, null, null)
+                            if (deletedRows == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                failedDeleteUris.add(video.uri)
+                            }
+                        } else if (video.path.isNotBlank()) {
+                            File(video.path).delete()
+                        }
+                    } catch (secEx: SecurityException) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            failedDeleteUris.add(video.uri)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
+                            if (firstRecoverableSender == null) {
+                                firstRecoverableSender = secEx.userAction.actionIntent.intentSender
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                if (failedDeleteUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
+                    try {
+                        val pi = MediaStore.createDeleteRequest(app.contentResolver, failedDeleteUris)
+                        onNeedIntentSender.invoke(pi.intentSender)
+                    } catch (_: Exception) {
+                    }
+                } else if (firstRecoverableSender != null && onNeedIntentSender != null) {
+                    onNeedIntentSender.invoke(firstRecoverableSender!!)
+                }
+                applySortingAndGrouping(_rawScannedVideos.value)
+            }
+        }
     }
 
     fun restoreVideosFromPrivateVault(uris: Collection<String>) {
         if (uris.isEmpty()) return
-        val updated = prefs.unlockVideosFromVault(uris)
-        _lockedVaultUris.value = updated
-        applySortingAndGrouping(_rawScannedVideos.value)
-        playerEngine.showGlassToast("${uris.size} video(s) restored to Public Library")
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val allVaultEntries = prefs.getVaultMediaEntries()
+            val urisToUnlock = mutableListOf<String>()
+            uris.forEach { targetUriStr ->
+                urisToUnlock.add(targetUriStr)
+                val matchedEntry = allVaultEntries.find { entry ->
+                    entry.originalUriString == targetUriStr ||
+                        entry.vaultFilePath == targetUriStr ||
+                        (entry.vaultFilePath.isNotBlank() && Uri.fromFile(File(entry.vaultFilePath)).toString() == targetUriStr)
+                }
+                if (matchedEntry != null) {
+                    urisToUnlock.add(matchedEntry.originalUriString)
+                    if (matchedEntry.originalPath.isNotBlank()) {
+                        urisToUnlock.add(matchedEntry.originalPath)
+                    }
+                    val vaultFile = File(matchedEntry.vaultFilePath)
+                    if (vaultFile.exists() && vaultFile.absolutePath.contains("/.onyx_vault/")) {
+                        // Copy back from `.onyx_vault` to public MediaStore (`Movies/Onyx`)
+                        try {
+                            val values = ContentValues().apply {
+                                put(MediaStore.Video.Media.DISPLAY_NAME, matchedEntry.originalFileName)
+                                put(MediaStore.Video.Media.TITLE, matchedEntry.title)
+                                put(MediaStore.Video.Media.MIME_TYPE, matchedEntry.mimeType)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Onyx")
+                                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                                }
+                            }
+                            val resolver = app.contentResolver
+                            val insertedUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                            if (insertedUri != null) {
+                                resolver.openOutputStream(insertedUri)?.use { out ->
+                                    FileInputStream(vaultFile).use { input ->
+                                        input.copyTo(out, bufferSize = 64 * 1024)
+                                        out.flush()
+                                    }
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    val doneValues = ContentValues().apply {
+                                        put(MediaStore.Video.Media.IS_PENDING, 0)
+                                    }
+                                    resolver.update(insertedUri, doneValues, null, null)
+                                }
+                                vaultFile.delete()
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                    prefs.removeVaultMediaEntry(targetUriStr)
+                    prefs.removeVaultMediaEntry(matchedEntry.originalUriString)
+                }
+            }
+            val updated = prefs.unlockVideosFromVault(urisToUnlock)
+            withContext(Dispatchers.Main) {
+                _lockedVaultUris.value = updated
+                refreshLibrary()
+            }
+        }
     }
 
     // ========================================================================
@@ -1276,6 +1559,21 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 nextSet.add(normalized)
             }
             current.copy(enabledFileExtensions = nextSet)
+        }
+    }
+
+    fun toggleAspectRatioEnabled(mode: AspectRatioMode) {
+        updateGlobalSettings { current ->
+            val nextSet = current.enabledAspectRatios.toMutableSet()
+            if (nextSet.contains(mode.name)) {
+                // Spec 10: Ensure at least 1 aspect ratio remains checked at all times
+                if (nextSet.size > 1) {
+                    nextSet.remove(mode.name)
+                }
+            } else {
+                nextSet.add(mode.name)
+            }
+            current.copy(enabledAspectRatios = nextSet)
         }
     }
 

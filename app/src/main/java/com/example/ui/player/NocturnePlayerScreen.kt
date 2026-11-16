@@ -47,6 +47,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -234,6 +235,10 @@ fun NocturnePlayerScreen(
     val durationMs by playerEngine.durationMs.collectAsState()
     val videoWidth by playerEngine.videoWidth.collectAsState()
     val videoHeight by playerEngine.videoHeight.collectAsState()
+    val pixelWidthHeightRatio by playerEngine.pixelWidthHeightRatio.collectAsState()
+    val isChromelessWebEngineActive by playerEngine.isChromelessWebEngineActive.collectAsState()
+    val chromelessWebUrl by playerEngine.chromelessWebUrl.collectAsState()
+    val seekRequestGeneration by playerEngine.seekRequestGeneration.collectAsState()
     val playbackSpeed by playerEngine.playbackSpeed.collectAsState()
     val aspectRatioMode by playerEngine.aspectRatioMode.collectAsState()
     val loopMode by playerEngine.loopMode.collectAsState()
@@ -282,6 +287,14 @@ fun NocturnePlayerScreen(
     val pendingResumePromptPosMs by playerEngine.pendingResumePromptPositionMs.collectAsState()
     val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
 
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Spec 9: Automatically apply orientation-specific aspect ratio when opening or rotating the player
+    LaunchedEffect(isLandscape) {
+        playerEngine.applyOrientationAspectRatio(isLandscape)
+    }
+
     var isHudVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var showLockedPadlock by remember { mutableStateOf(false) }
@@ -290,6 +303,9 @@ fun NocturnePlayerScreen(
     var selectedEmptySlot by remember { mutableStateOf<HudSlotPosition?>(null) }
     var draftHudSlots by remember(hudSlotAssignments, isHudCustomizeMode) {
         mutableStateOf(hudSlotAssignments)
+    }
+    var draftRibbonOrder by remember(pinnedRibbonItems, isHudCustomizeMode) {
+        mutableStateOf(pinnedRibbonItems.filter { it != QuickActionItem.DECODER_BADGE })
     }
     var showAbControls by remember { mutableStateOf(false) }
     var activeModal by remember { mutableStateOf(ActivePlayerModal.NONE) }
@@ -324,8 +340,8 @@ fun NocturnePlayerScreen(
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
 
-    // Section 2.3: 144Hz Frame-Accurate Timeline Slider Loop (every ~16ms via withFrameMillis)
-    LaunchedEffect(exoPlayer, isPlaying, isScrubbing) {
+    // Spec 2.3: 144Hz Frame-Accurate Sub-Frame Timeline Slider Loop (every ~8–16ms via withFrameMillis)
+    LaunchedEffect(exoPlayer, isChromelessWebEngineActive, isPlaying, isScrubbing) {
         while (isPlaying && !isScrubbing) {
             withFrameMillis {
                 playerEngine.syncFramePositionFromUi()
@@ -575,9 +591,21 @@ fun NocturnePlayerScreen(
         when (action) {
             QuickActionItem.SPEED -> activeModal = ActivePlayerModal.PLAYBACK_SPEED
             QuickActionItem.SCREENSHOT -> {
-                // Section 4.1: Real Frame Capture from TextureView (with MediaMetadataRetriever fallback) saved to Pictures/Onyx
+                // Spec 6: Capture True Video Aspect Ratio (Never Stretch to Screen Dimensions)
                 val positionUs = ((exoPlayer?.currentPosition ?: currentPosMs).coerceAtLeast(0L)) * 1000L
                 val videoUri = currentVideo?.uri
+                val rawWidth = exoPlayer?.videoSize?.width?.takeIf { it > 0 }
+                    ?: videoWidth.takeIf { it > 0 }
+                    ?: 1920
+                val rawHeight = exoPlayer?.videoSize?.height?.takeIf { it > 0 }
+                    ?: videoHeight.takeIf { it > 0 }
+                    ?: 1080
+                val pixelRatio = exoPlayer?.videoSize?.pixelWidthHeightRatio?.takeIf { it > 0f }
+                    ?: pixelWidthHeightRatio.takeIf { it > 0f }
+                    ?: 1f
+                val targetWidth = (rawWidth * pixelRatio).toInt().coerceAtLeast(1)
+                val targetHeight = rawHeight.coerceAtLeast(1)
+
                 val textureBitmap = try {
                     activeVideoTextureView?.bitmap
                 } catch (_: Exception) {
@@ -590,7 +618,7 @@ fun NocturnePlayerScreen(
                         showScreenshotFlash = false
                     }
                     val savedOk = withContext(Dispatchers.IO) {
-                        val frameBitmap: Bitmap? = textureBitmap ?: try {
+                        val retrievedFrame: Bitmap? = try {
                             if (videoUri != null) {
                                 val retriever = MediaMetadataRetriever()
                                 try {
@@ -612,9 +640,21 @@ fun NocturnePlayerScreen(
                             null
                         }
 
-                        val finalBitmap = frameBitmap ?: Bitmap.createBitmap(
-                            (videoWidth.takeIf { it > 0 } ?: 1920).coerceAtMost(1920),
-                            (videoHeight.takeIf { it > 0 } ?: 1080).coerceAtMost(1080),
+                        val scaledTextureFallback: Bitmap? = if (retrievedFrame == null && textureBitmap != null) {
+                            try {
+                                if (textureBitmap.width == targetWidth && textureBitmap.height == targetHeight) {
+                                    textureBitmap
+                                } else {
+                                    Bitmap.createScaledBitmap(textureBitmap, targetWidth, targetHeight, true)
+                                }
+                            } catch (_: Exception) {
+                                textureBitmap
+                            }
+                        } else null
+
+                        val finalBitmap = retrievedFrame ?: scaledTextureFallback ?: Bitmap.createBitmap(
+                            targetWidth.coerceAtMost(1920),
+                            targetHeight.coerceAtMost(1080),
                             Bitmap.Config.ARGB_8888
                         )
 
@@ -675,6 +715,7 @@ fun NocturnePlayerScreen(
             QuickActionItem.NIGHT_MODE -> viewModel.toggleNightMode()
             QuickActionItem.CUSTOMISE_ITEMS -> {
                 draftHudSlots = hudSlotAssignments
+                draftRibbonOrder = pinnedRibbonItems.filter { it != QuickActionItem.DECODER_BADGE }
                 isHudCustomizeMode = !isHudCustomizeMode
                 if (isHudCustomizeMode) {
                     isHudVisible = true
@@ -722,7 +763,7 @@ fun NocturnePlayerScreen(
                 playerEngine.showGlassToast("Screen Locked", isCritical = true)
             }
             QuickActionItem.ASPECT_RATIO -> {
-                playerEngine.cycleAspectRatio()
+                playerEngine.cycleAspectRatio(isLandscape)
             }
             QuickActionItem.PIP_MODE -> {
                 isHudVisible = false
@@ -748,7 +789,7 @@ fun NocturnePlayerScreen(
         val containerH = maxHeight
         val containerRatio = if (containerH.value > 0f) containerW.value / containerH.value else 1.77f
         val safeVideoRatio = if (videoHeight > 0 && videoWidth > 0) {
-            videoWidth.toFloat() / videoHeight.toFloat()
+            (videoWidth.toFloat() * pixelWidthHeightRatio.coerceAtLeast(0.1f)) / videoHeight.toFloat()
         } else {
             16f / 9f
         }
@@ -778,6 +819,18 @@ fun NocturnePlayerScreen(
                     val target = 4f / 3f
                     if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
                 }
+                AspectRatioMode.RATIO_21_9 -> {
+                    val target = 21f / 9f
+                    if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
+                }
+                AspectRatioMode.RATIO_18_9 -> {
+                    val target = 18f / 9f
+                    if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
+                }
+                AspectRatioMode.RATIO_1_1 -> {
+                    val target = 1f
+                    if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
+                }
                 AspectRatioMode.ORIGINAL_100 -> {
                     (safeVideoRatio / containerRatio).coerceIn(0.4f, 1f) to 0.85f
                 }
@@ -786,11 +839,12 @@ fun NocturnePlayerScreen(
 
         val mirrorSign = if (displaySettings.mirrorHorizontally) -1f else 1f
 
-        // 1. HARDWARE TEXTUREVIEW VIDEO SURFACE (Supports direct TextureView.bitmap frame capture)
+        // 1. DUAL-ENGINE VIDEO SURFACE (Engine A: Native ExoPlayer TextureView | Engine B: OnyxChromelessWebVideoEngine)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
+                .zIndex(0f)
                 .graphicsLayer {
                     scaleX = aspectScaleX * zoomScale * mirrorSign
                     scaleY = aspectScaleY * zoomScale
@@ -799,7 +853,33 @@ fun NocturnePlayerScreen(
                     rotationZ = displaySettings.canvasRotationDeg.toFloat()
                 }
         ) {
-            if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
+            if (isChromelessWebEngineActive && !chromelessWebUrl.isNullOrBlank() && displaySettings.videoDisplayEnabled) {
+                OnyxChromelessWebVideoEngine(
+                    webUrl = chromelessWebUrl!!,
+                    isPlayingDesired = isPlaying,
+                    desiredPositionMs = currentPosMs,
+                    seekRequestGeneration = seekRequestGeneration,
+                    playbackSpeed = playbackSpeed,
+                    isMuted = isMuted,
+                    loopMode = loopMode,
+                    aspectRatioMode = aspectRatioMode,
+                    videoZoomScale = zoomScale,
+                    videoPanOffsetX = zoomOffsetX,
+                    videoPanOffsetY = zoomOffsetY,
+                    videoRotationDegrees = displaySettings.canvasRotationDeg.toFloat(),
+                    isMirrorHorizontal = displaySettings.mirrorHorizontally,
+                    onVideoDimensionsChanged = { w, h ->
+                        playerEngine.onChromelessWebDimensions(w, h)
+                    },
+                    onBridgeStateSynced = { posMs, durMs, playing ->
+                        playerEngine.onChromelessWebBridgeSynced(posMs, durMs, playing)
+                    },
+                    onVideoEnded = {
+                        playerEngine.onChromelessWebEnded()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
                 AndroidView(
                     factory = { ctx ->
                         TextureView(ctx).apply {
@@ -1215,45 +1295,30 @@ fun NocturnePlayerScreen(
                 if (displaySettings.showQuickShortcutsRibbon) {
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    val primaryOrder = remember {
-                        listOf(
-                            QuickActionItem.SPEED,
-                            QuickActionItem.SCREENSHOT,
-                            QuickActionItem.BACKGROUND_PLAY,
-                            QuickActionItem.SCREEN_ROTATION,
-                            QuickActionItem.LOOP
-                        )
-                    }
-                    val secondaryOrder = remember {
-                        listOf(
-                            QuickActionItem.NIGHT_MODE,
-                            QuickActionItem.CUSTOMISE_ITEMS,
-                            QuickActionItem.SHUFFLE,
-                            QuickActionItem.MUTE,
-                            QuickActionItem.SLEEP_TIMER,
-                            QuickActionItem.AB_REPEAT,
-                            QuickActionItem.EQUALIZER
-                        )
-                    }
-
-                    val primaryTools = remember(pinnedRibbonItems) {
-                        val filtered = pinnedRibbonItems.filter { it in primaryOrder }
-                        if (filtered.size == 5) filtered else primaryOrder
-                    }
-                    val secondaryTools = remember(pinnedRibbonItems, primaryTools) {
-                        val baseSecondary = secondaryOrder.filter {
-                            it in pinnedRibbonItems || it == QuickActionItem.CUSTOMISE_ITEMS
-                        }.toMutableList()
-                        pinnedRibbonItems.forEach { item ->
-                            if (
-                                item != QuickActionItem.DECODER_BADGE &&
-                                item !in primaryTools &&
-                                item !in baseSecondary
-                            ) {
-                                baseSecondary.add(item)
+                    val activeRibbonSource = if (isHudCustomizeMode) draftRibbonOrder else pinnedRibbonItems
+                    val orderedRibbonTools = remember(activeRibbonSource) {
+                        val cleaned = activeRibbonSource
+                            .filter { it != QuickActionItem.DECODER_BADGE }
+                            .distinct()
+                            .toMutableList()
+                        if (QuickActionItem.CUSTOMISE_ITEMS !in cleaned) {
+                            cleaned.add(QuickActionItem.CUSTOMISE_ITEMS)
+                        }
+                        if (cleaned.size < 5) {
+                            QuickActionItem.entries.forEach { fallback ->
+                                if (fallback != QuickActionItem.DECODER_BADGE && fallback !in cleaned) {
+                                    cleaned.add(fallback)
+                                }
                             }
                         }
-                        if (baseSecondary.isEmpty()) secondaryOrder else baseSecondary
+                        cleaned
+                    }
+
+                    val primaryTools = remember(orderedRibbonTools) {
+                        orderedRibbonTools.take(5)
+                    }
+                    val secondaryTools = remember(orderedRibbonTools) {
+                        orderedRibbonTools.drop(5)
                     }
                     // Single continuous reverse-indexed list: [0 .. N-6 = secondaryTools] + [Last 5 = primaryTools]
                     val reverseIndexedRibbonTools = remember(secondaryTools, primaryTools) {
@@ -1366,6 +1431,7 @@ fun NocturnePlayerScreen(
                                     onClick = {
                                         if (item == QuickActionItem.CUSTOMISE_ITEMS) {
                                             draftHudSlots = hudSlotAssignments
+                                            draftRibbonOrder = pinnedRibbonItems.filter { it != QuickActionItem.DECODER_BADGE }
                                             isHudCustomizeMode = true
                                             isHudVisible = true
                                         } else {
@@ -2206,12 +2272,16 @@ fun NocturnePlayerScreen(
         ) {
             CenteredCustomizeHudModalCard(
                 draftSlots = draftHudSlots,
+                draftRibbonOrder = draftRibbonOrder,
                 selectedEmptySlot = selectedEmptySlot,
                 hudSlotBounds = hudSlotBounds,
                 activeDecoderBadge = activeDecoder.badge,
                 playbackSpeed = playbackSpeed,
                 loopMode = loopMode,
                 isMuted = isMuted,
+                onReorderRibbon = { newOrder ->
+                    draftRibbonOrder = newOrder
+                },
                 onToggleItemOnHud = { item ->
                     val currentMap = draftHudSlots.toMutableMap()
                     val existingSlot = currentMap.entries.firstOrNull { it.value == item }?.key
@@ -2250,12 +2320,13 @@ fun NocturnePlayerScreen(
                 onCancel = {
                     activeDraggedHudItem = null
                     draftHudSlots = hudSlotAssignments
+                    draftRibbonOrder = pinnedRibbonItems.filter { it != QuickActionItem.DECODER_BADGE }
                     isHudCustomizeMode = false
                     selectedEmptySlot = null
                 },
                 onApply = {
                     activeDraggedHudItem = null
-                    viewModel.applyHudSlotAssignments(draftHudSlots)
+                    viewModel.applyHudSlotAssignments(draftHudSlots, draftRibbonOrder)
                     isHudCustomizeMode = false
                     selectedEmptySlot = null
                 }
@@ -2353,7 +2424,7 @@ fun NocturnePlayerScreen(
             }
             ActivePlayerModal.SLEEP_TIMER -> {
                 SleepTimerDialog(
-                    remainingSec = sleepTimerRemainingSec,
+                    remainingSec = sleepTimerRemainingSec?.toLong(),
                     sleepAtEnd = sleepAtEndOfVideo,
                     onSelectMinutes = { mins, end -> playerEngine.startSleepTimer(mins, end) },
                     onDismiss = { activeModal = ActivePlayerModal.NONE }
@@ -3730,33 +3801,33 @@ private fun CustomizableHudSlotView(
 }
 
 // ============================================================================
-// SECTION 5: CENTERED "CUSTOMIZE HUD" MODAL WINDOW (SHORTER HEIGHT, 2 SWIPEABLE ROWS, TINY `›` ARROW)
+// SECTION 5 / SPEC 8: CENTERED "CUSTOMIZE HUD" MODAL WINDOW
+// - Displays ribbon tools in the exact left-to-right sequence they appear in the Quick Ribbon
+// - Long-press (950ms) & drag left/right inside the 2-row horizontal grid reorders Quick Ribbon order
+// - Drag out of the modal onto green-dashed main HUD slots assigns to that HUD slot
+// - Static #202026 background and #34343E border with zero press ripple or glow
 // ============================================================================
 
-private val CUSTOMIZABLE_HUD_MODAL_ITEMS = listOf(
-    QuickActionItem.PLAYLISTS,         // 1. Playlists
-    QuickActionItem.AUDIO_TRACK,       // 2. Audio Track
-    QuickActionItem.SUBTITLES,         // 3. Subtitles
-    QuickActionItem.PIP_MODE,          // 4. Popup Window (PiP)
-    QuickActionItem.ASPECT_RATIO,      // 5. Zoom / Aspect Ratio
-    QuickActionItem.SCREEN_ROTATION,   // 6. Screen Rotation
-    QuickActionItem.SPEED,             // 7. Playback Speed
-    QuickActionItem.EQUALIZER,         // 8. Equalizer
-    QuickActionItem.SLEEP_TIMER,       // 9. Sleep Timer
-    QuickActionItem.BACKGROUND_PLAY,   // 10. Background Play
-    QuickActionItem.LOOP,              // 11. Loop
-    QuickActionItem.NIGHT_MODE         // 12. Night Mode
+private val DEFAULT_HUD_EXTRA_TOOLS = listOf(
+    QuickActionItem.PLAYLISTS,
+    QuickActionItem.AUDIO_TRACK,
+    QuickActionItem.SUBTITLES,
+    QuickActionItem.PIP_MODE,
+    QuickActionItem.ASPECT_RATIO,
+    QuickActionItem.SCREEN_LOCK
 )
 
 @Composable
 private fun CenteredCustomizeHudModalCard(
     draftSlots: Map<HudSlotPosition, QuickActionItem?>,
+    draftRibbonOrder: List<QuickActionItem>,
     selectedEmptySlot: HudSlotPosition?,
     hudSlotBounds: Map<HudSlotPosition, Rect>,
     activeDecoderBadge: String,
     playbackSpeed: Float,
     loopMode: LoopMode,
     isMuted: Boolean,
+    onReorderRibbon: (List<QuickActionItem>) -> Unit,
     onToggleItemOnHud: (QuickActionItem) -> Unit,
     onDragStartInRoot: (QuickActionItem, Offset) -> Unit,
     onDragMoveInRoot: (Offset) -> Unit,
@@ -3765,20 +3836,43 @@ private fun CenteredCustomizeHudModalCard(
     onCancel: () -> Unit,
     onApply: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val activeHudItems = remember(draftSlots) {
         draftSlots.values.filterNotNull().toSet()
     }
     val horizontalGridScrollState = rememberScrollState()
-    // Group the 12 items into 6 vertical columns of strictly 2 rows each (4 columns x 2 rows visible per page, swipeable right for remaining columns)
-    val twoRowColumns = remember { CUSTOMIZABLE_HUD_MODAL_ITEMS.chunked(2) }
+    val cellBoundsInRootMap = remember { mutableStateMapOf<QuickActionItem, Rect>() }
+    var modalBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+
+    // Mirror the exact left-to-right sequence of the Quick Ribbon first, followed by any main HUD slot tools
+    val orderedModalItems = remember(draftRibbonOrder) {
+        val base = draftRibbonOrder
+            .filter { it != QuickActionItem.DECODER_BADGE }
+            .distinct()
+            .toMutableList()
+        DEFAULT_HUD_EXTRA_TOOLS.forEach { extra ->
+            if (extra !in base) base.add(extra)
+        }
+        base
+    }
+    val currentOrderedItems by rememberUpdatedState(orderedModalItems)
+    val twoRowColumns = remember(orderedModalItems) { orderedModalItems.chunked(2) }
+    val staticInteractionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = Modifier
             .width(340.dp)
+            .onGloballyPositioned { coords ->
+                modalBoundsInRoot = coords.boundsInRoot()
+            }
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xF5202026)) // #202026 at 96% alpha
-            .border(1.dp, Color(0xFF34343E), RoundedCornerShape(18.dp))
-            .clickable(enabled = true, onClick = {}) // Prevent tap-through to video
+            .background(Color(0xF5202026)) // Static #202026 at 96% alpha (never glows or shifts on press)
+            .border(1.dp, Color(0xFF34343E), RoundedCornerShape(18.dp)) // Static #34343E border
+            .clickable(
+                interactionSource = staticInteractionSource,
+                indication = null,
+                onClick = {} // Consume taps without any ripple, glow, or brightness shift
+            )
             .padding(horizontal = 14.dp, vertical = 14.dp)
             .testTag("centered_customize_hud_modal")
     ) {
@@ -3788,7 +3882,7 @@ private fun CenteredCustomizeHudModalCard(
         ) {
             // Compact Header Instruction
             Text(
-                text = "Tap or long-press and drag the icon to add/remove menu",
+                text = "Tap or long-press and drag to reorder or add to HUD",
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
@@ -3803,7 +3897,7 @@ private fun CenteredCustomizeHudModalCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Section 5.2: Strictly 2 Rows of Icons + Horizontally Swipeable + Tiny Right-Center Arrow (`›`) on the middle dividing line
+            // Strictly 2 Rows of Icons + Horizontally Swipeable + Tiny Right-Center Arrow (`›`)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3833,12 +3927,33 @@ private fun CenteredCustomizeHudModalCard(
                                     playbackSpeed = playbackSpeed,
                                     loopMode = loopMode,
                                     isMuted = isMuted,
+                                    onCellBoundsChanged = { rect ->
+                                        cellBoundsInRootMap[item] = rect
+                                    },
                                     onTap = { onToggleItemOnHud(item) },
                                     onDragStart = { startCenterInRoot ->
                                         onDragStartInRoot(item, startCenterInRoot)
                                     },
                                     onDragMove = { currentCenterInRoot ->
                                         onDragMoveInRoot(currentCenterInRoot)
+                                        // Spec 8.2: If dragging inside the Customize Modal, swap/shift order in real time
+                                        val insideModal = modalBoundsInRoot?.contains(currentCenterInRoot) == true
+                                        if (insideModal) {
+                                            val hoveredTargetItem = cellBoundsInRootMap.entries.firstOrNull { (otherItem, rect) ->
+                                                otherItem != item && rect.inflate(6f).contains(currentCenterInRoot)
+                                            }?.key
+                                            if (hoveredTargetItem != null) {
+                                                val mutableOrder = currentOrderedItems.toMutableList()
+                                                val fromIdx = mutableOrder.indexOf(item)
+                                                val toIdx = mutableOrder.indexOf(hoveredTargetItem)
+                                                if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
+                                                    mutableOrder.removeAt(fromIdx)
+                                                    mutableOrder.add(toIdx, item)
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onReorderRibbon(mutableOrder)
+                                                }
+                                            }
+                                        }
                                     },
                                     onDragCancel = {
                                         onDragEndInRoot()
@@ -3847,11 +3962,15 @@ private fun CenteredCustomizeHudModalCard(
                                         onDragEndInRoot()
                                         val targetSlot = hudSlotBounds.entries.firstOrNull { (_, rect) ->
                                             rect.inflate(28f).contains(dropCenter)
-                                        }?.key ?: selectedEmptySlot
-                                        if (targetSlot != null) {
-                                            onDropItemOnSlot(item, targetSlot)
-                                        } else {
-                                            onToggleItemOnHud(item)
+                                        }?.key
+                                        val droppedInsideModal = modalBoundsInRoot?.contains(dropCenter) == true
+                                        when {
+                                            targetSlot != null -> {
+                                                onDropItemOnSlot(item, targetSlot)
+                                            }
+                                            !droppedInsideModal && selectedEmptySlot != null -> {
+                                                onDropItemOnSlot(item, selectedEmptySlot)
+                                            }
                                         }
                                     }
                                 )
@@ -3933,6 +4052,7 @@ private fun CustomizeHudGridCell(
     playbackSpeed: Float,
     loopMode: LoopMode,
     isMuted: Boolean,
+    onCellBoundsChanged: (Rect) -> Unit = {},
     onTap: () -> Unit,
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
@@ -3940,17 +4060,24 @@ private fun CustomizeHudGridCell(
     onDropAtRoot: (Offset) -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
-    val accentColor = LocalOnyxThemeState.current.accentColor
     var cellBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var dragOffset by remember(item) { mutableStateOf(Offset.Zero) }
     var isDragging by remember(item) { mutableStateOf(false) }
+
+    val onTapUpdated by rememberUpdatedState(onTap)
+    val onDragStartUpdated by rememberUpdatedState(onDragStart)
+    val onDragMoveUpdated by rememberUpdatedState(onDragMove)
+    val onDragCancelUpdated by rememberUpdatedState(onDragCancel)
+    val onDropAtRootUpdated by rememberUpdatedState(onDropAtRoot)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(66.dp)
             .onGloballyPositioned { coords ->
-                cellBoundsInRoot = coords.boundsInRoot()
+                val rect = coords.boundsInRoot()
+                cellBoundsInRoot = rect
+                onCellBoundsChanged(rect)
             }
             .graphicsLayer {
                 alpha = if (isDragging) 0.40f else 1f
@@ -3976,14 +4103,20 @@ private fun CustomizeHudGridCell(
                     }
 
                     if (releasedBeforeLongPress == true && !movedBeforeHold) {
-                        onTap()
+                        onTapUpdated()
                     } else if (releasedBeforeLongPress == null && !movedBeforeHold) {
-                        // 1-second (950ms) hold triggered drag -> spawn top-level floating ghost icon in root Box
+                        // 950ms hold triggered drag -> spawn top-level floating ghost icon in root Box & allow reordering
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         isDragging = true
                         dragOffset = Offset.Zero
-                        val baseCenter = cellBoundsInRoot?.center ?: Offset.Zero
-                        onDragStart(baseCenter)
+                        val baseRect = cellBoundsInRoot
+                        val initialFingerRoot = if (baseRect != null) {
+                            Offset(baseRect.left + startPos.x, baseRect.top + startPos.y)
+                        } else {
+                            Offset.Zero
+                        }
+                        var currentFingerRoot = initialFingerRoot
+                        onDragStartUpdated(currentFingerRoot)
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -3996,18 +4129,11 @@ private fun CustomizeHudGridCell(
                                 if (delta != Offset.Zero) {
                                     change.consume()
                                     dragOffset += delta
-                                    val rect = cellBoundsInRoot
-                                    if (rect != null) {
-                                        onDragMove(rect.center + dragOffset)
-                                    }
+                                    currentFingerRoot += delta
+                                    onDragMoveUpdated(currentFingerRoot)
                                 }
                             }
-                            val baseRect = cellBoundsInRoot
-                            if (baseRect != null) {
-                                onDropAtRoot(baseRect.center + dragOffset)
-                            } else {
-                                onDragCancel()
-                            }
+                            onDropAtRootUpdated(currentFingerRoot)
                         } finally {
                             isDragging = false
                             dragOffset = Offset.Zero
