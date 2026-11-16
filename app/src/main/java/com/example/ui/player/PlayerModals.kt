@@ -75,6 +75,12 @@ enum class ActivePlayerModal {
     CUSTOMISE_RIBBON
 }
 
+val PLAYBACK_SPEED_PRESETS = listOf(
+    0.1f, 0.2f, 0.3f, 0.5f,
+    0.75f, 1.0f, 1.25f, 1.5f,
+    2.0f, 3.0f, 4.0f, 5.0f
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlaybackSpeedDialog(
@@ -82,7 +88,8 @@ fun PlaybackSpeedDialog(
     onSpeedChange: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val presets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
+    // Section 5: 12 preset speeds arranged in a clean 4-column x 3-row grid
+    val speedRows = PLAYBACK_SPEED_PRESETS.chunked(4)
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -92,6 +99,7 @@ fun PlaybackSpeedDialog(
                 .background(NocturneGlassStrong)
                 .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
                 .padding(22.dp)
+                .testTag("playback_speed_dialog")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -110,7 +118,7 @@ fun PlaybackSpeedDialog(
                     )
                 }
                 Text(
-                    text = String.format(Locale.US, "%.2fx", currentSpeed),
+                    text = formatSpeedLabel(currentSpeed),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -121,47 +129,68 @@ fun PlaybackSpeedDialog(
             Spacer(modifier = Modifier.height(16.dp))
 
             Slider(
-                value = currentSpeed,
+                value = currentSpeed.coerceIn(0.10f, 5.00f),
                 onValueChange = { raw ->
-                    val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.25f, 4.0f)
+                    val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.10f, 5.00f)
                     onSpeedChange(stepped)
                 },
-                valueRange = 0.25f..4.0f,
+                valueRange = 0.10f..5.00f,
                 colors = SliderDefaults.colors(
                     thumbColor = NocturneCyan,
                     activeTrackColor = NocturneViolet,
                     inactiveTrackColor = Color.White.copy(alpha = 0.15f)
-                )
+                ),
+                modifier = Modifier.testTag("playback_speed_slider")
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                presets.forEach { preset ->
-                    val active = kotlin.math.abs(currentSpeed - preset) < 0.03f
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (active) NocturneViolet else NocturneCard)
-                            .border(1.dp, if (active) NocturneCyan else NocturneBorder, CircleShape)
-                            .clickable { onSpeedChange(preset) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                speedRows.forEach { rowPresets ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "${preset}x",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = TextPrimary
-                        )
+                        rowPresets.forEach { preset ->
+                            val active = kotlin.math.abs(currentSpeed - preset) < 0.025f
+                            val labelText = formatSpeedLabel(preset)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) NocturneViolet else NocturneCard)
+                                    .border(1.dp, if (active) NocturneCyan else NocturneBorder, CircleShape)
+                                    .clickable { onSpeedChange(preset) }
+                                    .testTag("speed_preset_${labelText}")
+                            ) {
+                                Text(
+                                    text = labelText,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+fun formatSpeedLabel(speed: Float): String {
+    val rounded2 = (speed * 100f).roundToInt()
+    return if (rounded2 % 10 == 0) {
+        String.format(Locale.US, "%.1fx", speed)
+    } else {
+        String.format(Locale.US, "%.2fx", speed)
     }
 }
 

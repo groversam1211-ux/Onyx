@@ -137,7 +137,8 @@ data class StreamQualityOption(
     val isHlsManifest: Boolean = false,
     val mimeType: String = "video/mp4",
     val isAudioOnly: Boolean = false,
-    val fps: Int = 30
+    val fps: Int = 30,
+    val requestHeaders: Map<String, String> = emptyMap()
 ) {
     val height: Int get() = resolutionHeight
 }
@@ -146,7 +147,7 @@ data class ResolvedStreamMetadata(
     val originalUrl: String,
     val title: String,
     val thumbnailUrl: String,
-    val youtubeVideoId: String?,
+    val youtubeVideoId: String? = null,
     val qualities: List<StreamQualityOption>,
     val overrideDecoder: DecoderMode? = null,
     val author: String = "",

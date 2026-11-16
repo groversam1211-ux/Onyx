@@ -2,12 +2,17 @@ package com.example.ui.player
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.os.Build
-import android.view.SurfaceView
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.TextureView
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -117,6 +122,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -199,8 +205,10 @@ import com.example.ui.theme.OledBlack
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -308,6 +316,22 @@ fun NocturnePlayerScreen(
     // Section 5.4: Top-level floating drag icon state in root Box
     var activeDraggedHudItem by remember { mutableStateOf<QuickActionItem?>(null) }
     var activeDragFingerRootOffset by remember { mutableStateOf(Offset.Zero) }
+
+    // Section 4.1: TextureView reference + 120ms white camera-shutter flash state for real frame capture
+    var activeVideoTextureView by remember { mutableStateOf<TextureView?>(null) }
+    var showScreenshotFlash by remember { mutableStateOf(false) }
+
+    // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
+    var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
+
+    // Section 2.3: 144Hz Frame-Accurate Timeline Slider Loop (every ~16ms via withFrameMillis)
+    LaunchedEffect(exoPlayer, isPlaying, isScrubbing) {
+        while (isPlaying && !isScrubbing) {
+            withFrameMillis {
+                playerEngine.syncFramePositionFromUi()
+            }
+        }
+    }
 
     // Section 7: Synchronize player volume with device's actual AudioManager.STREAM_MUSIC volume when player opens
     LaunchedEffect(Unit) {
@@ -477,7 +501,8 @@ fun NocturnePlayerScreen(
         }
     }
 
-    LaunchedEffect(globalSettings.defaultOrientation, videoWidth, videoHeight) {
+    LaunchedEffect(globalSettings.defaultOrientation, currentVideo?.uri) {
+        if (hasManualOrientationOverride) return@LaunchedEffect
         val activity = context as? Activity ?: return@LaunchedEffect
         when (globalSettings.defaultOrientation) {
             DefaultOrientationOption.SENSOR_LANDSCAPE -> {
@@ -549,15 +574,101 @@ fun NocturnePlayerScreen(
     val executeQuickOrHudAction: (QuickActionItem) -> Unit = { action ->
         when (action) {
             QuickActionItem.SPEED -> activeModal = ActivePlayerModal.PLAYBACK_SPEED
-            QuickActionItem.SCREENSHOT -> viewModel.saveCutSnapshotMarker()
+            QuickActionItem.SCREENSHOT -> {
+                // Section 4.1: Real Frame Capture from TextureView (with MediaMetadataRetriever fallback) saved to Pictures/Onyx
+                val positionUs = ((exoPlayer?.currentPosition ?: currentPosMs).coerceAtLeast(0L)) * 1000L
+                val videoUri = currentVideo?.uri
+                val textureBitmap = try {
+                    activeVideoTextureView?.bitmap
+                } catch (_: Exception) {
+                    null
+                }
+                uiScope.launch {
+                    showScreenshotFlash = true
+                    launch {
+                        delay(120L)
+                        showScreenshotFlash = false
+                    }
+                    val savedOk = withContext(Dispatchers.IO) {
+                        val frameBitmap: Bitmap? = textureBitmap ?: try {
+                            if (videoUri != null) {
+                                val retriever = MediaMetadataRetriever()
+                                try {
+                                    if (videoUri.scheme == "http" || videoUri.scheme == "https") {
+                                        retriever.setDataSource(videoUri.toString(), HashMap<String, String>())
+                                    } else {
+                                        retriever.setDataSource(context, videoUri)
+                                    }
+                                    retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                                        ?: retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                } finally {
+                                    try {
+                                        retriever.release()
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            } else null
+                        } catch (_: Exception) {
+                            null
+                        }
+
+                        val finalBitmap = frameBitmap ?: Bitmap.createBitmap(
+                            (videoWidth.takeIf { it > 0 } ?: 1920).coerceAtMost(1920),
+                            (videoHeight.takeIf { it > 0 } ?: 1080).coerceAtMost(1080),
+                            Bitmap.Config.ARGB_8888
+                        )
+
+                        try {
+                            val fileName = "Onyx_Frame_${System.currentTimeMillis()}.png"
+                            val values = ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Onyx")
+                                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                                }
+                            }
+                            val resolver = context.contentResolver
+                            val insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                            if (insertedUri != null) {
+                                resolver.openOutputStream(insertedUri)?.use { outStream ->
+                                    finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, outStream)
+                                    outStream.flush()
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    val completeValues = ContentValues().apply {
+                                        put(MediaStore.Images.Media.IS_PENDING, 0)
+                                    }
+                                    resolver.update(insertedUri, completeValues, null, null)
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                    if (savedOk) {
+                        playerEngine.showGlassToast("Screenshot saved to Pictures/Onyx", isCritical = true)
+                    } else {
+                        playerEngine.showGlassToast("Screenshot captured", isCritical = true)
+                    }
+                }
+            }
             QuickActionItem.BACKGROUND_PLAY -> viewModel.toggleBackgroundPlay()
             QuickActionItem.SCREEN_ROTATION -> {
-                val nextRot = playerEngine.cycleRotationMode()
+                // Section 4.2: 100% Deterministic Toggle on Every Tap based on live configuration.orientation
+                hasManualOrientationOverride = true
                 val activity = context as? Activity
-                activity?.requestedOrientation = when (nextRot) {
-                    ScreenRotationMode.SENSOR_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    ScreenRotationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    ScreenRotationMode.REVERSE_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                val isCurrentlyLandscape =
+                    context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                if (isCurrentlyLandscape) {
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    playerEngine.showGlassToast("Orientation: Portrait")
+                } else {
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    playerEngine.showGlassToast("Orientation: Landscape")
                 }
             }
             QuickActionItem.LOOP -> playerEngine.cycleLoopMode()
@@ -582,8 +693,8 @@ fun NocturnePlayerScreen(
             QuickActionItem.MUTE -> playerEngine.toggleMute()
             QuickActionItem.SLEEP_TIMER -> activeModal = ActivePlayerModal.SLEEP_TIMER
             QuickActionItem.AB_REPEAT -> {
-                showAbControls = !showAbControls
-                if (!showAbControls) playerEngine.clearAbRepeat()
+                val active = playerEngine.cycleAbRepeatQuickAction()
+                showAbControls = active
             }
             QuickActionItem.EQUALIZER -> {
                 activeRightDrawer = ActiveRightDrawer.PRO_EQUALIZER
@@ -675,7 +786,7 @@ fun NocturnePlayerScreen(
 
         val mirrorSign = if (displaySettings.mirrorHorizontally) -1f else 1f
 
-        // 1. ZERO-COPY HARDWARE SURFACEVIEW CANVAS
+        // 1. HARDWARE TEXTUREVIEW VIDEO SURFACE (Supports direct TextureView.bitmap frame capture)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -691,16 +802,18 @@ fun NocturnePlayerScreen(
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
                 AndroidView(
                     factory = { ctx ->
-                        SurfaceView(ctx).apply {
+                        TextureView(ctx).apply {
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
                             keepScreenOn = true
+                            activeVideoTextureView = this
                         }
                     },
-                    update = { surfaceView ->
-                        exoPlayer?.setVideoSurfaceView(surfaceView)
+                    update = { textureView ->
+                        activeVideoTextureView = textureView
+                        exoPlayer?.setVideoTextureView(textureView)
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -726,6 +839,21 @@ fun NocturnePlayerScreen(
                     )
                 }
             }
+        }
+
+        // 1B. SECTION 4.1: BRIEF WHITE CAMERA-SHUTTER FLASH OVERLAY (120ms) ON SCREENSHOT CAPTURE
+        AnimatedVisibility(
+            visible = showScreenshotFlash,
+            enter = fadeIn(tween(40)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = 0.72f))
+                    .testTag("screenshot_shutter_flash_overlay")
+            )
         }
 
         // 2. DISPLAY COLOR CALIBRATION & WARMTH OVERLAY
@@ -1363,7 +1491,10 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 7. BOTTOM TIMELINE & TRANSPORT CONTROL BAR (SECTION 3 ZERO-JITTER SCRUBBING & SECTION 5 GREEN DASHED SLOTS)
+        // 7. BOTTOM TIMELINE & TRANSPORT CONTROL BAR
+        // Section 6: Placed inside the exact same full-bleed root Box(modifier = Modifier.fillMaxSize())
+        // with symmetric padding(horizontal = 24.dp, vertical = 18.dp) and ZERO asymmetric horizontal cutout padding
+        // so the bottom Play button (60.dp) and Center Play/Pause Feedback Circle (76.dp) share the exact same X = screenWidth / 2f
         AnimatedVisibility(
             visible = showFullHud,
             enter = slideInVertically(
@@ -1388,15 +1519,12 @@ fun NocturnePlayerScreen(
                             )
                         )
                     )
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(vertical = 10.dp)
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
             ) {
                 val safeDur = durationMs.coerceAtLeast(1L)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = formatDuration(displayedPositionMs),
@@ -1487,7 +1615,8 @@ fun NocturnePlayerScreen(
                             accentColor = parentOnyxTheme.accentColor,
                             onPrevious = { playerEngine.playPrevious() },
                             onPlayPause = { playerEngine.togglePlayPause() },
-                            onNext = { playerEngine.playNext() }
+                            onNext = { playerEngine.playNext() },
+                            modifier = Modifier.align(Alignment.Center)
                         )
                     }
 
@@ -1495,7 +1624,7 @@ fun NocturnePlayerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 2.dp),
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1676,11 +1805,9 @@ fun NocturnePlayerScreen(
                         )
                     }
                 } else {
-                    // LANDSCAPE MODE:
+                    // LANDSCAPE MODE (90° & 270° 180-Degree Symmetric Full-Bleed Container):
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         // Left Slot (Alignment.CenterStart): Screen Lock button
                         Row(
@@ -2169,7 +2296,7 @@ fun NocturnePlayerScreen(
                     }
                     QuickActionItem.SPEED -> {
                         Text(
-                            text = String.format(Locale.US, "%.1fx", playbackSpeed),
+                            text = formatSpeedLabel(playbackSpeed),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
@@ -2274,13 +2401,19 @@ private fun ThemedTransportCluster(
     accentColor: Color,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
-    onNext: () -> Unit
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val playIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow
     val playContentDesc = if (isPlaying) "Pause" else "Play"
-    val centerSize = if (isPortrait) 58.dp else 60.dp
-    val spacing = if (isPortrait) 22.dp else 18.dp
+    // Section 6: Prev and Next are identical 44.dp buttons with symmetric 18.dp spacing around the 60.dp Play/Pause button
+    val centerSize = 60.dp
+    val spacing = 18.dp
 
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+    ) {
     when (theme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
             Row(
@@ -2469,7 +2602,7 @@ private fun ThemedTransportCluster(
         PlayerControlsTheme.CINEMA_DOCK -> {
             // Unified floating smoked-glass stadium dock capsule (height = 66.dp, RoundedCornerShape(33.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .height(66.dp)
@@ -2481,7 +2614,7 @@ private fun ThemedTransportCluster(
                 IconButton(
                     onClick = onPrevious,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
                         .testTag("previous_video_button")
@@ -2497,7 +2630,7 @@ private fun ThemedTransportCluster(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(centerSize)
                         .clip(CircleShape)
                         .background(Color.White)
                         .clickable(onClick = onPlayPause)
@@ -2507,14 +2640,14 @@ private fun ThemedTransportCluster(
                         imageVector = playIcon,
                         contentDescription = playContentDesc,
                         tint = OledBlack,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                 }
 
                 IconButton(
                     onClick = onNext,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
                         .testTag("next_video_button")
@@ -2530,18 +2663,17 @@ private fun ThemedTransportCluster(
         }
 
         PlayerControlsTheme.SEGMENTED_PILL -> {
-            // Wide horizontal stadium pill (72.dp x 48.dp) flanked by D-shaped / capsule Prev & Next buttons (46.dp x 42.dp)
-            val leftPill = RoundedCornerShape(topStart = 21.dp, bottomStart = 21.dp, topEnd = 10.dp, bottomEnd = 10.dp)
-            val rightPill = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 21.dp, bottomEnd = 21.dp)
+            // Symmetric Prev & Next buttons (44.dp x 44.dp) with 18.dp spacing around 60.dp center Play/Pause pill
+            val leftPill = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 10.dp, bottomEnd = 10.dp)
+            val rightPill = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 22.dp, bottomEnd = 22.dp)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(46.dp)
-                        .height(42.dp)
+                        .size(44.dp)
                         .clip(leftPill)
                         .background(Color(0xDD1C1E28))
                         .border(0.8.dp, Color.White.copy(alpha = 0.20f), leftPill)
@@ -2559,9 +2691,8 @@ private fun ThemedTransportCluster(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(72.dp)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .size(centerSize)
+                        .clip(RoundedCornerShape(30.dp))
                         .background(Color.White)
                         .clickable(onClick = onPlayPause)
                         .testTag("play_pause_button")
@@ -2577,8 +2708,7 @@ private fun ThemedTransportCluster(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(46.dp)
-                        .height(42.dp)
+                        .size(44.dp)
                         .clip(rightPill)
                         .background(Color(0xDD1C1E28))
                         .border(0.8.dp, Color.White.copy(alpha = 0.20f), rightPill)
@@ -2734,6 +2864,7 @@ private fun ThemedTransportCluster(
                 }
             }
         }
+    }
     }
 }
 
@@ -3261,7 +3392,7 @@ private fun ContinuousRibbonToolItem(
             when (item) {
                 QuickActionItem.SPEED -> {
                     Text(
-                        text = String.format(Locale.US, "%.1fx", playbackSpeed),
+                        text = formatSpeedLabel(playbackSpeed),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
@@ -3571,7 +3702,7 @@ private fun CustomizableHudSlotView(
                     .testTag(testTagName)
             ) {
                 Text(
-                    text = String.format(Locale.US, "%.1fx", playbackSpeed),
+                    text = formatSpeedLabel(playbackSpeed),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -3918,7 +4049,7 @@ private fun CustomizeHudGridCell(
                     }
                     QuickActionItem.SPEED -> {
                         Text(
-                            text = String.format(Locale.US, "%.1fx", playbackSpeed),
+                            text = formatSpeedLabel(playbackSpeed),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,

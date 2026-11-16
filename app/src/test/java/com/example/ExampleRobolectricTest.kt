@@ -325,9 +325,18 @@ class ExampleRobolectricTest {
         assertFalse(com.example.model.QuickActionItem.DECODER_BADGE.id in pinnedIds)
 
         assertEquals("dQw4w9WgXcQ", com.example.data.NetworkStreamResolver.extractYoutubeVideoId("https://youtu.be/dQw4w9WgXcQ"))
+        assertEquals("C8abc123", com.example.data.NetworkStreamResolver.extractInstagramShortcode("https://www.instagram.com/reel/C8abc123/"))
         assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://www.instagram.com/reel/C8abc123/"))
         assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://www.tiktok.com/@user/video/123456"))
         assertTrue(com.example.data.NetworkStreamResolver.isSocialMediaUrl("https://x.com/user/status/123456"))
+        assertFalse(com.example.data.NetworkStreamResolver.isDirectPlayableMediaUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertFalse(com.example.data.NetworkStreamResolver.isDirectPlayableMediaUrl("https://www.instagram.com/reel/C8abc123/"))
+        assertTrue(com.example.data.NetworkStreamResolver.isDirectPlayableMediaUrl("https://example.com/stream/video.mp4"))
+
+        // Verify 12 Playback Speed Presets (0.1x to 5.0x)
+        assertEquals(12, com.example.ui.player.PLAYBACK_SPEED_PRESETS.size)
+        assertEquals(0.1f, com.example.ui.player.PLAYBACK_SPEED_PRESETS.first())
+        assertEquals(5.0f, com.example.ui.player.PLAYBACK_SPEED_PRESETS.last())
 
         // Verify 7x7 PlayerControlsTheme and PlayerSliderTheme persistence
         assertEquals(7, com.example.model.PlayerControlsTheme.entries.size)

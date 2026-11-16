@@ -14,6 +14,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -324,12 +325,15 @@ class PlayerEngineManager(
     fun showGlassToast(message: String, isCritical: Boolean = false) {
         val lower = message.lowercase()
         val allowedCritical = isCritical ||
+            lower.contains("screenshot") ||
+            lower.contains("pictures/onyx") ||
             lower.contains("press back again") ||
             lower.contains("screen locked") ||
             lower.contains("controls unlocked") ||
             lower.contains("screen unlocked") ||
             lower.contains("playback notice") ||
             lower.contains("error") ||
+            lower.contains("unable to") ||
             lower.contains("could not") ||
             lower.contains("deleted") ||
             lower.contains("renamed") ||
@@ -337,7 +341,19 @@ class PlayerEngineManager(
             lower.contains("playlist") ||
             lower.contains("favorites") ||
             lower.contains("watch later") ||
-            lower.contains("history")
+            lower.contains("history") ||
+            lower.contains("point a") ||
+            lower.contains("point b") ||
+            lower.contains("a-b") ||
+            lower.contains("loop") ||
+            lower.contains("muted") ||
+            lower.contains("unmuted") ||
+            lower.contains("shuffle") ||
+            lower.contains("sleep timer") ||
+            lower.contains("orientation") ||
+            lower.contains("night") ||
+            lower.contains("background audio") ||
+            lower.contains("eq preset")
         if (!allowedCritical) return
 
         toastJob?.cancel()
@@ -464,9 +480,8 @@ class PlayerEngineManager(
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, global.pauseOnAudioFocusLoss)
             .setHandleAudioBecomingNoisy(global.autoPauseOnHeadphoneDisconnect)
-            .setSeekParameters(
-                if (global.fastKeyframeScrubbing) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
-            )
+            // Section 2.2: Keep SeekParameters.EXACT active at all times for frame-accurate pause & resume
+            .setSeekParameters(SeekParameters.EXACT)
             .build()
             .also { player ->
                 player.repeatMode = when (_loopMode.value) {
@@ -474,16 +489,31 @@ class PlayerEngineManager(
                     else -> Player.REPEAT_MODE_OFF
                 }
                 player.volume = if (_isMuted.value || _externalAudioName.value != null) 0f else 1f
-                player.setPlaybackSpeed(_playbackSpeed.value)
+                player.playbackParameters = PlaybackParameters(_playbackSpeed.value.coerceIn(0.1f, 5.0f))
 
                 player.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         _isPlaying.value = isPlaying
-                        syncExternalAudioPlayState(isPlaying)
+                        if (!_isUserScrubbing.value) {
+                            _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
+                        }
+                        if (externalAudioPlayer != null) {
+                            syncExternalAudioPlayState(isPlaying)
+                        }
                         if (isPlaying) {
                             startPositionTicker()
                         } else {
                             saveCurrentProgressSnapshot()
+                        }
+                    }
+
+                    override fun onPositionDiscontinuity(
+                        oldPosition: Player.PositionInfo,
+                        newPosition: Player.PositionInfo,
+                        reason: Int
+                    ) {
+                        if (!_isUserScrubbing.value) {
+                            _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
                         }
                     }
 
@@ -493,6 +523,9 @@ class PlayerEngineManager(
                             _durationMs.value = dur
                         }
                         if (playbackState == Player.STATE_READY) {
+                            if (!_isUserScrubbing.value) {
+                                _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
+                            }
                             ensureAudioTrackActive(player, player.currentTracks)
                         }
                         if (playbackState == Player.STATE_ENDED) {
@@ -547,9 +580,10 @@ class PlayerEngineManager(
     fun applyGlobalSettingsToPlayer(settings: NocturneGlobalSettings) {
         val player = _exoPlayer.value
         if (player != null) {
-            player.setSeekParameters(
-                if (settings.fastKeyframeScrubbing) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
-            )
+            // Section 2.2: Always keep SeekParameters.EXACT active when not actively finger-scrubbing
+            if (!_isUserScrubbing.value) {
+                player.setSeekParameters(SeekParameters.EXACT)
+            }
             val audioAttributes = AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -612,13 +646,20 @@ class PlayerEngineManager(
             ?: _resolvedAudioUrl.value?.takeIf { it.isNotBlank() }
         val requiredUserAgent = quality?.userAgent?.takeIf { it.isNotBlank() }
             ?: _requiredUserAgent.value.ifBlank { NetworkStreamResolver.ANDROID_VR_USER_AGENT }
+        val customHeaders = quality?.requestHeaders.orEmpty()
 
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(requiredUserAgent)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(8000)
             .setReadTimeoutMs(8000)
+            .apply {
+                if (customHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(customHeaders)
+                }
+            }
 
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
         val resolvedUri = Uri.parse(resolvedVideo)
         val baseMediaItem = MediaItem.Builder()
             .setUri(resolvedUri)
@@ -631,31 +672,26 @@ class PlayerEngineManager(
             )
             .build()
 
-        // 1. Section 1.2: If both resolvedVideoUrl and resolvedAudioUrl are present (1080p / 1440p / 2160p 4K),
-        // construct two ProgressiveMediaSource.Factory(httpDataSourceFactory) sources and pass MergingMediaSource(videoSource, audioSource)
+        // Section 3.5:
+        // 1. If the resolved URL contains `.m3u8` or `/manifest/hls`, build HlsMediaSource.Factory(dataSourceFactory)
+        if (
+            quality?.isHlsManifest == true ||
+            resolvedVideo.contains(".m3u8", ignoreCase = true) ||
+            resolvedVideo.contains("/manifest/hls", ignoreCase = true) ||
+            resolvedVideo.contains("manifest.googlevideo.com", ignoreCase = true)
+        ) {
+            return HlsMediaSource.Factory(dataSourceFactory).createMediaSource(baseMediaItem)
+        }
+
+        // 2. If resolvedVideoUrl and resolvedAudioUrl are separate (adaptive 1080p/1440p/4K), build MergingMediaSource
         if (resolvedAudio != null) {
-            val progressiveFactory = ProgressiveMediaSource.Factory(httpDataSourceFactory)
+            val progressiveFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
             val videoSource = progressiveFactory.createMediaSource(baseMediaItem)
             val audioSource = progressiveFactory.createMediaSource(MediaItem.fromUri(resolvedAudio))
             return MergingMediaSource(videoSource, audioSource)
         }
 
-        // 2. Section 1.2: If hlsManifestUrl (.m3u8) is selected, use HlsMediaSource.Factory(httpDataSourceFactory)
-        if (
-            quality?.isHlsManifest == true ||
-            resolvedVideo.contains(".m3u8", ignoreCase = true) ||
-            resolvedVideo.contains("manifest.googlevideo.com", ignoreCase = true)
-        ) {
-            return HlsMediaSource.Factory(httpDataSourceFactory).createMediaSource(baseMediaItem)
-        }
-
-        // 3. Direct Progressive HTTP/HTTPS stream (e.g. 720p/360p googlevideo.com or direct MP4/WebM)
-        if (resolvedVideo.startsWith("http://", ignoreCase = true) || resolvedVideo.startsWith("https://", ignoreCase = true)) {
-            return ProgressiveMediaSource.Factory(httpDataSourceFactory).createMediaSource(baseMediaItem)
-        }
-
-        // 4. Local Content/File URIs
-        val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
+        // 3. Otherwise, use DefaultMediaSourceFactory(dataSourceFactory)
         return DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(baseMediaItem)
     }
 
@@ -667,11 +703,19 @@ class PlayerEngineManager(
         streamQuality: StreamQualityOption? = null
     ) {
         val rawUriStr = video.uri.toString()
-        // Never pass a raw youtube.com/watch... or social HTML page URL into MediaItem.fromUri()
-        if (streamQuality == null && NetworkStreamResolver.isRawWebpageWatchUrl(rawUriStr)) {
+        // Section 3.1: NEVER pass a YouTube, Instagram, or webpage HTML URL directly to MediaItem.fromUri()
+        if (streamQuality == null &&
+            (rawUriStr.startsWith("http://", ignoreCase = true) || rawUriStr.startsWith("https://", ignoreCase = true)) &&
+            !NetworkStreamResolver.isDirectPlayableMediaUrl(rawUriStr)
+        ) {
             scope.launch {
-                val resolved = NetworkStreamResolver.resolveStream(rawUriStr, video.title)
-                val bestOption = resolved.qualities.firstOrNull { !it.isAudioOnly && it.height in 720..1080 }
+                val resolved = NetworkStreamResolver.resolveStream(
+                    rawUrl = rawUriStr,
+                    customTitle = video.title,
+                    overrideDecoder = overrideDecoder,
+                    context = context
+                )
+                val bestOption = resolved.qualities.firstOrNull { !it.isAudioOnly && it.resolutionHeight in 720..1080 }
                     ?: resolved.qualities.firstOrNull { !it.isAudioOnly }
                     ?: resolved.qualities.firstOrNull()
                 if (bestOption != null) {
@@ -679,8 +723,8 @@ class PlayerEngineManager(
                         uri = Uri.parse(bestOption.streamUrl),
                         title = resolved.title.ifBlank { video.title },
                         durationMs = if (resolved.durationSec > 0L) resolved.durationSec * 1000L else video.durationMs,
-                        height = if (bestOption.height > 0) bestOption.height else video.height,
-                        width = if (bestOption.height > 0) (bestOption.height * 16) / 9 else video.width,
+                        height = if (bestOption.resolutionHeight > 0) bestOption.resolutionHeight else video.height,
+                        width = if (bestOption.resolutionWidth > 0) bestOption.resolutionWidth else video.width,
                         isSampleStream = true
                     )
                     loadAndPlayVideo(
@@ -691,7 +735,7 @@ class PlayerEngineManager(
                         streamQuality = bestOption
                     )
                 } else {
-                    showGlassToast("Could not extract playable video stream from link", isCritical = true)
+                    showGlassToast("Unable to extract video stream from link", isCritical = true)
                 }
             }
             return
@@ -705,7 +749,7 @@ class PlayerEngineManager(
             ?: if (rawUriStr.contains("googlevideo.com", ignoreCase = true)) {
                 NetworkStreamResolver.ANDROID_VR_USER_AGENT
             } else {
-                NetworkStreamResolver.DEFAULT_BROWSER_USER_AGENT
+                NetworkStreamResolver.MOBILE_SAFARI_USER_AGENT
             }
 
         val global = prefs.globalSettings
@@ -948,17 +992,39 @@ class PlayerEngineManager(
         onProgressSaved()
     }
 
-    fun togglePlayPause() {
+    /**
+     * Section 2.3: Called from the 144Hz `withFrameMillis` loop in NocturnePlayerScreen
+     * while `isPlaying && !isScrubbing` for zero-jitter timeline synchronization.
+     */
+    fun syncFramePositionFromUi() {
+        if (_isUserScrubbing.value) return
         val player = _exoPlayer.value ?: return
-        if (player.isPlaying) {
-            player.pause()
-            externalAudioPlayer?.pause()
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        _currentPositionMs.value = pos
+        val dur = player.duration
+        if (dur > 0L && dur != C.TIME_UNSET) {
+            _durationMs.value = dur
+        }
+        // Enforce A-B Repeat Loop at display frame rate
+        val pointA = _abPointAMs.value
+        val pointB = _abPointBMs.value
+        if (pointA != null && pointB != null && pointB > pointA && pos >= pointB) {
+            seekTo(pointA)
+        }
+    }
+
+    /**
+     * Section 2.1: Direct, Side-Effect-Free Play/Pause Toggle
+     */
+    fun togglePlayPause() {
+        val exoPlayer = _exoPlayer.value ?: return
+        if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
         } else {
-            if (player.playbackState == Player.STATE_ENDED) {
-                seekTo(0L)
+            if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                exoPlayer.seekTo(0L)
             }
-            player.play()
-            syncExternalAudioPlayState(true)
+            exoPlayer.play()
         }
     }
 
@@ -992,7 +1058,9 @@ class PlayerEngineManager(
     fun beginScrubbing() {
         scrubReleaseJob?.cancel()
         _isUserScrubbing.value = true
-        _exoPlayer.value?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        if (prefs.globalSettings.fastKeyframeScrubbing) {
+            _exoPlayer.value?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        }
     }
 
     fun updateScrubPreviewPosition(positionMs: Long, performHardwareSeek: Boolean) {
@@ -1014,10 +1082,9 @@ class PlayerEngineManager(
         val clamped = finalPositionMs.coerceIn(0L, dur)
         _currentPositionMs.value = clamped
         _exoPlayer.value?.let { player ->
+            // Section 2.2: Immediately restore SeekParameters.EXACT the instant the finger lifts
+            player.setSeekParameters(SeekParameters.EXACT)
             player.seekTo(clamped)
-            player.setSeekParameters(
-                if (prefs.globalSettings.fastKeyframeScrubbing) SeekParameters.CLOSEST_SYNC else SeekParameters.DEFAULT
-            )
         }
         externalAudioPlayer?.let { ext ->
             val syncTarget = (clamped - _audioSyncOffsetMs.value).coerceAtLeast(0L)
@@ -1026,11 +1093,7 @@ class PlayerEngineManager(
         updateActiveSubtitleOverlay(clamped)
         lastScrubEndRealtimeMs = SystemClock.elapsedRealtime()
         scrubReleaseJob?.cancel()
-        scrubReleaseJob = scope.launch {
-            delay(180L)
-            lastScrubEndRealtimeMs = SystemClock.elapsedRealtime()
-            _isUserScrubbing.value = false
-        }
+        _isUserScrubbing.value = false
     }
 
     fun seekTo(positionMs: Long) {
@@ -1038,7 +1101,10 @@ class PlayerEngineManager(
         val clamped = positionMs.coerceIn(0L, dur)
         _currentPositionMs.value = clamped
         lastScrubEndRealtimeMs = SystemClock.elapsedRealtime()
-        _exoPlayer.value?.seekTo(clamped)
+        _exoPlayer.value?.let { player ->
+            player.setSeekParameters(SeekParameters.EXACT)
+            player.seekTo(clamped)
+        }
         updateActiveSubtitleOverlay(clamped)
         externalAudioPlayer?.let { ext ->
             val syncTarget = (clamped - _audioSyncOffsetMs.value).coerceAtLeast(0L)
@@ -1051,23 +1117,28 @@ class PlayerEngineManager(
         seekTo(current + deltaMs)
     }
 
+    /**
+     * Section 5: Supports all 12 speeds (0.1x to 5.0x)
+     */
     fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.25f, 4.0f)
+        val clamped = speed.coerceIn(0.1f, 5.0f)
         _playbackSpeed.value = clamped
-        _exoPlayer.value?.setPlaybackSpeed(clamped)
-        externalAudioPlayer?.setPlaybackSpeed(clamped)
+        _exoPlayer.value?.playbackParameters = PlaybackParameters(clamped)
+        externalAudioPlayer?.playbackParameters = PlaybackParameters(clamped)
     }
 
     fun setSpeedHold(active: Boolean, customMultiplier: Float = 2.0f) {
+        val targetHold = customMultiplier.coerceIn(0.1f, 5.0f)
         if (active && !_isSpeedHoldActive.value) {
             preHoldSpeed = _playbackSpeed.value
             _isSpeedHoldActive.value = true
-            _exoPlayer.value?.setPlaybackSpeed(customMultiplier)
-            externalAudioPlayer?.setPlaybackSpeed(customMultiplier)
+            _exoPlayer.value?.playbackParameters = PlaybackParameters(targetHold)
+            externalAudioPlayer?.playbackParameters = PlaybackParameters(targetHold)
         } else if (!active && _isSpeedHoldActive.value) {
             _isSpeedHoldActive.value = false
-            _exoPlayer.value?.setPlaybackSpeed(preHoldSpeed)
-            externalAudioPlayer?.setPlaybackSpeed(preHoldSpeed)
+            val restored = preHoldSpeed.coerceIn(0.1f, 5.0f)
+            _exoPlayer.value?.playbackParameters = PlaybackParameters(restored)
+            externalAudioPlayer?.playbackParameters = PlaybackParameters(restored)
         }
     }
 
@@ -1510,8 +1581,7 @@ class PlayerEngineManager(
     }
 
     fun cycleLoopMode(): LoopMode {
-        val modes = LoopMode.entries
-        val next = modes[(_loopMode.value.ordinal + 1) % modes.size]
+        val next = if (_loopMode.value == LoopMode.LOOP_ONE) LoopMode.OFF else LoopMode.LOOP_ONE
         _loopMode.value = next
         _exoPlayer.value?.repeatMode = when (next) {
             LoopMode.LOOP_ONE -> Player.REPEAT_MODE_ONE
@@ -1532,11 +1602,45 @@ class PlayerEngineManager(
     fun toggleShuffle() {
         val next = !_isShuffleEnabled.value
         _isShuffleEnabled.value = next
+        if (next && _playlistQueue.value.size > 1) {
+            val current = _currentVideo.value
+            val others = _playlistQueue.value.filter { it.uri != current?.uri }.shuffled()
+            _playlistQueue.value = if (current != null) listOf(current) + others else others
+        }
         showGlassToast(if (next) "Queue Shuffle On" else "Queue Shuffle Off")
     }
 
+    /**
+     * Section 4.3: Cycles through Set Point A -> Set Point B (loops playback continuously between A and B) -> Clear A-B
+     */
+    fun cycleAbRepeatQuickAction(): Boolean {
+        val a = _abPointAMs.value
+        val b = _abPointBMs.value
+        return when {
+            a == null -> {
+                setAbPointA()
+                true
+            }
+            b == null -> {
+                val pos = (_exoPlayer.value?.currentPosition ?: _currentPositionMs.value).coerceAtLeast(0L)
+                if (pos > a + 300L) {
+                    setAbPointB()
+                } else {
+                    val fallbackB = (a + 5_000L).coerceAtMost(_durationMs.value.coerceAtLeast(a + 1_000L))
+                    _abPointBMs.value = fallbackB
+                    showGlassToast("A-B Loop Active (${com.example.model.formatDuration(a)} - ${com.example.model.formatDuration(fallbackB)})")
+                }
+                true
+            }
+            else -> {
+                clearAbRepeat()
+                false
+            }
+        }
+    }
+
     fun setAbPointA() {
-        val pos = _currentPositionMs.value
+        val pos = (_exoPlayer.value?.currentPosition ?: _currentPositionMs.value).coerceAtLeast(0L)
         _abPointAMs.value = pos
         if (_abPointBMs.value != null && _abPointBMs.value!! <= pos) {
             _abPointBMs.value = null
@@ -1545,11 +1649,11 @@ class PlayerEngineManager(
     }
 
     fun setAbPointB() {
-        val pos = _currentPositionMs.value
+        val pos = (_exoPlayer.value?.currentPosition ?: _currentPositionMs.value).coerceAtLeast(0L)
         val pointA = _abPointAMs.value ?: 0L
-        if (pos > pointA + 500L) {
+        if (pos > pointA + 300L) {
             _abPointBMs.value = pos
-            showGlassToast("A-B Loop Active")
+            showGlassToast("A-B Loop Active (${com.example.model.formatDuration(pointA)} - ${com.example.model.formatDuration(pos)})")
         } else {
             showGlassToast("Point B must be after Point A")
         }

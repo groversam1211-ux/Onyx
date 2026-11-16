@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -804,7 +805,7 @@ fun CrossScreenGestureLayer(
             )
         }
 
-        // 8. CENTER DOUBLE-TAP PLAY/PAUSE BADGE ANIMATION
+        // 8. CENTER PLAY/PAUSE FEEDBACK CIRCLE (76.dp, Strictly Modifier.align(Alignment.Center) in full-bleed root Box)
         AnimatedVisibility(
             visible = showCenterPlayPauseBadge,
             enter = fadeIn() + scaleIn(initialScale = 0.7f),
@@ -814,16 +815,17 @@ fun CrossScreenGestureLayer(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(76.dp)
                     .clip(CircleShape)
                     .background(NocturneGlassStrong)
                     .border(1.5.dp, NocturneBorderHighlight, CircleShape)
+                    .testTag("center_play_pause_feedback_circle")
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.PlayArrow else Icons.Default.Pause,
                     contentDescription = "Play/Pause",
                     tint = TextPrimary,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(40.dp)
                 )
             }
         }

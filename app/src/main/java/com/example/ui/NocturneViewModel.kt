@@ -558,6 +558,20 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         musicOnly: Boolean = false,
         streamQuality: StreamQualityOption? = null
     ) {
+        val rawUriStr = video.uri.toString()
+        // Section 3.1: NEVER pass a YouTube, Instagram, or webpage HTML URL directly to MediaItem.fromUri()
+        if (streamQuality == null &&
+            (rawUriStr.startsWith("http://", ignoreCase = true) || rawUriStr.startsWith("https://", ignoreCase = true)) &&
+            !NetworkStreamResolver.isDirectPlayableMediaUrl(rawUriStr)
+        ) {
+            addAndPlayStreamUrl(
+                url = rawUriStr,
+                customTitle = video.title,
+                overrideDecoder = overrideDecoder
+            )
+            return
+        }
+
         playerEngine.setMusicOnlyMode(musicOnly)
         playerEngine.loadAndPlayVideo(
             video = video,
@@ -633,11 +647,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val trimmedUrl = url.trim()
         if (trimmedUrl.isBlank()) return
 
-        if (NetworkStreamResolver.isMultiQualityCandidate(trimmedUrl)) {
+        if (NetworkStreamResolver.isMultiQualityCandidate(trimmedUrl) || !NetworkStreamResolver.isDirectPlayableMediaUrl(trimmedUrl)) {
             viewModelScope.launch {
                 _isResolvingStream.value = true
                 val resolved = withContext(Dispatchers.IO) {
-                    NetworkStreamResolver.resolveStreamMetadata(
+                    NetworkStreamResolver.resolveStream(
                         rawUrl = trimmedUrl,
                         customTitle = customTitle,
                         overrideDecoder = overrideDecoder,
@@ -645,12 +659,16 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 _isResolvingStream.value = false
-                if (resolved.qualities.size > 1) {
-                    _pendingStreamResolution.value = resolved
-                } else {
-                    val singleQuality = resolved.qualities.firstOrNull()
-                        ?: StreamQualityOption("Auto Best", 1080, trimmedUrl)
-                    confirmStreamQualityAndPlay(resolved, singleQuality)
+                when {
+                    resolved.qualities.size > 1 -> {
+                        _pendingStreamResolution.value = resolved
+                    }
+                    resolved.qualities.size == 1 -> {
+                        confirmStreamQualityAndPlay(resolved, resolved.qualities.first())
+                    }
+                    else -> {
+                        playerEngine.showGlassToast("Unable to extract video stream from link")
+                    }
                 }
             }
             return
@@ -674,11 +692,13 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         )
         prefs.addCustomStream(entry)
         _customStreamEntries.value = prefs.getCustomStreams()
+        val isHls = trimmedUrl.contains(".m3u8", ignoreCase = true) ||
+            trimmedUrl.contains("/manifest/hls", ignoreCase = true)
         val directQuality = StreamQualityOption(
-            label = "Direct Stream",
+            label = if (isHls) "Auto HLS Stream" else "Direct Stream",
             resolutionHeight = 1080,
             streamUrl = trimmedUrl,
-            isHlsManifest = trimmedUrl.contains(".m3u8", ignoreCase = true)
+            isHlsManifest = isHls
         )
         val item = VideoItem(
             id = System.currentTimeMillis(),
