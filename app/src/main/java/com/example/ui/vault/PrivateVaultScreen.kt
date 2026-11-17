@@ -1,5 +1,6 @@
 package com.example.ui.vault
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -216,13 +217,15 @@ fun PrivateVaultScreen(
                     },
                     onCancel = if (showChangePinFlow) {
                         { showChangePinFlow = false }
-                    } else null
+                    } else null,
+                    onBackExit = onBackClick
                 )
             } else if (!isVaultUnlocked) {
                 VaultPinPadLockView(
                     hasRecoveryPhrase = hasRecoveryPhrase,
                     onVerifyPin = onVerifyPin,
-                    onVerifyRecoveryPhrase = onVerifyRecoveryPhrase
+                    onVerifyRecoveryPhrase = onVerifyRecoveryPhrase,
+                    onBackClick = onBackClick
                 )
             } else {
                 // Unlocked Private Vault Content: ONLY clean centered empty state OR clean borderless list
@@ -399,8 +402,16 @@ fun PrivateVaultScreen(
 private fun VaultPinSetupView(
     isChangingExisting: Boolean,
     onSavePin: (String, String) -> Unit,
-    onCancel: (() -> Unit)?
+    onCancel: (() -> Unit)?,
+    onBackExit: () -> Unit = {}
 ) {
+    BackHandler(enabled = true) {
+        if (onCancel != null) {
+            onCancel()
+        } else {
+            onBackExit()
+        }
+    }
     val haptic = LocalHapticFeedback.current
     val accent = LocalNocturneAccent.current
     var step by remember { mutableStateOf(1) } // 1 = Enter 4-digit PIN, 2 = Confirm 4-digit PIN
@@ -540,8 +551,15 @@ private fun VaultPinSetupView(
 fun VaultPinPadLockView(
     hasRecoveryPhrase: Boolean,
     onVerifyPin: (String) -> Boolean,
-    onVerifyRecoveryPhrase: (String) -> Boolean
+    onVerifyRecoveryPhrase: (String) -> Boolean,
+    onBackClick: () -> Unit = {},
+    showTopBackArrow: Boolean = false
 ) {
+    // Point 3: High-priority BackHandler on the Vault PIN Lock screen so pressing Back ALWAYS exits to Home
+    BackHandler(enabled = true) {
+        onBackClick()
+    }
+    val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val accent = LocalNocturneAccent.current
     var enteredPin by remember { mutableStateOf("") }
@@ -549,13 +567,48 @@ fun VaultPinPadLockView(
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var recoveryInput by remember { mutableStateOf("") }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (showTopBackArrow) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(onyxTheme.glassSurfaceColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                        .testTag("vault_pin_lock_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Home",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Vault",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                    color = TextPrimary
+                )
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp)
+        ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -658,6 +711,7 @@ fun VaultPinPadLockView(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
         }
     }
 

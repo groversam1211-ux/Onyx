@@ -45,11 +45,16 @@ import com.example.ui.theme.MyApplicationTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
+    private var systemSplashIconSizePx by androidx.compose.runtime.mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawableResource(android.R.color.black)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
+                val iconView = splashScreenView.iconView
+                if (iconView != null && iconView.width > 0) {
+                    systemSplashIconSizePx = iconView.width
+                }
                 splashScreenView.remove()
             }
         }
@@ -118,21 +123,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Step 2: Background Initialization of YoutubeDL & FFmpeg on Dispatchers.IO
+            // Point 1B: Synchronous Thread-Safe YoutubeDL Initialization on Dispatchers.IO
             LaunchedEffect(Unit) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    try {
-                        com.yausername.youtubedl_android.YoutubeDL.getInstance().init(applicationContext)
-                        com.yausername.ffmpeg.FFmpeg.getInstance().init(applicationContext)
-                        // Optional: Update yt-dlp to the latest stable binary
-                        com.yausername.youtubedl_android.YoutubeDL.getInstance().updateYoutubeDL(
-                            applicationContext,
-                            com.yausername.youtubedl_android.YoutubeDL.UpdateChannel.STABLE
-                        )
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
+                com.example.data.NetworkStreamResolver.ensureYoutubeDLReady(applicationContext)
             }
 
             // Point 5A: Request upfront storage permissions right after the startup animation completes
@@ -222,9 +215,10 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Point 2: Single-Frame Startup Animation at Native Launch Icon Scale (200.dp, 1450ms)
+                    // Point 2: Exact 1:1 Launcher Icon Startup Animation
                     if (!isSplashFinished) {
                         OnyxPrecisionSplashOverlay(
+                            systemSplashIconSizePx = systemSplashIconSizePx,
                             isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,
                             hasStoragePermission = hasStoragePermission,
                             onDissolveStarted = { hasSplashDissolveStarted = true },

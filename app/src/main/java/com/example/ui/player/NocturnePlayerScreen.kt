@@ -335,8 +335,8 @@ fun NocturnePlayerScreen(
     var activeDraggedHudItem by remember { mutableStateOf<QuickActionItem?>(null) }
     var activeDragFingerRootOffset by remember { mutableStateOf(Offset.Zero) }
 
-    // Section 4.1: TextureView reference + 120ms white camera-shutter flash state for real frame capture
-    var activeVideoTextureView by remember { mutableStateOf<TextureView?>(null) }
+    // Section 4.1: Hardware SurfaceView reference + 120ms white camera-shutter flash state for real frame capture
+    var activeVideoSurfaceView by remember { mutableStateOf<android.view.SurfaceView?>(null) }
     var showScreenshotFlash by remember { mutableStateOf(false) }
 
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
@@ -447,11 +447,12 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Point 4: Strictly 2 Back Swipes to Exit Player in Fullscreen (Never 3)
+    // Point 3 & Point 4: Strictly 2 Back Swipes to Exit Player in Fullscreen, or immediate Home redirect on locked Vault PIN screen
     BackHandler(enabled = true) {
         when {
             isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked -> {
-                handleExitPlayer()
+                restoreSystemBrightness()
+                viewModel.exitVaultPinLockToHome()
             }
             isLocked -> {
                 showLockedPadlock = true
@@ -610,7 +611,7 @@ fun NocturnePlayerScreen(
         when (action) {
             QuickActionItem.SPEED -> activeModal = ActivePlayerModal.PLAYBACK_SPEED
             QuickActionItem.SCREENSHOT -> {
-                // Spec 6: Capture True Video Aspect Ratio (Never Stretch to Screen Dimensions)
+                // Spec 6 & Point 4.1: Capture True Video Aspect Ratio via PixelCopy (on SurfaceView) or MediaMetadataRetriever
                 val positionUs = ((exoPlayer?.currentPosition ?: currentPosMs).coerceAtLeast(0L)) * 1000L
                 val videoUri = currentVideo?.uri
                 val rawWidth = exoPlayer?.videoSize?.width?.takeIf { it > 0 }
@@ -624,20 +625,50 @@ fun NocturnePlayerScreen(
                     ?: 1f
                 val targetWidth = (rawWidth * pixelRatio).toInt().coerceAtLeast(1)
                 val targetHeight = rawHeight.coerceAtLeast(1)
+                val surfaceViewRef = activeVideoSurfaceView
 
-                val textureBitmap = try {
-                    activeVideoTextureView?.bitmap
-                } catch (_: Exception) {
-                    null
-                }
                 uiScope.launch {
                     showScreenshotFlash = true
                     launch {
                         delay(120L)
                         showScreenshotFlash = false
                     }
+                    val pixelCopyBitmap: Bitmap? = if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                        surfaceViewRef != null &&
+                        surfaceViewRef.holder.surface?.isValid == true
+                    ) {
+                        try {
+                            withTimeoutOrNull(450L) {
+                                kotlinx.coroutines.suspendCancellableCoroutine<Bitmap?> { cont ->
+                                    val bmp = Bitmap.createBitmap(
+                                        targetWidth.coerceIn(1, 3840),
+                                        targetHeight.coerceIn(1, 2160),
+                                        Bitmap.Config.ARGB_8888
+                                    )
+                                    android.view.PixelCopy.request(
+                                        surfaceViewRef,
+                                        bmp,
+                                        { copyResult ->
+                                            if (cont.isActive) {
+                                                if (copyResult == android.view.PixelCopy.SUCCESS) {
+                                                    cont.resume(bmp, null)
+                                                } else {
+                                                    cont.resume(null, null)
+                                                }
+                                            }
+                                        },
+                                        android.os.Handler(android.os.Looper.getMainLooper())
+                                    )
+                                }
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else null
+
                     val savedOk = withContext(Dispatchers.IO) {
-                        val retrievedFrame: Bitmap? = try {
+                        val retrievedFrame: Bitmap? = pixelCopyBitmap ?: try {
                             if (videoUri != null) {
                                 val retriever = MediaMetadataRetriever()
                                 try {
@@ -646,8 +677,13 @@ fun NocturnePlayerScreen(
                                     } else {
                                         retriever.setDataSource(context, videoUri)
                                     }
-                                    retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                                    val rawFrame = retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST)
                                         ?: retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    if (rawFrame != null && (rawFrame.width != targetWidth || rawFrame.height != targetHeight)) {
+                                        Bitmap.createScaledBitmap(rawFrame, targetWidth, targetHeight, true)
+                                    } else {
+                                        rawFrame
+                                    }
                                 } finally {
                                     try {
                                         retriever.release()
@@ -659,19 +695,7 @@ fun NocturnePlayerScreen(
                             null
                         }
 
-                        val scaledTextureFallback: Bitmap? = if (retrievedFrame == null && textureBitmap != null) {
-                            try {
-                                if (textureBitmap.width == targetWidth && textureBitmap.height == targetHeight) {
-                                    textureBitmap
-                                } else {
-                                    Bitmap.createScaledBitmap(textureBitmap, targetWidth, targetHeight, true)
-                                }
-                            } catch (_: Exception) {
-                                textureBitmap
-                            }
-                        } else null
-
-                        val finalBitmap = retrievedFrame ?: scaledTextureFallback ?: Bitmap.createBitmap(
+                        val finalBitmap = retrievedFrame ?: Bitmap.createBitmap(
                             targetWidth.coerceAtMost(1920),
                             targetHeight.coerceAtMost(1080),
                             Bitmap.Config.ARGB_8888
@@ -858,7 +882,7 @@ fun NocturnePlayerScreen(
 
         val mirrorSign = if (displaySettings.mirrorHorizontally) -1f else 1f
 
-        // 1. NATIVE MEDIA3 EXOPLAYER VIDEO SURFACE (Spec 2: 100% Native ExoPlayer TextureView)
+        // 1. NATIVE MEDIA3 EXOPLAYER VIDEO SURFACE (Point 4.1: Hardware-Accelerated SurfaceView for Zero-Copy 4K 60fps HWC Rendering)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -875,18 +899,18 @@ fun NocturnePlayerScreen(
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
                 AndroidView(
                     factory = { ctx ->
-                        TextureView(ctx).apply {
+                        android.view.SurfaceView(ctx).apply {
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
                             keepScreenOn = true
-                            activeVideoTextureView = this
+                            activeVideoSurfaceView = this
                         }
                     },
-                    update = { textureView ->
-                        activeVideoTextureView = textureView
-                        exoPlayer?.setVideoTextureView(textureView)
+                    update = { surfaceView ->
+                        activeVideoSurfaceView = surfaceView
+                        exoPlayer?.setVideoSurfaceView(surfaceView)
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1040,10 +1064,7 @@ fun NocturnePlayerScreen(
             onScrubEnd = { finalPos ->
                 scrubPositionMs = finalPos
                 playerEngine.endScrubbing(finalPos)
-                uiScope.launch {
-                    delay(180L)
-                    isScrubbing = false
-                }
+                isScrubbing = false
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright -> viewModel.setVirtualBrightness(bright) },
@@ -1631,10 +1652,7 @@ fun NocturnePlayerScreen(
                         onScrubEnd = { finalMs ->
                             scrubPositionMs = finalMs
                             playerEngine.endScrubbing(finalMs)
-                            uiScope.launch {
-                                delay(180L)
-                                isScrubbing = false
-                            }
+                            isScrubbing = false
                         },
                         onSeekTo = { targetMs ->
                             scrubPositionMs = targetMs
@@ -2504,7 +2522,7 @@ fun NocturnePlayerScreen(
             )
         }
 
-        // Point 3B: Vault PIN Lock overlay over paused player when returning from background after > 5 seconds
+        // Point 3: Vault PIN Lock overlay over paused player when returning from background after > 5 seconds
         if (isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked) {
             Box(
                 modifier = Modifier
@@ -2532,7 +2550,12 @@ fun NocturnePlayerScreen(
                             exoPlayer?.play()
                         }
                         unlocked
-                    }
+                    },
+                    onBackClick = {
+                        restoreSystemBrightness()
+                        viewModel.exitVaultPinLockToHome()
+                    },
+                    showTopBackArrow = true
                 )
             }
         }

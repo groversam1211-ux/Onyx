@@ -524,12 +524,31 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             _selectedFolder.value = sortedFolders.find { it.bucketId == currentFolder.bucketId }
         }
 
-        val foundLast = if (lastUri != null && lastUri !in vaultSet && lastUri !in vaultOriginalUris) {
-            sortedPublic.find { it.uri.toString() == lastUri }
-        } else {
-            sortedPublic.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
+        // Point 5: Floating Resume Play Button strictly targets public local videos (never Network Streams or Vault items)
+        val localPublicCandidates = sortedPublic.filter { video ->
+            val u = video.uri.toString()
+            !video.isSampleStream &&
+                !u.startsWith("http://", ignoreCase = true) &&
+                !u.startsWith("https://", ignoreCase = true) &&
+                !u.contains("/.onyx_vault/") &&
+                u !in vaultSet &&
+                u !in vaultOriginalUris &&
+                (video.path.isBlank() || File(video.path).exists())
         }
-        _lastPlayedVideo.value = foundLast ?: sortedPublic.firstOrNull()
+        val preferredLocalUri = prefs.lastPublicLocalVideoUri ?: lastUri
+        val foundLast = if (
+            preferredLocalUri != null &&
+            preferredLocalUri !in vaultSet &&
+            preferredLocalUri !in vaultOriginalUris &&
+            !preferredLocalUri.startsWith("http", ignoreCase = true) &&
+            !preferredLocalUri.contains("/.onyx_vault/")
+        ) {
+            localPublicCandidates.find { it.uri.toString() == preferredLocalUri }
+                ?: localPublicCandidates.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
+        } else {
+            localPublicCandidates.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
+        }
+        _lastPlayedVideo.value = foundLast ?: localPublicCandidates.firstOrNull()
     }
 
     fun applyViewSortConfig(
@@ -585,6 +604,29 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _isVaultUnlocked.value = false
         _isPlayingFromVault.value = false
         _activeSubScreen.value = LibrarySubScreen.NONE
+    }
+
+    /**
+     * Point 3: Vault Security Fix — Pressing Back on PIN Screen After 5s Timeout Must Go to Home:
+     * Immediately stops and clears any Vault video in ExoPlayer, keeps `isVaultUnlocked = false`,
+     * closes the Vault subscreen and player, clears folder selection, and navigates directly to Home.
+     */
+    fun exitVaultPinLockToHome() {
+        if (_isPlayingFromVault.value) {
+            playerEngine.stopAndClearCurrentVideo()
+            _isPlayingFromVault.value = false
+            _isPlayerFullScreenOpen.value = false
+        } else {
+            val activeUri = playerEngine.currentVideo.value?.uri?.toString().orEmpty()
+            if (activeUri.contains("/.onyx_vault/") || activeUri in _lockedVaultUris.value) {
+                playerEngine.stopAndClearCurrentVideo()
+                _isPlayerFullScreenOpen.value = false
+            }
+        }
+        _isVaultUnlocked.value = false
+        _activeSubScreen.value = LibrarySubScreen.NONE
+        _selectedFolder.value = null
+        _activeTab.value = BottomTab.HOME
     }
 
     fun onAppBackgroundedOrStopped() {
@@ -698,6 +740,22 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             rawUriStr in _lockedVaultUris.value
         _isPlayingFromVault.value = isFromVault
 
+        // Point 5: Update lastPublicLocalVideoUri & _lastPlayedVideo ONLY when playing a public local video
+        val isNetworkStream = video.isSampleStream ||
+            streamQuality != null ||
+            rawUriStr.startsWith("http://", ignoreCase = true) ||
+            rawUriStr.startsWith("https://", ignoreCase = true) ||
+            video.bucketId == "network_stream_transient"
+        if (!isFromVault && !isNetworkStream && (video.path.isBlank() || File(video.path).exists())) {
+            prefs.lastPublicLocalVideoUri = rawUriStr
+            prefs.lastPlayedUri = rawUriStr
+            _lastPlayedVideo.value = video
+        }
+
+        if (!isNetworkStream) {
+            playerEngine.setFallbackStreamQualities(emptyList())
+        }
+
         playerEngine.setMusicOnlyMode(musicOnly)
         playerEngine.loadAndPlayVideo(
             video = video,
@@ -749,12 +807,18 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun reopenActivePlayer() {
-        val current = playerEngine.currentVideo.value ?: _lastPlayedVideo.value ?: return
+        val currentEngineItem = playerEngine.currentVideo.value?.takeIf {
+            !it.isSampleStream &&
+                !it.uri.toString().startsWith("http", ignoreCase = true) &&
+                !it.uri.toString().contains("/.onyx_vault/") &&
+                it.uri.toString() !in _lockedVaultUris.value
+        }
+        val current = currentEngineItem ?: _lastPlayedVideo.value ?: return
         // Do not reopen a locked vault video from public mini-player when vault is locked
-        if (!_isVaultUnlocked.value && current.uri.toString() in _lockedVaultUris.value) return
+        if (!_isVaultUnlocked.value && (current.uri.toString() in _lockedVaultUris.value || current.uri.toString().contains("/.onyx_vault/"))) return
         playerEngine.setMusicOnlyMode(false)
         _isInAppPipActive.value = false
-        if (playerEngine.currentVideo.value == null) {
+        if (playerEngine.currentVideo.value == null || currentEngineItem == null) {
             playerEngine.loadAndPlayVideo(current, _allVideos.value)
         }
         _currentVideoBookmarks.value = prefs.getBookmarks(current.uri.toString())
@@ -868,6 +932,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             path = trimmedUrl,
             isSampleStream = true
         )
+        playerEngine.setFallbackStreamQualities(listOf(directQuality))
         playerEngine.applyMaxVideoResolutionHeight(null)
         openVideoInPlayer(
             video = item,
@@ -919,6 +984,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             path = resolved.originalUrl,
             isSampleStream = true
         )
+        playerEngine.setFallbackStreamQualities(resolved.qualities)
         openVideoInPlayer(
             video = item,
             queue = listOf(item),
@@ -1010,11 +1076,19 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
         // 1. Immediately update UI state (< 50ms) and clear selection mode
         val deletedUriSet = videos.map { it.uri }.toSet()
+        val deletedUriStrings = videos.map { it.uri.toString() }.toSet()
         videos.forEach { video ->
             prefs.markVideoDeleted(video.uri.toString())
             if (video.path.isNotBlank()) {
                 prefs.markVideoDeleted(video.path)
             }
+        }
+        val activeEngineUri = playerEngine.currentVideo.value?.uri
+        if (activeEngineUri != null && activeEngineUri in deletedUriSet) {
+            playerEngine.stopAndClearCurrentVideo()
+        }
+        if (prefs.lastPublicLocalVideoUri in deletedUriStrings) {
+            prefs.lastPublicLocalVideoUri = null
         }
         _rawScannedVideos.value = _rawScannedVideos.value.filterNot { it.uri in deletedUriSet }
         clearMultiSelection()
@@ -1321,8 +1395,13 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         clearMultiSelection()
 
         val activeUri = playerEngine.currentVideo.value?.uri?.toString()
-        if (activeUri != null && activeUri in uris && !_isVaultUnlocked.value) {
-            playerEngine.pause()
+        if (activeUri != null && activeUri in allIdentifiers) {
+            if (!_isVaultUnlocked.value) {
+                playerEngine.stopAndClearCurrentVideo()
+            }
+        }
+        if (prefs.lastPublicLocalVideoUri in allIdentifiers) {
+            prefs.lastPublicLocalVideoUri = null
         }
         applySortingAndGrouping(_rawScannedVideos.value)
 

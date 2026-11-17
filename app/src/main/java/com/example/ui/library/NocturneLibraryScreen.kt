@@ -303,6 +303,9 @@ fun NocturneLibraryScreen(
             activeTab != BottomTab.HOME
     ) {
         when {
+            activeSubScreen == LibrarySubScreen.PRIVATE_VAULT && !isVaultUnlocked -> {
+                viewModel.exitVaultPinLockToHome()
+            }
             isMultiSelectActive -> viewModel.clearMultiSelection()
             activeSubScreen != LibrarySubScreen.NONE -> viewModel.openSubScreen(LibrarySubScreen.NONE)
             selectedFolder != null -> viewModel.openFolder(null)
@@ -353,7 +356,13 @@ fun NocturneLibraryScreen(
                         hasRecoveryPhrase = viewModel.prefs.hasVaultRecoveryPhrase,
                         vaultVideos = vaultVideos,
                         publicVideos = allVideos,
-                        onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
+                        onBackClick = {
+                            if (!isVaultUnlocked) {
+                                viewModel.exitVaultPinLockToHome()
+                            } else {
+                                viewModel.onExitVaultScreen()
+                            }
+                        },
                         onSetupOrChangePin = { pin, recovery ->
                             viewModel.setupOrUpdateVaultPin(pin, recovery)
                         },
@@ -707,16 +716,32 @@ fun NocturneLibraryScreen(
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Bottom-Right Floating Resume Button (FAB)
-            val resumeTarget = currentEngineVideo ?: lastPlayedVideo ?: allVideos.firstOrNull()
-            if (!isMultiSelectActive && !isInAppPipActive && globalSettings.showFloatingResumeMiniBar) {
+            // Point 5: Bottom-Right Floating Resume Button (FAB) — Local Videos ONLY & Hidden Inside Vault
+            val isVaultScreenOpen = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT
+            val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
+                val uriStr = video.uri.toString()
+                !video.isSampleStream &&
+                    !uriStr.startsWith("http://", ignoreCase = true) &&
+                    !uriStr.startsWith("https://", ignoreCase = true) &&
+                    !uriStr.contains("/.onyx_vault/") &&
+                    video.bucketId != "network_stream_transient" &&
+                    uriStr !in viewModel.lockedVaultUris.value
+            }
+            val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
+            if (
+                !isMultiSelectActive &&
+                !isInAppPipActive &&
+                !isVaultScreenOpen &&
+                resumeTarget != null &&
+                globalSettings.showFloatingResumeMiniBar
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
                 ) {
-                    val liveProgress = if (resumeTarget != null) {
-                        val pos = if (currentEngineVideo?.uri == resumeTarget.uri) {
+                    val liveProgress = run {
+                        val pos = if (localCurrentEngineVideo?.uri == resumeTarget.uri) {
                             currentEnginePosMs
                         } else {
                             resumeTarget.lastPositionMs
@@ -724,22 +749,15 @@ fun NocturneLibraryScreen(
                         if (resumeTarget.durationMs > 0L) {
                             (pos.toFloat() / resumeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
                         } else 0f
-                    } else 0f
+                    }
 
                     OnyxFloatingResumeFab(
                         progressFraction = liveProgress,
                         onClick = {
-                            val target = currentEngineVideo ?: lastPlayedVideo ?: allVideos.firstOrNull()
-                            if (target != null) {
-                                if (currentEngineVideo != null) {
-                                    viewModel.reopenActivePlayer()
-                                } else {
-                                    viewModel.openVideoInPlayer(target, allVideos)
-                                }
+                            if (localCurrentEngineVideo != null && localCurrentEngineVideo.uri == resumeTarget.uri) {
+                                viewModel.reopenActivePlayer()
                             } else {
-                                videoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                )
+                                viewModel.openVideoInPlayer(resumeTarget, allVideos)
                             }
                         },
                         modifier = Modifier.align(Alignment.CenterEnd)

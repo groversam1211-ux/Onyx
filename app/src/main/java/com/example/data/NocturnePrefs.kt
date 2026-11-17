@@ -165,6 +165,12 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putString(KEY_LAST_PLAYED_URI, value).apply()
         }
 
+    var lastPublicLocalVideoUri: String?
+        get() = prefs.getString(KEY_LAST_PUBLIC_LOCAL_VIDEO_URI, null)
+        set(value) {
+            prefs.edit().putString(KEY_LAST_PUBLIC_LOCAL_VIDEO_URI, value).apply()
+        }
+
     var lastPlayedTitle: String?
         get() = prefs.getString(KEY_LAST_PLAYED_TITLE, null)
         set(value) {
@@ -468,6 +474,9 @@ class NocturnePrefs(context: Context) {
         lockedVaultUris = updated
         if (lastPlayedUri in uris) {
             lastPlayedUri = null
+        }
+        if (lastPublicLocalVideoUri in uris) {
+            lastPublicLocalVideoUri = null
         }
         return updated
     }
@@ -1021,9 +1030,15 @@ class NocturnePrefs(context: Context) {
             }
         }
         val editor = prefs.edit().putString(progressKey(key), obj.toString())
-        if (!lockedVaultUris.contains(key)) {
+        val isNetworkStream = key.startsWith("http://", ignoreCase = true) ||
+            key.startsWith("https://", ignoreCase = true) ||
+            folderName.equals("Network Stream", ignoreCase = true) ||
+            folderName.equals("Custom Streams", ignoreCase = true)
+        val isVaultItem = lockedVaultUris.contains(key) || key.contains("/.onyx_vault/")
+        if (!isVaultItem && !isNetworkStream) {
             editor
                 .putString(KEY_LAST_PLAYED_URI, key)
+                .putString(KEY_LAST_PUBLIC_LOCAL_VIDEO_URI, key)
                 .putString(KEY_LAST_PLAYED_TITLE, title)
                 .putString(KEY_LAST_PLAYED_FOLDER, folderName)
         }
@@ -1070,6 +1085,7 @@ class NocturnePrefs(context: Context) {
             editor.remove(key)
         }
         editor.remove(KEY_LAST_PLAYED_URI)
+        editor.remove(KEY_LAST_PUBLIC_LOCAL_VIDEO_URI)
         editor.remove(KEY_LAST_PLAYED_TITLE)
         editor.remove(KEY_LAST_PLAYED_FOLDER)
         editor.apply()
@@ -1081,6 +1097,9 @@ class NocturnePrefs(context: Context) {
             editor.remove(KEY_LAST_PLAYED_URI)
             editor.remove(KEY_LAST_PLAYED_TITLE)
             editor.remove(KEY_LAST_PLAYED_FOLDER)
+        }
+        if (lastPublicLocalVideoUri == uriString) {
+            editor.remove(KEY_LAST_PUBLIC_LOCAL_VIDEO_URI)
         }
         editor.apply()
     }
@@ -1190,6 +1209,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_TOTAL_WATCHED_MS = "total_watched_ms"
         private const val KEY_TOTAL_PLAYS_COUNT = "total_plays_count"
         private const val KEY_LAST_PLAYED_URI = "last_played_uri"
+        private const val KEY_LAST_PUBLIC_LOCAL_VIDEO_URI = "last_public_local_video_uri"
         private const val KEY_LAST_PLAYED_TITLE = "last_played_title"
         private const val KEY_LAST_PLAYED_FOLDER = "last_played_folder"
         private const val KEY_PINNED_RIBBON = "onyx_pinned_ribbon_ids_v3"
