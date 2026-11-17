@@ -191,7 +191,6 @@ import com.example.model.formatDuration
 import kotlin.math.PI
 import kotlin.math.sin
 import com.example.ui.NocturneViewModel
-import com.example.ui.library.StreamQualityPickerDialog
 import com.example.ui.library.UrlStreamDialog
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -233,7 +232,9 @@ fun NocturnePlayerScreen(
     val playlistQueue by playerEngine.playlistQueue.collectAsState()
     val activeDecoder by playerEngine.activeDecoder.collectAsState()
     val isPlaying by playerEngine.isPlaying.collectAsState()
-    val currentPosMs by playerEngine.currentPositionMs.collectAsState()
+    // Point 3.1: Keep currentPositionMs as a State object (do NOT read .value in NocturnePlayerScreen root scope)
+    // so open menus, sheets, and Quick Ribbon never recompose on 33ms timeline ticks!
+    val currentPosMsState = playerEngine.currentPositionMs.collectAsState()
     val durationMs by playerEngine.durationMs.collectAsState()
     val videoWidth by playerEngine.videoWidth.collectAsState()
     val videoHeight by playerEngine.videoHeight.collectAsState()
@@ -284,7 +285,6 @@ fun NocturnePlayerScreen(
     val globalSettings by viewModel.globalSettings.collectAsState()
     val liveTelemetry by playerEngine.liveTelemetry.collectAsState()
     val pendingResumePromptPosMs by playerEngine.pendingResumePromptPositionMs.collectAsState()
-    val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
     val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
@@ -321,19 +321,15 @@ fun NocturnePlayerScreen(
     var zoomOffsetX by remember { mutableFloatStateOf(0f) }
     var zoomOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Section 3 & Spec 1E / 1F: Lockstep Timeline Synchronization & Zero-Lag Scrubbing State
+    // Point 2.3 & Point 3.1: Lockstep Timeline Synchronization & Zero-Lag Scrubbing State
+    // Keep currentPositionMsState and activeDurationMsState as MutableLongState objects without reading .longValue
+    // at the top of NocturnePlayerScreen so 33ms ticks ONLY recompose PlayerTimelineBar!
     val uiScope = rememberCoroutineScope()
     var isUserScrubbing by remember { mutableStateOf(false) }
-    var scrubPreviewPositionMs by remember { mutableLongStateOf(0L) }
-    var currentPositionMs by remember(currentPosMs) { mutableLongStateOf(currentPosMs) }
-    var activeDurationMs by remember(durationMs) { mutableLongStateOf(durationMs.coerceAtLeast(1L)) }
-    val activePositionMs = if (isUserScrubbing) scrubPreviewPositionMs else currentPositionMs
+    val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
+    val currentPositionMsState = remember { mutableLongStateOf(currentPosMsState.value) }
+    val activeDurationMsState = remember(durationMs) { mutableLongStateOf(durationMs.coerceAtLeast(1L)) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
-    val displayedPositionMs = if (isUserScrubbing) {
-        scrubPreviewPositionMs
-    } else {
-        (activePositionMs + calibrationOffsetMs).coerceIn(0L, activeDurationMs.coerceAtLeast(1L))
-    }
 
     // Section 5.4: Top-level floating drag icon state in root Box
     var activeDraggedHudItem by remember { mutableStateOf<QuickActionItem?>(null) }
@@ -346,15 +342,15 @@ fun NocturnePlayerScreen(
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
 
-    // Spec 2.2: Poll exoPlayer.currentPosition directly every 30ms while playing and not scrubbing
+    // Point 2.3: Poll exoPlayer.currentPosition directly every 33ms ONLY when exoPlayer.isPlaying && !isUserScrubbing
     LaunchedEffect(exoPlayer, isPlaying, isUserScrubbing) {
         while (isActive) {
             if (exoPlayer?.isPlaying == true && !isUserScrubbing) {
-                currentPositionMs = exoPlayer!!.currentPosition.coerceAtLeast(0L)
-                activeDurationMs = exoPlayer!!.duration.coerceAtLeast(1L)
+                currentPositionMsState.longValue = exoPlayer!!.currentPosition.coerceAtLeast(0L)
+                activeDurationMsState.longValue = exoPlayer!!.duration.coerceAtLeast(1L)
                 playerEngine.syncFramePositionFromUi()
             }
-            delay(30L)
+            delay(33L)
         }
     }
 
@@ -523,13 +519,22 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Section 4 & Point 4: Synchronize Android's system bars with transient swipe behavior and track lastHudHiddenTimeMs
-    LaunchedEffect(isHudVisible, view) {
+    // Section 4 & Point 6.1: Synchronize Android's system bars with transient swipe behavior,
+    // and when Vault locks after 5s in background, immediately pause playback and restore status bars!
+    val isVaultLockedOverPlayer = isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked
+    LaunchedEffect(isHudVisible, isVaultLockedOverPlayer, view) {
         if (!isHudVisible) {
             lastHudHiddenTimeMs = android.os.SystemClock.elapsedRealtime()
         }
         val activity = context as? Activity ?: return@LaunchedEffect
         val window = activity.window ?: return@LaunchedEffect
+        if (isVaultLockedOverPlayer) {
+            playerEngine.pause()
+            if (!view.isInEditMode) {
+                WindowInsetsControllerCompat(window, view).show(WindowInsetsCompat.Type.statusBars())
+            }
+            return@LaunchedEffect
+        }
         if (!view.isInEditMode) {
             val insetsController = WindowCompat.getInsetsController(window, view)
             insetsController.systemBarsBehavior =
@@ -619,7 +624,7 @@ fun NocturnePlayerScreen(
             QuickActionItem.SPEED -> activeModal = ActivePlayerModal.PLAYBACK_SPEED
             QuickActionItem.SCREENSHOT -> {
                 // Spec 6 & Point 4.1: Capture True Video Aspect Ratio via PixelCopy (on SurfaceView) or MediaMetadataRetriever
-                val positionUs = ((exoPlayer?.currentPosition ?: currentPosMs).coerceAtLeast(0L)) * 1000L
+                val positionUs = ((exoPlayer?.currentPosition ?: currentPosMsState.value).coerceAtLeast(0L)) * 1000L
                 val videoUri = currentVideo?.uri
                 val rawWidth = exoPlayer?.videoSize?.width?.takeIf { it > 0 }
                     ?: videoWidth.takeIf { it > 0 }
@@ -1009,7 +1014,9 @@ fun NocturnePlayerScreen(
             isRibbonZoneActive = showFullHud && displaySettings.showQuickShortcutsRibbon,
             isRibbonExpanded = isRibbonExpanded,
             collapsedRibbonMaxWidthPx = collapsedRibbonMaxWidthPx,
-            currentPositionMs = displayedPositionMs,
+            currentPositionMsProvider = {
+                if (isUserScrubbing) scrubPreviewPositionMsState.longValue else currentPositionMsState.longValue
+            },
             durationMs = durationMs,
             virtualVolume = virtualVolume,
             isBoostEnabled = isBoostEnabled,
@@ -1057,24 +1064,23 @@ fun NocturnePlayerScreen(
             },
             onTogglePlayPause = { playerEngine.togglePlayPause() },
             onSeekTo = { target ->
-                currentPositionMs = target
+                currentPositionMsState.longValue = target
                 playerEngine.seekTo(target)
             },
             onSeekRelative = { delta -> playerEngine.seekRelative(delta) },
             onScrubStart = { initialPos ->
                 isUserScrubbing = true
-                scrubPreviewPositionMs = initialPos
+                scrubPreviewPositionMsState.longValue = initialPos
                 playerEngine.beginScrubbing()
             },
             onScrubMove = { targetPos, _ ->
                 isUserScrubbing = true
-                scrubPreviewPositionMs = targetPos
+                scrubPreviewPositionMsState.longValue = targetPos
                 playerEngine.updateScrubPreviewPosition(targetPos, shouldHardwareSeek = false)
             },
             onScrubEnd = { finalPos ->
-                scrubPreviewPositionMs = finalPos
-                exoPlayer?.seekTo(finalPos)
-                currentPositionMs = finalPos
+                scrubPreviewPositionMsState.longValue = finalPos
+                currentPositionMsState.longValue = finalPos
                 isUserScrubbing = false
                 playerEngine.endScrubbing(finalPos)
             },
@@ -1626,80 +1632,50 @@ fun NocturnePlayerScreen(
                     )
                     .padding(horizontal = 24.dp, vertical = 18.dp)
             ) {
-                val safeDur = durationMs.coerceAtLeast(1L)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = formatDuration(displayedPositionMs),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = TextPrimary
-                    )
-
-                    // Section 3 & 4: Zero-Jitter Single-Axis Canvas Scrubber with 7 PlayerSliderTheme Styles
-                    OnyxCapsuleTimelineScrubber(
-                        currentPositionMs = activePositionMs,
-                        durationMs = safeDur,
-                        sliderTheme = globalSettings.playerSliderTheme,
-                        isPlaying = isPlaying,
-                        playedTrackColor = if (globalSettings.playerControlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) {
-                            parentOnyxTheme.accentColor
-                        } else {
-                            Color.White.copy(alpha = 0.92f)
-                        },
-                        accentColor = parentOnyxTheme.accentColor,
-                        onScrubStart = { startMs ->
-                            isUserScrubbing = true
-                            scrubPreviewPositionMs = startMs
-                            playerEngine.beginScrubbing()
-                        },
-                        onScrubMove = { targetMs, _ ->
-                            isUserScrubbing = true
-                            scrubPreviewPositionMs = targetMs
-                            playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = false)
-                        },
-                        onScrubEnd = { finalMs ->
-                            scrubPreviewPositionMs = finalMs
-                            exoPlayer?.seekTo(finalMs)
-                            currentPositionMs = finalMs
-                            isUserScrubbing = false
-                            playerEngine.endScrubbing(finalMs)
-                        },
-                        onSeekTo = { targetMs ->
-                            scrubPreviewPositionMs = targetMs
-                            currentPositionMs = targetMs
-                            playerEngine.seekTo(targetMs)
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 12.dp)
-                    )
-
-                    val rightTimeText = if (displaySettings.showRemainingTimeOnTimeline) {
-                        formatDuration((safeDur - displayedPositionMs).coerceAtLeast(0L), prefixNegative = true)
+                // Point 3.1: Scoped PlayerTimelineBar so 33ms position updates never recompose menus or Quick Ribbon
+                PlayerTimelineBar(
+                    isUserScrubbing = isUserScrubbing,
+                    scrubPreviewPositionMsState = scrubPreviewPositionMsState,
+                    currentPositionMsState = currentPositionMsState,
+                    activeDurationMsState = activeDurationMsState,
+                    fallbackDurationMs = durationMs,
+                    calibrationOffsetMs = calibrationOffsetMs,
+                    sliderTheme = globalSettings.playerSliderTheme,
+                    isPlaying = isPlaying,
+                    playedTrackColor = if (globalSettings.playerControlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) {
+                        parentOnyxTheme.accentColor
                     } else {
-                        formatDuration(safeDur)
+                        Color.White.copy(alpha = 0.92f)
+                    },
+                    accentColor = parentOnyxTheme.accentColor,
+                    showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
+                    onToggleRemainingTime = {
+                        viewModel.updateVideoDisplaySettings {
+                            it.copy(showRemainingTimeOnTimeline = !it.showRemainingTimeOnTimeline)
+                        }
+                    },
+                    onScrubStart = { startMs ->
+                        isUserScrubbing = true
+                        scrubPreviewPositionMsState.longValue = startMs
+                        playerEngine.beginScrubbing()
+                    },
+                    onScrubMove = { targetMs ->
+                        isUserScrubbing = true
+                        scrubPreviewPositionMsState.longValue = targetMs
+                        playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = false)
+                    },
+                    onScrubEnd = { finalMs ->
+                        scrubPreviewPositionMsState.longValue = finalMs
+                        currentPositionMsState.longValue = finalMs
+                        isUserScrubbing = false
+                        playerEngine.endScrubbing(finalMs)
+                    },
+                    onSeekTo = { targetMs ->
+                        scrubPreviewPositionMsState.longValue = targetMs
+                        currentPositionMsState.longValue = targetMs
+                        playerEngine.seekTo(targetMs)
                     }
-                    Text(
-                        text = rightTimeText,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = TextSecondary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable {
-                                viewModel.updateVideoDisplaySettings {
-                                    it.copy(showRemainingTimeOnTimeline = !it.showRemainingTimeOnTimeline)
-                                }
-                            }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                            .testTag("toggle_remaining_time")
-                    )
-                }
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -2283,7 +2259,7 @@ fun NocturnePlayerScreen(
 
                 ActiveRightDrawer.BOOKMARKS -> {
                     BookmarksRightDrawer(
-                        currentPositionMs = currentPosMs,
+                        currentPositionMs = currentPosMsState.value,
                         bookmarks = currentBookmarks,
                         onAddBookmark = { label -> viewModel.addBookmarkAtCurrentPosition(label) },
                         onSeekToBookmark = { pos -> playerEngine.seekTo(pos) },
@@ -2526,23 +2502,12 @@ fun NocturnePlayerScreen(
             )
         }
 
-        if (pendingStreamResolution != null) {
-            val resolved = pendingStreamResolution!!
-            StreamQualityPickerDialog(
-                resolved = resolved,
-                onSelectQuality = { quality ->
-                    viewModel.confirmStreamQualityAndPlay(resolved, quality)
-                },
-                onDismiss = { viewModel.dismissStreamQualityDialog() }
-            )
-        }
-
-        // Point 3: Vault PIN Lock overlay over paused player when returning from background after > 5 seconds
+        // Point 6: Vault PIN Lock overlay over paused player when returning from background after > 5 seconds
         if (isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF000000))
+                    .background(Color(0xFF090A0E))
                     .zIndex(99f)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -2575,6 +2540,85 @@ fun NocturnePlayerScreen(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun PlayerTimelineBar(
+    isUserScrubbing: Boolean,
+    scrubPreviewPositionMsState: androidx.compose.runtime.LongState,
+    currentPositionMsState: androidx.compose.runtime.LongState,
+    activeDurationMsState: androidx.compose.runtime.LongState,
+    fallbackDurationMs: Long,
+    calibrationOffsetMs: Long,
+    sliderTheme: PlayerSliderTheme,
+    isPlaying: Boolean,
+    playedTrackColor: Color,
+    accentColor: Color,
+    showRemainingTimeOnTimeline: Boolean,
+    onToggleRemainingTime: () -> Unit,
+    onScrubStart: (Long) -> Unit,
+    onScrubMove: (Long) -> Unit,
+    onScrubEnd: (Long) -> Unit,
+    onSeekTo: (Long) -> Unit
+) {
+    val safeDur = maxOf(fallbackDurationMs, activeDurationMsState.longValue, 1L)
+    val activePositionMs = if (isUserScrubbing) {
+        scrubPreviewPositionMsState.longValue
+    } else {
+        currentPositionMsState.longValue
+    }
+    val displayedPositionMs = if (isUserScrubbing) {
+        scrubPreviewPositionMsState.longValue
+    } else {
+        (activePositionMs + calibrationOffsetMs).coerceIn(0L, safeDur)
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = formatDuration(displayedPositionMs),
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            color = TextPrimary
+        )
+
+        OnyxCapsuleTimelineScrubber(
+            currentPositionMs = activePositionMs,
+            durationMs = safeDur,
+            sliderTheme = sliderTheme,
+            isPlaying = isPlaying,
+            playedTrackColor = playedTrackColor,
+            accentColor = accentColor,
+            onScrubStart = onScrubStart,
+            onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
+            onScrubEnd = onScrubEnd,
+            onSeekTo = onSeekTo,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+        )
+
+        val rightTimeText = if (showRemainingTimeOnTimeline) {
+            formatDuration((safeDur - displayedPositionMs).coerceAtLeast(0L), prefixNegative = true)
+        } else {
+            formatDuration(safeDur)
+        }
+        Text(
+            text = rightTimeText,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            color = TextSecondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onToggleRemainingTime)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .testTag("toggle_remaining_time")
+        )
     }
 }
 
@@ -3498,10 +3542,24 @@ private fun ContinuousRibbonToolItem(
     val btnWidth = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
     val btnHeight = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
 
+    val isSecondaryItem = item !in listOf(
+        QuickActionItem.SPEED,
+        QuickActionItem.SCREENSHOT,
+        QuickActionItem.BACKGROUND_PLAY,
+        QuickActionItem.SCREEN_ROTATION,
+        QuickActionItem.LOOP
+    )
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .width(48.dp)
+            .graphicsLayer {
+                if (isSecondaryItem) {
+                    translationX = (1f - expandProgress.coerceIn(0f, 1f)) * 12f
+                    alpha = (0.35f + 0.65f * expandProgress.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                }
+            }
             .clickable(onClick = onClick)
             .testTag("ribbon_item_${item.id}")
     ) {

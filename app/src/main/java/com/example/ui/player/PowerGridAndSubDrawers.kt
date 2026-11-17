@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -221,169 +223,195 @@ fun MorePowerGridRightDrawer(
         )
     )
 
+    val actionListItems = remember(bookmarkCount) {
+        listOf(
+            PowerGridItem(
+                id = "power_grid_bookmark",
+                label = if (bookmarkCount > 0) "Bookmarks ($bookmarkCount)" else "Bookmarks",
+                icon = Icons.Default.Bookmark,
+                onClick = onOpenBookmarks
+            ),
+            PowerGridItem(
+                id = "power_grid_controls_gestures",
+                label = "Controls & Gestures",
+                icon = Icons.Default.TouchApp,
+                onClick = onOpenControlsGestures
+            ),
+            PowerGridItem(
+                id = "power_grid_lock_vault",
+                label = "Lock in Vault",
+                icon = Icons.Default.Lock,
+                onClick = onLockInVault
+            )
+        )
+    }
+
     PlayerFloatingSideTile(
         title = "Tools",
         icon = Icons.Default.Tune,
         onClose = onClose,
+        useLazyContainer = true,
         modifier = Modifier.testTag("more_power_grid_drawer")
     ) {
-        // 1. 4-COLUMN GRID OF CIRCULAR OUTLINE BUTTONS (46dp circle, 1dp white@35% border, 20dp white icon, 11sp white label)
-        FlowRow(
-            maxItemsInEachRow = 4,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
         ) {
-            gridTools.forEach { tool ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .width(68.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { tool.onClick() }
-                        .padding(vertical = 4.dp)
-                        .testTag("power_grid_${tool.id}")
+            item(key = "tools_top_grid") {
+                // 1. 4-COLUMN GRID OF CIRCULAR OUTLINE BUTTONS (46dp circle, 1dp white@35% border, 20dp white icon, 11sp white label)
+                FlowRow(
+                    maxItemsInEachRow = 4,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                    gridTools.forEach { tool ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                .width(68.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { tool.onClick() }
+                                .padding(vertical = 4.dp)
+                                .testTag("power_grid_${tool.id}")
                         ) {
-                            Icon(
-                                imageVector = tool.icon,
-                                contentDescription = tool.label,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = tool.icon,
+                                        contentDescription = tool.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                if (tool.badgeText != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color.White)
+                                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = tool.badgeText,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 7.sp,
+                                            color = Color.Black
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = tool.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-
-                        if (tool.badgeText != null) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(Color.White)
-                                    .padding(horizontal = 3.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = tool.badgeText,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 7.sp,
-                                    color = Color.Black
-                                )
-                            }
-                        }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.6.dp)
+            }
+
+            item(key = "tools_toggles_section") {
+                // 2. BORDERLESS TOGGLE ROWS FOR BACKGROUND AUDIO PLAY, QUICK SHORTCUTS RIBBON & VIDEO DISPLAY
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                ) {
                     Text(
-                        text = tool.label,
-                        fontSize = 11.sp,
+                        text = "Background Audio Play",
+                        fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 14.sp,
+                        color = Color.White
+                    )
+                    OnyxSwitch(
+                        checked = isBackgroundPlay,
+                        onCheckedChange = onToggleBackgroundPlay,
+                        modifier = Modifier.testTag("switch_background_audio_play")
                     )
                 }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Quick Shortcuts Ribbon",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = Color.White
+                    )
+                    OnyxSwitch(
+                        checked = displaySettings.showQuickShortcutsRibbon,
+                        onCheckedChange = onToggleShortcutsRibbon,
+                        modifier = Modifier.testTag("switch_shortcuts_ribbon")
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Video Display",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = Color.White
+                    )
+                    OnyxSwitch(
+                        checked = displaySettings.videoDisplayEnabled,
+                        onCheckedChange = onToggleVideoDisplay,
+                        modifier = Modifier.testTag("switch_video_display")
+                    )
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.6.dp)
             }
-        }
 
-        HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.6.dp)
-
-        // 2. BORDERLESS TOGGLE ROWS FOR BACKGROUND AUDIO PLAY, QUICK SHORTCUTS RIBBON & VIDEO DISPLAY
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp)
-        ) {
-            Text(
-                text = "Background Audio Play",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = Color.White
-            )
-            OnyxSwitch(
-                checked = isBackgroundPlay,
-                onCheckedChange = onToggleBackgroundPlay,
-                modifier = Modifier.testTag("switch_background_audio_play")
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp)
-        ) {
-            Text(
-                text = "Quick Shortcuts Ribbon",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = Color.White
-            )
-            OnyxSwitch(
-                checked = displaySettings.showQuickShortcutsRibbon,
-                onCheckedChange = onToggleShortcutsRibbon,
-                modifier = Modifier.testTag("switch_shortcuts_ribbon")
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp)
-        ) {
-            Text(
-                text = "Video Display",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = Color.White
-            )
-            OnyxSwitch(
-                checked = displaySettings.videoDisplayEnabled,
-                onCheckedChange = onToggleVideoDisplay,
-                modifier = Modifier.testTag("switch_video_display")
-            )
-        }
-
-        HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.6.dp)
-
-        // 3. CLEAN BORDERLESS ACTION LIST BELOW TOGGLES
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            PopoverActionRow(
-                icon = Icons.Default.Bookmark,
-                label = if (bookmarkCount > 0) "Bookmarks ($bookmarkCount)" else "Bookmarks",
-                testTag = "power_grid_bookmark",
-                onClick = onOpenBookmarks
-            )
-            PopoverActionRow(
-                icon = Icons.Default.TouchApp,
-                label = "Controls & Gestures",
-                testTag = "power_grid_controls_gestures",
-                onClick = onOpenControlsGestures
-            )
-            PopoverActionRow(
-                icon = Icons.Default.Lock,
-                label = "Lock in Vault",
-                testTag = "power_grid_lock_vault",
-                onClick = onLockInVault
-            )
+            // 3. CLEAN BORDERLESS ACTION LIST BELOW TOGGLES WITH STABLE KEY = { it.id }
+            items(
+                items = actionListItems,
+                key = { it.id }
+            ) { actionItem ->
+                PopoverActionRow(
+                    icon = actionItem.icon,
+                    label = actionItem.label,
+                    testTag = actionItem.id,
+                    onClick = actionItem.onClick
+                )
+            }
         }
     }
 }

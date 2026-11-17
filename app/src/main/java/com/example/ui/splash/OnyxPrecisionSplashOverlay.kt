@@ -37,27 +37,29 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Point 2: Exact 1:1 Launcher Icon Startup Animation Without Redrawing a Smaller Canvas Copy.
+ * Point 4: Fix Startup Animation (Zero 1.25s Black Screen + True 144Hz Kinetic Animation).
  *
- * - Renders the EXACT SAME launcher icon drawable resource (`painterResource(id = R.drawable.ic_launcher_foreground)`)
- *   at the exact measured OS splash icon size (`systemSplashIconSizePx.toDp()`, or `192.dp` when transparent OS splash is active)
- *   so there is zero size jump or shape discrepancy between Frame 1 and Frame 2.
- * - Keeps the background behind the icon at 100% opaque `#000000` black during the icon animation (`0ms` to `950ms`).
- * - Animates:
- *   1. A smooth 360-degree specular platinum rim-light sweep + diagonal light sheen directly across the exact icon bounds
- *      (`0ms` to `950ms`) with a subtle `1.0f -> 1.04f -> 1.0f` breathing pulse.
- *   2. A clean, fast `250ms` fade-out (`950ms` to `1200ms`) into the Home screen once `isInitialScanComplete == true`.
+ * - Renders `@drawable/ic_launcher_foreground` at the exact pixel size and center coordinates
+ *   captured from `splashScreenView.iconView` on `#000000` black.
+ * - Animates on GPU (`graphicsLayer`) over `1050ms`:
+ *   1. `0ms – 350ms` (Optical Ignition): A monochrome platinum shockwave ring expands outward
+ *      (`scale 0.85f -> 1.45f`, `alpha 0.55f -> 0f`) while a diagonal specular light glint sweeps across the emblem.
+ *   2. `350ms – 700ms` (Kinetic Detent & Rim Sweep): The emblem performs a crisp tactile spring pulse
+ *      (`scale 1.0f -> 1.06f -> 0.98f -> 1.0f`) while a 360-degree silver rim-light arc traces the squircle border.
+ *   3. `700ms – 1050ms` (Portal Dissolve): The emblem smoothly scales forward (`1.0f -> 1.14f`)
+ *      and dissolves (`alpha 1f -> 0f`) directly into the Home screen.
  */
 @Composable
-fun OnyxPrecisionSplashOverlay(
+fun OnyxKineticSplashOverlay(
     systemSplashIconSizePx: Int = 0,
+    systemSplashCenterXOffsetPx: Float = 0f,
+    systemSplashCenterYOffsetPx: Float = 0f,
     isInitialScanComplete: Boolean = true,
     hasStoragePermission: Boolean = true,
     onDissolveStarted: () -> Unit = {},
@@ -72,73 +74,132 @@ fun OnyxPrecisionSplashOverlay(
         192.dp
     }
 
-    // 0ms to 950ms: 360° specular platinum rim-light sweep + diagonal light sheen
-    val sweepProgress = remember { Animatable(0f) }
-    // 0ms to 950ms: Subtle 1.0f -> 1.04f -> 1.0f breathing pulse
-    val breathingScale = remember { Animatable(1.0f) }
-    // 950ms to 1200ms: Clean, fast 250ms fade-out into Home once isInitialScanComplete
-    val splashAlpha = remember { Animatable(1.0f) }
+    // Stage 1 (0ms – 350ms): Optical Ignition (Shockwave ring 0.85f -> 1.45f, alpha 0.55f -> 0f + diagonal glint)
+    val ignitionProgress = remember { Animatable(0f) }
+
+    // Stage 2 (350ms – 700ms): Kinetic Detent spring pulse (1.0f -> 1.06f -> 0.98f -> 1.0f) + 360° silver rim-light arc
+    val emblemScale = remember { Animatable(1.0f) }
+    val rimSweepProgress = remember { Animatable(0f) }
+
+    // Stage 3 (700ms – 1050ms): Portal Dissolve (scale 1.0f -> 1.14f, alpha 1.0f -> 0.0f)
+    val overlayAlpha = remember { Animatable(1.0f) }
 
     LaunchedEffect(Unit) {
+        // Stage 1: 0ms – 350ms (Optical Ignition)
+        ignitionProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing)
+        )
+
+        // Stage 2: 350ms – 700ms (Kinetic Detent & Rim Sweep)
         coroutineScope {
             launch {
-                sweepProgress.animateTo(
+                rimSweepProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 950, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing)
                 )
             }
             launch {
-                breathingScale.animateTo(
-                    targetValue = 1.04f,
-                    animationSpec = tween(durationMillis = 475, easing = FastOutSlowInEasing)
+                emblemScale.animateTo(
+                    targetValue = 1.06f,
+                    animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)
                 )
-                breathingScale.animateTo(
+                emblemScale.animateTo(
+                    targetValue = 0.98f,
+                    animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
+                )
+                emblemScale.animateTo(
                     targetValue = 1.0f,
-                    animationSpec = tween(durationMillis = 475, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
                 )
             }
         }
 
-        // Wait briefly if initial scan is still completing (bounded so startup never hangs)
-        var waitedMs = 0L
-        while (!isInitialScanComplete && hasStoragePermission && waitedMs < 350L) {
-            delay(16L)
-            waitedMs += 16L
-        }
-
+        // Stage 3: 700ms – 1050ms (Portal Dissolve)
         onDissolveStarted()
-        splashAlpha.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = 250, easing = LinearEasing)
-        )
+        coroutineScope {
+            launch {
+                emblemScale.animateTo(
+                    targetValue = 1.14f,
+                    animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                overlayAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 350, easing = LinearEasing)
+                )
+            }
+        }
         onFinished()
     }
 
-    // 100% opaque #000000 black background during the entire 0..950ms icon animation;
-    // only dissolves during the final 250ms fade-out (950..1200ms).
+    val shockwaveScale = 0.85f + (0.60f * ignitionProgress.value)
+    val shockwaveAlpha = if (ignitionProgress.value in 0.001f..0.999f) {
+        0.55f * (1f - ignitionProgress.value)
+    } else {
+        0f
+    }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
-                alpha = splashAlpha.value
+                alpha = overlayAlpha.value
             }
             .background(Color(0xFF000000))
             .pointerInput(Unit) {
-                detectTapGestures { /* Absorb touches during startup overlay */ }
+                detectTapGestures { /* Absorb touches during startup kinetic animation */ }
             }
             .testTag("onyx_precision_splash_overlay")
     ) {
+        // Monochrome platinum shockwave ring (0ms – 350ms: scale 0.85f -> 1.45f, alpha 0.55f -> 0f)
+        if (shockwaveAlpha > 0.005f) {
+            Canvas(
+                modifier = Modifier
+                    .size(iconSizeDp)
+                    .graphicsLayer {
+                        translationX = systemSplashCenterXOffsetPx
+                        translationY = systemSplashCenterYOffsetPx
+                        scaleX = shockwaveScale
+                        scaleY = shockwaveScale
+                        alpha = shockwaveAlpha
+                    }
+            ) {
+                val u = size.minDimension / 108f
+                val badgeLeft = 20f * u
+                val badgeTop = 20f * u
+                val badgeSize = 68f * u
+                val badgeCorner = 16f * u
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White,
+                            Color(0xFFD8DCE6),
+                            Color(0xFF8E94A4)
+                        )
+                    ),
+                    topLeft = Offset(badgeLeft, badgeTop),
+                    size = Size(badgeSize, badgeSize),
+                    cornerRadius = CornerRadius(badgeCorner, badgeCorner),
+                    style = Stroke(width = 1.8f * u, cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        // Main Emblem Container positioned at exact splashScreenView.iconView center & size
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(iconSizeDp)
                 .graphicsLayer {
-                    scaleX = breathingScale.value
-                    scaleY = breathingScale.value
+                    translationX = systemSplashCenterXOffsetPx
+                    translationY = systemSplashCenterYOffsetPx
+                    scaleX = emblemScale.value
+                    scaleY = emblemScale.value
                 }
         ) {
-            // Exact 1:1 Launcher Icon Drawable (@drawable/ic_launcher_foreground)
             Image(
                 painter = painterResource(id = R.drawable.ic_launcher_foreground),
                 contentDescription = null,
@@ -146,11 +207,8 @@ fun OnyxPrecisionSplashOverlay(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // 360° Specular Platinum Rim-Light Sweep + Diagonal Light Sheen across exact icon bounds
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val u = size.minDimension / 108f
-                val progress = sweepProgress.value
-
                 val badgeLeft = 20f * u
                 val badgeTop = 20f * u
                 val badgeSize = 68f * u
@@ -169,52 +227,21 @@ fun OnyxPrecisionSplashOverlay(
                     )
                 }
 
-                // 1. 360-degree orbiting platinum specular rim-light sweep on the squircle border
-                if (progress > 0f && progress < 1f) {
-                    val angleRad = (-PI / 2.0) + (progress * 2.0 * PI)
-                    val orbitR = 36f * u
-                    val headX = center.x + (orbitR * cos(angleRad)).toFloat()
-                    val headY = center.y + (orbitR * sin(angleRad)).toFloat()
-                    val tailX = center.x - (orbitR * cos(angleRad)).toFloat()
-                    val tailY = center.y - (orbitR * sin(angleRad)).toFloat()
-                    val rimAlpha = sin(progress * PI).toFloat().coerceIn(0f, 1f)
-
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.85f * rimAlpha),
-                                Color(0xFFD4D8E2).copy(alpha = 0.35f * rimAlpha),
-                                Color.Transparent
-                            ),
-                            start = Offset(headX, headY),
-                            end = Offset(tailX, tailY)
-                        ),
-                        topLeft = Offset(badgeLeft + 0.6f * u, badgeTop + 0.6f * u),
-                        size = Size(badgeSize - 1.2f * u, badgeSize - 1.2f * u),
-                        cornerRadius = CornerRadius(15.4f * u, 15.4f * u),
-                        style = Stroke(
-                            width = 1.6f * u,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                }
-
-                // 2. Diagonal specular light sheen sweeping across the exact squircle & monogram bounds
-                if (progress in 0.12f..0.96f) {
-                    val normalizedSheen = ((progress - 0.12f) / 0.84f).coerceIn(0f, 1f)
-                    val sheenCenter = (16f + normalizedSheen * 76f) * u
-                    val bandHalf = 13f * u
-                    val sheenIntensity = sin(normalizedSheen * PI).toFloat().coerceIn(0f, 1f)
+                // Stage 1 (0ms – 350ms): Diagonal specular light glint sweeping across the emblem
+                val glintProg = ignitionProgress.value
+                if (glintProg in 0.02f..0.98f) {
+                    val sheenCenter = (16f + glintProg * 76f) * u
+                    val bandHalf = 14f * u
+                    val sheenIntensity = sin(glintProg * PI).toFloat().coerceIn(0f, 1f)
 
                     clipPath(squirclePath) {
                         drawRect(
                             brush = Brush.linearGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.White.copy(alpha = 0.22f * sheenIntensity),
-                                    Color.White.copy(alpha = 0.42f * sheenIntensity),
-                                    Color.White.copy(alpha = 0.22f * sheenIntensity),
+                                    Color.White.copy(alpha = 0.25f * sheenIntensity),
+                                    Color.White.copy(alpha = 0.48f * sheenIntensity),
+                                    Color.White.copy(alpha = 0.25f * sheenIntensity),
                                     Color.Transparent
                                 ),
                                 start = Offset(sheenCenter - bandHalf, sheenCenter - bandHalf),
@@ -225,7 +252,64 @@ fun OnyxPrecisionSplashOverlay(
                         )
                     }
                 }
+
+                // Stage 2 (350ms – 700ms): 360-degree silver rim-light arc tracing the squircle border
+                val rimProg = rimSweepProgress.value
+                if (rimProg in 0.01f..0.99f) {
+                    val angleRad = (-PI / 2.0) + (rimProg * 2.0 * PI)
+                    val orbitR = 36f * u
+                    val headX = center.x + (orbitR * cos(angleRad)).toFloat()
+                    val headY = center.y + (orbitR * sin(angleRad)).toFloat()
+                    val tailX = center.x - (orbitR * cos(angleRad)).toFloat()
+                    val tailY = center.y - (orbitR * sin(angleRad)).toFloat()
+                    val rimAlpha = sin(rimProg * PI).toFloat().coerceIn(0f, 1f)
+
+                    drawRoundRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.92f * rimAlpha),
+                                Color(0xFFD4D8E2).copy(alpha = 0.42f * rimAlpha),
+                                Color.Transparent
+                            ),
+                            start = Offset(headX, headY),
+                            end = Offset(tailX, tailY)
+                        ),
+                        topLeft = Offset(badgeLeft + 0.6f * u, badgeTop + 0.6f * u),
+                        size = Size(badgeSize - 1.2f * u, badgeSize - 1.2f * u),
+                        cornerRadius = CornerRadius(15.4f * u, 15.4f * u),
+                        style = Stroke(
+                            width = 1.8f * u,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+fun OnyxPrecisionSplashOverlay(
+    systemSplashIconSizePx: Int = 0,
+    systemSplashCenterXOffsetPx: Float = 0f,
+    systemSplashCenterYOffsetPx: Float = 0f,
+    isInitialScanComplete: Boolean = true,
+    hasStoragePermission: Boolean = true,
+    onDissolveStarted: () -> Unit = {},
+    onSplashFinished: () -> Unit = {},
+    onFinished: () -> Unit = onSplashFinished,
+    modifier: Modifier = Modifier
+) {
+    OnyxKineticSplashOverlay(
+        systemSplashIconSizePx = systemSplashIconSizePx,
+        systemSplashCenterXOffsetPx = systemSplashCenterXOffsetPx,
+        systemSplashCenterYOffsetPx = systemSplashCenterYOffsetPx,
+        isInitialScanComplete = isInitialScanComplete,
+        hasStoragePermission = hasStoragePermission,
+        onDissolveStarted = onDissolveStarted,
+        onSplashFinished = onSplashFinished,
+        onFinished = onFinished,
+        modifier = modifier
+    )
 }

@@ -39,13 +39,17 @@ import com.example.model.LibrarySubScreen
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
 import com.example.ui.player.NocturnePlayerScreen
-import com.example.ui.splash.OnyxPrecisionSplashOverlay
+import com.example.ui.splash.OnyxKineticSplashOverlay
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.MyApplicationTheme
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
     private var systemSplashIconSizePx by androidx.compose.runtime.mutableIntStateOf(0)
+    private var systemSplashCenterXOffsetPx by androidx.compose.runtime.mutableFloatStateOf(0f)
+    private var systemSplashCenterYOffsetPx by androidx.compose.runtime.mutableFloatStateOf(0f)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawableResource(android.R.color.black)
@@ -54,6 +58,14 @@ class MainActivity : ComponentActivity() {
                 val iconView = splashScreenView.iconView
                 if (iconView != null && iconView.width > 0) {
                     systemSplashIconSizePx = iconView.width
+                    val iconCenterX = iconView.x + iconView.width / 2f
+                    val iconCenterY = iconView.y + iconView.height / 2f
+                    val rootCenterX = splashScreenView.width / 2f
+                    val rootCenterY = splashScreenView.height / 2f
+                    if (splashScreenView.width > 0 && splashScreenView.height > 0) {
+                        systemSplashCenterXOffsetPx = iconCenterX - rootCenterX
+                        systemSplashCenterYOffsetPx = iconCenterY - rootCenterY
+                    }
                 }
                 splashScreenView.remove()
             }
@@ -74,6 +86,8 @@ class MainActivity : ComponentActivity() {
             val isInitialScanComplete by viewModel.isInitialScanCompleteFlow.collectAsState()
             val activeSubScreen by viewModel.activeSubScreen.collectAsState()
             val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
+            val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
+            val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
 
             var isSplashFinished by rememberSaveable { mutableStateOf(false) }
             var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(false) }
@@ -88,6 +102,18 @@ class MainActivity : ComponentActivity() {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
+            // Point 6.1: Whenever Vault locks (e.g., 5-second background timer triggers isVaultUnlocked = false)
+            // while Vault playback or fullscreen player was active, pause playback and restore system status bar
+            LaunchedEffect(isVaultUnlocked, isPlayingFromVault, isPlayerOpen) {
+                if (!isVaultUnlocked && (isPlayingFromVault || activeSubScreen == LibrarySubScreen.PRIVATE_VAULT)) {
+                    if (isPlayingFromVault) {
+                        viewModel.playerEngine.pause()
+                    }
+                    WindowInsetsControllerCompat(window, window.decorView)
+                        .show(WindowInsetsCompat.Type.statusBars())
                 }
             }
 
@@ -169,8 +195,6 @@ class MainActivity : ComponentActivity() {
                             LocalOnyxThemeState.current.backgroundCanvasColor
                         }
                     ) {
-                        val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
-
                         AnimatedContent(
                             targetState = isPlayerOpen,
                             transitionSpec = {
@@ -210,10 +234,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Point 2: Exact 1:1 Launcher Icon Startup Animation
+                    // Point 4.2: Seamless Hand-Off to 144Hz Compose Kinetic Animation (OnyxKineticSplashOverlay)
                     if (!isSplashFinished) {
-                        OnyxPrecisionSplashOverlay(
+                        OnyxKineticSplashOverlay(
                             systemSplashIconSizePx = systemSplashIconSizePx,
+                            systemSplashCenterXOffsetPx = systemSplashCenterXOffsetPx,
+                            systemSplashCenterYOffsetPx = systemSplashCenterYOffsetPx,
                             isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,
                             hasStoragePermission = hasStoragePermission,
                             onDissolveStarted = { hasSplashDissolveStarted = true },

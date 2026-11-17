@@ -159,11 +159,7 @@ fun NetworkStreamThumbnail(
     val bmp by produceState<Bitmap?>(initialValue = null, key1 = entry.uriString, key2 = entry.thumbnailUrl) {
         value = withContext(Dispatchers.IO) {
             try {
-                val thumbUrl = entry.thumbnailUrl.ifBlank {
-                    NetworkStreamResolver.extractYoutubeVideoId(entry.uriString)?.let { ytId ->
-                        "https://i.ytimg.com/vi/$ytId/hqdefault.jpg"
-                    }.orEmpty()
-                }
+                val thumbUrl = entry.thumbnailUrl.trim()
                 if (thumbUrl.isNotBlank()) {
                     val conn = (java.net.URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
                         connectTimeout = 2500

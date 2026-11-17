@@ -903,13 +903,22 @@ fun UrlStreamDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Link, contentDescription = null, tint = TextPrimary)
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Network Stream",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = TextPrimary
-                    )
+                    Column {
+                        Text(
+                            text = "Network Stream",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "(DIRECT URL • .M3U8 • .MP4 • .MKV • .WEBM)",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = TextSecondary
+                        )
+                    }
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
@@ -938,8 +947,8 @@ fun UrlStreamDialog(
             OutlinedTextField(
                 value = streamUrl,
                 onValueChange = { streamUrl = it },
-                label = { Text("Video URL (YouTube, .mp4, .mkv, .m3u8)") },
-                placeholder = { Text("https://youtu.be/... or direct stream URL", color = TextMuted, fontSize = 12.sp) },
+                label = { Text("Direct Video URL (.m3u8, .mp4, .mkv, .webm)") },
+                placeholder = { Text("https://example.com/stream.m3u8 or .mp4", color = TextMuted, fontSize = 12.sp) },
                 trailingIcon = {
                     IconButton(
                         onClick = {
@@ -993,110 +1002,6 @@ fun UrlStreamDialog(
                     modifier = Modifier.testTag("play_url_stream_button")
                 ) {
                     Text("Play Stream", fontWeight = FontWeight.Bold, color = TextPrimary)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun StreamQualityPickerDialog(
-    resolved: ResolvedStreamMetadata,
-    onSelectQuality: (StreamQualityOption) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val onyxTheme = LocalOnyxThemeState.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 380.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF51A1A20))
-                .border(1.dp, Color(0xFF34343E), RoundedCornerShape(22.dp))
-                .padding(20.dp)
-                .testTag("stream_quality_picker_dialog")
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.HighQuality,
-                        contentDescription = null,
-                        tint = onyxTheme.accentColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Select Video Quality",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = resolved.title,
-                            fontSize = 12.sp,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            resolved.qualities.forEach { option ->
-                val isAuto = option.label.contains("Auto", ignoreCase = true)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isAuto) Color(0xFF282832) else Color(0xFF1F1F27))
-                        .border(
-                            width = 1.dp,
-                            color = if (isAuto) onyxTheme.accentColor.copy(alpha = 0.65f) else Color(0xFF2E2E38),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .clickable { onSelectQuality(option) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("quality_option_${option.resolutionHeight}")
-                ) {
-                    Column {
-                        Text(
-                            text = option.label,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = if (isAuto) "Adaptive best available stream" else "${option.resolutionHeight}p progressive / HLS stream",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            color = TextSecondary
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Play ${option.label}",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
         }

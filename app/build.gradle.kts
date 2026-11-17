@@ -21,15 +21,6 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    ndk {
-      abiFilters.add("arm64-v8a")
-    }
-  }
-
-  packaging {
-    jniLibs {
-      useLegacyPackaging = true
-    }
   }
 
   signingConfigs {
@@ -96,8 +87,6 @@ dependencies {
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.session)
   implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
-  implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-  implementation("com.squareup.okhttp3:okhttp:4.12.0")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

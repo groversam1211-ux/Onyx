@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,6 +108,7 @@ fun PlayerFloatingSideTile(
     icon: ImageVector? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    useLazyContainer: Boolean = false,
     headerTrailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -113,20 +116,15 @@ fun PlayerFloatingSideTile(
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val widthFraction = if (isPortrait) 0.78f else 0.48f
     val noRippleSource = remember { MutableInteractionSource() }
+    val panelShape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth(widthFraction)
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.Black.copy(alpha = 0.72f),
-                        Color.Black.copy(alpha = 0.92f)
-                    )
-                )
-            )
+            .clip(panelShape)
+            .background(Color(0xEB0D0E12))
+            .border(1.dp, Color(0x26FFFFFF), panelShape)
             .clickable(
                 interactionSource = noRippleSource,
                 indication = null,
@@ -134,8 +132,10 @@ fun PlayerFloatingSideTile(
             )
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(start = 32.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
-            .verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
+            .then(
+                if (useLazyContainer) Modifier else Modifier.verticalScroll(rememberScrollState())
+            )
     ) {
         if (title.isNotEmpty() || headerTrailingContent != null) {
             Row(
@@ -253,88 +253,104 @@ fun AudioTrackRightDrawer(
         title = "Audio",
         icon = Icons.Default.MusicNote,
         onClose = onClose,
+        useLazyContainer = true,
         modifier = Modifier.testTag("audio_right_drawer")
     ) {
-        // 1. Active / Available Audio Tracks (Borderless rows with minimal radio indicator on the right)
-        if (tracks.isEmpty()) {
-            val selected = !isAudioDisabled && externalAudioName == null
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSetAudioDisabled(false) }
-                    .padding(vertical = 14.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Track 1 • Default Audio",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 15.sp,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "AAC • Stereo 2.0 • 320 kbps",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.55f)
-                    )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            // 1. Active / Available Audio Tracks with stable key = { it.id }
+            if (tracks.isEmpty()) {
+                item(key = "default_audio_track") {
+                    val selected = !isAudioDisabled && externalAudioName == null
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSetAudioDisabled(false) }
+                            .padding(vertical = 14.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Audio Track 1",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 15.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "AAC • 2ch",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.55f)
+                            )
+                        }
+                        MinimalRadioIndicator(selected = selected)
+                    }
                 }
-                MinimalRadioIndicator(selected = selected)
+            } else {
+                items(
+                    items = tracks,
+                    key = { it.id }
+                ) { track ->
+                    val selected = track.isSelected && !isAudioDisabled && externalAudioName == null
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectTrack(track) }
+                            .padding(vertical = 14.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 15.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = track.codecInfo,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.55f)
+                            )
+                        }
+                        MinimalRadioIndicator(selected = selected)
+                    }
+                }
             }
-        } else {
-            tracks.forEach { track ->
-                val selected = track.isSelected && !isAudioDisabled && externalAudioName == null
+
+            // 2. Disable Audio / Mute Track
+            item(key = "disable_audio_track") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelectTrack(track) }
+                        .clickable { onSetAudioDisabled(true) }
                         .padding(vertical = 14.dp)
+                        .testTag("disable_audio_radio")
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.label,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = track.codecInfo,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.55f)
-                        )
-                    }
-                    MinimalRadioIndicator(selected = selected)
+                    Text(
+                        text = "Disable Audio / Mute Track",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = if (isAudioDisabled) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 15.sp,
+                        color = if (isAudioDisabled) NocturneCoral else Color.White
+                    )
+                    MinimalRadioIndicator(selected = isAudioDisabled)
                 }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
             }
-        }
 
-        // 2. Disable Audio / Mute Track
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onSetAudioDisabled(true) }
-                .padding(vertical = 14.dp)
-                .testTag("disable_audio_radio")
-        ) {
-            Text(
-                text = "Disable Audio / Mute Track",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = if (isAudioDisabled) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 15.sp,
-                color = if (isAudioDisabled) NocturneCoral else Color.White
-            )
-            MinimalRadioIndicator(selected = isAudioDisabled)
-        }
-
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
+            // 3..7 Audio Settings Controls
+            item(key = "audio_controls_footer") {
+                Column(modifier = Modifier.fillMaxWidth()) {
 
         // 3. Use SW Audio Decoder (Clean borderless toggle switch row)
         Row(
@@ -617,6 +633,9 @@ fun AudioTrackRightDrawer(
                 onCheckedChange = onToggleAvSync
             )
         }
+                }
+            }
+        }
     }
 }
 
@@ -645,83 +664,104 @@ fun SubtitleRightDrawer(
         title = "Subtitle",
         icon = Icons.Default.Subtitles,
         onClose = onClose,
+        useLazyContainer = true,
         modifier = Modifier.testTag("subtitle_right_drawer")
     ) {
-        // 1. Active / Available Subtitle Tracks (with a clean minimal radio dot on the right + "Off" option)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onToggleSubtitles(true) }
-                .padding(vertical = 14.dp)
+                .weight(1f)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = externalSubtitleName ?: "English • Live Timed Cues",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 15.sp,
-                    color = Color.White
-                )
-                if (externalSubtitleName != null) {
-                    Text(
-                        text = "External Subtitle File",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.55f)
-                    )
+            if (externalSubtitleName != null || tracks.isEmpty()) {
+                item(key = "primary_subtitle_row") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleSubtitles(true) }
+                            .padding(vertical = 14.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = externalSubtitleName ?: "English",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 15.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (externalSubtitleName != null) "External Subtitle File" else "SRT",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.55f)
+                            )
+                        }
+                        MinimalRadioIndicator(selected = subtitlesEnabled)
+                    }
                 }
             }
-            MinimalRadioIndicator(selected = subtitlesEnabled)
-        }
 
-        tracks.forEach { track ->
-            val isTrackActive = track.isSelected && subtitlesEnabled
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onToggleSubtitles(true)
-                        onSelectTrack(track)
+            items(
+                items = tracks,
+                key = { it.id }
+            ) { track ->
+                val isTrackActive = track.isSelected && subtitlesEnabled
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onToggleSubtitles(true)
+                            onSelectTrack(track)
+                        }
+                        .padding(vertical = 14.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (isTrackActive) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = track.codecInfo,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.55f)
+                        )
                     }
-                    .padding(vertical = 14.dp)
-            ) {
-                Text(
-                    text = "${track.label} (${track.language})",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = if (isTrackActive) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 15.sp,
-                    color = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-                MinimalRadioIndicator(selected = isTrackActive)
+                    MinimalRadioIndicator(selected = isTrackActive)
+                }
             }
-        }
 
-        // "Off" option
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onToggleSubtitles(false) }
-                .padding(vertical = 14.dp)
-                .testTag("subtitle_off_radio")
-        ) {
-            Text(
-                text = "Off",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = if (!subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 15.sp,
-                color = Color.White
-            )
-            MinimalRadioIndicator(selected = !subtitlesEnabled)
-        }
+            // "Off" option
+            item(key = "subtitle_off_option") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleSubtitles(false) }
+                        .padding(vertical = 14.dp)
+                        .testTag("subtitle_off_radio")
+                ) {
+                    Text(
+                        text = "Off",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = if (!subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 15.sp,
+                        color = Color.White
+                    )
+                    MinimalRadioIndicator(selected = !subtitlesEnabled)
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
+            }
 
-        HorizontalDivider(color = Color.White.copy(alpha = 0.12f), thickness = 0.5.dp)
+            item(key = "subtitle_controls_footer") {
+                Column(modifier = Modifier.fillMaxWidth()) {
 
         // 2. Open (Import local .srt / .ass / .vtt)
         Row(
@@ -1022,6 +1062,9 @@ fun SubtitleRightDrawer(
                         checked = customization.isBold,
                         onCheckedChange = { bold -> onUpdateCustomization { it.copy(isBold = bold) } }
                     )
+                }
+            }
+        }
                 }
             }
         }

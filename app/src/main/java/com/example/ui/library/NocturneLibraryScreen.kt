@@ -214,9 +214,6 @@ fun NocturneLibraryScreen(
     val vaultVideos by viewModel.vaultVideos.collectAsState()
     val customStreamEntries by viewModel.customStreamEntries.collectAsState()
     val favoriteStreamUris by viewModel.favoriteStreamUris.collectAsState()
-    val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
-    val isResolvingStream by viewModel.isResolvingStream.collectAsState()
-    val streamResolutionStatusText by viewModel.streamResolutionStatusText.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
     val isInitialScanComplete by viewModel.isInitialScanCompleteFlow.collectAsState()
     val hasCheckedPermissions by viewModel.hasCheckedPermissionsFlow.collectAsState()
@@ -825,9 +822,9 @@ fun NocturneLibraryScreen(
             )
         }
 
-        // 4. MONOCHROME SMOKED-GLASS TOAST & NON-BLOCKING STREAM RESOLVER INDICATOR
+        // 4. MONOCHROME SMOKED-GLASS TOAST
         AnimatedVisibility(
-            visible = toastMessage != null || isResolvingStream,
+            visible = toastMessage != null,
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut(),
             modifier = Modifier
@@ -842,7 +839,7 @@ fun NocturneLibraryScreen(
                     .padding(horizontal = 20.dp, vertical = 11.dp)
             ) {
                 Text(
-                    text = if (isResolvingStream) streamResolutionStatusText else (toastMessage ?: ""),
+                    text = toastMessage ?: "",
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -892,17 +889,6 @@ fun NocturneLibraryScreen(
                     viewModel.addAndPlayStreamUrl(url, title)
                 },
                 onDismiss = { showUrlStreamModal = false }
-            )
-        }
-
-        if (pendingStreamResolution != null) {
-            val resolved = pendingStreamResolution!!
-            StreamQualityPickerDialog(
-                resolved = resolved,
-                onSelectQuality = { quality ->
-                    viewModel.confirmStreamQualityAndPlay(resolved, quality)
-                },
-                onDismiss = { viewModel.dismissStreamQualityDialog() }
             )
         }
 

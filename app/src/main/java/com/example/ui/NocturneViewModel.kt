@@ -241,15 +241,6 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _customStreamEntries = MutableStateFlow(prefs.getCustomStreams())
     val customStreamEntries: StateFlow<List<CustomStreamEntry>> = _customStreamEntries.asStateFlow()
 
-    private val _pendingStreamResolution = MutableStateFlow<ResolvedStreamMetadata?>(null)
-    val pendingStreamResolution: StateFlow<ResolvedStreamMetadata?> = _pendingStreamResolution.asStateFlow()
-
-    private val _isResolvingStream = MutableStateFlow(false)
-    val isResolvingStream: StateFlow<Boolean> = _isResolvingStream.asStateFlow()
-
-    private val _streamResolutionStatusText = MutableStateFlow("Extracting video qualities...")
-    val streamResolutionStatusText: StateFlow<String> = _streamResolutionStatusText.asStateFlow()
-
     private val _showManageStoragePermissionDialog = MutableStateFlow(false)
     val showManageStoragePermissionDialog: StateFlow<Boolean> = _showManageStoragePermissionDialog.asStateFlow()
 
@@ -829,6 +820,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun handlePickedVideoUri(uri: Uri) {
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme == "http" || scheme == "https" || scheme == "rtsp") {
+            addAndPlayStreamUrl(uri.toString(), "")
+            return
+        }
         viewModelScope.launch {
             val imported = scanner.importPickedVideo(uri)
             refreshLibrary()
@@ -846,55 +842,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val trimmedUrl = url.trim()
         if (trimmedUrl.isBlank()) return
 
-        if (NetworkStreamResolver.isMultiQualityCandidate(trimmedUrl) || !NetworkStreamResolver.isDirectPlayableMediaUrl(trimmedUrl)) {
-            viewModelScope.launch {
-                _streamResolutionStatusText.value = "Extracting video qualities..."
-                _isResolvingStream.value = true
-                val resolved = withContext(Dispatchers.IO) {
-                    NetworkStreamResolver.resolveStream(
-                        rawUrl = trimmedUrl,
-                        customTitle = customTitle,
-                        overrideDecoder = overrideDecoder,
-                        context = getApplication(),
-                        onStatus = { status ->
-                            _streamResolutionStatusText.value = status
-                        }
-                    )
-                }
-                _isResolvingStream.value = false
-
-                // Spec 1B: Immediately save the real video title & thumbnail to Recent & Favorite Network Streams
-                val nowSec = System.currentTimeMillis() / 1000L
-                val durationMs = if (resolved.durationSec > 0L) resolved.durationSec * 1000L else 180_000L
-                val entry = CustomStreamEntry(
-                    uriString = resolved.originalUrl,
-                    title = resolved.title,
-                    folderName = "Network Stream",
-                    durationMs = durationMs,
-                    width = 1920,
-                    height = 1080,
-                    frameRate = 60f,
-                    sizeBytes = 0L,
-                    addedSec = nowSec,
-                    thumbnailUrl = resolved.thumbnailUrl
-                )
-                prefs.addCustomStream(entry)
-                _customStreamEntries.value = prefs.getCustomStreams()
-
-                when {
-                    resolved.qualities.size > 1 -> {
-                        _pendingStreamResolution.value = resolved
-                    }
-                    resolved.qualities.size == 1 -> {
-                        confirmStreamQualityAndPlay(resolved, resolved.qualities.first())
-                    }
-                    else -> {
-                        val diagnosticMsg = resolved.diagnosticError
-                            ?: "Stream Error [getInfo]: NoPlayableFormatsException: Extractor returned 0 formats"
-                        playerEngine.showGlassToast(diagnosticMsg, isCritical = true)
-                    }
-                }
-            }
+        if (NetworkStreamResolver.isUnsupportedWebpageUrl(trimmedUrl)) {
+            playerEngine.showGlassToast(
+                NetworkStreamResolver.UNSUPPORTED_WEBPAGE_TOAST,
+                isCritical = true
+            )
             return
         }
 
@@ -920,29 +872,41 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val isHls = pathLower.endsWith(".m3u8") ||
             trimmedUrl.contains(".m3u8", ignoreCase = true) ||
             trimmedUrl.contains("/manifest/hls", ignoreCase = true)
+        val isDash = pathLower.endsWith(".mpd") ||
+            trimmedUrl.contains(".mpd", ignoreCase = true)
         val isWebm = pathLower.endsWith(".webm")
         val ext = when {
             isHls -> "m3u8"
+            isDash -> "mpd"
             isWebm -> "webm"
+            pathLower.endsWith(".mkv") -> "mkv"
             else -> "mp4"
         }
         val mimeType = when {
             isHls -> "application/x-mpegURL"
+            isDash -> "application/dash+xml"
             isWebm -> "video/webm"
+            ext == "mkv" -> "video/x-matroska"
             else -> "video/mp4"
         }
-        val headers = mapOf("User-Agent" to com.example.data.OnyxYtDlpEngine.DEFAULT_ANDROID_CHROME_UA)
+        val headers = mapOf("User-Agent" to NetworkStreamResolver.DEFAULT_STREAM_USER_AGENT)
         val directQuality = StreamQualityOption(
             label = if (isHls) "Auto HLS Stream" else "Direct Stream",
             resolutionHeight = 1080,
             streamUrl = trimmedUrl,
-            userAgent = com.example.data.OnyxYtDlpEngine.DEFAULT_ANDROID_CHROME_UA,
+            userAgent = NetworkStreamResolver.DEFAULT_STREAM_USER_AGENT,
             isHlsManifest = isHls,
             mimeType = mimeType,
             ext = ext,
             requestHeaders = headers,
             httpHeaders = headers,
-            originalWebUrl = trimmedUrl
+            originalWebUrl = trimmedUrl,
+            protocol = when {
+                isHls -> "m3u8"
+                isDash -> "dash"
+                else -> "https"
+            },
+            hasAudio = true
         )
         val item = VideoItem(
             id = System.currentTimeMillis(),
@@ -969,61 +933,6 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             overrideDecoder = overrideDecoder,
             streamQuality = directQuality
         )
-    }
-
-    fun confirmStreamQualityAndPlay(
-        resolved: ResolvedStreamMetadata,
-        selectedQuality: StreamQualityOption
-    ) {
-        _pendingStreamResolution.value = null
-        val nowSec = System.currentTimeMillis() / 1000L
-        val resHeight = selectedQuality.resolutionHeight.takeIf { it > 0 } ?: 1080
-        val resWidth = selectedQuality.resolutionWidth.takeIf { it > 0 } ?: ((resHeight * 16) / 9)
-        val durationMs = if (resolved.durationSec > 0L) resolved.durationSec * 1000L else 180_000L
-        val entry = CustomStreamEntry(
-            uriString = resolved.originalUrl,
-            title = resolved.title,
-            folderName = "Network Stream",
-            durationMs = durationMs,
-            width = resWidth,
-            height = resHeight,
-            frameRate = selectedQuality.fps.toFloat().coerceAtLeast(30f),
-            sizeBytes = 0L,
-            addedSec = nowSec,
-            thumbnailUrl = resolved.thumbnailUrl
-        )
-        prefs.addCustomStream(entry)
-        _customStreamEntries.value = prefs.getCustomStreams()
-
-        val playbackUri = Uri.parse(selectedQuality.streamUrl)
-        val item = VideoItem(
-            id = System.currentTimeMillis(),
-            uri = playbackUri,
-            title = resolved.title,
-            displayName = resolved.title,
-            durationMs = durationMs,
-            sizeBytes = 0L,
-            dateAddedSec = nowSec,
-            dateModifiedSec = nowSec,
-            width = resWidth,
-            height = resHeight,
-            frameRate = selectedQuality.fps.toFloat().coerceAtLeast(30f),
-            bucketId = "network_stream_transient",
-            bucketName = "Network Stream",
-            path = resolved.originalUrl,
-            isSampleStream = true
-        )
-        playerEngine.setFallbackStreamQualities(resolved.qualities)
-        openVideoInPlayer(
-            video = item,
-            queue = listOf(item),
-            overrideDecoder = resolved.overrideDecoder,
-            streamQuality = selectedQuality
-        )
-    }
-
-    fun dismissStreamQualityDialog() {
-        _pendingStreamResolution.value = null
     }
 
     fun toggleFavoriteStream(uriString: String) {

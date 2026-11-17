@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -72,7 +73,106 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.Locale
 import kotlin.math.roundToInt
+
+/**
+ * Point 7: Comprehensive ISO-639-1 & ISO-639-2/B Language Resolver (Matching MX Player Pro).
+ */
+fun resolveLanguageName(rawLang: String?): String? {
+    val normalized = rawLang?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
+    val baseCode = normalized.substringBefore('-').substringBefore('_').trim()
+    if (baseCode.isEmpty() || baseCode == "und" || baseCode == "unk" || baseCode == "unknown" || baseCode == "mul" || baseCode == "zxx") {
+        return null
+    }
+
+    val explicitIsoMap = mapOf(
+        // 2-letter ISO 639-1
+        "hi" to "Hindi",
+        "ta" to "Tamil",
+        "te" to "Telugu",
+        "kn" to "Kannada",
+        "ml" to "Malayalam",
+        "en" to "English",
+        "ja" to "Japanese",
+        "ko" to "Korean",
+        "es" to "Spanish",
+        "fr" to "French",
+        "de" to "German",
+        "ru" to "Russian",
+        "ar" to "Arabic",
+        "bn" to "Bengali",
+        "mr" to "Marathi",
+        "gu" to "Gujarati",
+        "pa" to "Punjabi",
+        "ur" to "Urdu",
+        "zh" to "Chinese",
+        "pt" to "Portuguese",
+        "it" to "Italian",
+        "tr" to "Turkish",
+        "th" to "Thai",
+        "vi" to "Vietnamese",
+        "id" to "Indonesian",
+        "ms" to "Malay",
+        "pl" to "Polish",
+        "nl" to "Dutch",
+        "sv" to "Swedish",
+        "uk" to "Ukrainian",
+        "fa" to "Persian",
+        // 3-letter ISO 639-2/T & 639-2/B Bibliographic codes common in MKV/MP4 containers
+        "hin" to "Hindi",
+        "tam" to "Tamil",
+        "tel" to "Telugu",
+        "kan" to "Kannada",
+        "mal" to "Malayalam",
+        "ben" to "Bengali",
+        "mar" to "Marathi",
+        "guj" to "Gujarati",
+        "pan" to "Punjabi",
+        "urd" to "Urdu",
+        "eng" to "English",
+        "jpn" to "Japanese",
+        "kor" to "Korean",
+        "spa" to "Spanish",
+        "fre" to "French",
+        "fra" to "French",
+        "ger" to "German",
+        "deu" to "German",
+        "rus" to "Russian",
+        "ara" to "Arabic",
+        "chi" to "Chinese",
+        "zho" to "Chinese",
+        "por" to "Portuguese",
+        "ita" to "Italian",
+        "tur" to "Turkish",
+        "tha" to "Thai",
+        "vie" to "Vietnamese",
+        "ind" to "Indonesian",
+        "may" to "Malay",
+        "msa" to "Malay",
+        "pol" to "Polish",
+        "dut" to "Dutch",
+        "nld" to "Dutch",
+        "swe" to "Swedish",
+        "ukr" to "Ukrainian",
+        "per" to "Persian",
+        "fas" to "Persian"
+    )
+
+    explicitIsoMap[baseCode]?.let { return it }
+    explicitIsoMap[normalized]?.let { return it }
+
+    val localeDisplay = Locale.forLanguageTag(baseCode).getDisplayLanguage(Locale.ENGLISH).trim()
+    if (
+        localeDisplay.isNotEmpty() &&
+        !localeDisplay.equals(baseCode, ignoreCase = true) &&
+        !localeDisplay.equals("und", ignoreCase = true) &&
+        !localeDisplay.equals("unknown", ignoreCase = true)
+    ) {
+        return localeDisplay.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ENGLISH) else it.toString() }
+    }
+    return null
+}
 
 @OptIn(UnstableApi::class)
 class PlayerEngineManager(
@@ -424,7 +524,7 @@ class PlayerEngineManager(
         }
 
         val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(codecSelector)
         return renderersFactory
@@ -443,20 +543,22 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 1C: Memory-Safe Instant-Start LoadControl (Zero Buffer Overflow Stalls):
-     * - 15s minBufferMs, 30s maxBufferMs
-     * - 500ms bufferForPlaybackMs, 1500ms bufferForPlaybackAfterRebufferMs
-     * - prioritizeTimeOverSizeThresholds = false
+     * Point 2.1: Memory-Safe High-Bitrate LoadControl with Back-Buffer:
+     * - minBufferMs = 15_000, maxBufferMs = 30_000
+     * - bufferForPlaybackMs = 250, bufferForPlaybackAfterRebufferMs = 1_000
+     * - setPrioritizeTimeOverSizeThresholds(false)
+     * - setBackBuffer(15_000, true) so backward seeks within the last 15 seconds are instantaneous from RAM
      */
     private fun buildLoadControl(): DefaultLoadControl {
         return DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 500,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+                /* bufferForPlaybackMs = */ 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_000
             )
             .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(15_000, true)
             .build()
     }
 
@@ -490,7 +592,7 @@ class PlayerEngineManager(
                 prefs.globalSettings.pauseOnAudioFocusLoss
             )
             .setHandleAudioBecomingNoisy(prefs.globalSettings.autoPauseOnHeadphoneDisconnect)
-            .setSeekParameters(SeekParameters.EXACT)
+            .setSeekParameters(SeekParameters.CLOSEST_SYNC)
             .build()
 
         // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode)
@@ -573,45 +675,15 @@ class PlayerEngineManager(
             else -> savedPos
         }
 
+        if (isHttpOrStream && NetworkStreamResolver.isUnsupportedWebpageUrl(uriString)) {
+            showGlassToast(NetworkStreamResolver.UNSUPPORTED_WEBPAGE_TOAST, isCritical = true)
+            return
+        }
+
         val mediaSource = buildMediaSourceForVideo(video, streamQuality)
         if (mediaSource != null) {
             player.setMediaSource(mediaSource)
         } else {
-            if (isHttpOrStream && !NetworkStreamResolver.isDirectPlayableMediaUrl(uriString)) {
-                // Spec 2.1: Never pass a raw HTML webpage URL directly into ExoPlayer; resolve on IO first
-                scope.launch(Dispatchers.IO) {
-                    val resolved = NetworkStreamResolver.resolveStream(
-                        rawUrl = uriString,
-                        customTitle = video.title,
-                        overrideDecoder = targetDecoder,
-                        context = context
-                    )
-                    val firstRealQuality = resolved.qualities.firstOrNull()
-                    if (firstRealQuality != null) {
-                        withContext(Dispatchers.Main) {
-                            loadAndPlayVideo(
-                                video = video.copy(
-                                    title = resolved.title.ifBlank { video.title },
-                                    uri = Uri.parse(firstRealQuality.streamUrl)
-                                ),
-                                queue = _playlistQueue.value,
-                                overrideDecoder = targetDecoder,
-                                startFromBeginning = startFromBeginning,
-                                streamQuality = firstRealQuality
-                            )
-                        }
-                    } else {
-                        withContext(Dispatchers.Main) {
-                            showGlassToast(
-                                resolved.diagnosticError
-                                    ?: "Stream Error [getInfo]: NoPlayableFormatsException: Extractor returned 0 formats",
-                                isCritical = true
-                            )
-                        }
-                    }
-                }
-                return
-            }
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
@@ -682,10 +754,6 @@ class PlayerEngineManager(
             return null
         }
 
-        if (isHttp && streamQuality == null && !NetworkStreamResolver.isDirectPlayableMediaUrl(videoUrl)) {
-            return null
-        }
-
         val headers = (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
             ?.filterValues { it.isNotBlank() }
             .orEmpty()
@@ -700,14 +768,19 @@ class PlayerEngineManager(
             .setAllowCrossProtocolRedirects(true)
 
         val videoExt = streamQuality?.ext?.lowercase() ?: ""
-        val audioExt = streamQuality?.audioExt?.lowercase() ?: ""
         val protocol = streamQuality?.protocol?.lowercase() ?: ""
-        val isHls = videoUrl.contains(".m3u8", ignoreCase = true) ||
+        val cleanPath = videoUrl.substringBefore('?').substringBefore('#').lowercase()
+
+        val isHls = cleanPath.endsWith(".m3u8") ||
+            videoUrl.contains(".m3u8", ignoreCase = true) ||
             protocol.contains("m3u8", ignoreCase = true) ||
             streamQuality?.isHlsManifest == true ||
-            videoExt == "m3u8" ||
-            videoUrl.contains("/manifest/hls", ignoreCase = true) ||
-            videoUrl.contains("manifest.googlevideo.com", ignoreCase = true)
+            videoExt == "m3u8"
+
+        val isDash = cleanPath.endsWith(".mpd") ||
+            videoUrl.contains(".mpd", ignoreCase = true) ||
+            protocol.contains("dash", ignoreCase = true) ||
+            videoExt == "mpd"
 
         // 1. HLS (.m3u8)
         if (isHls) {
@@ -720,31 +793,19 @@ class PlayerEngineManager(
                 )
         }
 
-        // 2. Adaptive Video + Audio (hasAudio == false && audioUrl != null)
-        val audioUrl = streamQuality?.audioStreamUrl
-        val hasAudio = streamQuality?.hasAudio ?: (audioUrl == null)
-        if (!hasAudio && !audioUrl.isNullOrBlank()) {
-            val vMime = if (videoExt == "webm") MimeTypes.VIDEO_WEBM else MimeTypes.VIDEO_MP4
-            val aMime = if (audioExt == "webm") MimeTypes.AUDIO_WEBM else MimeTypes.AUDIO_MP4
-            val vSource = ProgressiveMediaSource.Factory(httpFactory)
+        // 2. DASH (.mpd)
+        if (isDash) {
+            return DashMediaSource.Factory(httpFactory)
                 .createMediaSource(
                     MediaItem.Builder()
                         .setUri(videoUrl)
-                        .setMimeType(vMime)
+                        .setMimeType(MimeTypes.APPLICATION_MPD)
                         .build()
                 )
-            val aSource = ProgressiveMediaSource.Factory(httpFactory)
-                .createMediaSource(
-                    MediaItem.Builder()
-                        .setUri(audioUrl)
-                        .setMimeType(aMime)
-                        .build()
-                )
-            return MergingMediaSource(true, vSource, aSource)
         }
 
-        // 3. Muxed Progressive MP4 (e.g., Instagram Reel or YouTube muxed format 18)
-        return ProgressiveMediaSource.Factory(httpFactory)
+        // 3. Direct Progressive Stream (.mp4, .mkv, .webm, .ts, or direct HTTP video URL)
+        return ProgressiveMediaSource.Factory(httpFactory, buildExtractorsFactory())
             .createMediaSource(MediaItem.fromUri(videoUrl))
     }
 
@@ -874,7 +935,7 @@ class PlayerEngineManager(
         val clamped = if (dur > 0L) finalPosMs.coerceIn(0L, dur) else finalPosMs.coerceAtLeast(0L)
         val player = _exoPlayerFlow.value
         if (player != null) {
-            player.setSeekParameters(SeekParameters.EXACT)
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             player.seekTo(clamped)
         }
         syncExternalAudioSeek(clamped)
@@ -890,7 +951,7 @@ class PlayerEngineManager(
         updateActiveSubtitleCue(clamped)
 
         _exoPlayerFlow.value?.let { player ->
-            player.setSeekParameters(SeekParameters.EXACT)
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             player.seekTo(clamped)
         }
         syncExternalAudioSeek(clamped)
@@ -1497,8 +1558,22 @@ class PlayerEngineManager(
                         if (isSelected) {
                             audioCodecLabel = format.sampleMimeType ?: "audio/mp4a-latm"
                         }
-                        val lang = format.language ?: "und"
-                        val label = format.label ?: "Audio Track ${audioList.size + 1}"
+                        val rawLabel = format.label?.trim()?.takeIf { it.isNotEmpty() }
+                        val langName = resolveLanguageName(format.language)
+                        val trackIndexNumber = audioList.size + 1
+                        val formattedTitle = when {
+                            rawLabel != null && langName != null -> {
+                                if (rawLabel.contains(langName, ignoreCase = true)) {
+                                    rawLabel
+                                } else {
+                                    "$rawLabel - $langName"
+                                }
+                            }
+                            langName != null -> langName
+                            rawLabel != null -> rawLabel
+                            else -> "Audio Track $trackIndexNumber"
+                        }
+                        val lang = langName ?: (format.language?.trim()?.takeIf { it.isNotEmpty() } ?: "und")
                         val codec = format.sampleMimeType?.substringAfter('/')?.uppercase() ?: "AAC"
                         val ch = if (format.channelCount > 0) "${format.channelCount}ch" else "2ch"
                         audioList.add(
@@ -1506,7 +1581,7 @@ class PlayerEngineManager(
                                 groupIndex = groupIdx,
                                 trackIndex = trackIdx,
                                 id = "${groupIdx}_$trackIdx",
-                                label = label,
+                                label = formattedTitle,
                                 language = lang,
                                 codecInfo = "$codec • $ch",
                                 isSelected = isSelected
@@ -1514,15 +1589,29 @@ class PlayerEngineManager(
                         )
                     }
                     C.TRACK_TYPE_TEXT -> {
-                        val lang = format.language ?: "und"
-                        val label = format.label ?: "Subtitle ${subList.size + 1}"
+                        val rawLabel = format.label?.trim()?.takeIf { it.isNotEmpty() }
+                        val langName = resolveLanguageName(format.language)
+                        val subIndexNumber = subList.size + 1
+                        val formattedTitle = when {
+                            rawLabel != null && langName != null -> {
+                                if (rawLabel.contains(langName, ignoreCase = true)) {
+                                    rawLabel
+                                } else {
+                                    "$rawLabel - $langName"
+                                }
+                            }
+                            langName != null -> langName
+                            rawLabel != null -> rawLabel
+                            else -> "Subtitle $subIndexNumber"
+                        }
+                        val lang = langName ?: (format.language?.trim()?.takeIf { it.isNotEmpty() } ?: "und")
                         val codec = format.sampleMimeType?.substringAfter('/')?.uppercase() ?: "SRT"
                         subList.add(
                             TrackItem(
                                 groupIndex = groupIdx,
                                 trackIndex = trackIdx,
                                 id = "${groupIdx}_$trackIdx",
-                                label = label,
+                                label = formattedTitle,
                                 language = lang,
                                 codecInfo = codec,
                                 isSelected = isSelected
@@ -1754,11 +1843,11 @@ class PlayerEngineManager(
                     syncFramePositionFromUi()
                 }
                 tickCount++
-                if (tickCount % 34 == 0) {
+                if (tickCount % 30 == 0) {
                     saveCurrentProgressSnapshot()
                     _exoPlayerFlow.value?.let { updateTelemetrySnapshot(it) }
                 }
-                delay(30L)
+                delay(33L)
             }
         }
     }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -116,7 +118,8 @@ fun CrossScreenGestureLayer(
     isRibbonZoneActive: Boolean = false,
     isRibbonExpanded: Boolean = false,
     collapsedRibbonMaxWidthPx: Float = 0f,
-    currentPositionMs: Long,
+    currentPositionMs: Long = 0L,
+    currentPositionMsProvider: () -> Long = { currentPositionMs },
     durationMs: Long,
     virtualVolume: Float,
     isBoostEnabled: Boolean,
@@ -149,7 +152,7 @@ fun CrossScreenGestureLayer(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val currentPosState by rememberUpdatedState(currentPositionMs)
+    val currentPosProviderState by rememberUpdatedState(currentPositionMsProvider)
     val durationState by rememberUpdatedState(durationMs)
     val virtualVolState by rememberUpdatedState(virtualVolume)
     val virtualBrightState by rememberUpdatedState(virtualBrightness)
@@ -257,7 +260,7 @@ fun CrossScreenGestureLayer(
                     var state = GestureState.IDLE
                     var totalDx = 0f
                     var totalDy = 0f
-                    var scrubPositionFloat = currentPosState.toFloat()
+                    var scrubPositionFloat = currentPosProviderState().toFloat()
                     var lastPreviewSeekRealtimeMs = 0L
                     var localVirtualVol = virtualVolState
                     var localVirtualBright = virtualBrightState
@@ -362,7 +365,7 @@ fun CrossScreenGestureLayer(
                                     if (abs(totalDx) > abs(totalDy) * 1.2f && cfg.horizontalSeekEnabled) {
                                         state = GestureState.HORIZONTAL_SEEK
                                         activeGesture = GestureState.HORIZONTAL_SEEK
-                                        val initialPos = currentPosState
+                                        val initialPos = currentPosProviderState()
                                         seekStartPosMs = initialPos
                                         seekTargetPosMs = initialPos
                                         scrubPositionFloat = initialPos.toFloat()
@@ -720,29 +723,39 @@ fun CrossScreenGestureLayer(
             }
         }
 
-        // 4. TOP-CENTER SPEED HOLD PILL
+        // 4. TOP-CENTER SPEED HOLD PILL (Point 5: Top-center safe area, smoked translucent obsidian, 1dp platinum hairline, 12sp white + 15dp Icons.Rounded.FastForward)
         AnimatedVisibility(
             visible = activeGesture == GestureState.LONG_PRESS_SPEED,
             enter = fadeIn() + scaleIn(initialScale = 0.88f),
             exit = fadeOut() + scaleOut(targetScale = 0.88f),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 60.dp)
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(top = 12.dp)
+                .testTag("long_press_speed_pill")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(NocturneGlassStrong)
-                    .border(1.dp, NocturneAmber.copy(alpha = 0.8f), CircleShape)
-                    .padding(horizontal = 18.dp, vertical = 9.dp)
+                    .background(Color(0xCC121318))
+                    .border(1.dp, Color(0x4DFFFFFF), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Text(
-                    text = String.format(Locale.US, "%.1fx Speed ⏩", gestureConfig.longPressSpeedMultiplier),
+                    text = String.format(Locale.US, "%.1fx Speed", gestureConfig.longPressSpeedMultiplier),
                     fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = NocturneAmber
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = Color.White
+                )
+                Icon(
+                    imageVector = Icons.Rounded.FastForward,
+                    contentDescription = "Fast Forward",
+                    tint = Color(0xFFF5F5F7),
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }

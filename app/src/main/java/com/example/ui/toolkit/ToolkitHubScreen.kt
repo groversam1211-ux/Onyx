@@ -162,7 +162,7 @@ fun ToolkitHubScreen(
             ) {
                 BentoUtilityCard(
                     title = "Network Stream",
-                    subtitle = "MP4 / MKV / HLS + History",
+                    subtitle = "(DIRECT URL • .M3U8 • .MP4 • .MKV • .WEBM)",
                     icon = Icons.Default.Language,
                     iconTint = accent,
                     testTag = "bento_tool_network_stream",
@@ -412,7 +412,7 @@ fun NetworkStreamHubScreen(
                     .padding(16.dp)
             ) {
                 Text(
-                    text = "UNIVERSAL STREAM LAUNCHER (YOUTUBE / .M3U8 / .MP4 / .MKV)",
+                    text = "(DIRECT URL • .M3U8 • .MP4 • .MKV • .WEBM)",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -423,10 +423,10 @@ fun NetworkStreamHubScreen(
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
-                    label = { Text("Stream URL") },
+                    label = { Text("Direct Stream URL") },
                     placeholder = {
                         Text(
-                            text = "Paste YouTube link or direct .mp4 / .m3u8 URL",
+                            text = "Paste direct .mp4 / .m3u8 / .mkv / .webm URL",
                             color = TextMuted,
                             fontSize = 12.sp
                         )
