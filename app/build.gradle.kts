@@ -94,6 +94,7 @@ dependencies {
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.session)
   implementation("io.github.anilbeesetti:nextlib-media3ext:0.8.4")
+  implementation("io.github.junkfood02.youtubedl-android:library:0.17.2")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

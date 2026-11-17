@@ -907,13 +907,33 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         )
         prefs.addCustomStream(entry)
         _customStreamEntries.value = prefs.getCustomStreams()
-        val isHls = trimmedUrl.contains(".m3u8", ignoreCase = true) ||
+        val pathLower = trimmedUrl.substringBefore('?').substringBefore('#').lowercase()
+        val isHls = pathLower.endsWith(".m3u8") ||
+            trimmedUrl.contains(".m3u8", ignoreCase = true) ||
             trimmedUrl.contains("/manifest/hls", ignoreCase = true)
+        val isWebm = pathLower.endsWith(".webm")
+        val ext = when {
+            isHls -> "m3u8"
+            isWebm -> "webm"
+            else -> "mp4"
+        }
+        val mimeType = when {
+            isHls -> "application/x-mpegURL"
+            isWebm -> "video/webm"
+            else -> "video/mp4"
+        }
+        val headers = mapOf("User-Agent" to com.example.data.OnyxStreamEngine.MOBILE_CHROME_USER_AGENT)
         val directQuality = StreamQualityOption(
             label = if (isHls) "Auto HLS Stream" else "Direct Stream",
             resolutionHeight = 1080,
             streamUrl = trimmedUrl,
-            isHlsManifest = isHls
+            userAgent = com.example.data.OnyxStreamEngine.MOBILE_CHROME_USER_AGENT,
+            isHlsManifest = isHls,
+            mimeType = mimeType,
+            ext = ext,
+            requestHeaders = headers,
+            httpHeaders = headers,
+            originalWebUrl = trimmedUrl
         )
         val item = VideoItem(
             id = System.currentTimeMillis(),

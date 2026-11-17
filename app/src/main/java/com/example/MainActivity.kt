@@ -123,6 +123,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Section 2: Thread-Safe OnyxStreamEngine YoutubeDL Initialization & 12h NIGHTLY OTA Auto-Update
+            LaunchedEffect(Unit) {
+                com.example.data.OnyxStreamEngine.ensureReady(applicationContext)
+            }
+
             // Point 5A: Request upfront storage permissions right after the startup animation completes
             LaunchedEffect(isSplashFinished, hasStoragePermission) {
                 if (isSplashFinished && hasStoragePermission) {

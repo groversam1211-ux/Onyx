@@ -141,9 +141,12 @@ data class StreamQualityOption(
     val isHlsManifest: Boolean = false,
     val mimeType: String = "video/mp4",
     val audioMimeType: String = "audio/mp4",
+    val ext: String = if (mimeType.contains("webm", ignoreCase = true)) "webm" else "mp4",
+    val audioExt: String = if (audioMimeType.contains("webm", ignoreCase = true)) "webm" else "m4a",
     val isAudioOnly: Boolean = false,
     val fps: Int = 30,
     val requestHeaders: Map<String, String> = emptyMap(),
+    val httpHeaders: Map<String, String> = requestHeaders,
     val originalWebUrl: String = ""
 ) {
     val height: Int get() = resolutionHeight
