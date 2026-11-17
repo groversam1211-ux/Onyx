@@ -216,6 +216,7 @@ fun NocturneLibraryScreen(
     val favoriteStreamUris by viewModel.favoriteStreamUris.collectAsState()
     val pendingStreamResolution by viewModel.pendingStreamResolution.collectAsState()
     val isResolvingStream by viewModel.isResolvingStream.collectAsState()
+    val streamResolutionStatusText by viewModel.streamResolutionStatusText.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
     val isInitialScanComplete by viewModel.isInitialScanCompleteFlow.collectAsState()
     val hasCheckedPermissions by viewModel.hasCheckedPermissionsFlow.collectAsState()
@@ -841,7 +842,7 @@ fun NocturneLibraryScreen(
                     .padding(horizontal = 20.dp, vertical = 11.dp)
             ) {
                 Text(
-                    text = if (isResolvingStream) "Resolving stream qualities…" else (toastMessage ?: ""),
+                    text = if (isResolvingStream) streamResolutionStatusText else (toastMessage ?: ""),
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,

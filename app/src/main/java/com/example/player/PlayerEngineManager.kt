@@ -45,7 +45,6 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
-import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.model.AspectRatioMode
@@ -103,9 +102,6 @@ class PlayerEngineManager(
     private var externalAudioPlayer: MediaPlayer? = null
     private var externalAudioActive: Boolean = false
 
-    // Sub-Frame Timeline Interpolation state (Spec 2 & Spec 4)
-    private var lastPlayerPositionMs: Long = 0L
-    private var lastPositionReadRealtimeMs: Long = 0L
     private var lastKnownIsLandscape: Boolean = true
 
     private var baseUserPlaybackSpeed: Float = 1.0f
@@ -249,8 +245,6 @@ class PlayerEngineManager(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
             if (isPlaying) {
-                lastPlayerPositionMs = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
-                lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
                 startPositionPolling()
                 syncExternalAudioPlayState(play = true)
             } else {
@@ -267,8 +261,7 @@ class PlayerEngineManager(
                 if (dur != C.TIME_UNSET && dur > 0L) {
                     _durationMs.value = dur
                 }
-                lastPlayerPositionMs = player.currentPosition.coerceAtLeast(0L)
-                lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
+                _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
                 attachAudioEffectsIfReady(player.audioSessionId)
                 verifyAndRecoverMissingAudioTrack(player)
                 updateTelemetrySnapshot(player)
@@ -282,16 +275,11 @@ class PlayerEngineManager(
             newPosition: Player.PositionInfo,
             reason: Int
         ) {
-            // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode)
-            // When REPEAT_MODE_ONE transitions automatically back to 00:00, snap _currentPositionMs
-            // and reset the sub-frame interpolation clock immediately.
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION ||
                 reason == Player.DISCONTINUITY_REASON_SEEK
             ) {
                 val newPos = newPosition.positionMs.coerceAtLeast(0L)
                 _currentPositionMs.value = newPos
-                lastPlayerPositionMs = newPos
-                lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
                 if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && externalAudioActive) {
                     try {
                         externalAudioPlayer?.seekTo(newPos.toInt())
@@ -364,6 +352,11 @@ class PlayerEngineManager(
                 }
                 _activeDecoder.value = nextMode
                 rebuildPlayerAndResume(current, currentPos, _isPlaying.value)
+            } else {
+                showGlassToast(
+                    "Stream Error [ExoPlayer.onPlayerError]: ${error.javaClass.simpleName}: ${error.message?.take(140)}",
+                    isCritical = true
+                )
             }
         }
     }
@@ -430,12 +423,10 @@ class PlayerEngineManager(
             }
         }
 
-        val renderersFactory = NextRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(codecSelector)
-            .setEnableAudioFloatOutput(true)
-            .setEnableAudioTrackPlaybackParams(false)
         return renderersFactory
     }
 
@@ -609,6 +600,14 @@ class PlayerEngineManager(
                                 streamQuality = firstRealQuality
                             )
                         }
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            showGlassToast(
+                                resolved.diagnosticError
+                                    ?: "Stream Error [getInfo]: NoPlayableFormatsException: Extractor returned 0 formats",
+                                isCritical = true
+                            )
+                        }
                     }
                 }
                 return
@@ -632,12 +631,8 @@ class PlayerEngineManager(
         if (startPosMs > 0L) {
             player.seekTo(startPosMs)
             _currentPositionMs.value = startPosMs
-            lastPlayerPositionMs = startPosMs
-            lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         } else {
             _currentPositionMs.value = 0L
-            lastPlayerPositionMs = 0L
-            lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         }
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
@@ -663,97 +658,94 @@ class PlayerEngineManager(
     }
 
     /**
-     * Section 3: Native ExoPlayer Playback (`PlayerEngineManager.kt`):
-     * 1. Build `DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")`.
-     * 2. If the URL contains `.m3u8`, use `HlsMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(resolvedUrl))`.
-     * 3. Otherwise, use `ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(resolvedUrl))`.
-     * 4. Call `exoPlayer.setMediaSource(source)`, `exoPlayer.prepare()`, and `exoPlayer.playWhenReady = true`.
+     * Section 3C: Native ExoPlayer Playback with Exact Header Forwarding & Real Error Diagnostics:
+     * 1. Build DefaultHttpDataSource.Factory() using the exact httpHeaders map from the selected VideoFormat (or VideoInfo):
+     *    - Extract val ua = headers["User-Agent"] ?: headers["user-agent"] ?: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"
+     *    - Pass .setUserAgent(ua), .setDefaultRequestProperties(headers), and .setAllowCrossProtocolRedirects(true).
+     * 2. Build the MediaSource:
+     *    - If the selected video URL contains .m3u8 or its protocol contains m3u8:
+     *      Use HlsMediaSource.Factory(httpFactory).createMediaSource(MediaItem.Builder().setUri(videoUrl).setMimeType(MimeTypes.APPLICATION_M3U8).build()).
+     *    - Else if hasAudio == false and audioUrl != null (Adaptive Video + Audio):
+     *      Use MergingMediaSource(true, vSource, aSource).
+     *    - Else (Muxed Progressive MP4, e.g., Instagram Reel or YouTube muxed format 18):
+     *      Use ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(videoUrl)).
      */
     private fun buildMediaSourceForVideo(
         video: VideoItem,
         streamQuality: StreamQualityOption?
     ): MediaSource? {
-        val resolvedUrl = streamQuality?.streamUrl?.takeIf { it.isNotBlank() } ?: video.uri.toString()
-        val isHttp = resolvedUrl.startsWith("http://", ignoreCase = true) ||
-            resolvedUrl.startsWith("https://", ignoreCase = true)
+        val videoUrl = streamQuality?.streamUrl?.takeIf { it.isNotBlank() } ?: video.uri.toString()
+        val isHttp = videoUrl.startsWith("http://", ignoreCase = true) ||
+            videoUrl.startsWith("https://", ignoreCase = true)
 
         if (!isHttp && streamQuality == null) {
             return null
         }
 
-        if (isHttp && streamQuality == null && !NetworkStreamResolver.isDirectPlayableMediaUrl(resolvedUrl)) {
+        if (isHttp && streamQuality == null && !NetworkStreamResolver.isDirectPlayableMediaUrl(videoUrl)) {
             return null
         }
 
-        val rawHeaders = (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
+        val headers = (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
             ?.filterValues { it.isNotBlank() }
             .orEmpty()
-        val userAgent = rawHeaders["User-Agent"]
+        val ua = headers["User-Agent"]
+            ?: headers["user-agent"]
             ?: streamQuality?.userAgent?.takeIf { it.isNotBlank() }
-            ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+            ?: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"
 
         val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(ua)
+            .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
-            .setUserAgent(userAgent)
-            .apply {
-                if (rawHeaders.isNotEmpty()) {
-                    setDefaultRequestProperties(rawHeaders)
-                }
-            }
 
-        val extractorsFactory = buildExtractorsFactory()
-
-        val extLower = streamQuality?.ext?.lowercase() ?: ""
-        val audioExtLower = streamQuality?.audioExt?.lowercase() ?: ""
-        val videoExtOrMime = "$extLower ${streamQuality?.mimeType.orEmpty()} $resolvedUrl"
-        val isHls = resolvedUrl.contains(".m3u8", ignoreCase = true) ||
+        val videoExt = streamQuality?.ext?.lowercase() ?: ""
+        val audioExt = streamQuality?.audioExt?.lowercase() ?: ""
+        val protocol = streamQuality?.protocol?.lowercase() ?: ""
+        val isHls = videoUrl.contains(".m3u8", ignoreCase = true) ||
+            protocol.contains("m3u8", ignoreCase = true) ||
             streamQuality?.isHlsManifest == true ||
-            extLower == "m3u8" ||
-            streamQuality?.mimeType?.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) == true ||
-            resolvedUrl.contains("/manifest/hls", ignoreCase = true) ||
-            resolvedUrl.contains("manifest.googlevideo.com", ignoreCase = true)
+            videoExt == "m3u8" ||
+            videoUrl.contains("/manifest/hls", ignoreCase = true) ||
+            videoUrl.contains("manifest.googlevideo.com", ignoreCase = true)
 
         // 1. HLS (.m3u8)
         if (isHls) {
             return HlsMediaSource.Factory(httpFactory)
-                .setAllowChunklessPreparation(true)
-                .createMediaSource(MediaItem.fromUri(resolvedUrl))
-        }
-
-        // 2. Adaptive Video-Only + Audio (if paired audioStreamUrl is present)
-        val audioUrl = streamQuality?.audioStreamUrl
-        if (!audioUrl.isNullOrBlank()) {
-            val audioExtOrMime = "$audioExtLower ${streamQuality.audioMimeType} $audioUrl"
-            val vMime = if (extLower == "webm" || videoExtOrMime.contains("webm", ignoreCase = true)) {
-                MimeTypes.VIDEO_WEBM
-            } else {
-                MimeTypes.VIDEO_MP4
-            }
-            val aMime = if (audioExtLower == "webm" || audioExtOrMime.contains("webm", ignoreCase = true)) {
-                MimeTypes.AUDIO_WEBM
-            } else {
-                MimeTypes.AUDIO_MP4
-            }
-            val videoSource = ProgressiveMediaSource.Factory(httpFactory, extractorsFactory)
                 .createMediaSource(
                     MediaItem.Builder()
-                        .setUri(resolvedUrl)
+                        .setUri(videoUrl)
+                        .setMimeType(MimeTypes.APPLICATION_M3U8)
+                        .build()
+                )
+        }
+
+        // 2. Adaptive Video + Audio (hasAudio == false && audioUrl != null)
+        val audioUrl = streamQuality?.audioStreamUrl
+        val hasAudio = streamQuality?.hasAudio ?: (audioUrl == null)
+        if (!hasAudio && !audioUrl.isNullOrBlank()) {
+            val vMime = if (videoExt == "webm") MimeTypes.VIDEO_WEBM else MimeTypes.VIDEO_MP4
+            val aMime = if (audioExt == "webm") MimeTypes.AUDIO_WEBM else MimeTypes.AUDIO_MP4
+            val vSource = ProgressiveMediaSource.Factory(httpFactory)
+                .createMediaSource(
+                    MediaItem.Builder()
+                        .setUri(videoUrl)
                         .setMimeType(vMime)
                         .build()
                 )
-            val audioSource = ProgressiveMediaSource.Factory(httpFactory, extractorsFactory)
+            val aSource = ProgressiveMediaSource.Factory(httpFactory)
                 .createMediaSource(
                     MediaItem.Builder()
                         .setUri(audioUrl)
                         .setMimeType(aMime)
                         .build()
                 )
-            return MergingMediaSource(true, videoSource, audioSource)
+            return MergingMediaSource(true, vSource, aSource)
         }
 
-        // 3. Muxed Progressive (.mp4 / direct stream)
-        return ProgressiveMediaSource.Factory(httpFactory, extractorsFactory)
-            .createMediaSource(MediaItem.fromUri(resolvedUrl))
+        // 3. Muxed Progressive MP4 (e.g., Instagram Reel or YouTube muxed format 18)
+        return ProgressiveMediaSource.Factory(httpFactory)
+            .createMediaSource(MediaItem.fromUri(videoUrl))
     }
 
     private fun rebuildPlayerAndResume(video: VideoItem, positionMs: Long, playWhenReady: Boolean) {
@@ -870,13 +862,11 @@ class PlayerEngineManager(
         isUserScrubbing = true
         val dur = _durationMs.value
         val clamped = if (dur > 0L) targetPosMs.coerceIn(0L, dur) else targetPosMs.coerceAtLeast(0L)
-        lastPlayerPositionMs = clamped
-        lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         updateActiveSubtitleCue(clamped)
     }
 
     /**
-     * Spec 1F: When the user releases their finger, call exoPlayer.seekTo(scrubPreviewPositionMs) once,
+     * Spec 2.3: When the user releases their finger, call exoPlayer.seekTo(scrubPreviewPositionMs) once,
      * immediately set currentPositionMs = scrubPreviewPositionMs and isUserScrubbing = false.
      */
     fun endScrubbing(finalPosMs: Long) {
@@ -889,8 +879,6 @@ class PlayerEngineManager(
         }
         syncExternalAudioSeek(clamped)
         _currentPositionMs.value = clamped
-        lastPlayerPositionMs = clamped
-        lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         updateActiveSubtitleCue(clamped)
         isUserScrubbing = false
     }
@@ -899,8 +887,6 @@ class PlayerEngineManager(
         val dur = _durationMs.value
         val clamped = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
         _currentPositionMs.value = clamped
-        lastPlayerPositionMs = clamped
-        lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         updateActiveSubtitleCue(clamped)
 
         _exoPlayerFlow.value?.let { player ->
@@ -914,19 +900,8 @@ class PlayerEngineManager(
         seekTo(_currentPositionMs.value + deltaMs)
     }
 
-    /**
-     * Spec 2: Silky-Smooth Slow-Motion Playback (`0.1x`, `0.2x`, `0.3x` to `5.0x`)
-     * - Clamps speed in `0.1f..5.0f`.
-     * - Ultra-Slow Audio Guard (`< 0.25f`): mutes audio output at `0.1x` and `0.2x` so audio buffer underflows
-     *   never freeze or stall video frame decoding; restores audio automatically at `>= 0.25f`.
-     */
     fun setPlaybackSpeed(speed: Float) {
         val rounded = ((speed * 10f).roundToInt() / 10f).coerceIn(0.1f, 5.0f)
-        val playerPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L)
-        if (playerPos != null) {
-            lastPlayerPositionMs = playerPos
-            lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
-        }
         baseUserPlaybackSpeed = rounded
         if (!isSpeedHoldActive) {
             _playbackSpeed.value = rounded
@@ -936,11 +911,6 @@ class PlayerEngineManager(
     }
 
     fun setSpeedHold(active: Boolean, multiplier: Float) {
-        val playerPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L)
-        if (playerPos != null) {
-            lastPlayerPositionMs = playerPos
-            lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
-        }
         isSpeedHoldActive = active
         val target = if (active) multiplier.coerceIn(0.1f, 5.0f) else baseUserPlaybackSpeed
         _playbackSpeed.value = target
@@ -1750,9 +1720,7 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 1E: Lockstep Timeline Synchronization (Monotonic, Drift-Free Progress).
-     * Polls exoPlayer.currentPosition directly without wall-clock extrapolation math
-     * so the slider position stays 100% locked to the real decoded frame clock at every playback speed (0.1x to 5.0x).
+     * Spec 2.2: Poll exoPlayer.currentPosition directly every 30ms without wall-clock extrapolation math.
      */
     fun syncFramePositionFromUi() {
         if (isUserScrubbing) return
@@ -1766,8 +1734,6 @@ class PlayerEngineManager(
         val dur = _durationMs.value.coerceAtLeast(1L)
         val clampedPos = pos.coerceIn(0L, dur)
         _currentPositionMs.value = clampedPos
-        lastPlayerPositionMs = clampedPos
-        lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         updateActiveSubtitleCue(clampedPos)
 
         val a = _abPointAMs.value
@@ -1775,7 +1741,6 @@ class PlayerEngineManager(
         if (a != null && b != null && b > a && pos >= b) {
             player.seekTo(a)
             syncExternalAudioSeek(a)
-            lastPlayerPositionMs = a
             _currentPositionMs.value = a
         }
     }
@@ -1789,11 +1754,11 @@ class PlayerEngineManager(
                     syncFramePositionFromUi()
                 }
                 tickCount++
-                if (tickCount % 40 == 0) {
+                if (tickCount % 34 == 0) {
                     saveCurrentProgressSnapshot()
                     _exoPlayerFlow.value?.let { updateTelemetrySnapshot(it) }
                 }
-                delay(25L)
+                delay(30L)
             }
         }
     }

@@ -346,17 +346,15 @@ fun NocturnePlayerScreen(
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
 
-    // Spec 1E: Lockstep Timeline Synchronization (Monotonic, Drift-Free Progress via 25ms direct polling)
+    // Spec 2.2: Poll exoPlayer.currentPosition directly every 30ms while playing and not scrubbing
     LaunchedEffect(exoPlayer, isPlaying, isUserScrubbing) {
         while (isActive) {
             if (exoPlayer?.isPlaying == true && !isUserScrubbing) {
-                val pos = exoPlayer!!.currentPosition.coerceAtLeast(0L)
-                val dur = exoPlayer!!.duration.coerceAtLeast(1L)
-                currentPositionMs = pos
-                activeDurationMs = dur
+                currentPositionMs = exoPlayer!!.currentPosition.coerceAtLeast(0L)
+                activeDurationMs = exoPlayer!!.duration.coerceAtLeast(1L)
                 playerEngine.syncFramePositionFromUi()
             }
-            delay(25L)
+            delay(30L)
         }
     }
 

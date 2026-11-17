@@ -147,7 +147,9 @@ data class StreamQualityOption(
     val fps: Int = 30,
     val requestHeaders: Map<String, String> = emptyMap(),
     val httpHeaders: Map<String, String> = requestHeaders,
-    val originalWebUrl: String = ""
+    val originalWebUrl: String = "",
+    val protocol: String = "",
+    val hasAudio: Boolean = audioStreamUrl == null
 ) {
     val height: Int get() = resolutionHeight
 }
@@ -161,7 +163,8 @@ data class ResolvedStreamMetadata(
     val overrideDecoder: DecoderMode? = null,
     val author: String = "",
     val durationSec: Long = 0L,
-    val isYoutube: Boolean = youtubeVideoId != null
+    val isYoutube: Boolean = youtubeVideoId != null,
+    val diagnosticError: String? = null
 )
 
 enum class GestureState {

@@ -247,6 +247,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _isResolvingStream = MutableStateFlow(false)
     val isResolvingStream: StateFlow<Boolean> = _isResolvingStream.asStateFlow()
 
+    private val _streamResolutionStatusText = MutableStateFlow("Extracting video qualities...")
+    val streamResolutionStatusText: StateFlow<String> = _streamResolutionStatusText.asStateFlow()
+
     private val _showManageStoragePermissionDialog = MutableStateFlow(false)
     val showManageStoragePermissionDialog: StateFlow<Boolean> = _showManageStoragePermissionDialog.asStateFlow()
 
@@ -845,13 +848,17 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
         if (NetworkStreamResolver.isMultiQualityCandidate(trimmedUrl) || !NetworkStreamResolver.isDirectPlayableMediaUrl(trimmedUrl)) {
             viewModelScope.launch {
+                _streamResolutionStatusText.value = "Extracting video qualities..."
                 _isResolvingStream.value = true
                 val resolved = withContext(Dispatchers.IO) {
                     NetworkStreamResolver.resolveStream(
                         rawUrl = trimmedUrl,
                         customTitle = customTitle,
                         overrideDecoder = overrideDecoder,
-                        context = getApplication()
+                        context = getApplication(),
+                        onStatus = { status ->
+                            _streamResolutionStatusText.value = status
+                        }
                     )
                 }
                 _isResolvingStream.value = false
@@ -882,7 +889,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                         confirmStreamQualityAndPlay(resolved, resolved.qualities.first())
                     }
                     else -> {
-                        playerEngine.showGlassToast("Unable to extract playable video stream", isCritical = true)
+                        val diagnosticMsg = resolved.diagnosticError
+                            ?: "Stream Error [getInfo]: NoPlayableFormatsException: Extractor returned 0 formats"
+                        playerEngine.showGlassToast(diagnosticMsg, isCritical = true)
                     }
                 }
             }
@@ -922,12 +931,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             isWebm -> "video/webm"
             else -> "video/mp4"
         }
-        val headers = mapOf("User-Agent" to com.example.data.OnyxNetworkResolver.DESKTOP_USER_AGENT)
+        val headers = mapOf("User-Agent" to com.example.data.OnyxYtDlpEngine.DEFAULT_ANDROID_CHROME_UA)
         val directQuality = StreamQualityOption(
             label = if (isHls) "Auto HLS Stream" else "Direct Stream",
             resolutionHeight = 1080,
             streamUrl = trimmedUrl,
-            userAgent = com.example.data.OnyxNetworkResolver.DESKTOP_USER_AGENT,
+            userAgent = com.example.data.OnyxYtDlpEngine.DEFAULT_ANDROID_CHROME_UA,
             isHlsManifest = isHls,
             mimeType = mimeType,
             ext = ext,

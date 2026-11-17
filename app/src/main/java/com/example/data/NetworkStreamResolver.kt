@@ -3,34 +3,37 @@ package com.example.data
 import android.content.Context
 import com.example.model.DecoderMode
 import com.example.model.ResolvedStreamMetadata
+import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Delegates all Network Stream operations to [OnyxNetworkResolver].
+ * Delegates all Network Stream operations to [OnyxYtDlpEngine].
  */
 object NetworkStreamResolver {
 
-    const val DEFAULT_STREAM_USER_AGENT = OnyxNetworkResolver.DESKTOP_USER_AGENT
+    const val DEFAULT_STREAM_USER_AGENT = OnyxYtDlpEngine.DEFAULT_ANDROID_CHROME_UA
 
-    fun extractYoutubeVideoId(url: String): String? = OnyxNetworkResolver.extractYoutubeVideoId(url)
+    val statusText: StateFlow<String>
+        get() = OnyxYtDlpEngine.statusText
 
-    fun extractInstagramShortcode(url: String): String? = OnyxNetworkResolver.extractInstagramShortcode(url)
+    fun extractYoutubeVideoId(url: String): String? = OnyxYtDlpEngine.extractYoutubeVideoId(url)
 
-    fun isDirectPlayableMediaUrl(url: String): Boolean = OnyxNetworkResolver.isDirectPlayableMediaUrl(url)
+    fun extractInstagramShortcode(url: String): String? = OnyxYtDlpEngine.extractInstagramShortcode(url)
 
-    fun isMultiQualityCandidate(url: String): Boolean = OnyxNetworkResolver.isMultiQualityCandidate(url)
+    fun isDirectPlayableMediaUrl(url: String): Boolean = OnyxYtDlpEngine.isDirectPlayableMediaUrl(url)
 
-    suspend fun resolveStreamUrl(rawUrl: String, context: Context? = null): String? =
-        OnyxNetworkResolver.resolveStreamUrl(rawUrl = rawUrl, context = context)
+    fun isMultiQualityCandidate(url: String): Boolean = OnyxYtDlpEngine.isMultiQualityCandidate(url)
 
     suspend fun resolveStream(
         rawUrl: String,
         customTitle: String = "",
         overrideDecoder: DecoderMode? = null,
-        context: Context? = null
-    ): ResolvedStreamMetadata = OnyxNetworkResolver.resolveStream(
+        context: Context? = null,
+        onStatus: (String) -> Unit = {}
+    ): ResolvedStreamMetadata = OnyxYtDlpEngine.resolveStream(
         rawUrl = rawUrl,
         customTitle = customTitle,
         overrideDecoder = overrideDecoder,
-        context = context
+        context = context,
+        onStatus = onStatus
     )
 }
