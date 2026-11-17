@@ -123,11 +123,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Point 1B: Synchronous Thread-Safe YoutubeDL Initialization on Dispatchers.IO
-            LaunchedEffect(Unit) {
-                com.example.data.NetworkStreamResolver.ensureYoutubeDLReady(applicationContext)
-            }
-
             // Point 5A: Request upfront storage permissions right after the startup animation completes
             LaunchedEffect(isSplashFinished, hasStoragePermission) {
                 if (isSplashFinished && hasStoragePermission) {

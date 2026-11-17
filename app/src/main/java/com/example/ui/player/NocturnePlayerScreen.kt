@@ -209,6 +209,7 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.vault.VaultPinPadLockView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -320,15 +321,18 @@ fun NocturnePlayerScreen(
     var zoomOffsetX by remember { mutableFloatStateOf(0f) }
     var zoomOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Section 3: Decoupled UI Scrubber State (isScrubbing lock + scrubPositionMs)
+    // Section 3 & Spec 1E / 1F: Lockstep Timeline Synchronization & Zero-Lag Scrubbing State
     val uiScope = rememberCoroutineScope()
-    var isScrubbing by remember { mutableStateOf(false) }
-    var scrubPositionMs by remember { mutableLongStateOf(0L) }
+    var isUserScrubbing by remember { mutableStateOf(false) }
+    var scrubPreviewPositionMs by remember { mutableLongStateOf(0L) }
+    var currentPositionMs by remember(currentPosMs) { mutableLongStateOf(currentPosMs) }
+    var activeDurationMs by remember(durationMs) { mutableLongStateOf(durationMs.coerceAtLeast(1L)) }
+    val activePositionMs = if (isUserScrubbing) scrubPreviewPositionMs else currentPositionMs
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
-    val displayedPositionMs = if (isScrubbing) {
-        scrubPositionMs
+    val displayedPositionMs = if (isUserScrubbing) {
+        scrubPreviewPositionMs
     } else {
-        (currentPosMs + calibrationOffsetMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
+        (activePositionMs + calibrationOffsetMs).coerceIn(0L, activeDurationMs.coerceAtLeast(1L))
     }
 
     // Section 5.4: Top-level floating drag icon state in root Box
@@ -342,12 +346,17 @@ fun NocturnePlayerScreen(
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
 
-    // Spec 2.3: 144Hz Frame-Accurate Sub-Frame Timeline Slider Loop (every ~8–16ms via withFrameMillis)
-    LaunchedEffect(exoPlayer, isPlaying, isScrubbing) {
-        while (isPlaying && !isScrubbing) {
-            withFrameMillis {
+    // Spec 1E: Lockstep Timeline Synchronization (Monotonic, Drift-Free Progress via 25ms direct polling)
+    LaunchedEffect(exoPlayer, isPlaying, isUserScrubbing) {
+        while (isActive) {
+            if (exoPlayer?.isPlaying == true && !isUserScrubbing) {
+                val pos = exoPlayer!!.currentPosition.coerceAtLeast(0L)
+                val dur = exoPlayer!!.duration.coerceAtLeast(1L)
+                currentPositionMs = pos
+                activeDurationMs = dur
                 playerEngine.syncFramePositionFromUi()
             }
+            delay(25L)
         }
     }
 
@@ -1049,22 +1058,27 @@ fun NocturnePlayerScreen(
                 }
             },
             onTogglePlayPause = { playerEngine.togglePlayPause() },
-            onSeekTo = { target -> playerEngine.seekTo(target) },
+            onSeekTo = { target ->
+                currentPositionMs = target
+                playerEngine.seekTo(target)
+            },
             onSeekRelative = { delta -> playerEngine.seekRelative(delta) },
             onScrubStart = { initialPos ->
-                isScrubbing = true
-                scrubPositionMs = initialPos
+                isUserScrubbing = true
+                scrubPreviewPositionMs = initialPos
                 playerEngine.beginScrubbing()
             },
-            onScrubMove = { targetPos, shouldHardwareSeek ->
-                isScrubbing = true
-                scrubPositionMs = targetPos
-                playerEngine.updateScrubPreviewPosition(targetPos, shouldHardwareSeek)
+            onScrubMove = { targetPos, _ ->
+                isUserScrubbing = true
+                scrubPreviewPositionMs = targetPos
+                playerEngine.updateScrubPreviewPosition(targetPos, shouldHardwareSeek = false)
             },
             onScrubEnd = { finalPos ->
-                scrubPositionMs = finalPos
+                scrubPreviewPositionMs = finalPos
+                exoPlayer?.seekTo(finalPos)
+                currentPositionMs = finalPos
+                isUserScrubbing = false
                 playerEngine.endScrubbing(finalPos)
-                isScrubbing = false
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright -> viewModel.setVirtualBrightness(bright) },
@@ -1629,7 +1643,7 @@ fun NocturnePlayerScreen(
 
                     // Section 3 & 4: Zero-Jitter Single-Axis Canvas Scrubber with 7 PlayerSliderTheme Styles
                     OnyxCapsuleTimelineScrubber(
-                        currentPositionMs = displayedPositionMs,
+                        currentPositionMs = activePositionMs,
                         durationMs = safeDur,
                         sliderTheme = globalSettings.playerSliderTheme,
                         isPlaying = isPlaying,
@@ -1640,22 +1654,25 @@ fun NocturnePlayerScreen(
                         },
                         accentColor = parentOnyxTheme.accentColor,
                         onScrubStart = { startMs ->
-                            isScrubbing = true
-                            scrubPositionMs = startMs
+                            isUserScrubbing = true
+                            scrubPreviewPositionMs = startMs
                             playerEngine.beginScrubbing()
                         },
-                        onScrubMove = { targetMs, shouldHardwareSeek ->
-                            isScrubbing = true
-                            scrubPositionMs = targetMs
-                            playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek)
+                        onScrubMove = { targetMs, _ ->
+                            isUserScrubbing = true
+                            scrubPreviewPositionMs = targetMs
+                            playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = false)
                         },
                         onScrubEnd = { finalMs ->
-                            scrubPositionMs = finalMs
+                            scrubPreviewPositionMs = finalMs
+                            exoPlayer?.seekTo(finalMs)
+                            currentPositionMs = finalMs
+                            isUserScrubbing = false
                             playerEngine.endScrubbing(finalMs)
-                            isScrubbing = false
                         },
                         onSeekTo = { targetMs ->
-                            scrubPositionMs = targetMs
+                            scrubPreviewPositionMs = targetMs
+                            currentPositionMs = targetMs
                             playerEngine.seekTo(targetMs)
                         },
                         modifier = Modifier
@@ -3112,9 +3129,8 @@ private fun OnyxCapsuleTimelineScrubber(
                         scrubPositionFloat = (startFrac * safeDur.toFloat()).coerceIn(0f, safeDur.toFloat())
                         val startTargetMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                         isDragging = true
-                        lastPreviewSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
                         onScrubStart(startTargetMs)
-                        onScrubMove(startTargetMs, true)
+                        onScrubMove(startTargetMs, false)
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
@@ -3122,12 +3138,7 @@ private fun OnyxCapsuleTimelineScrubber(
                         val msPerPixel = safeDur.toFloat() / widthPx
                         scrubPositionFloat = (scrubPositionFloat + dragAmount * msPerPixel).coerceIn(0f, safeDur.toFloat())
                         val targetMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
-                        val nowRealtime = android.os.SystemClock.elapsedRealtime()
-                        val shouldHardwareSeek = (nowRealtime - lastPreviewSeekRealtimeMs) >= 55L
-                        if (shouldHardwareSeek) {
-                            lastPreviewSeekRealtimeMs = nowRealtime
-                        }
-                        onScrubMove(targetMs, shouldHardwareSeek)
+                        onScrubMove(targetMs, false)
                     },
                     onDragEnd = {
                         val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)

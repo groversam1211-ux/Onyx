@@ -410,12 +410,7 @@ fun CrossScreenGestureLayer(
                                     val clampedTarget = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                                     seekTargetPosMs = clampedTarget
                                     seekDeltaMs = clampedTarget - seekStartPosMs
-                                    val nowRealtime = android.os.SystemClock.elapsedRealtime()
-                                    val shouldHardwareSeek = (nowRealtime - lastPreviewSeekRealtimeMs) >= 55L
-                                    if (shouldHardwareSeek) {
-                                        lastPreviewSeekRealtimeMs = nowRealtime
-                                    }
-                                    onScrubMove(clampedTarget, shouldHardwareSeek)
+                                    onScrubMove(clampedTarget, false)
                                 }
 
                                 GestureState.VERTICAL_VOLUME -> {

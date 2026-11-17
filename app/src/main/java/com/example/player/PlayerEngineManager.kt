@@ -40,10 +40,12 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.model.AspectRatioMode
@@ -396,9 +398,8 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 2: Silky-Smooth Slow-Motion Playback (`0.1x`, `0.2x`, `0.3x` to `5.0x`).
-     * Force ExoPlayer's `SonicAudioProcessor` by setting `.setEnableAudioTrackPlaybackParams(false)`
-     * on both `DefaultRenderersFactory` and `DefaultAudioSink.Builder`.
+     * Spec 1B: Hardware-First RenderersFactory using NextRenderersFactory(context)
+     * with extension renderers enabled and automatic decoder fallback.
      */
     private fun buildRenderersFactory(mode: DecoderMode): DefaultRenderersFactory {
         val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
@@ -429,25 +430,13 @@ class PlayerEngineManager(
             }
         }
 
-        return object : DefaultRenderersFactory(context) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink? {
-                return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(true)
-                    .setEnableAudioTrackPlaybackParams(false)
-                    .build()
-            }
-        }.apply {
-            setMediaCodecSelector(codecSelector)
-            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            setEnableDecoderFallback(true)
-            forceEnableMediaCodecAsynchronousQueueing()
-            setEnableAudioFloatOutput(true)
-            setEnableAudioTrackPlaybackParams(false)
-        }
+        val renderersFactory = NextRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(codecSelector)
+            .setEnableAudioFloatOutput(true)
+            .setEnableAudioTrackPlaybackParams(false)
+        return renderersFactory
     }
 
     private fun buildExtractorsFactory(): DefaultExtractorsFactory {
@@ -463,20 +452,20 @@ class PlayerEngineManager(
     }
 
     /**
-     * Point 4.3: Instant-Resume LoadControl (Eliminate the 1-Second Pause After Seeking):
-     * - 150ms bufferForPlaybackMs and 400ms bufferForPlaybackAfterRebufferMs
-     * - 15s back-buffer in RAM so rewinding is 0ms instant
+     * Spec 1C: Memory-Safe Instant-Start LoadControl (Zero Buffer Overflow Stalls):
+     * - 15s minBufferMs, 30s maxBufferMs
+     * - 500ms bufferForPlaybackMs, 1500ms bufferForPlaybackAfterRebufferMs
+     * - prioritizeTimeOverSizeThresholds = false
      */
     private fun buildLoadControl(): DefaultLoadControl {
         return DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 20_000,
-                /* maxBufferMs = */ 60_000,
-                /* bufferForPlaybackMs = */ 150,
-                /* bufferForPlaybackAfterRebufferMs = */ 400
+                /* minBufferMs = */ 15_000,
+                /* maxBufferMs = */ 30_000,
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
             )
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .setBackBuffer(15_000, true)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
     }
 
@@ -484,13 +473,24 @@ class PlayerEngineManager(
         releasePlayerInternal()
 
         val renderersFactory = buildRenderersFactory(mode)
+        val trackSelector = DefaultTrackSelector(context).apply {
+            setParameters(
+                buildUponParameters()
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+                    .setExceedAudioConstraintsIfNecessary(true)
+                    .setExceedVideoConstraintsIfNecessary(true)
+            )
+        }
+        val loadControl = buildLoadControl()
         val extractorsFactory = buildExtractorsFactory()
         val dataSourceFactory = DefaultDataSource.Factory(context)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
 
-        val player = ExoPlayer.Builder(context, renderersFactory)
+        val player = ExoPlayer.Builder(context)
+            .setRenderersFactory(renderersFactory)
+            .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
-            .setLoadControl(buildLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -874,43 +874,37 @@ class PlayerEngineManager(
         isUserScrubbing = true
     }
 
-    fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean) {
+    /**
+     * Spec 1F: Instant, Zero-Lag Slider Scrubbing & Horizontal Swipe-to-Seek.
+     * While the user is actively dragging the timeline slider or swiping horizontally on the player surface,
+     * update ONLY preview state and subtitle cues — do NOT call exoPlayer.seekTo() during continuous drag movement.
+     */
+    fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean = false) {
         isUserScrubbing = true
         val dur = _durationMs.value
         val clamped = if (dur > 0L) targetPosMs.coerceIn(0L, dur) else targetPosMs.coerceAtLeast(0L)
-        _currentPositionMs.value = clamped
         lastPlayerPositionMs = clamped
         lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         updateActiveSubtitleCue(clamped)
-
-        if (!shouldHardwareSeek) return
-
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastContinuousSeekRealtimeMs >= 45L) {
-            lastContinuousSeekRealtimeMs = now
-            val player = _exoPlayerFlow.value ?: return
-            player.setSeekParameters(
-                if (prefs.globalSettings.fastKeyframeScrubbing) SeekParameters.CLOSEST_SYNC
-                else SeekParameters.EXACT
-            )
-            player.seekTo(clamped)
-        }
     }
 
+    /**
+     * Spec 1F: When the user releases their finger, call exoPlayer.seekTo(scrubPreviewPositionMs) once,
+     * immediately set currentPositionMs = scrubPreviewPositionMs and isUserScrubbing = false.
+     */
     fun endScrubbing(finalPosMs: Long) {
         val dur = _durationMs.value
         val clamped = if (dur > 0L) finalPosMs.coerceIn(0L, dur) else finalPosMs.coerceAtLeast(0L)
-        _currentPositionMs.value = clamped
-        lastPlayerPositionMs = clamped
-        lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
-        updateActiveSubtitleCue(clamped)
-
         val player = _exoPlayerFlow.value
         if (player != null) {
             player.setSeekParameters(SeekParameters.EXACT)
             player.seekTo(clamped)
         }
         syncExternalAudioSeek(clamped)
+        _currentPositionMs.value = clamped
+        lastPlayerPositionMs = clamped
+        lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
+        updateActiveSubtitleCue(clamped)
         isUserScrubbing = false
     }
 
@@ -1769,38 +1763,32 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 2: High-precision 144Hz frame-synced position updater with continuous sub-frame time interpolation:
-     * `val smoothPositionMs = lastPlayerPositionMs + ((SystemClock.elapsedRealtime() - lastPositionReadRealtimeMs) * playbackSpeed).toLong()`
-     * so at `0.1x` or `0.2x` the seekbar thumb glides smoothly across the screen without stepping once per video frame.
+     * Spec 1E: Lockstep Timeline Synchronization (Monotonic, Drift-Free Progress).
+     * Polls exoPlayer.currentPosition directly without wall-clock extrapolation math
+     * so the slider position stays 100% locked to the real decoded frame clock at every playback speed (0.1x to 5.0x).
      */
     fun syncFramePositionFromUi() {
         if (isUserScrubbing) return
 
         val player = _exoPlayerFlow.value ?: return
-        val nowRealtime = SystemClock.elapsedRealtime()
-        val rawPlayerPos = player.currentPosition.coerceAtLeast(0L)
-        if (rawPlayerPos != lastPlayerPositionMs) {
-            lastPlayerPositionMs = rawPlayerPos
-            lastPositionReadRealtimeMs = nowRealtime
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val rawDur = player.duration
+        if (rawDur != C.TIME_UNSET && rawDur > 0L) {
+            _durationMs.value = rawDur.coerceAtLeast(1L)
         }
-        val smoothPositionMs = if (player.isPlaying) {
-            val elapsed = (nowRealtime - lastPositionReadRealtimeMs).coerceIn(0L, 250L)
-            lastPlayerPositionMs + (elapsed * _playbackSpeed.value).toLong()
-        } else {
-            rawPlayerPos
-        }
-        val dur = _durationMs.value
-        val clampedPos = if (dur > 0L) smoothPositionMs.coerceIn(0L, dur) else smoothPositionMs
+        val dur = _durationMs.value.coerceAtLeast(1L)
+        val clampedPos = pos.coerceIn(0L, dur)
         _currentPositionMs.value = clampedPos
+        lastPlayerPositionMs = clampedPos
+        lastPositionReadRealtimeMs = SystemClock.elapsedRealtime()
         updateActiveSubtitleCue(clampedPos)
 
         val a = _abPointAMs.value
         val b = _abPointBMs.value
-        if (a != null && b != null && b > a && rawPlayerPos >= b) {
+        if (a != null && b != null && b > a && pos >= b) {
             player.seekTo(a)
             syncExternalAudioSeek(a)
             lastPlayerPositionMs = a
-            lastPositionReadRealtimeMs = nowRealtime
             _currentPositionMs.value = a
         }
     }
@@ -1810,13 +1798,15 @@ class PlayerEngineManager(
         positionPollerJob = scope.launch {
             var tickCount = 0
             while (true) {
-                syncFramePositionFromUi()
+                if (_exoPlayerFlow.value?.isPlaying == true && !isUserScrubbing) {
+                    syncFramePositionFromUi()
+                }
                 tickCount++
-                if (tickCount % 60 == 0) {
+                if (tickCount % 40 == 0) {
                     saveCurrentProgressSnapshot()
                     _exoPlayerFlow.value?.let { updateTelemetrySnapshot(it) }
                 }
-                delay(16L)
+                delay(25L)
             }
         }
     }
