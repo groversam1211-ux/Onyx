@@ -663,30 +663,25 @@ class PlayerEngineManager(
     }
 
     /**
-     * Section 4: Native ExoPlayer Playback with Exact HTTP Header Propagation:
-     * 1. Build DefaultHttpDataSource.Factory() using the exact httpHeaders map returned by yt-dlp (or WebView sniffer):
-     *    - Extract User-Agent from selectedQuality.httpHeaders["User-Agent"] (defaulting to mobile Chrome User-Agent if absent).
-     *    - Pass all remaining headers (Cookie, Referer, Accept, etc.) via .setDefaultRequestProperties(selectedQuality.httpHeaders)
-     *      and enable .setAllowCrossProtocolRedirects(true).
-     * 2. Assemble the exact MediaSource:
-     *    - HLS (.m3u8): HlsMediaSource.Factory(httpFactory).createMediaSource(...)
-     *    - Adaptive Video-Only + Audio (YouTube 1080p/2K/4K): MergingMediaSource(true, videoSource, audioSource)
-     *      with VIDEO_WEBM/VIDEO_MP4 and AUDIO_WEBM/AUDIO_MP4 based on ext/audioExt.
-     *    - Muxed Progressive (Instagram .mp4 / single-file stream): ProgressiveMediaSource.Factory(httpFactory).createMediaSource(...)
+     * Section 3: Native ExoPlayer Playback (`PlayerEngineManager.kt`):
+     * 1. Build `DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")`.
+     * 2. If the URL contains `.m3u8`, use `HlsMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(resolvedUrl))`.
+     * 3. Otherwise, use `ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(resolvedUrl))`.
+     * 4. Call `exoPlayer.setMediaSource(source)`, `exoPlayer.prepare()`, and `exoPlayer.playWhenReady = true`.
      */
     private fun buildMediaSourceForVideo(
         video: VideoItem,
         streamQuality: StreamQualityOption?
     ): MediaSource? {
-        val videoUrl = streamQuality?.streamUrl?.takeIf { it.isNotBlank() } ?: video.uri.toString()
-        val isHttp = videoUrl.startsWith("http://", ignoreCase = true) ||
-            videoUrl.startsWith("https://", ignoreCase = true)
+        val resolvedUrl = streamQuality?.streamUrl?.takeIf { it.isNotBlank() } ?: video.uri.toString()
+        val isHttp = resolvedUrl.startsWith("http://", ignoreCase = true) ||
+            resolvedUrl.startsWith("https://", ignoreCase = true)
 
         if (!isHttp && streamQuality == null) {
             return null
         }
 
-        if (isHttp && streamQuality == null && !NetworkStreamResolver.isDirectPlayableMediaUrl(videoUrl)) {
+        if (isHttp && streamQuality == null && !NetworkStreamResolver.isDirectPlayableMediaUrl(resolvedUrl)) {
             return null
         }
 
@@ -695,39 +690,37 @@ class PlayerEngineManager(
             .orEmpty()
         val userAgent = rawHeaders["User-Agent"]
             ?: streamQuality?.userAgent?.takeIf { it.isNotBlank() }
-            ?: com.example.data.OnyxStreamEngine.MOBILE_CHROME_USER_AGENT
+            ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(userAgent)
-            .setDefaultRequestProperties(rawHeaders)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(12_000)
+            .setUserAgent(userAgent)
+            .apply {
+                if (rawHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(rawHeaders)
+                }
+            }
 
         val extractorsFactory = buildExtractorsFactory()
 
         val extLower = streamQuality?.ext?.lowercase() ?: ""
         val audioExtLower = streamQuality?.audioExt?.lowercase() ?: ""
-        val videoExtOrMime = "$extLower ${streamQuality?.mimeType.orEmpty()} $videoUrl"
-        val isHls = streamQuality?.isHlsManifest == true ||
+        val videoExtOrMime = "$extLower ${streamQuality?.mimeType.orEmpty()} $resolvedUrl"
+        val isHls = resolvedUrl.contains(".m3u8", ignoreCase = true) ||
+            streamQuality?.isHlsManifest == true ||
             extLower == "m3u8" ||
             streamQuality?.mimeType?.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) == true ||
-            videoUrl.contains(".m3u8", ignoreCase = true) ||
-            videoUrl.contains("/manifest/hls", ignoreCase = true) ||
-            videoUrl.contains("manifest.googlevideo.com", ignoreCase = true)
+            resolvedUrl.contains("/manifest/hls", ignoreCase = true) ||
+            resolvedUrl.contains("manifest.googlevideo.com", ignoreCase = true)
 
         // 1. HLS (.m3u8)
         if (isHls) {
-            val item = MediaItem.Builder()
-                .setUri(videoUrl)
-                .setMimeType(MimeTypes.APPLICATION_M3U8)
-                .build()
             return HlsMediaSource.Factory(httpFactory)
                 .setAllowChunklessPreparation(true)
-                .createMediaSource(item)
+                .createMediaSource(MediaItem.fromUri(resolvedUrl))
         }
 
-        // 2. Adaptive Video-Only + Audio (YouTube 1080p/2K/4K)
+        // 2. Adaptive Video-Only + Audio (if paired audioStreamUrl is present)
         val audioUrl = streamQuality?.audioStreamUrl
         if (!audioUrl.isNullOrBlank()) {
             val audioExtOrMime = "$audioExtLower ${streamQuality.audioMimeType} $audioUrl"
@@ -744,7 +737,7 @@ class PlayerEngineManager(
             val videoSource = ProgressiveMediaSource.Factory(httpFactory, extractorsFactory)
                 .createMediaSource(
                     MediaItem.Builder()
-                        .setUri(videoUrl)
+                        .setUri(resolvedUrl)
                         .setMimeType(vMime)
                         .build()
                 )
@@ -758,19 +751,9 @@ class PlayerEngineManager(
             return MergingMediaSource(true, videoSource, audioSource)
         }
 
-        // 3. Muxed Progressive (Instagram .mp4 / single-file stream)
-        val mMime = if (extLower == "webm" || videoExtOrMime.contains("webm", ignoreCase = true)) {
-            MimeTypes.VIDEO_WEBM
-        } else {
-            MimeTypes.VIDEO_MP4
-        }
+        // 3. Muxed Progressive (.mp4 / direct stream)
         return ProgressiveMediaSource.Factory(httpFactory, extractorsFactory)
-            .createMediaSource(
-                MediaItem.Builder()
-                    .setUri(videoUrl)
-                    .setMimeType(mMime)
-                    .build()
-            )
+            .createMediaSource(MediaItem.fromUri(resolvedUrl))
     }
 
     private fun rebuildPlayerAndResume(video: VideoItem, positionMs: Long, playWhenReady: Boolean) {

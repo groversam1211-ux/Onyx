@@ -5,28 +5,29 @@ import com.example.model.DecoderMode
 import com.example.model.ResolvedStreamMetadata
 
 /**
- * Delegates all Network Stream operations to [OnyxStreamEngine].
+ * Delegates all Network Stream operations to [OnyxNetworkResolver].
  */
 object NetworkStreamResolver {
 
-    const val DEFAULT_STREAM_USER_AGENT = OnyxStreamEngine.MOBILE_CHROME_USER_AGENT
+    const val DEFAULT_STREAM_USER_AGENT = OnyxNetworkResolver.DESKTOP_USER_AGENT
 
-    suspend fun ensureReady(context: Context): Boolean = OnyxStreamEngine.ensureReady(context)
+    fun extractYoutubeVideoId(url: String): String? = OnyxNetworkResolver.extractYoutubeVideoId(url)
 
-    fun extractYoutubeVideoId(url: String): String? = OnyxStreamEngine.extractYoutubeVideoId(url)
+    fun extractInstagramShortcode(url: String): String? = OnyxNetworkResolver.extractInstagramShortcode(url)
 
-    fun extractInstagramShortcode(url: String): String? = OnyxStreamEngine.extractInstagramShortcode(url)
+    fun isDirectPlayableMediaUrl(url: String): Boolean = OnyxNetworkResolver.isDirectPlayableMediaUrl(url)
 
-    fun isDirectPlayableMediaUrl(url: String): Boolean = OnyxStreamEngine.isDirectPlayableMediaUrl(url)
+    fun isMultiQualityCandidate(url: String): Boolean = OnyxNetworkResolver.isMultiQualityCandidate(url)
 
-    fun isMultiQualityCandidate(url: String): Boolean = OnyxStreamEngine.isMultiQualityCandidate(url)
+    suspend fun resolveStreamUrl(rawUrl: String, context: Context? = null): String? =
+        OnyxNetworkResolver.resolveStreamUrl(rawUrl = rawUrl, context = context)
 
     suspend fun resolveStream(
         rawUrl: String,
         customTitle: String = "",
         overrideDecoder: DecoderMode? = null,
         context: Context? = null
-    ): ResolvedStreamMetadata = OnyxStreamEngine.resolveStream(
+    ): ResolvedStreamMetadata = OnyxNetworkResolver.resolveStream(
         rawUrl = rawUrl,
         customTitle = customTitle,
         overrideDecoder = overrideDecoder,

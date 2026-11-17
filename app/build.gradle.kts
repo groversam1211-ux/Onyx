@@ -21,9 +21,6 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    ndk {
-      abiFilters.add("arm64-v8a")
-    }
   }
 
   signingConfigs {
@@ -54,11 +51,6 @@ android {
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
-  packaging {
-    jniLibs {
-      useLegacyPackaging = true
-    }
-  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -94,7 +86,8 @@ dependencies {
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.session)
   implementation("io.github.anilbeesetti:nextlib-media3ext:0.8.4")
-  implementation("io.github.junkfood02.youtubedl-android:library:0.17.2")
+  implementation("com.squareup.okhttp3:okhttp:4.12.0")
+  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

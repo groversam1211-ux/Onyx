@@ -922,12 +922,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             isWebm -> "video/webm"
             else -> "video/mp4"
         }
-        val headers = mapOf("User-Agent" to com.example.data.OnyxStreamEngine.MOBILE_CHROME_USER_AGENT)
+        val headers = mapOf("User-Agent" to com.example.data.OnyxNetworkResolver.DESKTOP_USER_AGENT)
         val directQuality = StreamQualityOption(
             label = if (isHls) "Auto HLS Stream" else "Direct Stream",
             resolutionHeight = 1080,
             streamUrl = trimmedUrl,
-            userAgent = com.example.data.OnyxStreamEngine.MOBILE_CHROME_USER_AGENT,
+            userAgent = com.example.data.OnyxNetworkResolver.DESKTOP_USER_AGENT,
             isHlsManifest = isHls,
             mimeType = mimeType,
             ext = ext,
