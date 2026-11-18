@@ -146,82 +146,84 @@ fun MorePowerGridRightDrawer(
     onToggleShortcutsRibbon: (Boolean) -> Unit,
     onClose: () -> Unit
 ) {
-    val gridTools = listOf(
-        PowerGridItem(
-            id = "aspect_ratio",
-            label = "Aspect Ratio",
-            icon = Icons.Default.AspectRatio,
-            badgeText = aspectRatioMode.badge,
-            onClick = onCycleAspectRatio
-        ),
-        PowerGridItem(
-            id = "playback_speed",
-            label = "Speed",
-            icon = Icons.Default.Speed,
-            badgeText = String.format(Locale.US, "%.1fx", playbackSpeed),
-            onClick = onOpenPlaybackSpeed
-        ),
-        PowerGridItem(
-            id = "display_settings",
-            label = "Display",
-            icon = Icons.Default.Tune,
-            onClick = onOpenDisplaySettings
-        ),
-        PowerGridItem(
-            id = "playlists",
-            label = "Playlists",
-            icon = Icons.AutoMirrored.Filled.QueueMusic,
-            onClick = onOpenPlaylists
-        ),
-        PowerGridItem(
-            id = "network_stream",
-            label = "Network Stream",
-            icon = Icons.Default.Link,
-            onClick = onOpenNetworkStream
-        ),
-        PowerGridItem(
-            id = "information",
-            label = "File Info",
-            icon = Icons.Default.Info,
-            onClick = onOpenMediaInfo
-        ),
-        PowerGridItem(
-            id = "share",
-            label = "Share",
-            icon = Icons.Default.Share,
-            onClick = onShareCurrentVideo
-        ),
-        PowerGridItem(
-            id = "equalizer",
-            label = "Equalizer",
-            icon = Icons.Default.Equalizer,
-            onClick = onOpenEqualizer
-        ),
-        PowerGridItem(
-            id = "sleep_timer",
-            label = "Sleep Timer",
-            icon = Icons.Default.Timer,
-            onClick = onOpenSleepTimer
-        ),
-        PowerGridItem(
-            id = "ab_repeat",
-            label = "Loop / A-B",
-            icon = Icons.Default.Refresh,
-            onClick = onToggleAbRepeat
-        ),
-        PowerGridItem(
-            id = "audio_boost",
-            label = "Audio Boost",
-            icon = Icons.Default.FastForward,
-            onClick = onOpenAudioBoost
-        ),
-        PowerGridItem(
-            id = "customize_ribbon",
-            label = "Customize HUD",
-            icon = Icons.Default.Tune,
-            onClick = onOpenCustomizeRibbon
+    val gridTools = remember(aspectRatioMode, playbackSpeed) {
+        listOf(
+            PowerGridItem(
+                id = "aspect_ratio",
+                label = "Aspect Ratio",
+                icon = Icons.Default.AspectRatio,
+                badgeText = aspectRatioMode.badge,
+                onClick = onCycleAspectRatio
+            ),
+            PowerGridItem(
+                id = "playback_speed",
+                label = "Speed",
+                icon = Icons.Default.Speed,
+                badgeText = String.format(Locale.US, "%.1fx", playbackSpeed),
+                onClick = onOpenPlaybackSpeed
+            ),
+            PowerGridItem(
+                id = "display_settings",
+                label = "Display",
+                icon = Icons.Default.Tune,
+                onClick = onOpenDisplaySettings
+            ),
+            PowerGridItem(
+                id = "playlists",
+                label = "Playlists",
+                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                onClick = onOpenPlaylists
+            ),
+            PowerGridItem(
+                id = "network_stream",
+                label = "Network Stream",
+                icon = Icons.Default.Link,
+                onClick = onOpenNetworkStream
+            ),
+            PowerGridItem(
+                id = "information",
+                label = "File Info",
+                icon = Icons.Default.Info,
+                onClick = onOpenMediaInfo
+            ),
+            PowerGridItem(
+                id = "share",
+                label = "Share",
+                icon = Icons.Default.Share,
+                onClick = onShareCurrentVideo
+            ),
+            PowerGridItem(
+                id = "equalizer",
+                label = "Equalizer",
+                icon = Icons.Default.Equalizer,
+                onClick = onOpenEqualizer
+            ),
+            PowerGridItem(
+                id = "sleep_timer",
+                label = "Sleep Timer",
+                icon = Icons.Default.Timer,
+                onClick = onOpenSleepTimer
+            ),
+            PowerGridItem(
+                id = "ab_repeat",
+                label = "Loop / A-B",
+                icon = Icons.Default.Refresh,
+                onClick = onToggleAbRepeat
+            ),
+            PowerGridItem(
+                id = "audio_boost",
+                label = "Audio Boost",
+                icon = Icons.Default.FastForward,
+                onClick = onOpenAudioBoost
+            ),
+            PowerGridItem(
+                id = "customize_ribbon",
+                label = "Customize HUD",
+                icon = Icons.Default.Tune,
+                onClick = onOpenCustomizeRibbon
+            )
         )
-    )
+    }
 
     val actionListItems = remember(bookmarkCount) {
         listOf(

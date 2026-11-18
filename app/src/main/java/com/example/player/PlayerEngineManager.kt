@@ -1808,16 +1808,22 @@ class PlayerEngineManager(
         }
     }
 
+    private var isOverlayMenuOpen: Boolean = false
+
+    fun setOverlayMenuOpen(isOpen: Boolean) {
+        isOverlayMenuOpen = isOpen
+    }
+
     /**
      * Spec 2.2: Poll exoPlayer.currentPosition directly every 30ms without wall-clock extrapolation math.
      */
     fun syncFramePositionFromUi() {
-        if (isUserScrubbing) return
+        if (isUserScrubbing || isOverlayMenuOpen) return
 
         val player = _exoPlayerFlow.value ?: return
         val pos = player.currentPosition.coerceAtLeast(0L)
         val rawDur = player.duration
-        if (rawDur != C.TIME_UNSET && rawDur > 0L) {
+        if (rawDur != C.TIME_UNSET && rawDur > 0L && _durationMs.value != rawDur) {
             _durationMs.value = rawDur.coerceAtLeast(1L)
         }
         val dur = _durationMs.value.coerceAtLeast(1L)
@@ -1839,11 +1845,11 @@ class PlayerEngineManager(
         positionPollerJob = scope.launch {
             var tickCount = 0
             while (true) {
-                if (_exoPlayerFlow.value?.isPlaying == true && !isUserScrubbing) {
+                if (_exoPlayerFlow.value?.isPlaying == true && !isUserScrubbing && !isOverlayMenuOpen) {
                     syncFramePositionFromUi()
                 }
                 tickCount++
-                if (tickCount % 30 == 0) {
+                if (tickCount % 30 == 0 && !isOverlayMenuOpen) {
                     saveCurrentProgressSnapshot()
                     _exoPlayerFlow.value?.let { updateTelemetrySnapshot(it) }
                 }

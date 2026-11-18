@@ -57,7 +57,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.heightIn
+import com.example.player.resolveLanguageName
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -114,17 +118,24 @@ fun PlayerFloatingSideTile(
 ) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-    val widthFraction = if (isPortrait) 0.78f else 0.48f
+    val widthFraction = if (isPortrait) 0.78f else 0.58f
     val noRippleSource = remember { MutableInteractionSource() }
-    val panelShape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .fillMaxWidth(widthFraction)
-            .clip(panelShape)
-            .background(Color(0xEB0D0E12))
-            .border(1.dp, Color(0x26FFFFFF), panelShape)
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .background(
+                Brush.horizontalGradient(
+                    0.00f to Color.Transparent,
+                    0.22f to Color(0x66000000),
+                    0.55f to Color(0xBF050608),
+                    1.00f to Color(0xEB050608)
+                )
+            )
             .clickable(
                 interactionSource = noRippleSource,
                 indication = null,
@@ -132,7 +143,7 @@ fun PlayerFloatingSideTile(
             )
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(start = 24.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
+            .padding(start = 32.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
             .then(
                 if (useLazyContainer) Modifier else Modifier.verticalScroll(rememberScrollState())
             )
@@ -249,6 +260,21 @@ fun AudioTrackRightDrawer(
     val haptics = LocalHapticFeedback.current
     var stereoExpanded by remember { mutableStateOf(false) }
 
+    // Point 3.2: Pre-compute & remember Audio Track labels & language names outside composition scroll frames
+    val audioTracks = remember(tracks) {
+        tracks.mapIndexed { idx, track ->
+            val resolvedLang = resolveLanguageName(track.language)
+            val displayLabel = when {
+                track.label.isNotBlank() && resolvedLang != null && !track.label.contains(resolvedLang, ignoreCase = true) ->
+                    "${track.label} - $resolvedLang"
+                track.label.isNotBlank() -> track.label
+                resolvedLang != null -> resolvedLang
+                else -> "Audio Track ${idx + 1}"
+            }
+            track.copy(label = displayLabel)
+        }
+    }
+
     PlayerFloatingSideTile(
         title = "Audio",
         icon = Icons.Default.MusicNote,
@@ -261,8 +287,8 @@ fun AudioTrackRightDrawer(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            // 1. Active / Available Audio Tracks with stable key = { it.id }
-            if (tracks.isEmpty()) {
+            // 1. Active / Available Audio Tracks with stable key = { track -> track.id } and fixed height rows
+            if (audioTracks.isEmpty()) {
                 item(key = "default_audio_track") {
                     val selected = !isAudioDisabled && externalAudioName == null
                     Row(
@@ -270,8 +296,9 @@ fun AudioTrackRightDrawer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 54.dp)
                             .clickable { onSetAudioDisabled(false) }
-                            .padding(vertical = 14.dp)
+                            .padding(vertical = 10.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -293,8 +320,8 @@ fun AudioTrackRightDrawer(
                 }
             } else {
                 items(
-                    items = tracks,
-                    key = { it.id }
+                    items = audioTracks,
+                    key = { track -> track.id }
                 ) { track ->
                     val selected = track.isSelected && !isAudioDisabled && externalAudioName == null
                     Row(
@@ -302,8 +329,9 @@ fun AudioTrackRightDrawer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 54.dp)
                             .clickable { onSelectTrack(track) }
-                            .padding(vertical = 14.dp)
+                            .padding(vertical = 10.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -660,6 +688,21 @@ fun SubtitleRightDrawer(
     val haptics = LocalHapticFeedback.current
     var customizationExpanded by remember { mutableStateOf(false) }
 
+    // Point 3.2: Pre-compute & remember Subtitle Track labels & language names outside composition scroll frames
+    val subtitleTracks = remember(tracks) {
+        tracks.mapIndexed { idx, track ->
+            val resolvedLang = resolveLanguageName(track.language)
+            val displayLabel = when {
+                track.label.isNotBlank() && resolvedLang != null && !track.label.contains(resolvedLang, ignoreCase = true) ->
+                    "${track.label} - $resolvedLang"
+                track.label.isNotBlank() -> track.label
+                resolvedLang != null -> resolvedLang
+                else -> "Subtitle ${idx + 1}"
+            }
+            track.copy(label = displayLabel)
+        }
+    }
+
     PlayerFloatingSideTile(
         title = "Subtitle",
         icon = Icons.Default.Subtitles,
@@ -672,15 +715,16 @@ fun SubtitleRightDrawer(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            if (externalSubtitleName != null || tracks.isEmpty()) {
+            if (externalSubtitleName != null || subtitleTracks.isEmpty()) {
                 item(key = "primary_subtitle_row") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 54.dp)
                             .clickable { onToggleSubtitles(true) }
-                            .padding(vertical = 14.dp)
+                            .padding(vertical = 10.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -703,8 +747,8 @@ fun SubtitleRightDrawer(
             }
 
             items(
-                items = tracks,
-                key = { it.id }
+                items = subtitleTracks,
+                key = { track -> track.id }
             ) { track ->
                 val isTrackActive = track.isSelected && subtitlesEnabled
                 Row(
@@ -712,11 +756,12 @@ fun SubtitleRightDrawer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 54.dp)
                         .clickable {
                             onToggleSubtitles(true)
                             onSelectTrack(track)
                         }
-                        .padding(vertical = 14.dp)
+                        .padding(vertical = 10.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

@@ -10,7 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -24,14 +27,21 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -42,30 +52,42 @@ import com.example.ui.player.NocturnePlayerScreen
 import com.example.ui.splash.OnyxKineticSplashOverlay
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.MyApplicationTheme
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
-    private var systemSplashIconSizePx by androidx.compose.runtime.mutableIntStateOf(0)
-    private var systemSplashCenterXOffsetPx by androidx.compose.runtime.mutableFloatStateOf(0f)
-    private var systemSplashCenterYOffsetPx by androidx.compose.runtime.mutableFloatStateOf(0f)
+    private var capturedSplashIconBitmap by mutableStateOf<ImageBitmap?>(null)
+    private var exactSplashIconWidthPx by mutableIntStateOf(0)
+    private var exactSplashIconHeightPx by mutableIntStateOf(0)
+    private var systemSplashCenterXOffsetPx by mutableFloatStateOf(0f)
+    private var systemSplashCenterYOffsetPx by mutableFloatStateOf(0f)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawableResource(android.R.color.black)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
                 val iconView = splashScreenView.iconView
-                if (iconView != null && iconView.width > 0) {
-                    systemSplashIconSizePx = iconView.width
-                    val iconCenterX = iconView.x + iconView.width / 2f
-                    val iconCenterY = iconView.y + iconView.height / 2f
+                val capturedIconBitmap: ImageBitmap? = iconView?.let { view ->
+                    if (view.width > 0 && view.height > 0) {
+                        try {
+                            view.drawToBitmap().asImageBitmap()
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else null
+                }
+                val exactIconWidthPx = iconView?.width ?: 0
+                val exactIconHeightPx = iconView?.height ?: 0
+                capturedSplashIconBitmap = capturedIconBitmap
+                exactSplashIconWidthPx = exactIconWidthPx
+                exactSplashIconHeightPx = exactIconHeightPx
+
+                if (iconView != null && exactIconWidthPx > 0 && splashScreenView.width > 0 && splashScreenView.height > 0) {
+                    val iconCenterX = iconView.x + exactIconWidthPx / 2f
+                    val iconCenterY = iconView.y + exactIconHeightPx / 2f
                     val rootCenterX = splashScreenView.width / 2f
                     val rootCenterY = splashScreenView.height / 2f
-                    if (splashScreenView.width > 0 && splashScreenView.height > 0) {
-                        systemSplashCenterXOffsetPx = iconCenterX - rootCenterX
-                        systemSplashCenterYOffsetPx = iconCenterY - rootCenterY
-                    }
+                    systemSplashCenterXOffsetPx = iconCenterX - rootCenterX
+                    systemSplashCenterYOffsetPx = iconCenterY - rootCenterY
                 }
                 splashScreenView.remove()
             }
@@ -156,13 +178,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val homeEntranceTranslationYDp by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (hasSplashDissolveStarted || isSplashFinished) 0f else 16f,
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 280,
-                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+            // Phase 3 (820ms – 1150ms): Home screen scales cleanly into place (0.96f -> 1.0f)
+            val homeEntranceScale by animateFloatAsState(
+                targetValue = if (hasSplashDissolveStarted || isSplashFinished) 1.0f else 0.96f,
+                animationSpec = tween(
+                    durationMillis = 330,
+                    easing = FastOutSlowInEasing
                 ),
-                label = "homeEntranceTranslationY"
+                label = "homeEntranceScale"
             )
 
             MyApplicationTheme(
@@ -182,7 +205,8 @@ class MainActivity : ComponentActivity() {
                                 if (!isSplashFinished) {
                                     mod.then(
                                         Modifier.graphicsLayer {
-                                            translationY = homeEntranceTranslationYDp * density
+                                            scaleX = homeEntranceScale
+                                            scaleY = homeEntranceScale
                                         }
                                     )
                                 } else {
@@ -234,10 +258,13 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Point 4.2: Seamless Hand-Off to 144Hz Compose Kinetic Animation (OnyxKineticSplashOverlay)
+                    // Point 1: Zero-Jump 1:1 Creative 3-Phase 144Hz Kinetic Startup Animation
                     if (!isSplashFinished) {
                         OnyxKineticSplashOverlay(
-                            systemSplashIconSizePx = systemSplashIconSizePx,
+                            capturedIconBitmap = capturedSplashIconBitmap,
+                            exactIconWidthPx = exactSplashIconWidthPx,
+                            exactIconHeightPx = exactSplashIconHeightPx,
+                            systemSplashIconSizePx = exactSplashIconWidthPx,
                             systemSplashCenterXOffsetPx = systemSplashCenterXOffsetPx,
                             systemSplashCenterYOffsetPx = systemSplashCenterYOffsetPx,
                             isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,

@@ -188,6 +188,7 @@ import com.example.model.ScreenRotationMode
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
 import com.example.model.formatDuration
+import com.example.player.resolveLanguageName
 import kotlin.math.PI
 import kotlin.math.sin
 import com.example.ui.NocturneViewModel
@@ -232,9 +233,6 @@ fun NocturnePlayerScreen(
     val playlistQueue by playerEngine.playlistQueue.collectAsState()
     val activeDecoder by playerEngine.activeDecoder.collectAsState()
     val isPlaying by playerEngine.isPlaying.collectAsState()
-    // Point 3.1: Keep currentPositionMs as a State object (do NOT read .value in NocturnePlayerScreen root scope)
-    // so open menus, sheets, and Quick Ribbon never recompose on 33ms timeline ticks!
-    val currentPosMsState = playerEngine.currentPositionMs.collectAsState()
     val durationMs by playerEngine.durationMs.collectAsState()
     val videoWidth by playerEngine.videoWidth.collectAsState()
     val videoHeight by playerEngine.videoHeight.collectAsState()
@@ -256,10 +254,38 @@ fun NocturnePlayerScreen(
     val externalSubtitleName by playerEngine.externalSubtitleName.collectAsState()
     val subtitleSyncOffsetMs by playerEngine.subtitleSyncOffsetMs.collectAsState()
     val subtitleSpeedMultiplier by playerEngine.subtitleSpeedMultiplier.collectAsState()
-    val activeSubtitleText by playerEngine.activeSubtitleText.collectAsState()
 
-    val audioTracks by playerEngine.audioTracks.collectAsState()
-    val subtitleTracks by playerEngine.subtitleTracks.collectAsState()
+    val rawAudioTracks by playerEngine.audioTracks.collectAsState()
+    val rawSubtitleTracks by playerEngine.subtitleTracks.collectAsState()
+
+    // Point 3.2: Pre-compute & remember Audio Track and Subtitle Track lists outside composition scroll frames
+    val audioTracks = remember(rawAudioTracks) {
+        rawAudioTracks.mapIndexed { idx, track ->
+            val resolvedLang = resolveLanguageName(track.language)
+            val displayLabel = when {
+                track.label.isNotBlank() && resolvedLang != null && !track.label.contains(resolvedLang, ignoreCase = true) ->
+                    "${track.label} - $resolvedLang"
+                track.label.isNotBlank() -> track.label
+                resolvedLang != null -> resolvedLang
+                else -> "Audio Track ${idx + 1}"
+            }
+            track.copy(label = displayLabel)
+        }
+    }
+    val subtitleTracks = remember(rawSubtitleTracks) {
+        rawSubtitleTracks.mapIndexed { idx, track ->
+            val resolvedLang = resolveLanguageName(track.language)
+            val displayLabel = when {
+                track.label.isNotBlank() && resolvedLang != null && !track.label.contains(resolvedLang, ignoreCase = true) ->
+                    "${track.label} - $resolvedLang"
+                track.label.isNotBlank() -> track.label
+                resolvedLang != null -> resolvedLang
+                else -> "Subtitle ${idx + 1}"
+            }
+            track.copy(label = displayLabel)
+        }
+    }
+
     val abPointAMs by playerEngine.abPointAMs.collectAsState()
     val abPointBMs by playerEngine.abPointBMs.collectAsState()
     val sleepTimerRemainingSec by playerEngine.sleepTimerRemainingSec.collectAsState()
@@ -283,7 +309,6 @@ fun NocturnePlayerScreen(
     val gestureConfig by viewModel.gestureConfig.collectAsState()
     val currentBookmarks by viewModel.currentVideoBookmarks.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
-    val liveTelemetry by playerEngine.liveTelemetry.collectAsState()
     val pendingResumePromptPosMs by playerEngine.pendingResumePromptPositionMs.collectAsState()
     val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
@@ -315,20 +340,31 @@ fun NocturnePlayerScreen(
     var showNetworkStreamDialog by remember { mutableStateOf(false) }
     var lastBackPressTimeMs by remember { mutableLongStateOf(0L) }
     var lastHudHiddenTimeMs by remember { mutableLongStateOf(0L) }
+    // Point 4.1: Track lastOverlayDismissRealtimeMs to enforce 350ms double-tap cooldown after closing any menu
+    var lastOverlayDismissRealtimeMs by remember { mutableLongStateOf(0L) }
     var isSystemPipMode by remember { mutableStateOf(false) }
+
+    val isAudioMenuOpen = activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK
+    val isSubtitleMenuOpen = activeRightDrawer == ActiveRightDrawer.SUBTITLE
+    val isToolsMenuOpen = activeRightDrawer != ActiveRightDrawer.NONE &&
+        activeRightDrawer != ActiveRightDrawer.AUDIO_TRACK &&
+        activeRightDrawer != ActiveRightDrawer.SUBTITLE
+    val isAnyOverlayMenuOpen = activeRightDrawer != ActiveRightDrawer.NONE ||
+        activeModal != ActivePlayerModal.NONE ||
+        showNetworkStreamDialog
+
+    LaunchedEffect(isAnyOverlayMenuOpen) {
+        playerEngine.setOverlayMenuOpen(isAnyOverlayMenuOpen)
+    }
 
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var zoomOffsetX by remember { mutableFloatStateOf(0f) }
     var zoomOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Point 2.3 & Point 3.1: Lockstep Timeline Synchronization & Zero-Lag Scrubbing State
-    // Keep currentPositionMsState and activeDurationMsState as MutableLongState objects without reading .longValue
-    // at the top of NocturnePlayerScreen so 33ms ticks ONLY recompose PlayerTimelineBar!
+    // Point 3.1: Isolate currentPositionMs polling strictly inside PlayerTimelineScrubberBar (Zero Parent Recompositions!)
     val uiScope = rememberCoroutineScope()
     var isUserScrubbing by remember { mutableStateOf(false) }
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
-    val currentPositionMsState = remember { mutableLongStateOf(currentPosMsState.value) }
-    val activeDurationMsState = remember(durationMs) { mutableLongStateOf(durationMs.coerceAtLeast(1L)) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
 
     // Section 5.4: Top-level floating drag icon state in root Box
@@ -341,18 +377,6 @@ fun NocturnePlayerScreen(
 
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
-
-    // Point 2.3: Poll exoPlayer.currentPosition directly every 33ms ONLY when exoPlayer.isPlaying && !isUserScrubbing
-    LaunchedEffect(exoPlayer, isPlaying, isUserScrubbing) {
-        while (isActive) {
-            if (exoPlayer?.isPlaying == true && !isUserScrubbing) {
-                currentPositionMsState.longValue = exoPlayer!!.currentPosition.coerceAtLeast(0L)
-                activeDurationMsState.longValue = exoPlayer!!.duration.coerceAtLeast(1L)
-                playerEngine.syncFramePositionFromUi()
-            }
-            delay(33L)
-        }
-    }
 
     // Section 7: Synchronize player volume with device's actual AudioManager.STREAM_MUSIC volume when player opens
     LaunchedEffect(Unit) {
@@ -468,9 +492,11 @@ fun NocturnePlayerScreen(
             }
             activeRightDrawer != ActiveRightDrawer.NONE -> {
                 activeRightDrawer = ActiveRightDrawer.NONE
+                lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
             }
             activeModal != ActivePlayerModal.NONE -> {
                 activeModal = ActivePlayerModal.NONE
+                lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
             }
             else -> {
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -587,6 +613,7 @@ fun NocturnePlayerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            playerEngine.setOverlayMenuOpen(false)
             restoreSystemBrightness()
             val activity = context as? Activity
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -624,7 +651,7 @@ fun NocturnePlayerScreen(
             QuickActionItem.SPEED -> activeModal = ActivePlayerModal.PLAYBACK_SPEED
             QuickActionItem.SCREENSHOT -> {
                 // Spec 6 & Point 4.1: Capture True Video Aspect Ratio via PixelCopy (on SurfaceView) or MediaMetadataRetriever
-                val positionUs = ((exoPlayer?.currentPosition ?: currentPosMsState.value).coerceAtLeast(0L)) * 1000L
+                val positionUs = ((exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)) * 1000L
                 val videoUri = currentVideo?.uri
                 val rawWidth = exoPlayer?.videoSize?.width?.takeIf { it > 0 }
                     ?: videoWidth.takeIf { it > 0 }
@@ -988,22 +1015,18 @@ fun NocturnePlayerScreen(
             )
         }
 
-        // 3. LIVE 60FPS BUILT-IN SUBTITLE OVERLAY LAYER
-        AnimatedVisibility(
-            visible = subtitlesEnabled && !activeSubtitleText.isNullOrBlank() && !isSystemPipMode,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(
-                    bottom = subtitleCustomization.bottomMarginDp.dp,
-                    start = 24.dp,
-                    end = 24.dp
-                )
-        ) {
-            LiveSubtitleOverlayCueBox(
-                text = activeSubtitleText ?: "",
-                customization = subtitleCustomization
+        // 3. LIVE 60FPS BUILT-IN SUBTITLE OVERLAY LAYER (Scoped leaf composable for zero parent recompositions)
+        if (subtitlesEnabled && !isSystemPipMode) {
+            LiveSubtitleOverlayLeaf(
+                playerEngine = playerEngine,
+                customization = subtitleCustomization,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        bottom = subtitleCustomization.bottomMarginDp.dp,
+                        start = 24.dp,
+                        end = 24.dp
+                    )
             )
         }
 
@@ -1014,8 +1037,20 @@ fun NocturnePlayerScreen(
             isRibbonZoneActive = showFullHud && displaySettings.showQuickShortcutsRibbon,
             isRibbonExpanded = isRibbonExpanded,
             collapsedRibbonMaxWidthPx = collapsedRibbonMaxWidthPx,
+            isAnyOverlayMenuOpen = isAnyOverlayMenuOpen,
+            lastOverlayDismissRealtimeMsExternal = lastOverlayDismissRealtimeMs,
+            onDismissOverlayMenu = {
+                activeRightDrawer = ActiveRightDrawer.NONE
+                activeModal = ActivePlayerModal.NONE
+                showNetworkStreamDialog = false
+                lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+            },
             currentPositionMsProvider = {
-                if (isUserScrubbing) scrubPreviewPositionMsState.longValue else currentPositionMsState.longValue
+                if (isUserScrubbing) {
+                    scrubPreviewPositionMsState.longValue
+                } else {
+                    (exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
+                }
             },
             durationMs = durationMs,
             virtualVolume = virtualVolume,
@@ -1054,8 +1089,11 @@ fun NocturnePlayerScreen(
                 playerEngine.showGlassToast("Screen Locked")
             },
             onSingleTapHudToggle = {
-                if (activeRightDrawer != ActiveRightDrawer.NONE) {
+                if (activeRightDrawer != ActiveRightDrawer.NONE || activeModal != ActivePlayerModal.NONE || showNetworkStreamDialog) {
                     activeRightDrawer = ActiveRightDrawer.NONE
+                    activeModal = ActivePlayerModal.NONE
+                    showNetworkStreamDialog = false
+                    lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
                 } else if (isLocked) {
                     showLockedPadlock = !showLockedPadlock
                 } else if (!isHudCustomizeMode) {
@@ -1064,7 +1102,6 @@ fun NocturnePlayerScreen(
             },
             onTogglePlayPause = { playerEngine.togglePlayPause() },
             onSeekTo = { target ->
-                currentPositionMsState.longValue = target
                 playerEngine.seekTo(target)
             },
             onSeekRelative = { delta -> playerEngine.seekRelative(delta) },
@@ -1080,7 +1117,6 @@ fun NocturnePlayerScreen(
             },
             onScrubEnd = { finalPos ->
                 scrubPreviewPositionMsState.longValue = finalPos
-                currentPositionMsState.longValue = finalPos
                 isUserScrubbing = false
                 playerEngine.endScrubbing(finalPos)
             },
@@ -1123,7 +1159,7 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 5B. STAGE 3 LIVE DECODER & FRAME RATE DEBUG OVERLAY
+        // 5B. STAGE 3 LIVE DECODER & FRAME RATE DEBUG OVERLAY (Scoped leaf composable)
         AnimatedVisibility(
             visible = globalSettings.liveDecoderDebugOverlay && !isSystemPipMode,
             enter = fadeIn(),
@@ -1136,8 +1172,8 @@ fun NocturnePlayerScreen(
                     start = 16.dp
                 )
         ) {
-            LiveDecoderTelemetryHud(
-                telemetry = liveTelemetry,
+            LiveDecoderTelemetryLeaf(
+                playerEngine = playerEngine,
                 decoderBadge = activeDecoder.badge,
                 resolutionBadge = "${videoWidth}x${videoHeight}"
             )
@@ -1632,12 +1668,17 @@ fun NocturnePlayerScreen(
                     )
                     .padding(horizontal = 24.dp, vertical = 18.dp)
             ) {
-                // Point 3.1: Scoped PlayerTimelineBar so 33ms position updates never recompose menus or Quick Ribbon
-                PlayerTimelineBar(
+                // Point 3.1: Dedicated leaf composable PlayerTimelineScrubberBar with self-contained currentPositionMs
+                // polling that automatically pauses when !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen
+                PlayerTimelineScrubberBar(
+                    exoPlayer = exoPlayer,
+                    playerEngine = playerEngine,
+                    isHudVisible = showFullHud,
+                    isAudioMenuOpen = isAudioMenuOpen,
+                    isSubtitleMenuOpen = isSubtitleMenuOpen,
+                    isToolsMenuOpen = isToolsMenuOpen,
                     isUserScrubbing = isUserScrubbing,
                     scrubPreviewPositionMsState = scrubPreviewPositionMsState,
-                    currentPositionMsState = currentPositionMsState,
-                    activeDurationMsState = activeDurationMsState,
                     fallbackDurationMs = durationMs,
                     calibrationOffsetMs = calibrationOffsetMs,
                     sliderTheme = globalSettings.playerSliderTheme,
@@ -1666,13 +1707,11 @@ fun NocturnePlayerScreen(
                     },
                     onScrubEnd = { finalMs ->
                         scrubPreviewPositionMsState.longValue = finalMs
-                        currentPositionMsState.longValue = finalMs
                         isUserScrubbing = false
                         playerEngine.endScrubbing(finalMs)
                     },
                     onSeekTo = { targetMs ->
                         scrubPreviewPositionMsState.longValue = targetMs
-                        currentPositionMsState.longValue = targetMs
                         playerEngine.seekTo(targetMs)
                     }
                 )
@@ -2124,7 +2163,10 @@ fun NocturnePlayerScreen(
                         onVolumeChange = { playerEngine.setVirtualVolume(it) },
                         onToggleBoostEnabled = { playerEngine.toggleVolumeBoostEnabled(it) },
                         onToggleDialogueDrc = { playerEngine.toggleDialogueDrc(it) },
-                        onClose = { activeRightDrawer = ActiveRightDrawer.NONE }
+                        onClose = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        }
                     )
                 }
 
@@ -2143,7 +2185,10 @@ fun NocturnePlayerScreen(
                         onResetSubtitleSync = { playerEngine.resetSubtitleSyncOffset() },
                         onSubtitleSpeedChange = { playerEngine.setSubtitleSpeedMultiplier(it) },
                         onUpdateCustomization = { viewModel.updateSubtitleCustomization(it) },
-                        onClose = { activeRightDrawer = ActiveRightDrawer.NONE }
+                        onClose = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        }
                     )
                 }
 
@@ -2188,6 +2233,7 @@ fun NocturnePlayerScreen(
                             if (video != null) {
                                 viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
                                 activeRightDrawer = ActiveRightDrawer.NONE
+                                lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
                             }
                         },
                         onOpenNetworkStream = {
@@ -2218,6 +2264,7 @@ fun NocturnePlayerScreen(
                             showAbControls = !showAbControls
                             if (!showAbControls) playerEngine.clearAbRepeat()
                             activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
                         },
                         onOpenAudioBoost = {
                             activeRightDrawer = ActiveRightDrawer.AUDIO_TRACK
@@ -2231,7 +2278,10 @@ fun NocturnePlayerScreen(
                         onToggleShortcutsRibbon = { show ->
                             viewModel.updateVideoDisplaySettings { it.copy(showQuickShortcutsRibbon = show) }
                         },
-                        onClose = { activeRightDrawer = ActiveRightDrawer.NONE }
+                        onClose = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        }
                     )
                 }
 
@@ -2259,7 +2309,7 @@ fun NocturnePlayerScreen(
 
                 ActiveRightDrawer.BOOKMARKS -> {
                     BookmarksRightDrawer(
-                        currentPositionMs = currentPosMsState.value,
+                        currentPositionMs = (exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L),
                         bookmarks = currentBookmarks,
                         onAddBookmark = { label -> viewModel.addBookmarkAtCurrentPosition(label) },
                         onSeekToBookmark = { pos -> playerEngine.seekTo(pos) },
@@ -2305,7 +2355,10 @@ fun NocturnePlayerScreen(
                             playerEngine.setVirtualVolume(vol)
                         },
                         onReset = { playerEngine.resetEqualizer() },
-                        onClose = { activeRightDrawer = ActiveRightDrawer.NONE }
+                        onClose = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        }
                     )
                 }
 
@@ -2471,7 +2524,10 @@ fun NocturnePlayerScreen(
                 PlaybackSpeedDialog(
                     currentSpeed = playbackSpeed,
                     onSpeedChange = { playerEngine.setPlaybackSpeed(it) },
-                    onDismiss = { activeModal = ActivePlayerModal.NONE }
+                    onDismiss = {
+                        activeModal = ActivePlayerModal.NONE
+                        lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                    }
                 )
             }
             ActivePlayerModal.SLEEP_TIMER -> {
@@ -2479,7 +2535,10 @@ fun NocturnePlayerScreen(
                     remainingSec = sleepTimerRemainingSec?.toLong(),
                     sleepAtEnd = sleepAtEndOfVideo,
                     onSelectMinutes = { mins, end -> playerEngine.startSleepTimer(mins, end) },
-                    onDismiss = { activeModal = ActivePlayerModal.NONE }
+                    onDismiss = {
+                        activeModal = ActivePlayerModal.NONE
+                        lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                    }
                 )
             }
             ActivePlayerModal.CUSTOMISE_RIBBON -> {
@@ -2487,7 +2546,10 @@ fun NocturnePlayerScreen(
                     pinnedItems = pinnedRibbonItems,
                     onToggleItem = { viewModel.togglePinnedRibbonItem(it) },
                     onMoveItem = { item, dir -> viewModel.movePinnedRibbonItem(item, dir) },
-                    onDismiss = { activeModal = ActivePlayerModal.NONE }
+                    onDismiss = {
+                        activeModal = ActivePlayerModal.NONE
+                        lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                    }
                 )
             }
             else -> {}
@@ -2498,7 +2560,10 @@ fun NocturnePlayerScreen(
                 onPlayStream = { url, title ->
                     viewModel.addAndPlayStreamUrl(url, title)
                 },
-                onDismiss = { showNetworkStreamDialog = false }
+                onDismiss = {
+                    showNetworkStreamDialog = false
+                    lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                }
             )
         }
 
@@ -2544,11 +2609,54 @@ fun NocturnePlayerScreen(
 }
 
 @Composable
-private fun PlayerTimelineBar(
+private fun LiveSubtitleOverlayLeaf(
+    playerEngine: com.example.player.PlayerEngineManager,
+    customization: SubtitleCustomization,
+    modifier: Modifier = Modifier
+) {
+    val activeSubtitleText by playerEngine.activeSubtitleText.collectAsState()
+    AnimatedVisibility(
+        visible = !activeSubtitleText.isNullOrBlank(),
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        LiveSubtitleOverlayCueBox(
+            text = activeSubtitleText ?: "",
+            customization = customization
+        )
+    }
+}
+
+@Composable
+private fun LiveDecoderTelemetryLeaf(
+    playerEngine: com.example.player.PlayerEngineManager,
+    decoderBadge: String,
+    resolutionBadge: String
+) {
+    val liveTelemetry by playerEngine.liveTelemetry.collectAsState()
+    LiveDecoderTelemetryHud(
+        telemetry = liveTelemetry,
+        decoderBadge = decoderBadge,
+        resolutionBadge = resolutionBadge
+    )
+}
+
+/**
+ * Point 3.1: Isolate currentPositionMs State and its LaunchedEffect Polling Loop inside a dedicated
+ * leaf composable (PlayerTimelineScrubberBar) so NocturnePlayerScreen NEVER recomposes on timeline ticks.
+ * Automatically pauses polling whenever !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen.
+ */
+@Composable
+fun PlayerTimelineScrubberBar(
+    exoPlayer: androidx.media3.exoplayer.ExoPlayer?,
+    playerEngine: com.example.player.PlayerEngineManager,
+    isHudVisible: Boolean,
+    isAudioMenuOpen: Boolean,
+    isSubtitleMenuOpen: Boolean,
+    isToolsMenuOpen: Boolean,
     isUserScrubbing: Boolean,
     scrubPreviewPositionMsState: androidx.compose.runtime.LongState,
-    currentPositionMsState: androidx.compose.runtime.LongState,
-    activeDurationMsState: androidx.compose.runtime.LongState,
     fallbackDurationMs: Long,
     calibrationOffsetMs: Long,
     sliderTheme: PlayerSliderTheme,
@@ -2562,11 +2670,44 @@ private fun PlayerTimelineBar(
     onScrubEnd: (Long) -> Unit,
     onSeekTo: (Long) -> Unit
 ) {
-    val safeDur = maxOf(fallbackDurationMs, activeDurationMsState.longValue, 1L)
+    val enginePosMs by playerEngine.currentPositionMs.collectAsState()
+    var currentPositionMs by remember {
+        mutableLongStateOf((exoPlayer?.currentPosition ?: enginePosMs).coerceAtLeast(0L))
+    }
+    var activeDurationMs by remember(fallbackDurationMs) {
+        mutableLongStateOf(fallbackDurationMs.coerceAtLeast(1L))
+    }
+
+    LaunchedEffect(enginePosMs) {
+        if (!isUserScrubbing) {
+            currentPositionMs = enginePosMs.coerceAtLeast(0L)
+        }
+    }
+
+    // Automatically pause the position polling LaunchedEffect whenever
+    // !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen is true
+    val shouldPausePolling = !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen
+    LaunchedEffect(exoPlayer, isPlaying, isUserScrubbing, shouldPausePolling) {
+        if (shouldPausePolling || !isPlaying || isUserScrubbing || exoPlayer == null) {
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            if (exoPlayer.isPlaying && !isUserScrubbing) {
+                currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val dur = exoPlayer.duration
+                if (dur > 0L) {
+                    activeDurationMs = dur.coerceAtLeast(1L)
+                }
+            }
+            delay(33L)
+        }
+    }
+
+    val safeDur = maxOf(fallbackDurationMs, activeDurationMs, 1L)
     val activePositionMs = if (isUserScrubbing) {
         scrubPreviewPositionMsState.longValue
     } else {
-        currentPositionMsState.longValue
+        currentPositionMs
     }
     val displayedPositionMs = if (isUserScrubbing) {
         scrubPreviewPositionMsState.longValue
@@ -2595,8 +2736,14 @@ private fun PlayerTimelineBar(
             accentColor = accentColor,
             onScrubStart = onScrubStart,
             onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
-            onScrubEnd = onScrubEnd,
-            onSeekTo = onSeekTo,
+            onScrubEnd = { finalMs ->
+                currentPositionMs = finalMs
+                onScrubEnd(finalMs)
+            },
+            onSeekTo = { targetMs ->
+                currentPositionMs = targetMs
+                onSeekTo(targetMs)
+            },
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 12.dp)
