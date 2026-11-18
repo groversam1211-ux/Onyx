@@ -89,6 +89,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _isInitialScanComplete = MutableStateFlow(false)
     val isInitialScanCompleteFlow: StateFlow<Boolean> = _isInitialScanComplete.asStateFlow()
 
+    private val _isSplashAnimationRunning = MutableStateFlow(true)
+    val isSplashAnimationRunning: StateFlow<Boolean> = _isSplashAnimationRunning.asStateFlow()
+
+    private var pendingStartupScanResult: List<VideoItem>? = null
+    private var hasPendingStartupScanResult = false
+
     // Unfiltered raw scanned list (includes vault items & hidden folders for management screens)
     private val _rawScannedVideos = MutableStateFlow<List<VideoItem>>(emptyList())
 
@@ -335,6 +341,30 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         return mapped.ifEmpty { QuickActionItem.entries.filter { it.defaultPinned } }
     }
 
+    fun onSplashAnimationFinished() {
+        if (!_isSplashAnimationRunning.value) return
+        _isSplashAnimationRunning.value = false
+        if (hasPendingStartupScanResult) {
+            val buffered = pendingStartupScanResult ?: emptyList()
+            pendingStartupScanResult = null
+            hasPendingStartupScanResult = false
+            publishScannedLibrary(buffered, granted = _hasStoragePermission.value)
+        } else if (_hasStoragePermission.value && !isInitialScanComplete && !_isScanning.value) {
+            refreshLibrary()
+        }
+    }
+
+    private fun publishScannedLibrary(scanned: List<VideoItem>, granted: Boolean) {
+        _rawScannedVideos.value = scanned
+        _customStreamEntries.value = prefs.getCustomStreams()
+        applySortingAndGrouping(scanned)
+        _isScanning.value = false
+        if (granted) {
+            isInitialScanComplete = true
+            _isInitialScanComplete.value = true
+        }
+    }
+
     fun refreshLibrary() {
         if (_rawScannedVideos.value.isEmpty()) {
             _isScanning.value = true
@@ -347,13 +377,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             val scanned = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
-            _rawScannedVideos.value = scanned
-            _customStreamEntries.value = prefs.getCustomStreams()
-            applySortingAndGrouping(scanned)
-            _isScanning.value = false
-            if (granted) {
-                isInitialScanComplete = true
-                _isInitialScanComplete.value = true
+            if (_isSplashAnimationRunning.value) {
+                pendingStartupScanResult = scanned
+                hasPendingStartupScanResult = true
+            } else {
+                publishScannedLibrary(scanned, granted = granted)
             }
         }
     }
@@ -366,13 +394,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             val scanned = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
-            _rawScannedVideos.value = scanned
-            _customStreamEntries.value = prefs.getCustomStreams()
-            applySortingAndGrouping(scanned)
-            if (granted) {
-                isInitialScanComplete = true
-                _isInitialScanComplete.value = true
-            }
+            publishScannedLibrary(scanned, granted = granted)
             delay(180L)
             _isRefreshing.value = false
         }
@@ -382,6 +404,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         mediaStoreDebounceJob?.cancel()
         mediaStoreDebounceJob = viewModelScope.launch {
             delay(250L)
+            if (_isSplashAnimationRunning.value) return@launch
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
             if (!granted) return@launch

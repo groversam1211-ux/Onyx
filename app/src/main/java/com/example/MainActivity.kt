@@ -99,6 +99,23 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
+        // Lock the window to the display's maximum supported refresh rate (e.g. 120Hz / 144Hz)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val displayModes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display?.supportedModes
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay?.supportedModes
+            }
+            val maxMode = displayModes?.maxByOrNull { it.refreshRate }
+            if (maxMode != null) {
+                val lp = window.attributes
+                lp.preferredDisplayModeId = maxMode.modeId
+                lp.preferredRefreshRate = maxMode.refreshRate
+                window.attributes = lp
+            }
+        }
+
         handleIncomingVideoIntent(intent)
 
         setContent {
@@ -173,16 +190,19 @@ class MainActivity : ComponentActivity() {
 
             // Point 5A: Request upfront storage permissions right after the startup animation completes
             LaunchedEffect(isSplashFinished, hasStoragePermission) {
-                if (isSplashFinished && hasStoragePermission) {
-                    viewModel.checkUpfrontStoragePermissionsOnStartup()
+                if (isSplashFinished) {
+                    viewModel.onSplashAnimationFinished()
+                    if (hasStoragePermission) {
+                        viewModel.checkUpfrontStoragePermissionsOnStartup()
+                    }
                 }
             }
 
-            // Phase 3 (820ms – 1150ms): Home screen scales cleanly into place (0.96f -> 1.0f)
+            // Layer C (1550ms – 1900ms): Home screen scales cleanly into place (0.96f -> 1.0f)
             val homeEntranceScale by animateFloatAsState(
                 targetValue = if (hasSplashDissolveStarted || isSplashFinished) 1.0f else 0.96f,
                 animationSpec = tween(
-                    durationMillis = 330,
+                    durationMillis = 350,
                     easing = FastOutSlowInEasing
                 ),
                 label = "homeEntranceScale"
@@ -273,6 +293,7 @@ class MainActivity : ComponentActivity() {
                             onSplashFinished = {
                                 hasSplashDissolveStarted = true
                                 isSplashFinished = true
+                                viewModel.onSplashAnimationFinished()
                             }
                         )
                     }

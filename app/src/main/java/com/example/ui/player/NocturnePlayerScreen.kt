@@ -23,13 +23,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -127,8 +125,8 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -151,6 +149,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -545,10 +544,17 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Section 4 & Point 6.1: Synchronize Android's system bars with transient swipe behavior,
+    // Point 1 & Point 6.1: Immediately hide device status & navigation bars whenever !isHudVisible OR any right-side player menu opens,
     // and when Vault locks after 5s in background, immediately pause playback and restore status bars!
     val isVaultLockedOverPlayer = isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked
-    LaunchedEffect(isHudVisible, isVaultLockedOverPlayer, view) {
+    LaunchedEffect(
+        isHudVisible,
+        isAudioMenuOpen,
+        isSubtitleMenuOpen,
+        isToolsMenuOpen,
+        isVaultLockedOverPlayer,
+        view
+    ) {
         if (!isHudVisible) {
             lastHudHiddenTimeMs = android.os.SystemClock.elapsedRealtime()
         }
@@ -562,13 +568,13 @@ fun NocturnePlayerScreen(
             return@LaunchedEffect
         }
         if (!view.isInEditMode) {
-            val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.systemBarsBehavior =
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (!isHudVisible) {
-                insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            if (!isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen) {
+                controller.hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
             } else {
-                insetsController.show(WindowInsetsCompat.Type.systemBars())
+                controller.show(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
             }
         }
     }
@@ -1355,13 +1361,10 @@ fun NocturnePlayerScreen(
                     }
                 }
 
-                // SECTION 1: QUICK RIBBON — REVERSE-INDEXED 1:1 SWIPE-RIGHT-TO-OPEN & SWIPE-LEFT-TO-CLOSE
-                // - Single persistent horizontally scrollable container (`Row` with `rememberScrollState`) that never unmounts or swaps
-                // - Left/Leading Items (Indices 0 .. N-6): Secondary tools (`Night Mode`, `Customize`, `Shuffle`, `Mute`, `Sleep Timer`, `A-B Repeat`, `Equalizer`)
-                // - Right/Trailing Items (Last 5 Indices): Primary tools (`1.0x Speed`, `Screenshot`, `Background Play`, `Screen Rotation`, `Loop`)
-                // - Collapsed State (`scrollState.value == scrollState.maxValue`): Secondary tools sit off-screen to the left, 5 primary tools sit at the left edge followed by `>`
-                // - Swiping Right or Tapping `>` decreases `scrollState.value` toward 0 at 1:1 finger speed, gliding the 5 primary icons rightward while secondary tools enter from the left
-                // - Swiping Left back to `scrollState.maxValue` slides secondary icons off the left edge, settles the 5 primary icons at the left edge, fades out labels, and fades `>` back in
+                // POINT 2: ZERO-LAYOUT-JANK QUICK RIBBON (SINGLE PRE-MEASURED ROW + PURE GPU TRANSFORM)
+                // - All children remain mounted (alwaysCompose) and are measured ONCE via Modifier.layout.
+                // - Expand/collapse spring drives width clipping in layout placement + alpha/translationX/scale in graphicsLayer
+                //   with ZERO child re-measurement and ZERO parent recompositions at 144Hz.
                 if (displaySettings.showQuickShortcutsRibbon) {
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -1390,99 +1393,156 @@ fun NocturnePlayerScreen(
                     val secondaryTools = remember(orderedRibbonTools) {
                         orderedRibbonTools.drop(5)
                     }
-                    // Single continuous reverse-indexed list: [0 .. N-6 = secondaryTools] + [Last 5 = primaryTools]
-                    val reverseIndexedRibbonTools = remember(secondaryTools, primaryTools) {
-                        secondaryTools + primaryTools
-                    }
 
-                    // Initialize scrollState to a large value so Compose clamps it to `scrollState.maxValue` on Frame 0
-                    val scrollState = rememberScrollState(initial = 100_000)
-                    var hasInitializedCollapsedAnchor by remember { mutableStateOf(false) }
-
-                    LaunchedEffect(scrollState.maxValue) {
-                        if (scrollState.maxValue > 0 && !hasInitializedCollapsedAnchor) {
-                            scrollState.scrollTo(scrollState.maxValue)
-                            hasInitializedCollapsedAnchor = true
-                        } else if (scrollState.maxValue > 0 && !isRibbonExpanded && !scrollState.isScrollInProgress) {
-                            scrollState.scrollTo(scrollState.maxValue)
-                        }
-                    }
-
+                    val ribbonProgressState = animateFloatAsState(
+                        targetValue = if (isRibbonExpanded) 1f else 0f,
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+                        label = "ribbonProgress"
+                    )
+                    val ribbonScrollState = rememberScrollState()
                     val density = LocalDensity.current
-                    val fadeThresholdPx = with(density) { 96.dp.toPx() }.coerceAtLeast(1f)
-                    val isCurrentlyExpanded = scrollState.maxValue > 0 && scrollState.value < (scrollState.maxValue - 8)
 
-                    LaunchedEffect(isCurrentlyExpanded) {
-                        if (isRibbonExpanded != isCurrentlyExpanded) {
-                            isRibbonExpanded = isCurrentlyExpanded
+                    LaunchedEffect(isRibbonExpanded) {
+                        if (!isRibbonExpanded && ribbonScrollState.value > 0) {
+                            ribbonScrollState.animateScrollTo(0)
                         }
                     }
 
-                    val expandProgress = if (scrollState.maxValue > 0) {
-                        ((scrollState.maxValue - scrollState.value).toFloat() / fadeThresholdPx).coerceIn(0f, 1f)
-                    } else {
-                        0f
+                    val collapsedClusterWidthDp =
+                        (primaryTools.size * 48).dp + (primaryTools.size * 8).dp + 40.dp + 12.dp
+                    val collapsedClusterWidthPx = with(density) { collapsedClusterWidthDp.toPx() }
+                    LaunchedEffect(collapsedClusterWidthPx) {
+                        collapsedRibbonMaxWidthPx = collapsedClusterWidthPx + with(density) { 12.dp.toPx() }
                     }
-                    val expandArrowAlpha = (1f - expandProgress).coerceIn(0f, 1f)
 
-                    BoxWithConstraints(
+                    val ribbonOverscrollCollapse = remember(ribbonScrollState) {
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource
+                            ): Offset {
+                                if (source == NestedScrollSource.UserInput &&
+                                    isRibbonExpanded &&
+                                    ribbonScrollState.value == 0 &&
+                                    available.x < -18f
+                                ) {
+                                    isRibbonExpanded = false
+                                }
+                                return Offset.Zero
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .onGloballyPositioned { coords ->
                                 ribbonContainerBounds = coords.boundsInRoot()
                             }
+                            .nestedScroll(ribbonOverscrollCollapse)
+                            .pointerInput(isRibbonExpanded) {
+                                if (!isRibbonExpanded) {
+                                    var dragAccum = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { dragAccum = 0f },
+                                        onHorizontalDrag = { _, dragAmount ->
+                                            dragAccum += dragAmount
+                                            if (dragAccum > 24f) {
+                                                isRibbonExpanded = true
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            .horizontalScroll(
+                                state = ribbonScrollState,
+                                enabled = isRibbonExpanded
+                            )
+                            .padding(horizontal = 4.dp)
+                            .testTag(
+                                if (isRibbonExpanded) "quick_ribbon_expanded_container"
+                                else "quick_ribbon_collapsed_row"
+                            )
                     ) {
-                        val ribbonViewportWidthDp = maxWidth
-                        // 5 primary items (48dp each) + 5 gaps (8dp each) + 40dp `>` button + 8dp horizontal row padding
-                        val collapsedClusterWidthDp =
-                            (primaryTools.size * 48).dp + (primaryTools.size * 8).dp + 40.dp + 8.dp
-                        val collapsedClusterWidthPx = with(density) { collapsedClusterWidthDp.toPx() }
-                        LaunchedEffect(collapsedClusterWidthPx) {
-                            collapsedRibbonMaxWidthPx = collapsedClusterWidthPx + with(density) { 16.dp.toPx() }
+                        // Primary 5 tools always mounted and visible on the left
+                        primaryTools.forEach { item ->
+                            val isActive = isQuickActionHighlighted(
+                                item = item,
+                                playbackSpeed = playbackSpeed,
+                                isBackgroundPlay = isBackgroundPlay,
+                                loopMode = loopMode,
+                                isNightMode = isNightMode,
+                                isShuffle = isShuffleEnabled,
+                                isMuted = isMuted,
+                                sleepActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
+                                abActive = abPointAMs != null,
+                                eqEnabled = eqEnabled,
+                                audioDrawerOpen = activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK,
+                                subtitleDrawerOpen = activeRightDrawer == ActiveRightDrawer.SUBTITLE || subtitlesEnabled
+                            )
+                            ContinuousRibbonToolItem(
+                                item = item,
+                                expandProgressProvider = { ribbonProgressState.value },
+                                isActive = isActive,
+                                isAccentHighlighted = (item == QuickActionItem.BACKGROUND_PLAY && isBackgroundPlay) ||
+                                    (item == QuickActionItem.CUSTOMISE_ITEMS && isHudCustomizeMode),
+                                controlsTheme = globalSettings.playerControlsTheme,
+                                userAccentColor = parentOnyxTheme.accentColor,
+                                playbackSpeed = playbackSpeed,
+                                activeDecoderBadge = activeDecoder.badge,
+                                loopMode = loopMode,
+                                isMuted = isMuted,
+                                onClick = {
+                                    if (item == QuickActionItem.CUSTOMISE_ITEMS) {
+                                        draftHudSlots = hudSlotAssignments
+                                        draftRibbonOrder = pinnedRibbonItems.filter { it != QuickActionItem.DECODER_BADGE }
+                                        isHudCustomizeMode = true
+                                        isHudVisible = true
+                                    } else {
+                                        executeQuickOrHudAction(item)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .onGloballyPositioned { coords ->
+                                        ribbonItemBounds[item] = coords.boundsInRoot()
+                                    }
+                                    .testTag(
+                                        when {
+                                            item == QuickActionItem.CUSTOMISE_ITEMS -> "ribbon_expanded_customise"
+                                            isRibbonExpanded -> "ribbon_expanded_${item.id}"
+                                            else -> "ribbon_collapsed_${item.id}"
+                                        }
+                                    )
+                            )
                         }
-                        // Spec 6: When collapsed, restrict the Row width to collapsedClusterWidthDp on the left side only
-                        // so swiping on the empty right side triggers normal player gestures instead of scrolling the ribbon
-                        val activeRowWidthDp = if (isCurrentlyExpanded) {
-                            ribbonViewportWidthDp
-                        } else {
-                            collapsedClusterWidthDp.coerceAtMost(ribbonViewportWidthDp)
-                        }
-                        val trailingSpacerWidthDp =
-                            (activeRowWidthDp - collapsedClusterWidthDp).coerceAtLeast(0.dp)
 
+                        // Pre-measured expandable secondary tools strip (pure GPU transform + layout width clip)
                         Row(
                             verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
-                                .width(activeRowWidthDp)
-                                .align(Alignment.CenterStart)
-                                .drawWithContent {
-                                    // Clip right edge right after the `>` button when collapsed so the right side of the video stays open
-                                    val clipRight = if (expandProgress < 0.99f) {
-                                        collapsedClusterWidthPx + (size.width - collapsedClusterWidthPx) * expandProgress
-                                    } else {
-                                        size.width
-                                    }
-                                    clipRect(
-                                        left = 0f,
-                                        top = 0f,
-                                        right = clipRight.coerceAtMost(size.width),
-                                        bottom = size.height
-                                    ) {
-                                        this@drawWithContent.drawContent()
+                                .clipToBounds()
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    val p = ribbonProgressState.value.coerceIn(0f, 1f)
+                                    val clippedW = (placeable.width * p).roundToInt()
+                                    layout(clippedW, placeable.height) {
+                                        placeable.placeRelative(0, 0)
                                     }
                                 }
-                                .horizontalScroll(
-                                    state = scrollState,
-                                    enabled = true
-                                )
-                                .padding(horizontal = 4.dp)
-                                .testTag(
-                                    if (isCurrentlyExpanded) "quick_ribbon_expanded_container"
-                                    else "quick_ribbon_collapsed_row"
-                                )
+                                .graphicsLayer {
+                                    val p = ribbonProgressState.value.coerceIn(0f, 1f)
+                                    alpha = p
+                                    translationX = (1f - p) * -24f.dp.toPx()
+                                    val s = 0.88f + 0.12f * p
+                                    scaleX = s
+                                    scaleY = s
+                                }
                         ) {
-                            reverseIndexedRibbonTools.forEach { item ->
+                            secondaryTools.forEach { item ->
                                 val isActive = isQuickActionHighlighted(
                                     item = item,
                                     playbackSpeed = playbackSpeed,
@@ -1499,7 +1559,7 @@ fun NocturnePlayerScreen(
                                 )
                                 ContinuousRibbonToolItem(
                                     item = item,
-                                    expandProgress = expandProgress,
+                                    expandProgressProvider = { ribbonProgressState.value },
                                     isActive = isActive,
                                     isAccentHighlighted = (item == QuickActionItem.BACKGROUND_PLAY && isBackgroundPlay) ||
                                         (item == QuickActionItem.CUSTOMISE_ITEMS && isHudCustomizeMode),
@@ -1526,50 +1586,34 @@ fun NocturnePlayerScreen(
                                         .testTag(
                                             when {
                                                 item == QuickActionItem.CUSTOMISE_ITEMS -> "ribbon_expanded_customise"
-                                                isCurrentlyExpanded -> "ribbon_expanded_${item.id}"
+                                                isRibbonExpanded -> "ribbon_expanded_${item.id}"
                                                 else -> "ribbon_collapsed_${item.id}"
                                             }
                                         )
                                 )
                             }
+                        }
 
-                            // `>` Expand circle button immediately following the 5 primary tools
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .graphicsLayer {
-                                        alpha = expandArrowAlpha
-                                    }
-                                    .clip(CircleShape)
-                                    .background(Color(0xCC16161B))
-                                    .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                    .clickable(enabled = expandArrowAlpha > 0.15f) {
-                                        uiScope.launch {
-                                            isRibbonExpanded = true
-                                            scrollState.animateScrollTo(
-                                                value = 0,
-                                                animationSpec = tween(
-                                                    durationMillis = 320,
-                                                    easing = FastOutSlowInEasing
-                                                )
-                                            )
-                                        }
-                                    }
-                                    .testTag("ribbon_expand_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = "Expand Quick Tools",
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            // Trailing spacer so `scrollState.maxValue` anchors the 5 primary icons + `>` button at the left edge of the screen
-                            if (trailingSpacerWidthDp > 0.dp) {
-                                Spacer(modifier = Modifier.width(trailingSpacerWidthDp))
-                            }
+                        // Expand / Collapse `>` <-> `<` circle toggle button (pure GPU rotation)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .graphicsLayer {
+                                    rotationZ = 180f * ribbonProgressState.value.coerceIn(0f, 1f)
+                                }
+                                .clip(CircleShape)
+                                .background(Color(0xCC16161B))
+                                .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                .clickable { isRibbonExpanded = !isRibbonExpanded }
+                                .testTag("ribbon_expand_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = if (isRibbonExpanded) "Collapse Quick Tools" else "Expand Quick Tools",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -1668,9 +1712,9 @@ fun NocturnePlayerScreen(
                     )
                     .padding(horizontal = 24.dp, vertical = 18.dp)
             ) {
-                // Point 3.1: Dedicated leaf composable PlayerTimelineScrubberBar with self-contained currentPositionMs
-                // polling that automatically pauses when !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen
-                PlayerTimelineScrubberBar(
+                // Point 2 & Point 3.1: Isolated leaf composable IsolatedTimelineScrubberBar with self-contained currentPositionMs
+                // polling so NocturnePlayerScreen NEVER recomposes on timeline ticks.
+                IsolatedTimelineScrubberBar(
                     exoPlayer = exoPlayer,
                     playerEngine = playerEngine,
                     isHudVisible = showFullHud,
@@ -2643,12 +2687,12 @@ private fun LiveDecoderTelemetryLeaf(
 }
 
 /**
- * Point 3.1: Isolate currentPositionMs State and its LaunchedEffect Polling Loop inside a dedicated
- * leaf composable (PlayerTimelineScrubberBar) so NocturnePlayerScreen NEVER recomposes on timeline ticks.
+ * Point 2 & Point 3.1: Isolate currentPositionMs State and its LaunchedEffect Polling Loop inside a dedicated
+ * leaf composable (IsolatedTimelineScrubberBar) so NocturnePlayerScreen NEVER recomposes on timeline ticks.
  * Automatically pauses polling whenever !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen.
  */
 @Composable
-fun PlayerTimelineScrubberBar(
+fun IsolatedTimelineScrubberBar(
     exoPlayer: androidx.media3.exoplayer.ExoPlayer?,
     playerEngine: com.example.player.PlayerEngineManager,
     isHudVisible: Boolean,
@@ -3663,7 +3707,7 @@ private fun OnyxCapsuleTimelineScrubber(
 private fun ContinuousRibbonToolItem(
     item: QuickActionItem,
     isActive: Boolean,
-    expandProgress: Float,
+    expandProgressProvider: () -> Float,
     isAccentHighlighted: Boolean = false,
     controlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
     userAccentColor: Color = Color.White,
@@ -3689,24 +3733,10 @@ private fun ContinuousRibbonToolItem(
     val btnWidth = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
     val btnHeight = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
 
-    val isSecondaryItem = item !in listOf(
-        QuickActionItem.SPEED,
-        QuickActionItem.SCREENSHOT,
-        QuickActionItem.BACKGROUND_PLAY,
-        QuickActionItem.SCREEN_ROTATION,
-        QuickActionItem.LOOP
-    )
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .width(48.dp)
-            .graphicsLayer {
-                if (isSecondaryItem) {
-                    translationX = (1f - expandProgress.coerceIn(0f, 1f)) * 12f
-                    alpha = (0.35f + 0.65f * expandProgress.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-                }
-            }
             .clickable(onClick = onClick)
             .testTag("ribbon_item_${item.id}")
     ) {
@@ -3817,7 +3847,7 @@ private fun ContinuousRibbonToolItem(
             modifier = Modifier
                 .height(17.dp)
                 .graphicsLayer {
-                    alpha = expandProgress.coerceIn(0f, 1f)
+                    alpha = expandProgressProvider().coerceIn(0f, 1f)
                 }
         ) {
             Spacer(modifier = Modifier.height(3.dp))

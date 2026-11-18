@@ -360,9 +360,12 @@ class ExampleRobolectricTest {
         assertEquals(com.example.model.PlayerControlsTheme.DYNAMIC_ACCENT_GLOW, prefs.globalSettings.playerControlsTheme)
         assertEquals(com.example.model.PlayerSliderTheme.WAVY, prefs.globalSettings.playerSliderTheme)
 
-        // Verify ViewModel synchronous Frame 0 permission check flag
+        // Verify ViewModel synchronous Frame 0 permission check flag & splash deferral gate
         val vm = com.example.ui.NocturneViewModel(context as android.app.Application)
         assertTrue(vm.hasCheckedPermissions)
+        assertTrue(vm.isSplashAnimationRunning.value)
+        vm.onSplashAnimationFinished()
+        assertFalse(vm.isSplashAnimationRunning.value)
 
         // Verify Spec 9 & 10: 9 AspectRatioMode entries + separate Landscape/Portrait aspect ratio persistence
         assertEquals(9, com.example.model.AspectRatioMode.entries.size)

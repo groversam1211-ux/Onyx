@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -60,13 +58,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.layout.heightIn
 import com.example.player.resolveLanguageName
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.StereoMode
@@ -99,12 +97,12 @@ enum class ActiveRightDrawer {
 }
 
 /**
- * Section 2.2: Frameless Right-Side Scrim Geometry (No Boxed Card or Borders):
- * - Full-height right-aligned overlay covering the right 48% of the screen in Landscape (78% in Portrait)
- * - Backed by a smooth horizontal gradient:
- *   Brush.horizontalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.92f)))
- * - Uses Modifier.statusBarsPadding().navigationBarsPadding().padding(start = 32.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
- * - Vertically scrollable content (verticalScroll)
+ * Point 1: Compact Frameless Right-Side Scrim Geometry (No Boxed Card or Borders):
+ * - Menu content column occupies a compact width (widthIn 300.dp..350.dp / ~42% of screen width)
+ *   aligned to the right edge with padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp)
+ *   and ZERO statusBarsPadding() so header and close button sit cleanly near the top edge.
+ * - Background smoky horizontal gradient extends slightly left (fillMaxWidth(0.52f) in landscape)
+ *   behind the compact menu for seamless contrast over video frames.
  */
 @Composable
 fun PlayerFloatingSideTile(
@@ -117,14 +115,22 @@ fun PlayerFloatingSideTile(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val configuration = LocalConfiguration.current
+    val screenWidthDp = configuration.screenWidthDp.dp
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-    val widthFraction = if (isPortrait) 0.78f else 0.58f
+    val compactContentWidth = (screenWidthDp * 0.42f)
+        .coerceIn(300.dp, 350.dp)
+        .coerceAtMost(screenWidthDp)
+    val scrimWidth = maxOf(
+        screenWidthDp * (if (isPortrait) 0.86f else 0.52f),
+        (compactContentWidth + 44.dp).coerceAtMost(screenWidthDp)
+    )
     val noRippleSource = remember { MutableInteractionSource() }
 
-    Column(
+    Box(
+        contentAlignment = Alignment.CenterEnd,
         modifier = modifier
             .fillMaxHeight()
-            .fillMaxWidth(widthFraction)
+            .width(scrimWidth)
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
             }
@@ -136,57 +142,64 @@ fun PlayerFloatingSideTile(
                     1.00f to Color(0xEB050608)
                 )
             )
-            .clickable(
-                interactionSource = noRippleSource,
-                indication = null,
-                onClick = {} // Prevent taps inside the right overlay from bubbling to the video canvas
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(start = 32.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
-            .then(
-                if (useLazyContainer) Modifier else Modifier.verticalScroll(rememberScrollState())
-            )
     ) {
-        if (title.isNotEmpty() || headerTrailingContent != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                Text(
-                    text = title,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = Color.White,
-                    modifier = Modifier.weight(1f)
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(compactContentWidth)
+                .clickable(
+                    interactionSource = noRippleSource,
+                    indication = null,
+                    onClick = {} // Prevent taps inside the compact menu from bubbling to the video canvas
                 )
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp)
+                .then(
+                    if (useLazyContainer) Modifier else Modifier.verticalScroll(rememberScrollState())
+                )
+        ) {
+            if (title.isNotEmpty() || headerTrailingContent != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
                 ) {
-                    headerTrailingContent?.invoke()
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .testTag("close_right_drawer_button")
+                    Text(
+                        text = title,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close Overlay",
-                            tint = Color.White.copy(alpha = 0.75f),
-                            modifier = Modifier.size(18.dp)
-                        )
+                        headerTrailingContent?.invoke()
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .testTag("close_right_drawer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close Overlay",
+                                tint = Color.White.copy(alpha = 0.75f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        content()
+            content()
+        }
     }
 }
 
@@ -296,23 +309,30 @@ fun AudioTrackRightDrawer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 54.dp)
+                            .height(54.dp)
                             .clickable { onSetAudioDisabled(false) }
-                            .padding(vertical = 10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
                             Text(
                                 text = "Audio Track 1",
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 15.sp,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "AAC • 2ch",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.55f)
+                                color = Color.White.copy(alpha = 0.55f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         MinimalRadioIndicator(selected = selected)
@@ -329,23 +349,30 @@ fun AudioTrackRightDrawer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 54.dp)
+                            .height(54.dp)
                             .clickable { onSelectTrack(track) }
-                            .padding(vertical = 10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
                             Text(
                                 text = track.label,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 15.sp,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = track.codecInfo,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.55f)
+                                color = Color.White.copy(alpha = 0.55f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         MinimalRadioIndicator(selected = selected)
@@ -722,23 +749,30 @@ fun SubtitleRightDrawer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 54.dp)
+                            .height(54.dp)
                             .clickable { onToggleSubtitles(true) }
-                            .padding(vertical = 10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
                             Text(
                                 text = externalSubtitleName ?: "English",
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 15.sp,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (externalSubtitleName != null) "External Subtitle File" else "SRT",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.55f)
+                                color = Color.White.copy(alpha = 0.55f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         MinimalRadioIndicator(selected = subtitlesEnabled)
@@ -756,26 +790,33 @@ fun SubtitleRightDrawer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 54.dp)
+                        .height(54.dp)
                         .clickable {
                             onToggleSubtitles(true)
                             onSelectTrack(track)
                         }
-                        .padding(vertical = 10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
+                    ) {
                         Text(
                             text = track.label,
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (isTrackActive) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 15.sp,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = track.codecInfo,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.55f)
+                            color = Color.White.copy(alpha = 0.55f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     MinimalRadioIndicator(selected = isTrackActive)

@@ -1,11 +1,7 @@
 package com.example.ui.splash
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -41,33 +39,27 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private val OrbitalRingEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
+private const val TOTAL_SPLASH_DURATION_MS = 1900f
+private const val LAYER_AB_DURATION_MS = 1550f
+private const val RIM_PULSE_START_MS = 1500f
+private const val RIM_PULSE_DURATION_MS = 400f
+private const val LAYER_C_DURATION_MS = 350f
+
 /**
- * Point 1: Zero-Jump 1:1 Creative 3-Phase 144Hz Kinetic Startup Animation (`1150ms` total on `#000000` Black).
+ * Point 3: Zero-Dropped-Frame 0.6x (1900ms) Orbital Squircle Ring + Facet-Split Startup Animation.
  *
- * - Captures and renders the exact `capturedIconBitmap` and pixel dimensions (`exactIconWidthPx`, `exactIconHeightPx`)
- *   from `splashScreenView.iconView` so Frame 1 == Frame 2 at 1:1 pixel scale with ZERO zoom-out or size jump.
- * - Keeps the `#000000` background at 100% opacity (`alpha = 1f`) during Phases 1 and 2 (`0ms – 820ms`).
- * - Slices the rendered icon canvas into 3 geometric clip paths (`TopArcPath`, `BottomArcPath`, and `RightPlayPrismPath`):
- *   - Phase 1 (0ms – 420ms — Geometric Prism Split & Core Ignition):
- *     Right Play-Prism triangle glides right (`+14.dp`) while top and bottom 'O' arcs separate (`-6.dp` horizontal,
- *     `±5.dp` vertical) with `FastOutSlowInEasing`. Behind the parted facets, a soft radial platinum glow
- *     (`Color(0x66FFFFFF)`) ignites from the center while a diagonal metallic specular sheen sweeps across the icon.
- *   - Phase 2 (420ms – 820ms — Magnetic Snap-Lock & Dual Shockwave Ripple):
- *     The 3 facets snap back into precision alignment (`offset -> 0.dp`) using a crisp spring
- *     (`dampingRatio = 0.62f, stiffness = 480f`) with a unified tactile impact pulse (`scale 1.0f -> 1.07f -> 1.0f`).
- *     On impact (`480ms`), two expanding concentric platinum hairline shockwave rings ripple outward
- *     (`scale 0.9f -> 2.1f`, `alpha 0.55f -> 0f`) across the black canvas.
- *   - Phase 3 (820ms – 1150ms — Forward Portal Fly-Through Dissolve):
- *     The Onyx emblem accelerates forward toward the viewer (`scale 1.0f -> 2.35f` with `FastOutLinearInEasing`)
- *     while both the emblem and the `#000000` background dissolve smoothly (`alpha 1.0f -> 0.0f`) as the Home screen
- *     scales cleanly into place (`0.96f -> 1.0f`).
+ * - Waits 2 rendered frames after mounting before starting the animation clock so Activity transition
+ *   and shader warmup never hitch Frame 1.
+ * - Uses `withFrameNanos` with a capped frame delta (`deltaMs.coerceIn(0f, 18f)`) and reads `progressState`
+ *   strictly inside `graphicsLayer` and `Canvas` draw scopes for ZERO Compose recompositions across 144Hz frames.
+ * - Layer A (0ms – 1550ms): Dual counter-rotating orbital squircle rings behind the 1:1 exact icon.
+ * - Layer B (0ms – 1550ms): 0.6x fluid sine-wave geometric facet split & re-lock + core glow + diagonal sheen + 1500ms rim pulse.
+ * - Layer C (1550ms – 1900ms): Velvety dissolve (`scale 1.0f -> 1.12f`, `alpha 1.0f -> 0.0f`).
  */
 @Composable
 fun OnyxKineticSplashOverlay(
@@ -101,98 +93,37 @@ fun OnyxKineticSplashOverlay(
 
     val fallbackPainter: Painter = painterResource(id = R.drawable.ic_launcher_foreground)
 
-    // Facet separation progress: 0f (locked 1:1) -> 1f (parted in Phase 1) -> 0f (magnetic snap-lock in Phase 2)
-    val facetSplitProgress = remember { Animatable(0f) }
-
-    // Phase 1 core glow & diagonal metallic specular sheen progress (0ms -> 420ms)
-    val phase1IgnitionProgress = remember { Animatable(0f) }
-
-    // Unified emblem scale: 1.0f -> 1.07f -> 1.0f (Phase 2 impact) -> 2.35f (Phase 3 forward portal fly-through)
-    val emblemScale = remember { Animatable(1.0f) }
-
-    // Phase 2 dual concentric shockwave rings (triggered at 480ms impact: scale 0.9f -> 2.1f, alpha 0.55f -> 0f)
-    val shockwave1Progress = remember { Animatable(0f) }
-    val shockwave2Progress = remember { Animatable(0f) }
-
-    // Phase 3 (820ms – 1150ms): Emblem & #000000 background dissolve (1.0f -> 0.0f)
-    // Remains strictly 1.0f during Phases 1 and 2 (0ms – 820ms)
-    val overlayAlpha = remember { Animatable(1.0f) }
+    // Stored in a MutableFloatState and read ONLY inside graphicsLayer & Canvas.onDraw (zero recompositions)
+    val progressState = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
-        // PHASE 1 (0ms – 420ms): Geometric Prism Split & Core Ignition
-        coroutineScope {
-            launch {
-                facetSplitProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                phase1IgnitionProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-                )
+        // Wait 2 rendered frames after mounting so initial Android transition & shader compilation settle
+        repeat(2) { withFrameNanos { } }
+
+        var elapsedMs = 0f
+        var lastFrameNanos = 0L
+        var dissolveDispatched = false
+
+        while (elapsedMs < TOTAL_SPLASH_DURATION_MS) {
+            withFrameNanos { nowNanos ->
+                if (lastFrameNanos != 0L) {
+                    val deltaMs = ((nowNanos - lastFrameNanos) / 1_000_000f).coerceIn(0f, 18f)
+                    elapsedMs = (elapsedMs + deltaMs).coerceAtMost(TOTAL_SPLASH_DURATION_MS)
+                    val normalized = (elapsedMs / TOTAL_SPLASH_DURATION_MS).coerceIn(0f, 1f)
+                    progressState.floatValue = normalized
+                    if (!dissolveDispatched && elapsedMs >= LAYER_AB_DURATION_MS) {
+                        dissolveDispatched = true
+                        onDissolveStarted()
+                    }
+                }
+                lastFrameNanos = nowNanos
             }
         }
 
-        // PHASE 2 (420ms – 820ms): Magnetic Snap-Lock & Dual Shockwave Ripple (400ms total)
-        coroutineScope {
-            // 3 facets snap back into 0.dp alignment with crisp spring (dampingRatio = 0.62f, stiffness = 480f)
-            launch {
-                facetSplitProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)
-                )
-            }
-            // Unified tactile impact pulse (1.0f -> 1.07f -> 1.0f)
-            launch {
-                delay(40L)
-                emblemScale.animateTo(
-                    targetValue = 1.07f,
-                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                )
-                emblemScale.animateTo(
-                    targetValue = 1.0f,
-                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)
-                )
-            }
-            // On impact (480ms = 60ms into Phase 2), emit two expanding concentric platinum hairline shockwave rings
-            launch {
-                delay(60L)
-                shockwave1Progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                delay(125L)
-                shockwave2Progress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 275, easing = FastOutSlowInEasing)
-                )
-            }
-            // Guarantee exact 400ms Phase 2 window before Phase 3 begins at 820ms
-            launch {
-                delay(400L)
-            }
+        if (!dissolveDispatched) {
+            onDissolveStarted()
         }
-
-        // PHASE 3 (820ms – 1150ms): Forward Portal Fly-Through Dissolve (330ms)
-        onDissolveStarted()
-        coroutineScope {
-            launch {
-                emblemScale.animateTo(
-                    targetValue = 2.35f,
-                    animationSpec = tween(durationMillis = 330, easing = FastOutLinearInEasing)
-                )
-            }
-            launch {
-                overlayAlpha.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 330, easing = LinearEasing)
-                )
-            }
-        }
+        progressState.floatValue = 1f
         onFinished()
     }
 
@@ -201,8 +132,11 @@ fun OnyxKineticSplashOverlay(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
-                // 100% opaque (alpha = 1f) throughout Phases 1 & 2 (0ms – 820ms), dissolving smoothly in Phase 3
-                alpha = overlayAlpha.value
+                val elapsedMs = progressState.floatValue * TOTAL_SPLASH_DURATION_MS
+                val dissolveProgress = ((elapsedMs - LAYER_AB_DURATION_MS) / LAYER_C_DURATION_MS)
+                    .coerceIn(0f, 1f)
+                val easedDissolve = FastOutSlowInEasing.transform(dissolveProgress)
+                alpha = (1f - easedDissolve).coerceIn(0f, 1f)
             }
             .background(Color(0xFF000000))
             .pointerInput(Unit) {
@@ -210,100 +144,182 @@ fun OnyxKineticSplashOverlay(
             }
             .testTag("onyx_precision_splash_overlay")
     ) {
-        // Phase 2 Dual Concentric Platinum Hairline Shockwave Rings (scale 0.9f -> 2.1f, alpha 0.55f -> 0f)
-        val ring1Prog = shockwave1Progress.value
-        val ring2Prog = shockwave2Progress.value
-        if (ring1Prog in 0.001f..0.999f || ring2Prog in 0.001f..0.999f) {
-            Canvas(
-                modifier = Modifier
-                    .size(width = iconWidthDp, height = iconHeightDp)
-                    .graphicsLayer {
-                        translationX = systemSplashCenterXOffsetPx
-                        translationY = systemSplashCenterYOffsetPx
-                    }
-            ) {
-                val u = size.minDimension / 108f
-                val badgeLeft = 20f * u
-                val badgeTop = 20f * u
-                val badgeSize = 68f * u
-                val badgeCorner = 16f * u
+        // Layer A (0ms – 1550ms) & 1500ms Rim-Pulse Ring: Drawn behind the emblem on an ample canvas so nothing clips
+        Canvas(
+            modifier = Modifier
+                .size(width = iconWidthDp * 2f, height = iconHeightDp * 2f)
+                .graphicsLayer {
+                    translationX = systemSplashCenterXOffsetPx
+                    translationY = systemSplashCenterYOffsetPx
+                    val elapsedMs = progressState.floatValue * TOTAL_SPLASH_DURATION_MS
+                    val dissolveProgress = ((elapsedMs - LAYER_AB_DURATION_MS) / LAYER_C_DURATION_MS)
+                        .coerceIn(0f, 1f)
+                    val easedDissolve = FastOutSlowInEasing.transform(dissolveProgress)
+                    val unifiedScale = 1.0f + (0.12f * easedDissolve)
+                    scaleX = unifiedScale
+                    scaleY = unifiedScale
+                }
+        ) {
+            val elapsedMs = progressState.floatValue * TOTAL_SPLASH_DURATION_MS
+            val center = Offset(size.width / 2f, size.height / 2f)
+            // Since this Canvas is 2x icon size, adaptive 108u fits inside size.minDimension / 2f
+            val u = (size.minDimension / 2f) / 108f
+            val baseBadgeSize = 68f * u
 
-                if (ring1Prog in 0.001f..0.999f) {
-                    val ring1Scale = 0.9f + (1.2f * ring1Prog)
-                    val ring1Alpha = (0.55f * (1f - ring1Prog)).coerceIn(0f, 1f)
+            // Layer A: Dual Orbital Squircle Rings (0ms – 1550ms)
+            if (elapsedMs <= LAYER_AB_DURATION_MS) {
+                val ringPhase = (elapsedMs / LAYER_AB_DURATION_MS).coerceIn(0f, 1f)
+                val ringEased = OrbitalRingEasing.transform(ringPhase)
+                val ringEnvelope = ((ringPhase / 0.12f).coerceIn(0f, 1f)) *
+                    (((1f - ringPhase) / 0.14f).coerceIn(0f, 1f))
+                val breathingWave = sin(ringPhase * PI).toFloat().coerceIn(0f, 1f)
+
+                if (ringEnvelope > 0.005f) {
+                    // 1. Primary Orbital Squircle Ring: clockwise 0° -> 180°, metallic platinum-to-obsidian sweep gradient
+                    val primarySize = baseBadgeSize * (1.0f + 0.18f * breathingWave)
+                    val primaryCorner = primarySize * 0.26f
+                    val primaryAngle = 180f * ringEased
+                    val primaryLeft = center.x - primarySize / 2f
+                    val primaryTop = center.y - primarySize / 2f
+
                     withTransform({
-                        scale(ring1Scale, ring1Scale, pivot = Offset(size.width / 2f, size.height / 2f))
+                        rotate(degrees = primaryAngle, pivot = center)
+                    }) {
+                        // Soft outer glow halo
+                        drawRoundRect(
+                            brush = Brush.sweepGradient(
+                                0.00f to Color.White.copy(alpha = 0.20f * ringEnvelope),
+                                0.28f to Color(0xFFD6DBE6).copy(alpha = 0.14f * ringEnvelope),
+                                0.65f to Color(0xFF1A1C22).copy(alpha = 0.03f * ringEnvelope),
+                                1.00f to Color.White.copy(alpha = 0.20f * ringEnvelope),
+                                center = center
+                            ),
+                            topLeft = Offset(primaryLeft, primaryTop),
+                            size = Size(primarySize, primarySize),
+                            cornerRadius = CornerRadius(primaryCorner, primaryCorner),
+                            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        // Crisp 2.4dp metallic orbital stroke
+                        drawRoundRect(
+                            brush = Brush.sweepGradient(
+                                0.00f to Color(0xFFFFFFFF).copy(alpha = 0.88f * ringEnvelope),
+                                0.22f to Color(0xFFD8DCE6).copy(alpha = 0.72f * ringEnvelope),
+                                0.52f to Color(0xFF282B33).copy(alpha = 0.35f * ringEnvelope),
+                                0.78f to Color(0xFF0E1015).copy(alpha = 0.12f * ringEnvelope),
+                                1.00f to Color(0xFFFFFFFF).copy(alpha = 0.88f * ringEnvelope),
+                                center = center
+                            ),
+                            topLeft = Offset(primaryLeft, primaryTop),
+                            size = Size(primarySize, primarySize),
+                            cornerRadius = CornerRadius(primaryCorner, primaryCorner),
+                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+
+                    // 2. Secondary Counter-Orbital Ring: counter-clockwise 0° -> -135°, crisp 1.2dp hairline silver
+                    val secondarySize = baseBadgeSize * (1.0f + 0.10f * breathingWave)
+                    val secondaryCorner = secondarySize * 0.26f
+                    val secondaryAngle = -135f * ringEased
+                    val secondaryLeft = center.x - secondarySize / 2f
+                    val secondaryTop = center.y - secondarySize / 2f
+
+                    withTransform({
+                        rotate(degrees = secondaryAngle, pivot = center)
                     }) {
                         drawRoundRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = ring1Alpha),
-                                    Color(0xFFD8DCE6).copy(alpha = ring1Alpha * 0.85f),
-                                    Color(0xFF8E94A4).copy(alpha = ring1Alpha * 0.6f)
-                                )
+                            brush = Brush.sweepGradient(
+                                0.00f to Color(0xFFEDEFF5).copy(alpha = 0.56f * ringEnvelope),
+                                0.35f to Color(0xFF9EA5B5).copy(alpha = 0.28f * ringEnvelope),
+                                0.70f to Color(0xFF1F2229).copy(alpha = 0.08f * ringEnvelope),
+                                1.00f to Color(0xFFEDEFF5).copy(alpha = 0.56f * ringEnvelope),
+                                center = center
                             ),
-                            topLeft = Offset(badgeLeft, badgeTop),
-                            size = Size(badgeSize, badgeSize),
-                            cornerRadius = CornerRadius(badgeCorner, badgeCorner),
-                            style = Stroke(width = 1.5f * u, cap = StrokeCap.Round)
+                            topLeft = Offset(secondaryLeft, secondaryTop),
+                            size = Size(secondarySize, secondarySize),
+                            cornerRadius = CornerRadius(secondaryCorner, secondaryCorner),
+                            style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
                 }
+            }
 
-                if (ring2Prog in 0.001f..0.999f) {
-                    val ring2Scale = 0.9f + (1.2f * ring2Prog)
-                    val ring2Alpha = (0.42f * (1f - ring2Prog)).coerceIn(0f, 1f)
+            // Re-lock Platinum Rim-Pulse Ring emitted at 1500ms (scale 1.0f -> 1.55f, alpha 0.45f -> 0f)
+            if (elapsedMs >= RIM_PULSE_START_MS) {
+                val pulseLinear = ((elapsedMs - RIM_PULSE_START_MS) / RIM_PULSE_DURATION_MS).coerceIn(0f, 1f)
+                val pulseEased = FastOutSlowInEasing.transform(pulseLinear)
+                val pulseScale = 1.0f + 0.55f * pulseEased
+                val pulseAlpha = (0.45f * (1f - pulseLinear)).coerceIn(0f, 0.45f)
+                if (pulseAlpha > 0.005f) {
+                    val pulseCorner = baseBadgeSize * 0.26f
+                    val badgeLeft = center.x - baseBadgeSize / 2f
+                    val badgeTop = center.y - baseBadgeSize / 2f
                     withTransform({
-                        scale(ring2Scale, ring2Scale, pivot = Offset(size.width / 2f, size.height / 2f))
+                        scale(scaleX = pulseScale, scaleY = pulseScale, pivot = center)
                     }) {
                         drawRoundRect(
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    Color(0xFFEFF2F9).copy(alpha = ring2Alpha),
-                                    Color(0xFF9CA3B5).copy(alpha = ring2Alpha * 0.7f)
+                                    Color.White.copy(alpha = pulseAlpha),
+                                    Color(0xFFD8DCE6).copy(alpha = pulseAlpha * 0.75f),
+                                    Color(0xFF8E94A4).copy(alpha = pulseAlpha * 0.45f)
                                 )
                             ),
                             topLeft = Offset(badgeLeft, badgeTop),
-                            size = Size(badgeSize, badgeSize),
-                            cornerRadius = CornerRadius(badgeCorner, badgeCorner),
-                            style = Stroke(width = 1.1f * u, cap = StrokeCap.Round)
+                            size = Size(baseBadgeSize, baseBadgeSize),
+                            cornerRadius = CornerRadius(pulseCorner, pulseCorner),
+                            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
                 }
             }
         }
 
-        // Main 3-Facet Kinetic Emblem Container locked to exact splashScreenView.iconView pixel dimensions & center
+        // Layer B (0ms – 1550ms) & Layer C (1550ms – 1900ms):
+        // Exact 1:1 splashScreenView.iconView emblem with fluid sine-wave facet split, core glow & diagonal sheen
         Canvas(
             modifier = Modifier
                 .size(width = iconWidthDp, height = iconHeightDp)
                 .graphicsLayer {
                     translationX = systemSplashCenterXOffsetPx
                     translationY = systemSplashCenterYOffsetPx
-                    scaleX = emblemScale.value
-                    scaleY = emblemScale.value
+                    val elapsedMs = progressState.floatValue * TOTAL_SPLASH_DURATION_MS
+                    val dissolveProgress = ((elapsedMs - LAYER_AB_DURATION_MS) / LAYER_C_DURATION_MS)
+                        .coerceIn(0f, 1f)
+                    val easedDissolve = FastOutSlowInEasing.transform(dissolveProgress)
+                    val unifiedScale = 1.0f + (0.12f * easedDissolve)
+                    scaleX = unifiedScale
+                    scaleY = unifiedScale
                 }
         ) {
+            val elapsedMs = progressState.floatValue * TOTAL_SPLASH_DURATION_MS
             val w = size.width
             val h = size.height
             val u = size.minDimension / 108f
             val center = Offset(w / 2f, h / 2f)
 
-            val split = facetSplitProgress.value
-            val rightPrismOffsetX = 14.dp.toPx() * split
-            val arcOffsetX = -6.dp.toPx() * split
-            val topArcOffsetY = -5.dp.toPx() * split
-            val bottomArcOffsetY = 5.dp.toPx() * split
+            val subProgress = (elapsedMs / LAYER_AB_DURATION_MS).coerceIn(0f, 1f)
+            val splitFactor = if (elapsedMs < LAYER_AB_DURATION_MS) {
+                sin(subProgress * PI).toFloat().coerceIn(0f, 1f)
+            } else {
+                0f
+            }
 
-            // Soft radial platinum core glow igniting behind the parted facets during Phase 1 & early Phase 2
-            val coreGlowAlpha = (sin(phase1IgnitionProgress.value * PI).toFloat() * 0.7f + split * 0.5f)
-                .coerceIn(0f, 1f)
+            // Peak separation at 775ms, smoothly returning to 0f at 1550ms:
+            // Right Play-Prism glides 0.dp -> +11.dp -> 0.dp
+            // Top & Bottom 'O' arcs part 0.dp -> -5.dp horizontal / ±4.dp vertical -> 0.dp
+            val rightPrismOffsetX = 11.dp.toPx() * splitFactor
+            val arcOffsetX = -5.dp.toPx() * splitFactor
+            val topArcOffsetY = -4.dp.toPx() * splitFactor
+            val bottomArcOffsetY = 4.dp.toPx() * splitFactor
+
+            // Soft radial platinum core glow illuminating behind the parted facets
+            val coreGlowAlpha = (splitFactor * 0.85f).coerceIn(0f, 1f)
             if (coreGlowAlpha > 0.01f) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0x66FFFFFF).copy(alpha = 0.40f * coreGlowAlpha),
-                            Color(0x33D8DCE6).copy(alpha = 0.18f * coreGlowAlpha),
+                            Color(0x66FFFFFF).copy(alpha = 0.42f * coreGlowAlpha),
+                            Color(0x33D8DCE6).copy(alpha = 0.20f * coreGlowAlpha),
                             Color.Transparent
                         ),
                         center = center,
@@ -314,9 +330,8 @@ fun OnyxKineticSplashOverlay(
                 )
             }
 
-            // Define the 3 geometric facet clip paths covering 100% of the canvas so at split == 0f
-            // the full icon is seamlessly 1:1 with splashScreenView.iconView:
-            // 1. RightPlayPrismPath: Right-side triangular Play-Prism wedge
+            // 3 geometric facet clip paths covering 100% of the canvas so at splitFactor == 0f
+            // the emblem is seamlessly 1:1 with splashScreenView.iconView
             val rightPlayPrismPath = Path().apply {
                 moveTo(w * 0.46f, h * 0.18f)
                 lineTo(w, h * 0.18f)
@@ -326,7 +341,6 @@ fun OnyxKineticSplashOverlay(
                 close()
             }
 
-            // 2. TopArcPath: Upper 'O' arc facet (everything in top half outside RightPlayPrismPath)
             val topArcPath = Path().apply {
                 moveTo(0f, 0f)
                 lineTo(w, 0f)
@@ -337,7 +351,6 @@ fun OnyxKineticSplashOverlay(
                 close()
             }
 
-            // 3. BottomArcPath: Lower 'O' arc facet (everything in bottom half outside RightPlayPrismPath)
             val bottomArcPath = Path().apply {
                 moveTo(0f, h * 0.50f)
                 lineTo(w * 0.34f, h * 0.50f)
@@ -348,7 +361,7 @@ fun OnyxKineticSplashOverlay(
                 close()
             }
 
-            // Draw Top 'O' Arc Facet
+            // Top 'O' Arc Facet
             withTransform({
                 translate(left = arcOffsetX, top = topArcOffsetY)
             }) {
@@ -357,7 +370,7 @@ fun OnyxKineticSplashOverlay(
                 }
             }
 
-            // Draw Bottom 'O' Arc Facet
+            // Bottom 'O' Arc Facet
             withTransform({
                 translate(left = arcOffsetX, top = bottomArcOffsetY)
             }) {
@@ -366,7 +379,7 @@ fun OnyxKineticSplashOverlay(
                 }
             }
 
-            // Draw Right Play-Prism Triangle Facet
+            // Right Play-Prism Triangle Facet
             withTransform({
                 translate(left = rightPrismOffsetX, top = 0f)
             }) {
@@ -375,9 +388,8 @@ fun OnyxKineticSplashOverlay(
                 }
             }
 
-            // Phase 1 (0ms – 420ms): Diagonal metallic specular sheen sweeping across the icon surface
-            val glintProg = phase1IgnitionProgress.value
-            if (glintProg in 0.02f..0.98f) {
+            // Diagonal metallic specular sheen sweeping smoothly across the emblem (0ms – 1550ms)
+            if (elapsedMs < LAYER_AB_DURATION_MS && subProgress in 0.02f..0.98f) {
                 val badgeLeft = 20f * u
                 val badgeTop = 20f * u
                 val badgeSize = 68f * u
@@ -393,18 +405,18 @@ fun OnyxKineticSplashOverlay(
                         )
                     )
                 }
-                val sheenCenter = (14f + glintProg * 80f) * u
+                val sheenCenter = (14f + subProgress * 80f) * u
                 val bandHalf = 14f * u
-                val sheenIntensity = sin(glintProg * PI).toFloat().coerceIn(0f, 1f)
+                val sheenIntensity = sin(subProgress * PI).toFloat().coerceIn(0f, 1f)
 
                 clipPath(squirclePath) {
                     drawRect(
                         brush = Brush.linearGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color.White.copy(alpha = 0.22f * sheenIntensity),
-                                Color.White.copy(alpha = 0.46f * sheenIntensity),
-                                Color.White.copy(alpha = 0.22f * sheenIntensity),
+                                Color.White.copy(alpha = 0.20f * sheenIntensity),
+                                Color.White.copy(alpha = 0.42f * sheenIntensity),
+                                Color.White.copy(alpha = 0.20f * sheenIntensity),
                                 Color.Transparent
                             ),
                             start = Offset(sheenCenter - bandHalf, sheenCenter - bandHalf),

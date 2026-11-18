@@ -7,8 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -112,7 +109,6 @@ private data class PowerGridItem(
     val onClick: () -> Unit
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MorePowerGridRightDrawer(
     activeDecoder: DecoderMode = DecoderMode.HW_PLUS,
@@ -262,70 +258,75 @@ fun MorePowerGridRightDrawer(
         ) {
             item(key = "tools_top_grid") {
                 // 1. 4-COLUMN GRID OF CIRCULAR OUTLINE BUTTONS (46dp circle, 1dp white@35% border, 20dp white icon, 11sp white label)
-                FlowRow(
-                    maxItemsInEachRow = 4,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    gridTools.forEach { tool ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .width(68.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { tool.onClick() }
-                                .padding(vertical = 4.dp)
-                                .testTag("power_grid_${tool.id}")
+                    gridTools.chunked(4).forEach { rowTools ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
+                            rowTools.forEach { tool ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { tool.onClick() }
+                                        .padding(vertical = 4.dp)
+                                        .testTag("power_grid_${tool.id}")
                                 ) {
-                                    Icon(
-                                        imageVector = tool.icon,
-                                        contentDescription = tool.label,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(CircleShape)
+                                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                        ) {
+                                            Icon(
+                                                imageVector = tool.icon,
+                                                contentDescription = tool.label,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+
+                                        if (tool.badgeText != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(Color.White)
+                                                    .padding(horizontal = 3.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = tool.badgeText,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 7.sp,
+                                                    color = Color.Black
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Text(
+                                        text = tool.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-
-                                if (tool.badgeText != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color.White)
-                                            .padding(horizontal = 3.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = tool.badgeText,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 7.sp,
-                                            color = Color.Black
-                                        )
-                                    }
-                                }
                             }
-
-                            Spacer(modifier = Modifier.height(5.dp))
-                            Text(
-                                text = tool.label,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
