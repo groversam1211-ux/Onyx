@@ -124,6 +124,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -362,11 +363,58 @@ fun NocturnePlayerScreen(
     var zoomOffsetX by remember { mutableFloatStateOf(0f) }
     var zoomOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Point 3.1: Isolate currentPositionMs polling strictly inside PlayerTimelineScrubberBar (Zero Parent Recompositions!)
+    // Point 1A & 1B: Dedicated @Stable TimelineClockState — NEVER read timelineClock.positionMs inside NocturnePlayerScreen!
     val uiScope = rememberCoroutineScope()
+    val timelineClock = remember {
+        TimelineClockState(
+            initialPositionMs = (exoPlayer?.currentPosition ?: 0L).coerceAtLeast(0L),
+            initialDurationMs = durationMs.coerceAtLeast(1L)
+        )
+    }
     var isUserScrubbing by remember { mutableStateOf(false) }
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
+
+    LaunchedEffect(durationMs) {
+        if (durationMs > 0L) {
+            timelineClock.durationMs = durationMs.coerceAtLeast(1L)
+        }
+    }
+
+    LaunchedEffect(currentVideo?.uri) {
+        val pos = (exoPlayer?.currentPosition ?: 0L).coerceAtLeast(0L)
+        timelineClock.positionMs = pos
+        val dur = (exoPlayer?.duration?.takeIf { it > 0L } ?: durationMs).coerceAtLeast(1L)
+        timelineClock.durationMs = dur
+    }
+
+    val isAspectRatioSheetOpen = false
+    val isSpeedSheetOpen = activeModal == ActivePlayerModal.PLAYBACK_SPEED
+    val shouldPollTimeline = isPlaying &&
+        isHudVisible &&
+        !isLocked &&
+        !isSystemPipMode &&
+        !isInAppPipActive &&
+        !isUserScrubbing &&
+        !isAudioMenuOpen &&
+        !isSubtitleMenuOpen &&
+        !isToolsMenuOpen &&
+        !isAspectRatioSheetOpen &&
+        !isSpeedSheetOpen &&
+        activeRightDrawer == ActiveRightDrawer.NONE
+
+    LaunchedEffect(exoPlayer, shouldPollTimeline) {
+        val player = exoPlayer
+        if (!shouldPollTimeline || player == null) return@LaunchedEffect
+        while (isActive) {
+            timelineClock.positionMs = player.currentPosition.coerceAtLeast(0L)
+            val liveDur = player.duration
+            if (liveDur > 0L) {
+                timelineClock.durationMs = liveDur.coerceAtLeast(1L)
+            }
+            delay(33L)
+        }
+    }
 
     // Section 5.4: Top-level floating drag icon state in root Box
     var activeDraggedHudItem by remember { mutableStateOf<QuickActionItem?>(null) }
@@ -1682,15 +1730,10 @@ fun NocturnePlayerScreen(
                     )
                     .padding(horizontal = 24.dp, vertical = 18.dp)
             ) {
-                // Point 3.1: Dedicated leaf composable PlayerTimelineScrubberBar with self-contained currentPositionMs
-                // polling that automatically pauses when !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen
-                PlayerTimelineScrubberBar(
-                    exoPlayer = exoPlayer,
-                    playerEngine = playerEngine,
-                    isHudVisible = showFullHud,
-                    isAudioMenuOpen = isAudioMenuOpen,
-                    isSubtitleMenuOpen = isSubtitleMenuOpen,
-                    isToolsMenuOpen = isToolsMenuOpen,
+                // Point 1A: Standalone leaf composable IsolatedBottomTimelineBar so ONLY the bottom slider bar
+                // reads timelineClock.positionMs and recomposes during playback!
+                IsolatedBottomTimelineBar(
+                    timelineClock = timelineClock,
                     isUserScrubbing = isUserScrubbing,
                     scrubPreviewPositionMsState = scrubPreviewPositionMsState,
                     fallbackDurationMs = durationMs,
@@ -1712,20 +1755,24 @@ fun NocturnePlayerScreen(
                     onScrubStart = { startMs ->
                         isUserScrubbing = true
                         scrubPreviewPositionMsState.longValue = startMs
+                        timelineClock.positionMs = startMs
                         playerEngine.beginScrubbing()
                     },
                     onScrubMove = { targetMs ->
                         isUserScrubbing = true
                         scrubPreviewPositionMsState.longValue = targetMs
+                        timelineClock.positionMs = targetMs
                         playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = false)
                     },
                     onScrubEnd = { finalMs ->
                         scrubPreviewPositionMsState.longValue = finalMs
+                        timelineClock.positionMs = finalMs
                         isUserScrubbing = false
                         playerEngine.endScrubbing(finalMs)
                     },
                     onSeekTo = { targetMs ->
                         scrubPreviewPositionMsState.longValue = targetMs
+                        timelineClock.positionMs = targetMs
                         playerEngine.seekTo(targetMs)
                     }
                 )
@@ -2137,6 +2184,27 @@ fun NocturnePlayerScreen(
                     }
                 }
             }
+        }
+
+        // Point 3.1: Clean Separation When Any Menu/Sheet Is Open:
+        // Dedicated dismiss overlay that ONLY closes the open menu and consumes the touch event
+        // so closing a menu never triggers a double-tap seek or play/pause.
+        if ((isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen || isAspectRatioSheetOpen || isSpeedSheetOpen) && !isLocked && !isSystemPipMode) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = {
+                                activeRightDrawer = ActiveRightDrawer.NONE
+                                activeModal = ActivePlayerModal.NONE
+                                showNetworkStreamDialog = false
+                                lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                            }
+                        )
+                    }
+                    .testTag("menu_dismiss_scrim_overlay")
+            )
         }
 
         // 8. RIGHT-SIDE UNIFIED 80%-HEIGHT FLOATING GLASS TILE DRAWERS (SECTION 6)
@@ -2661,18 +2729,18 @@ private fun LiveDecoderTelemetryLeaf(
 }
 
 /**
- * Point 3.1: Isolate currentPositionMs State and its LaunchedEffect Polling Loop inside a dedicated
- * leaf composable (PlayerTimelineScrubberBar) so NocturnePlayerScreen NEVER recomposes on timeline ticks.
- * Automatically pauses polling whenever !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen.
+ * Point 1A: Dedicated @Stable state holder for the isolated bottom timeline bar.
+ * Never read timelineClock.positionMs inside NocturnePlayerScreen so only IsolatedBottomTimelineBar recomposes on ticks.
  */
+@Stable
+class TimelineClockState(initialPositionMs: Long = 0L, initialDurationMs: Long = 1L) {
+    var positionMs by mutableLongStateOf(initialPositionMs)
+    var durationMs by mutableLongStateOf(initialDurationMs)
+}
+
 @Composable
-fun PlayerTimelineScrubberBar(
-    exoPlayer: androidx.media3.exoplayer.ExoPlayer?,
-    playerEngine: com.example.player.PlayerEngineManager,
-    isHudVisible: Boolean,
-    isAudioMenuOpen: Boolean,
-    isSubtitleMenuOpen: Boolean,
-    isToolsMenuOpen: Boolean,
+fun IsolatedBottomTimelineBar(
+    timelineClock: TimelineClockState,
     isUserScrubbing: Boolean,
     scrubPreviewPositionMsState: androidx.compose.runtime.LongState,
     fallbackDurationMs: Long,
@@ -2688,44 +2756,11 @@ fun PlayerTimelineScrubberBar(
     onScrubEnd: (Long) -> Unit,
     onSeekTo: (Long) -> Unit
 ) {
-    val enginePosMs by playerEngine.currentPositionMs.collectAsState()
-    var currentPositionMs by remember {
-        mutableLongStateOf((exoPlayer?.currentPosition ?: enginePosMs).coerceAtLeast(0L))
-    }
-    var activeDurationMs by remember(fallbackDurationMs) {
-        mutableLongStateOf(fallbackDurationMs.coerceAtLeast(1L))
-    }
-
-    LaunchedEffect(enginePosMs) {
-        if (!isUserScrubbing) {
-            currentPositionMs = enginePosMs.coerceAtLeast(0L)
-        }
-    }
-
-    // Automatically pause the position polling LaunchedEffect whenever
-    // !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen is true
-    val shouldPausePolling = !isHudVisible || isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen
-    LaunchedEffect(exoPlayer, isPlaying, isUserScrubbing, shouldPausePolling) {
-        if (shouldPausePolling || !isPlaying || isUserScrubbing || exoPlayer == null) {
-            return@LaunchedEffect
-        }
-        while (isActive) {
-            if (exoPlayer.isPlaying && !isUserScrubbing) {
-                currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val dur = exoPlayer.duration
-                if (dur > 0L) {
-                    activeDurationMs = dur.coerceAtLeast(1L)
-                }
-            }
-            delay(33L)
-        }
-    }
-
-    val safeDur = maxOf(fallbackDurationMs, activeDurationMs, 1L)
+    val safeDur = maxOf(fallbackDurationMs, timelineClock.durationMs, 1L)
     val activePositionMs = if (isUserScrubbing) {
         scrubPreviewPositionMsState.longValue
     } else {
-        currentPositionMs
+        timelineClock.positionMs
     }
     val displayedPositionMs = if (isUserScrubbing) {
         scrubPreviewPositionMsState.longValue
@@ -2755,11 +2790,11 @@ fun PlayerTimelineScrubberBar(
             onScrubStart = onScrubStart,
             onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
             onScrubEnd = { finalMs ->
-                currentPositionMs = finalMs
+                timelineClock.positionMs = finalMs
                 onScrubEnd(finalMs)
             },
             onSeekTo = { targetMs ->
-                currentPositionMs = targetMs
+                timelineClock.positionMs = targetMs
                 onSeekTo(targetMs)
             },
             modifier = Modifier

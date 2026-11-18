@@ -1816,7 +1816,8 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 2.2: Poll exoPlayer.currentPosition directly every 30ms without wall-clock extrapolation math.
+     * Spec 2.2: Poll exoPlayer.currentPosition directly for external subtitle cues and A-B repeat loop points
+     * without spamming StateFlow emissions while TimelineClockState handles isolated bottom timeline UI polling.
      */
     fun syncFramePositionFromUi() {
         if (isUserScrubbing || isOverlayMenuOpen) return
@@ -1829,8 +1830,9 @@ class PlayerEngineManager(
         }
         val dur = _durationMs.value.coerceAtLeast(1L)
         val clampedPos = pos.coerceIn(0L, dur)
-        _currentPositionMs.value = clampedPos
-        updateActiveSubtitleCue(clampedPos)
+        if (parsedExternalSubtitles.isNotEmpty() || exoNativeCueText != null) {
+            updateActiveSubtitleCue(clampedPos)
+        }
 
         val a = _abPointAMs.value
         val b = _abPointBMs.value
@@ -1850,9 +1852,11 @@ class PlayerEngineManager(
                     syncFramePositionFromUi()
                 }
                 tickCount++
-                if (tickCount % 30 == 0 && !isOverlayMenuOpen) {
+                if (tickCount % 150 == 0 && !isOverlayMenuOpen) {
                     saveCurrentProgressSnapshot()
-                    _exoPlayerFlow.value?.let { updateTelemetrySnapshot(it) }
+                    if (prefs.globalSettings.liveDecoderDebugOverlay) {
+                        _exoPlayerFlow.value?.let { updateTelemetrySnapshot(it) }
+                    }
                 }
                 delay(33L)
             }
@@ -1866,8 +1870,11 @@ class PlayerEngineManager(
 
     fun saveCurrentProgressSnapshot() {
         val current = _currentVideo.value ?: return
-        val pos = _currentPositionMs.value.coerceAtLeast(0L)
-        val dur = _durationMs.value.coerceAtLeast(current.durationMs)
+        val liveExoPos = _exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L }
+        val pos = (liveExoPos ?: _currentPositionMs.value).coerceAtLeast(0L)
+        _currentPositionMs.value = pos
+        val liveExoDur = _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
+        val dur = (liveExoDur ?: _durationMs.value).coerceAtLeast(current.durationMs)
         if (pos > 1_000L) {
             prefs.saveVideoProgress(
                 uri = current.uri,

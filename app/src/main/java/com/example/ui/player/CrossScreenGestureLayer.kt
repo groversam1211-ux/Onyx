@@ -503,9 +503,7 @@ fun CrossScreenGestureLayer(
                         GestureState.IDLE -> {
                             val nowRealtimeMs = android.os.SystemClock.elapsedRealtime()
 
-                            // Point 4.1: Strict Menu-Dismissal Isolation & 350ms Cooldown
-                            // When ANY overlay menu is open, tapping the screen MUST ONLY close that menu
-                            // and set lastOverlayDismissRealtimeMs = SystemClock.elapsedRealtime().
+                            // Point 3.1: Clean Separation When Any Menu/Sheet Is Open
                             if (isAnyOverlayMenuOpenState) {
                                 singleTapJob?.cancel()
                                 lastTapTimeMs = 0L
@@ -525,125 +523,137 @@ fun CrossScreenGestureLayer(
                                     else -> 0
                                 }
 
-                                // Point 4.2: Center Zone (x between 35% and 65% of screen width):
-                                // Strictly single-tap ONLY! Toggles isHudVisible immediately on every tap
-                                // and NEVER triggers a 10-second skip, no matter how fast the user taps.
-                                if (tapSide == 0) {
+                                val skipSec = cfg.doubleTapSkipSec
+                                val isRippleActiveOnSameSide =
+                                    (tapSide == -1 && showLeftRipple) || (tapSide == 1 && showRightRipple)
+
+                                if (isRippleActiveOnSameSide && cfg.doubleTapLeftRightSeekEnabled && !withinDismissCooldown) {
+                                    // Point 3.2: If a double-tap seek ripple is currently active on the Left or Right side,
+                                    // an additional single tap on that same side within 650ms adds another 10s (+20s, +30s, etc.)
+                                    // and resets the ripple timer.
                                     singleTapJob?.cancel()
-                                    lastTapTimeMs = 0L
-                                    lastTapSide = 0
-                                    lastTapClosedOverlay = false
-                                    when (cfg.singleTapAction) {
-                                        SingleTapAction.SHOW_HIDE_HUD -> onSingleTapHudToggle()
-                                        SingleTapAction.PLAY_PAUSE -> onTogglePlayPause()
+                                    lastTapTimeMs = nowRealtimeMs
+                                    lastTapSide = tapSide
+                                    lastTapPosition = Offset(startX, startY)
+                                    if (tapSide == -1) {
+                                        accumulatedSkipSec -= skipSec
+                                        showLeftRipple = true
+                                        showRightRipple = false
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSeekRelative(-skipSec * 1_000L)
+                                        rippleCleanupJob?.cancel()
+                                        rippleCleanupJob = scope.launch {
+                                            delay(650L)
+                                            showLeftRipple = false
+                                            accumulatedSkipSec = 0
+                                        }
+                                    } else {
+                                        accumulatedSkipSec += skipSec
+                                        showRightRipple = true
+                                        showLeftRipple = false
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSeekRelative(skipSec * 1_000L)
+                                        rippleCleanupJob?.cancel()
+                                        rippleCleanupJob = scope.launch {
+                                            delay(650L)
+                                            showRightRipple = false
+                                            accumulatedSkipSec = 0
+                                        }
                                     }
                                 } else {
-                                    // Left Seek Zone (x < 35% width) & Right Seek Zone (x > 65% width)
-                                    val skipSec = cfg.doubleTapSkipSec
-                                    val isRippleActiveOnSameSide =
-                                        (tapSide == -1 && showLeftRipple) || (tapSide == 1 && showRightRipple)
+                                    val dtMs = nowRealtimeMs - lastTapTimeMs
+                                    val distFromLastTapPx = hypot(
+                                        startX - lastTapPosition.x,
+                                        startY - lastTapPosition.y
+                                    )
+                                    val isSecondTapInZone =
+                                        !withinDismissCooldown &&
+                                            !lastTapClosedOverlay &&
+                                            lastTapTimeMs > 0L &&
+                                            tapSide == lastTapSide &&
+                                            dtMs in 1L..280L &&
+                                            distFromLastTapPx <= maxDoubleTapDistancePx * 1.5f
 
-                                    if (isRippleActiveOnSameSide && cfg.doubleTapLeftRightSeekEnabled && !withinDismissCooldown) {
-                                        // Once a double-tap seek ripple is active (for 650ms after a valid double-tap skip),
-                                        // each additional single tap in that same outer zone smoothly increments the skip
-                                        // (+10s -> +20s -> +30s) and resets the 650ms ripple timer.
+                                    if (isSecondTapInZone) {
                                         singleTapJob?.cancel()
                                         lastTapTimeMs = nowRealtimeMs
                                         lastTapSide = tapSide
                                         lastTapPosition = Offset(startX, startY)
-                                        if (tapSide == -1) {
-                                            accumulatedSkipSec -= skipSec
-                                            showLeftRipple = true
-                                            showRightRipple = false
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSeekRelative(-skipSec * 1_000L)
-                                            rippleCleanupJob?.cancel()
-                                            rippleCleanupJob = scope.launch {
-                                                delay(650L)
-                                                showLeftRipple = false
-                                                accumulatedSkipSec = 0
+
+                                        when (tapSide) {
+                                            // Left Zone (offset.x < screenWidth * 0.35f): Seek backward 10s & trigger left -10s ripple
+                                            -1 -> {
+                                                if (cfg.doubleTapLeftRightSeekEnabled) {
+                                                    accumulatedSkipSec = -skipSec
+                                                    showLeftRipple = true
+                                                    showRightRipple = false
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onSeekRelative(-skipSec * 1_000L)
+                                                    rippleCleanupJob?.cancel()
+                                                    rippleCleanupJob = scope.launch {
+                                                        delay(650L)
+                                                        showLeftRipple = false
+                                                        accumulatedSkipSec = 0
+                                                    }
+                                                } else {
+                                                    onSingleTapHudToggle()
+                                                }
                                             }
-                                        } else {
-                                            accumulatedSkipSec += skipSec
-                                            showRightRipple = true
-                                            showLeftRipple = false
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSeekRelative(skipSec * 1_000L)
-                                            rippleCleanupJob?.cancel()
-                                            rippleCleanupJob = scope.launch {
-                                                delay(650L)
-                                                showRightRipple = false
-                                                accumulatedSkipSec = 0
+                                            // Middle / Center Zone (offset.x in 0.35f..0.65f): Toggle Play / Pause immediately!
+                                            0 -> {
+                                                lastTapTimeMs = 0L
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                when (cfg.centerDoubleTapAction) {
+                                                    CenterDoubleTapAction.TOGGLE_FIT_CROP -> onToggleFitCropZoom()
+                                                    else -> {
+                                                        onTogglePlayPause()
+                                                        showCenterPlayPauseBadge = true
+                                                        centerBadgeJob?.cancel()
+                                                        centerBadgeJob = scope.launch {
+                                                            delay(550L)
+                                                            showCenterPlayPauseBadge = false
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            // Right Zone (offset.x > screenWidth * 0.65f): Seek forward 10s & trigger right +10s ripple
+                                            1 -> {
+                                                if (cfg.doubleTapLeftRightSeekEnabled) {
+                                                    accumulatedSkipSec = skipSec
+                                                    showRightRipple = true
+                                                    showLeftRipple = false
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onSeekRelative(skipSec * 1_000L)
+                                                    rippleCleanupJob?.cancel()
+                                                    rippleCleanupJob = scope.launch {
+                                                        delay(650L)
+                                                        showRightRipple = false
+                                                        accumulatedSkipSec = 0
+                                                    }
+                                                } else {
+                                                    onSingleTapHudToggle()
+                                                }
                                             }
                                         }
                                     } else {
-                                        val dtMs = nowRealtimeMs - lastTapTimeMs
-                                        val distFromLastTapPx = hypot(
-                                            startX - lastTapPosition.x,
-                                            startY - lastTapPosition.y
-                                        )
-                                        // Only register a double-tap ±10s skip if BOTH taps occur within 200ms of each other
-                                        // AND within 42.dp of the same touch point AND the first tap was NOT just used to close a menu
-                                        val isValidDoubleTapSkip =
-                                            cfg.doubleTapLeftRightSeekEnabled &&
-                                                !withinDismissCooldown &&
-                                                !lastTapClosedOverlay &&
-                                                lastTapTimeMs > 0L &&
-                                                tapSide == lastTapSide &&
-                                                dtMs in 1L..200L &&
-                                                distFromLastTapPx <= maxDoubleTapDistancePx
-
-                                        if (isValidDoubleTapSkip) {
-                                            singleTapJob?.cancel()
+                                        val hadPendingSingleTap = singleTapJob?.isActive == true
+                                        singleTapJob?.cancel()
+                                        lastTapClosedOverlay = false
+                                        if (hadPendingSingleTap) {
+                                            lastTapTimeMs = 0L
+                                            when (cfg.singleTapAction) {
+                                                SingleTapAction.SHOW_HIDE_HUD -> onSingleTapHudToggle()
+                                                SingleTapAction.PLAY_PAUSE -> onTogglePlayPause()
+                                            }
+                                        } else {
                                             lastTapTimeMs = nowRealtimeMs
                                             lastTapSide = tapSide
                                             lastTapPosition = Offset(startX, startY)
-                                            if (tapSide == -1) {
-                                                accumulatedSkipSec = -skipSec
-                                                showLeftRipple = true
-                                                showRightRipple = false
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSeekRelative(-skipSec * 1_000L)
-                                                rippleCleanupJob?.cancel()
-                                                rippleCleanupJob = scope.launch {
-                                                    delay(650L)
-                                                    showLeftRipple = false
-                                                    accumulatedSkipSec = 0
-                                                }
-                                            } else {
-                                                accumulatedSkipSec = skipSec
-                                                showRightRipple = true
-                                                showLeftRipple = false
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSeekRelative(skipSec * 1_000L)
-                                                rippleCleanupJob?.cancel()
-                                                rippleCleanupJob = scope.launch {
-                                                    delay(650L)
-                                                    showRightRipple = false
-                                                    accumulatedSkipSec = 0
-                                                }
-                                            }
-                                        } else {
-                                            val hadPendingSingleTap = singleTapJob?.isActive == true
-                                            singleTapJob?.cancel()
-                                            lastTapClosedOverlay = false
-                                            if (hadPendingSingleTap) {
-                                                // Tapped a second time at a different spot (> 42.dp away): toggle HUD immediately without skipping
-                                                lastTapTimeMs = 0L
+                                            singleTapJob = scope.launch {
+                                                delay(260L)
                                                 when (cfg.singleTapAction) {
                                                     SingleTapAction.SHOW_HIDE_HUD -> onSingleTapHudToggle()
                                                     SingleTapAction.PLAY_PAUSE -> onTogglePlayPause()
-                                                }
-                                            } else {
-                                                lastTapTimeMs = nowRealtimeMs
-                                                lastTapSide = tapSide
-                                                lastTapPosition = Offset(startX, startY)
-                                                singleTapJob = scope.launch {
-                                                    delay(200L)
-                                                    when (cfg.singleTapAction) {
-                                                        SingleTapAction.SHOW_HIDE_HUD -> onSingleTapHudToggle()
-                                                        SingleTapAction.PLAY_PAUSE -> onTogglePlayPause()
-                                                    }
                                                 }
                                             }
                                         }

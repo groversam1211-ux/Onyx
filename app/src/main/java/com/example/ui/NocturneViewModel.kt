@@ -72,7 +72,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     val playerEngine = PlayerEngineManager(
         context = application,
         prefs = prefs,
-        onProgressSaved = { refreshSavedMetadataOnItems() }
+        onProgressSaved = {
+            if (!_isPlayerFullScreenOpen.value) {
+                refreshSavedMetadataOnItems()
+            }
+        }
     )
 
     private val _hasStoragePermission = MutableStateFlow(checkVideoPermission(application))
@@ -804,11 +808,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun closeFullScreenPlayer() {
+        _isPlayerFullScreenOpen.value = false
         playerEngine.saveCurrentProgressSnapshot()
+        refreshSavedMetadataOnItems()
         if (!_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value && !_isInAppPipActive.value) {
             playerEngine.pause()
         }
-        _isPlayerFullScreenOpen.value = false
         // Spec 7.3: When exiting a Vault video back to the Vault screen, keep `isVaultUnlocked = true`
         // and reset `isPlayingFromVault = false`.
         if (_isPlayingFromVault.value) {
@@ -818,9 +823,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun enterInAppPipMode() {
-        playerEngine.saveCurrentProgressSnapshot()
         _isInAppPipActive.value = true
         _isPlayerFullScreenOpen.value = false
+        playerEngine.saveCurrentProgressSnapshot()
+        refreshSavedMetadataOnItems()
     }
 
     fun expandFromInAppPip() {
