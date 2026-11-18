@@ -99,21 +99,21 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
-        // Lock the window to the display's maximum supported refresh rate (e.g. 120Hz / 144Hz)
+        // Point 2.1: Lock the window to the device's highest refresh-rate display mode (144Hz / 120Hz)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val displayModes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                display?.supportedModes
-            } else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay?.supportedModes
-            }
-            val maxMode = displayModes?.maxByOrNull { it.refreshRate }
+            @Suppress("DEPRECATION")
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+            val maxMode = activeDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
             if (maxMode != null) {
-                val lp = window.attributes
-                lp.preferredDisplayModeId = maxMode.modeId
-                lp.preferredRefreshRate = maxMode.refreshRate
-                window.attributes = lp
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = maxMode.modeId
+                    preferredRefreshRate = maxMode.refreshRate
+                }
             }
+        }
+
+        if (savedInstanceState == null) {
+            viewModel.setSplashVisible(true)
         }
 
         handleIncomingVideoIntent(intent)
@@ -131,6 +131,10 @@ class MainActivity : ComponentActivity() {
             var isSplashFinished by rememberSaveable { mutableStateOf(false) }
             var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(false) }
             var isAppInBackground by remember { mutableStateOf(false) }
+
+            LaunchedEffect(isSplashFinished) {
+                viewModel.setSplashVisible(!isSplashFinished)
+            }
 
             val isVaultContextActive =
                 activeSubScreen == LibrarySubScreen.PRIVATE_VAULT || isPlayingFromVault
@@ -190,17 +194,14 @@ class MainActivity : ComponentActivity() {
 
             // Point 5A: Request upfront storage permissions right after the startup animation completes
             LaunchedEffect(isSplashFinished, hasStoragePermission) {
-                if (isSplashFinished) {
-                    viewModel.onSplashAnimationFinished()
-                    if (hasStoragePermission) {
-                        viewModel.checkUpfrontStoragePermissionsOnStartup()
-                    }
+                if (isSplashFinished && hasStoragePermission) {
+                    viewModel.checkUpfrontStoragePermissionsOnStartup()
                 }
             }
 
-            // Layer C (1550ms – 1900ms): Home screen scales cleanly into place (0.96f -> 1.0f)
+            // Phase 3 (1550ms – 1900ms): Home screen scales cleanly into place (0.98f -> 1.0f)
             val homeEntranceScale by animateFloatAsState(
-                targetValue = if (hasSplashDissolveStarted || isSplashFinished) 1.0f else 0.96f,
+                targetValue = if (hasSplashDissolveStarted || isSplashFinished) 1.0f else 0.98f,
                 animationSpec = tween(
                     durationMillis = 350,
                     easing = FastOutSlowInEasing
@@ -278,7 +279,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Point 1: Zero-Jump 1:1 Creative 3-Phase 144Hz Kinetic Startup Animation
+                    // Point 3: Smooth 0.6x (1900ms) Orbital Squircle Ring Startup Animation
                     if (!isSplashFinished) {
                         OnyxKineticSplashOverlay(
                             capturedIconBitmap = capturedSplashIconBitmap,
@@ -289,11 +290,14 @@ class MainActivity : ComponentActivity() {
                             systemSplashCenterYOffsetPx = systemSplashCenterYOffsetPx,
                             isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,
                             hasStoragePermission = hasStoragePermission,
-                            onDissolveStarted = { hasSplashDissolveStarted = true },
+                            onDissolveStarted = {
+                                viewModel.onSplashAnimationFinished()
+                                hasSplashDissolveStarted = true
+                            },
                             onSplashFinished = {
+                                viewModel.onSplashAnimationFinished()
                                 hasSplashDissolveStarted = true
                                 isSplashFinished = true
-                                viewModel.onSplashAnimationFinished()
                             }
                         )
                     }
