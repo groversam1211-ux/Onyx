@@ -42,6 +42,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -432,7 +433,14 @@ class PlayerEngineManager(
         }
 
         override fun onCues(cueGroup: CueGroup) {
-            val joined = cueGroup.cues.mapNotNull { it.text?.toString()?.trim() }
+            val joined = cueGroup.cues.mapNotNull { cue ->
+                cue.text?.toString()
+                    ?.replace(Regex("\\{\\\\[^}]*\\}"), "")
+                    ?.replace(Regex("<[^>]+>"), "")
+                    ?.replace("\r\n", "\n")
+                    ?.replace('\r', '\n')
+                    ?.trim()
+            }
                 .filter { it.isNotEmpty() }
                 .joinToString("\n")
             exoNativeCueText = joined.ifBlank { null }
@@ -546,6 +554,7 @@ class PlayerEngineManager(
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+            .forceEnableMediaCodecAsynchronousQueueing()
             .setMediaCodecSelector(codecSelector)
         return renderersFactory
     }
@@ -563,22 +572,23 @@ class PlayerEngineManager(
     }
 
     /**
-     * Point 2.1: Instant 0.05s Seek Recovery LoadControl with Back-Buffer:
+     * High-Bitrate 4K UHD BluRay DV/HDR10 HEVC Memory-Safe DefaultLoadControl:
+     * - Allocator: DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
      * - minBufferMs = 15_000, maxBufferMs = 30_000
-     * - bufferForPlaybackMs = 50 (50ms), bufferForPlaybackAfterRebufferMs = 150 (150ms)
-     * - setPrioritizeTimeOverSizeThresholds(false)
-     * - setBackBuffer(15_000, true) so backward seeks within the last 15 seconds are instantaneous from RAM
+     * - bufferForPlaybackMs = 150, bufferForPlaybackAfterRebufferMs = 250
+     * - backBufferDurationMs = 20_000 with retainBackBufferFromKeyframe = true
      */
     private fun buildLoadControl(): DefaultLoadControl {
         return DefaultLoadControl.Builder()
+            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 50,
-                /* bufferForPlaybackAfterRebufferMs = */ 100
+                /* bufferForPlaybackMs = */ 150,
+                /* bufferForPlaybackAfterRebufferMs = */ 250
             )
+            .setBackBuffer(/* backBufferDurationMs = */ 20_000, /* retainBackBufferFromKeyframe = */ true)
             .setPrioritizeTimeOverSizeThresholds(false)
-            .setBackBuffer(15_000, true)
             .build()
     }
 
@@ -613,7 +623,7 @@ class PlayerEngineManager(
                 prefs.globalSettings.pauseOnAudioFocusLoss
             )
             .setHandleAudioBecomingNoisy(prefs.globalSettings.autoPauseOnHeadphoneDisconnect)
-            .setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            .setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             .build()
 
         // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode)
@@ -701,11 +711,10 @@ class PlayerEngineManager(
             return
         }
 
-        // Point 3B: Keyframe-First Cold Start for 4K 60fps:
-        // Set SeekParameters.CLOSEST_SYNC BEFORE loading, load WITHOUT passing startPosMs to setMediaItem/setMediaSource,
-        // then prepare() and immediately seekTo(startPosMs) so Media3 snaps directly to the nearest IDR keyframe (~80ms)
-        // instead of frame-accurately decoding up to 300 4K frames.
-        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        // Keyframe-First Cold Start with PREVIOUS_SYNC so video & audio resume in 100% lockstep
+        // from the exact preceding IDR keyframe with zero frozen frames on long-GOP 4K HEVC MKVs.
+        player.setScrubbingModeEnabled(false)
+        player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         val mediaSource = buildMediaSourceForVideo(video, streamQuality)
         if (mediaSource != null) {
             player.setMediaSource(mediaSource)
@@ -747,7 +756,9 @@ class PlayerEngineManager(
 
     fun pauseForWarmStandby() {
         stopPositionPolling()
+        isUserScrubbing = false
         _exoPlayerFlow.value?.let { player ->
+            player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
             player.pause()
         }
@@ -774,6 +785,8 @@ class PlayerEngineManager(
         if (dur != C.TIME_UNSET && dur > 0L) {
             _durationMs.value = dur
         }
+        player.setScrubbingModeEnabled(false)
+        player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         player.playWhenReady = true
         player.play()
         _isEffectivelyPlaying.value = true
@@ -794,7 +807,9 @@ class PlayerEngineManager(
     fun stopAndClearCurrentVideo() {
         stopPositionPolling()
         stopExternalAudioFallback()
+        isUserScrubbing = false
         _exoPlayerFlow.value?.let { player ->
+            player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
             player.stop()
             player.clearMediaItems()
@@ -996,7 +1011,9 @@ class PlayerEngineManager(
     fun stopAndClearAfterExit() {
         stopPositionPolling()
         stopExternalAudioFallback()
+        isUserScrubbing = false
         _exoPlayerFlow.value?.let { player ->
+            player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
             player.stop()
             player.clearMediaItems()
@@ -1006,41 +1023,52 @@ class PlayerEngineManager(
         _isEffectivelyPlaying.value = false
     }
 
-    fun beginScrubbing() {
-        isUserScrubbing = true
-        lastContinuousSeekRealtimeMs = 0L
+    fun disableScrubbingMode() {
+        isUserScrubbing = false
+        _exoPlayerFlow.value?.let { player ->
+            player.setScrubbingModeEnabled(false)
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+        }
     }
 
     /**
-     * Point 2.1: Instant 0.05s Seek Recovery & Throttled Hardware Keyframe Pre-Seeking.
-     * While `isUserScrubbing == true`, issue non-blocking `SeekParameters.CLOSEST_SYNC` hardware keyframe
-     * preview seeks throttled to at most once every 120ms and only when `!exoPlayer.isLoading`.
+     * Media3 1.9.0 Native Scrubbing Mode:
+     * Automatically mutes audio during drag, boosts hardware MediaCodec operating rate,
+     * and coalesces rapid seeks cleanly without flushing or stalling 4K HEVC/DV decoders.
      */
+    fun beginScrubbing() {
+        isUserScrubbing = true
+        lastContinuousSeekRealtimeMs = 0L
+        _exoPlayerFlow.value?.setScrubbingModeEnabled(true)
+    }
+
     fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean = true) {
         isUserScrubbing = true
         val dur = _durationMs.value
         val clamped = if (dur > 0L) targetPosMs.coerceIn(0L, dur) else targetPosMs.coerceAtLeast(0L)
         updateActiveSubtitleCue(clamped)
         if (shouldHardwareSeek) {
-            val nowMs = android.os.SystemClock.elapsedRealtime()
             val player = _exoPlayerFlow.value
-            if (player != null && !player.isLoading && (nowMs - lastContinuousSeekRealtimeMs) >= 120L) {
-                lastContinuousSeekRealtimeMs = nowMs
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            if (player != null) {
+                if (!player.isScrubbingModeEnabled) {
+                    player.setScrubbingModeEnabled(true)
+                }
                 player.seekTo(clamped)
             }
         }
     }
 
     /**
-     * Point 2.1: Final CLOSEST_SYNC seek on finger release — never switches back to SeekParameters.EXACT.
+     * Exits Media3 Scrubbing Mode FIRST so the final release seek uses SeekParameters.PREVIOUS_SYNC
+     * and resumes video + audio in 100% lockstep with zero frozen frames.
      */
     fun endScrubbing(finalPosMs: Long) {
         val dur = _durationMs.value
         val clamped = if (dur > 0L) finalPosMs.coerceIn(0L, dur) else finalPosMs.coerceAtLeast(0L)
         val player = _exoPlayerFlow.value
         if (player != null) {
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setScrubbingModeEnabled(false)
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             player.seekTo(clamped)
         }
         syncExternalAudioSeek(clamped)
@@ -1056,7 +1084,7 @@ class PlayerEngineManager(
         updateActiveSubtitleCue(clamped)
 
         _exoPlayerFlow.value?.let { player ->
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             player.seekTo(clamped)
         }
         syncExternalAudioSeek(clamped)

@@ -1076,7 +1076,7 @@ fun SubtitleRightDrawer(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Background Opacity Slider (0% to 90%)
+                // Background Opacity Slider (0% to 100%)
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
@@ -1090,9 +1090,9 @@ fun SubtitleRightDrawer(
                     )
                 }
                 Slider(
-                    value = customization.backgroundOpacity,
-                    onValueChange = { op -> onUpdateCustomization { it.copy(backgroundOpacity = op) } },
-                    valueRange = 0f..0.90f,
+                    value = customization.backgroundOpacity.coerceIn(0f, 1.0f),
+                    onValueChange = { op -> onUpdateCustomization { it.copy(backgroundOpacity = op.coerceIn(0f, 1.0f)) } },
+                    valueRange = 0f..1.0f,
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
                         activeTrackColor = Color.White,

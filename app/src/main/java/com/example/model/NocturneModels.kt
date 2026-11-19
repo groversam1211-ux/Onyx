@@ -203,9 +203,9 @@ enum class SubtitleBorderStyle(val label: String) {
 enum class SubtitleColorOption(val label: String, val hexColor: Long) {
     PURE_WHITE("Pure White", 0xFFFFFFFF),
     CINEMA_YELLOW("Cinema Yellow", 0xFFFFD60A),
-    NEON_CYAN("Ice Silver", 0xFFE4E4E7),
-    MINT_GREEN("Mint Green", 0xFF30D158),
-    WARM_AMBER("Warm Amber", 0xFFFF9F0A)
+    NEON_CYAN("Platinum Silver", 0xFFD8DCE3),
+    MINT_GREEN("Emerald Green", 0xFF34D399),
+    WARM_AMBER("Vivid Orange", 0xFFFF9F0A)
 }
 
 enum class OnyxSubtitleStyle(

@@ -707,8 +707,15 @@ fun NocturnePlayerScreen(
         }
     }
 
+    DisposableEffect(exoPlayer) {
+        onDispose {
+            playerEngine.disableScrubbingMode()
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            playerEngine.disableScrubbingMode()
             playerEngine.setOverlayMenuOpen(false)
             restoreSystemBrightness()
             val activity = context as? Activity

@@ -485,6 +485,11 @@ fun CrossScreenGestureLayer(
                         }
                     } finally {
                         longPressJob.cancel()
+                        if (state == GestureState.HORIZONTAL_SEEK) {
+                            onScrubEnd(seekTargetPosMs)
+                            activeGesture = GestureState.IDLE
+                            state = GestureState.IDLE
+                        }
                     }
 
                     val cfg = configState
@@ -498,7 +503,7 @@ fun CrossScreenGestureLayer(
                         }
 
                         GestureState.HORIZONTAL_SEEK -> {
-                            onScrubEnd(seekTargetPosMs)
+                            // Handled safely in finally block above for both normal release and cancellation
                             activeGesture = GestureState.IDLE
                         }
 

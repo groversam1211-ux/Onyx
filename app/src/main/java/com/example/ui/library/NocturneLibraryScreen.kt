@@ -1403,11 +1403,15 @@ private fun OnyxInAppPipFloatingWindow(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
+                    subtitleView?.visibility = android.view.View.GONE
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     player = exoPlayer
                 }
             },
             update = { pv ->
+                if (pv.subtitleView?.visibility != android.view.View.GONE) {
+                    pv.subtitleView?.visibility = android.view.View.GONE
+                }
                 if (pv.player != exoPlayer) {
                     pv.player = exoPlayer
                 }

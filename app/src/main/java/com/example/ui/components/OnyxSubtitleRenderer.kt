@@ -37,14 +37,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.OnyxSubtitleStyle
-import com.example.model.SubtitleColorOption
+import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
 import com.example.ui.theme.InterFontFamily
 
 /**
- * Shared 7-Style Architectural Monochrome Onyx Subtitle Renderer used both live inside
+ * Shared 7-Style Architectural Onyx Subtitle Renderer used both live inside
  * VideoPlayerScreen (for embedded ExoPlayer onCues and external .srt/.ass/.vtt tracks)
  * and inside the 2-column visual card grid in Settings -> Subtitles.
+ *
+ * In live playback (`isMiniPreview == false`), ALL 4 in-player customization controls
+ * (Text Color, Border Style, Background Opacity 0%-100%, and Bold Typography) reactively
+ * drive rendering across every single one of the 7 subtitle presets.
  */
 @Composable
 fun OnyxStyledSubtitleCue(
@@ -55,96 +59,137 @@ fun OnyxStyledSubtitleCue(
     isMiniPreview: Boolean = false
 ) {
     val effectiveSizeSp = (fontSizeOverrideSp ?: customization.fontSizeSp).coerceIn(9.5f, 44f)
-    val customTint = Color(customization.textColorHex)
-    val hasCustomColor = customization.textColorHex != SubtitleColorOption.PURE_WHITE.hexColor
-    val textColor = if (hasCustomColor) customTint else Color.White
-    val opacityScale = if (isMiniPreview) {
-        1f
+    val textColor = Color(customization.textColorHex)
+    val bgOpacity = customization.backgroundOpacity.coerceIn(0f, 1.0f)
+    val borderStyle = customization.borderStyle
+    val isGlassPillBorder = !isMiniPreview && borderStyle == SubtitleBorderStyle.GLASS_PILL
+    val resolvedFontWeight = if (isMiniPreview) {
+        when (customization.style) {
+            OnyxSubtitleStyle.CHAMFERED_PLATE, OnyxSubtitleStyle.PURE_FLOATING -> FontWeight.SemiBold
+            else -> FontWeight.Medium
+        }
     } else {
-        (customization.backgroundOpacity / 0.65f).coerceIn(0.25f, 1.35f)
+        if (customization.isBold) FontWeight.Bold else FontWeight.Normal
     }
+
     val maxPreviewLines = if (isMiniPreview) 1 else Int.MAX_VALUE
     val previewOverflow = if (isMiniPreview) TextOverflow.Ellipsis else TextOverflow.Clip
 
     when (customization.style) {
         OnyxSubtitleStyle.ONYX_PILL -> {
-            // 1. Onyx Pill (Default): Crisp white sans-serif inside dark translucent smoked rounded pill (zero border)
-            val pillAlpha = (0.72f * opacityScale).coerceIn(0.18f, 0.94f)
-            val cornerRadius = if (isMiniPreview) 11.dp else 16.dp
+            // 1. Onyx Pill (Default): Rounded translucent smoked pill (supports Glass Pill Box hairline border + 0-100% opacity)
+            val cornerRadius = if (isMiniPreview) 11.dp else if (isGlassPillBorder) 14.dp else 16.dp
+            val shape = RoundedCornerShape(cornerRadius)
+            val fillAlpha = when {
+                isMiniPreview -> 0.72f
+                isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
+                else -> bgOpacity
+            }
+            val fillColor = if (isGlassPillBorder) Color(0xFF0E1016).copy(alpha = fillAlpha) else Color(0xFF14161A).copy(alpha = fillAlpha)
             val hPad = if (isMiniPreview) 10.dp else 16.dp
             val vPad = if (isMiniPreview) 4.dp else 6.dp
+
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
-                    .clip(RoundedCornerShape(cornerRadius))
-                    .background(Color(0xFF14161A).copy(alpha = pillAlpha))
+                    .clip(shape)
+                    .background(fillColor)
+                    .then(
+                        if (isGlassPillBorder) {
+                            Modifier.border(1.dp, Color(0x55FFFFFF), shape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = hPad, vertical = vPad)
                     .testTag("live_subtitle_overlay_box")
             ) {
-                Text(
+                StyledSubtitleTextContent(
                     text = text,
-                    maxLines = maxPreviewLines,
-                    overflow = previewOverflow,
-                    style = TextStyle(
+                    baseTextStyle = TextStyle(
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
-                        color = textColor,
                         textAlign = TextAlign.Center
-                    )
+                    ),
+                    textColor = textColor,
+                    borderStyle = borderStyle,
+                    isMiniPreview = isMiniPreview,
+                    maxLines = maxPreviewLines,
+                    overflow = previewOverflow
                 )
             }
         }
 
         OnyxSubtitleStyle.OBSIDIAN_GLASS -> {
-            // 2. Obsidian Glass: Smoked glass capsule with 1dp vertical specular platinum hairline border + top sheen
-            val glassAlpha = (0.80f * opacityScale).coerceIn(0.22f, 0.95f)
+            // 2. Obsidian Glass: Smoked glass capsule with 1dp vertical specular platinum hairline border
+            val fillAlpha = when {
+                isMiniPreview -> 0.80f
+                isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
+                else -> bgOpacity
+            }
             val shape = RoundedCornerShape(if (isMiniPreview) 10.dp else 14.dp)
             val hPad = if (isMiniPreview) 10.dp else 16.dp
             val vPad = if (isMiniPreview) 4.dp else 7.dp
+            val showGlassBorder = isMiniPreview || isGlassPillBorder || borderStyle != SubtitleBorderStyle.NONE
+
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
                     .clip(shape)
                     .background(
                         Brush.verticalGradient(
-                            0.00f to Color(0xFF1A1E28).copy(alpha = glassAlpha),
-                            0.38f to Color(0xFF0C0E14).copy(alpha = glassAlpha),
-                            1.00f to Color(0xFF0A0C11).copy(alpha = glassAlpha)
+                            0.00f to Color(0xFF1A1E28).copy(alpha = fillAlpha),
+                            0.38f to Color(0xFF0C0E14).copy(alpha = fillAlpha),
+                            1.00f to Color(0xFF0A0C11).copy(alpha = fillAlpha)
                         )
                     )
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0x88FFFFFF),
-                                Color(0x1AFFFFFF),
-                                Color(0x4DFFFFFF)
+                    .then(
+                        if (isGlassPillBorder) {
+                            Modifier.border(1.dp, Color(0x55FFFFFF), shape)
+                        } else if (showGlassBorder) {
+                            Modifier.border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0x88FFFFFF),
+                                        Color(0x1AFFFFFF),
+                                        Color(0x4DFFFFFF)
+                                    )
+                                ),
+                                shape = shape
                             )
-                        ),
-                        shape = shape
+                        } else {
+                            Modifier
+                        }
                     )
                     .padding(horizontal = hPad, vertical = vPad)
                     .testTag("live_subtitle_overlay_box")
             ) {
-                Text(
+                StyledSubtitleTextContent(
                     text = text,
-                    maxLines = maxPreviewLines,
-                    overflow = previewOverflow,
-                    style = TextStyle(
+                    baseTextStyle = TextStyle(
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
-                        color = if (hasCustomColor) customTint else Color(0xFFF6F8FC),
                         textAlign = TextAlign.Center
-                    )
+                    ),
+                    textColor = textColor,
+                    borderStyle = borderStyle,
+                    isMiniPreview = isMiniPreview,
+                    maxLines = maxPreviewLines,
+                    overflow = previewOverflow
                 )
             }
         }
 
         OnyxSubtitleStyle.MINIMALIST_BAR -> {
             // 3. Minimalist Bar: Lower-third dark strip with sharp 3dp pure-white vertical left accent bar
-            val stripAlpha = (0.85f * opacityScale).coerceIn(0.24f, 0.96f)
+            val fillAlpha = when {
+                isMiniPreview -> 0.85f
+                isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
+                else -> bgOpacity
+            }
             val stripShape = RoundedCornerShape(
                 topStart = 2.dp,
                 bottomStart = 2.dp,
@@ -160,27 +205,36 @@ fun OnyxStyledSubtitleCue(
                 modifier = modifier
                     .height(IntrinsicSize.Min)
                     .clip(stripShape)
-                    .background(Color(0xFF0A0C10).copy(alpha = stripAlpha))
+                    .background(Color(0xFF0A0C10).copy(alpha = fillAlpha))
+                    .then(
+                        if (isGlassPillBorder) {
+                            Modifier.border(1.dp, Color(0x55FFFFFF), stripShape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .testTag("live_subtitle_overlay_box")
             ) {
                 Box(
                     modifier = Modifier
                         .width(barWidth)
                         .fillMaxHeight()
-                        .background(Color.White)
+                        .background(if (isMiniPreview) Color.White else textColor)
                 )
                 Spacer(modifier = Modifier.width(startGap))
-                Text(
+                StyledSubtitleTextContent(
                     text = text,
-                    maxLines = maxPreviewLines,
-                    overflow = previewOverflow,
-                    style = TextStyle(
+                    baseTextStyle = TextStyle(
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
-                        color = textColor,
                         textAlign = TextAlign.Start
                     ),
+                    textColor = textColor,
+                    borderStyle = borderStyle,
+                    isMiniPreview = isMiniPreview,
+                    maxLines = maxPreviewLines,
+                    overflow = previewOverflow,
                     modifier = Modifier.padding(end = endPad, top = vPad, bottom = vPad)
                 )
             }
@@ -188,113 +242,154 @@ fun OnyxStyledSubtitleCue(
 
         OnyxSubtitleStyle.CINEMA_BRACKETS -> {
             // 4. Cinema Brackets: Subtle dark smoked backdrop with crisp 1.5dp platinum L-shaped corner brackets
-            val backdropAlpha = (0.60f * opacityScale).coerceIn(0.18f, 0.88f)
+            val fillAlpha = when {
+                isMiniPreview -> 0.60f
+                isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
+                else -> bgOpacity
+            }
             val armDp = if (isMiniPreview) 5.5.dp else 9.dp
             val strokeDp = if (isMiniPreview) 1.2.dp else 1.5.dp
             val hPad = if (isMiniPreview) 9.dp else 16.dp
             val vPad = if (isMiniPreview) 4.5.dp else 7.dp
+            val glassShape = RoundedCornerShape(14.dp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
-                    .background(Color(0xFF07090D).copy(alpha = backdropAlpha))
+                    .then(
+                        if (isGlassPillBorder) {
+                            Modifier
+                                .clip(glassShape)
+                                .background(Color(0xFF0E1016).copy(alpha = fillAlpha))
+                                .border(1.dp, Color(0x55FFFFFF), glassShape)
+                        } else {
+                            Modifier.background(Color(0xFF07090D).copy(alpha = fillAlpha))
+                        }
+                    )
                     .drawBehind {
-                        val arm = armDp.toPx()
-                        val sw = strokeDp.toPx()
-                        val inset = sw / 2f
-                        val bracketColor = Color(0xFFE6ECF5)
-                        val w = size.width
-                        val h = size.height
+                        if (!isGlassPillBorder) {
+                            val arm = armDp.toPx()
+                            val sw = strokeDp.toPx()
+                            val inset = sw / 2f
+                            val bracketColor = Color(0xFFE6ECF5)
+                            val w = size.width
+                            val h = size.height
 
-                        // Top-Left L-bracket
-                        drawLine(bracketColor, Offset(inset, inset), Offset(inset + arm, inset), sw, StrokeCap.Square)
-                        drawLine(bracketColor, Offset(inset, inset), Offset(inset, inset + arm), sw, StrokeCap.Square)
-                        // Top-Right L-bracket
-                        drawLine(bracketColor, Offset(w - inset, inset), Offset(w - inset - arm, inset), sw, StrokeCap.Square)
-                        drawLine(bracketColor, Offset(w - inset, inset), Offset(w - inset, inset + arm), sw, StrokeCap.Square)
-                        // Bottom-Left L-bracket
-                        drawLine(bracketColor, Offset(inset, h - inset), Offset(inset + arm, h - inset), sw, StrokeCap.Square)
-                        drawLine(bracketColor, Offset(inset, h - inset), Offset(inset, h - inset - arm), sw, StrokeCap.Square)
-                        // Bottom-Right L-bracket
-                        drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset - arm, h - inset), sw, StrokeCap.Square)
-                        drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset, h - inset - arm), sw, StrokeCap.Square)
+                            // Top-Left L-bracket
+                            drawLine(bracketColor, Offset(inset, inset), Offset(inset + arm, inset), sw, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(inset, inset), Offset(inset, inset + arm), sw, StrokeCap.Square)
+                            // Top-Right L-bracket
+                            drawLine(bracketColor, Offset(w - inset, inset), Offset(w - inset - arm, inset), sw, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(w - inset, inset), Offset(w - inset, inset + arm), sw, StrokeCap.Square)
+                            // Bottom-Left L-bracket
+                            drawLine(bracketColor, Offset(inset, h - inset), Offset(inset + arm, h - inset), sw, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(inset, h - inset), Offset(inset, h - inset - arm), sw, StrokeCap.Square)
+                            // Bottom-Right L-bracket
+                            drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset - arm, h - inset), sw, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(w - inset, h - inset), Offset(w - inset, h - inset - arm), sw, StrokeCap.Square)
+                        }
                     }
                     .padding(horizontal = hPad, vertical = vPad)
                     .testTag("live_subtitle_overlay_box")
             ) {
-                Text(
+                StyledSubtitleTextContent(
                     text = text,
-                    maxLines = maxPreviewLines,
-                    overflow = previewOverflow,
-                    style = TextStyle(
+                    baseTextStyle = TextStyle(
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
-                        color = textColor,
                         textAlign = TextAlign.Center
-                    )
+                    ),
+                    textColor = textColor,
+                    borderStyle = borderStyle,
+                    isMiniPreview = isMiniPreview,
+                    maxLines = maxPreviewLines,
+                    overflow = previewOverflow
                 )
             }
         }
 
         OnyxSubtitleStyle.SOFT_CINEMA_RIBBON -> {
-            // 5. Soft Cinema Ribbon: Borderless horizontally feathered dark gradient band + delicate 0.7dp top/bottom fading hairlines
-            val centerAlpha = (0.80f * opacityScale).coerceIn(0.22f, 0.94f)
+            // 5. Soft Cinema Ribbon: Borderless horizontally feathered dark gradient band + delicate 0.7dp top/bottom hairlines
+            val fillAlpha = when {
+                isMiniPreview -> 0.80f
+                isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
+                else -> bgOpacity
+            }
             val hPad = if (isMiniPreview) 14.dp else 28.dp
             val vPad = if (isMiniPreview) 4.5.dp else 7.dp
+            val glassShape = RoundedCornerShape(14.dp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
-                    .background(
-                        Brush.horizontalGradient(
-                            0.00f to Color.Transparent,
-                            0.14f to Color(0xFF06070A).copy(alpha = centerAlpha),
-                            0.86f to Color(0xFF06070A).copy(alpha = centerAlpha),
-                            1.00f to Color.Transparent
-                        )
+                    .then(
+                        if (isGlassPillBorder) {
+                            Modifier
+                                .clip(glassShape)
+                                .background(Color(0xFF0E1016).copy(alpha = fillAlpha))
+                                .border(1.dp, Color(0x55FFFFFF), glassShape)
+                        } else {
+                            Modifier
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.00f to Color.Transparent,
+                                        0.14f to Color(0xFF06070A).copy(alpha = fillAlpha),
+                                        0.86f to Color(0xFF06070A).copy(alpha = fillAlpha),
+                                        1.00f to Color.Transparent
+                                    )
+                                )
+                                .drawBehind {
+                                    if (isMiniPreview || fillAlpha > 0.01f) {
+                                        val ruleWidth = 0.7.dp.toPx()
+                                        val ruleBrush = Brush.horizontalGradient(
+                                            0.00f to Color.Transparent,
+                                            0.18f to Color(0x52E2E8F0),
+                                            0.50f to Color(0x88FFFFFF),
+                                            0.82f to Color(0x52E2E8F0),
+                                            1.00f to Color.Transparent
+                                        )
+                                        drawLine(
+                                            brush = ruleBrush,
+                                            start = Offset(0f, ruleWidth / 2f),
+                                            end = Offset(size.width, ruleWidth / 2f),
+                                            strokeWidth = ruleWidth
+                                        )
+                                        drawLine(
+                                            brush = ruleBrush,
+                                            start = Offset(0f, size.height - ruleWidth / 2f),
+                                            end = Offset(size.width, size.height - ruleWidth / 2f),
+                                            strokeWidth = ruleWidth
+                                        )
+                                    }
+                                }
+                        }
                     )
-                    .drawBehind {
-                        val ruleWidth = 0.7.dp.toPx()
-                        val ruleBrush = Brush.horizontalGradient(
-                            0.00f to Color.Transparent,
-                            0.18f to Color(0x52E2E8F0),
-                            0.50f to Color(0x88FFFFFF),
-                            0.82f to Color(0x52E2E8F0),
-                            1.00f to Color.Transparent
-                        )
-                        drawLine(
-                            brush = ruleBrush,
-                            start = Offset(0f, ruleWidth / 2f),
-                            end = Offset(size.width, ruleWidth / 2f),
-                            strokeWidth = ruleWidth
-                        )
-                        drawLine(
-                            brush = ruleBrush,
-                            start = Offset(0f, size.height - ruleWidth / 2f),
-                            end = Offset(size.width, size.height - ruleWidth / 2f),
-                            strokeWidth = ruleWidth
-                        )
-                    }
                     .padding(horizontal = hPad, vertical = vPad)
                     .testTag("live_subtitle_overlay_box")
             ) {
-                Text(
+                StyledSubtitleTextContent(
                     text = text,
-                    maxLines = maxPreviewLines,
-                    overflow = previewOverflow,
-                    style = TextStyle(
+                    baseTextStyle = TextStyle(
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
-                        color = textColor,
                         textAlign = TextAlign.Center
-                    )
+                    ),
+                    textColor = textColor,
+                    borderStyle = borderStyle,
+                    isMiniPreview = isMiniPreview,
+                    maxLines = maxPreviewLines,
+                    overflow = previewOverflow
                 )
             }
         }
 
         OnyxSubtitleStyle.CHAMFERED_PLATE -> {
             // 6. Chamfered Plate: Matte deep obsidian plate clipped with 45° angled chamfered corners + 1dp silver-slate outline
-            val plateAlpha = (0.91f * opacityScale).coerceIn(0.32f, 0.98f)
+            val fillAlpha = when {
+                isMiniPreview -> 0.91f
+                isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
+                else -> bgOpacity
+            }
             val chamferDp = if (isMiniPreview) 5.dp else 8.dp
             val hPad = if (isMiniPreview) 10.dp else 16.dp
             val vPad = if (isMiniPreview) 4.5.dp else 7.dp
@@ -314,101 +409,198 @@ fun OnyxStyledSubtitleCue(
                     close()
                 }
             }
+            val showPerimeterStroke = isMiniPreview || isGlassPillBorder || borderStyle != SubtitleBorderStyle.NONE
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
                     .clip(chamferShape)
-                    .background(Color(0xFF080A0E).copy(alpha = plateAlpha))
+                    .background(Color(0xFF080A0E).copy(alpha = fillAlpha))
                     .drawWithContent {
                         drawContent()
-                        val sw = 1.dp.toPx()
-                        val half = sw / 2f
-                        val c = chamferPx.coerceAtMost(minOf(size.width, size.height) * 0.42f)
-                        val outlinePath = Path().apply {
-                            moveTo(c, half)
-                            lineTo(size.width - c, half)
-                            lineTo(size.width - half, c)
-                            lineTo(size.width - half, size.height - c)
-                            lineTo(size.width - c, size.height - half)
-                            lineTo(c, size.height - half)
-                            lineTo(half, size.height - c)
-                            lineTo(half, c)
-                            close()
+                        if (showPerimeterStroke) {
+                            val sw = 1.dp.toPx()
+                            val half = sw / 2f
+                            val c = chamferPx.coerceAtMost(minOf(size.width, size.height) * 0.42f)
+                            val outlinePath = Path().apply {
+                                moveTo(c, half)
+                                lineTo(size.width - c, half)
+                                lineTo(size.width - half, c)
+                                lineTo(size.width - half, size.height - c)
+                                lineTo(size.width - c, size.height - half)
+                                lineTo(c, size.height - half)
+                                lineTo(half, size.height - c)
+                                lineTo(half, c)
+                                close()
+                            }
+                            drawPath(
+                                path = outlinePath,
+                                color = if (isGlassPillBorder) Color(0x55FFFFFF) else Color(0x52D0D6E2),
+                                style = Stroke(width = sw, join = StrokeJoin.Miter)
+                            )
                         }
-                        drawPath(
-                            path = outlinePath,
-                            color = Color(0x52D0D6E2),
-                            style = Stroke(width = sw, join = StrokeJoin.Miter)
-                        )
                     }
                     .padding(horizontal = hPad, vertical = vPad)
                     .testTag("live_subtitle_overlay_box")
             ) {
-                Text(
+                StyledSubtitleTextContent(
                     text = text,
-                    maxLines = maxPreviewLines,
-                    overflow = previewOverflow,
-                    style = TextStyle(
+                    baseTextStyle = TextStyle(
                         fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = resolvedFontWeight,
                         letterSpacing = 0.25.sp,
                         fontSize = effectiveSizeSp.sp,
-                        color = textColor,
                         textAlign = TextAlign.Center
-                    )
+                    ),
+                    textColor = textColor,
+                    borderStyle = borderStyle,
+                    isMiniPreview = isMiniPreview,
+                    maxLines = maxPreviewLines,
+                    overflow = previewOverflow
                 )
             }
         }
 
         OnyxSubtitleStyle.PURE_FLOATING -> {
-            // 7. Pure Floating: Zero-container borderless theatrical subtitles with clean black outline + deep soft drop shadow
-            val hPad = if (isMiniPreview) 4.dp else 10.dp
-            val vPad = if (isMiniPreview) 2.dp else 4.dp
-            val strokeWidthPx = if (isMiniPreview) 2.4f else 3.5f
-            val baseStyle = TextStyle(
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = effectiveSizeSp.sp,
-                textAlign = TextAlign.Center
-            )
+            // 7. Pure Floating: Borderless theatrical subtitles; in live playback, honors bgOpacity > 0.01f or Glass Pill Box
+            val showBackdrop = !isMiniPreview && (bgOpacity > 0.01f || isGlassPillBorder)
+            val backdropAlpha = if (isGlassPillBorder) bgOpacity.coerceAtLeast(0.35f) else bgOpacity
+            val pillShape = RoundedCornerShape(14.dp)
+            val hPad = when {
+                isMiniPreview -> 4.dp
+                showBackdrop -> 16.dp
+                else -> 10.dp
+            }
+            val vPad = when {
+                isMiniPreview -> 2.dp
+                showBackdrop -> 6.dp
+                else -> 4.dp
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
-                    .background(Color.Transparent)
+                    .then(
+                        if (showBackdrop) {
+                            Modifier
+                                .clip(pillShape)
+                                .background(Color(0xFF0E1016).copy(alpha = backdropAlpha))
+                                .then(
+                                    if (isGlassPillBorder) {
+                                        Modifier.border(1.dp, Color(0x55FFFFFF), pillShape)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        } else {
+                            Modifier.background(Color.Transparent)
+                        }
+                    )
                     .padding(horizontal = hPad, vertical = vPad)
                     .testTag("live_subtitle_overlay_box")
             ) {
-                Text(
+                StyledSubtitleTextContent(
                     text = text,
+                    baseTextStyle = TextStyle(
+                        fontFamily = InterFontFamily,
+                        fontWeight = resolvedFontWeight,
+                        fontSize = effectiveSizeSp.sp,
+                        textAlign = TextAlign.Center
+                    ),
+                    textColor = textColor,
+                    borderStyle = borderStyle,
+                    isMiniPreview = isMiniPreview,
+                    defaultFloatingOutline = true,
                     maxLines = maxPreviewLines,
-                    overflow = previewOverflow,
-                    style = baseStyle.copy(
-                        color = Color(0xF2000000),
-                        drawStyle = Stroke(
-                            width = strokeWidthPx,
-                            join = StrokeJoin.Round
-                        ),
-                        shadow = Shadow(
-                            color = Color(0xE6000000),
-                            offset = Offset(1.5f, 2f),
-                            blurRadius = if (isMiniPreview) 4f else 7f
-                        )
-                    )
-                )
-                Text(
-                    text = text,
-                    maxLines = maxPreviewLines,
-                    overflow = previewOverflow,
-                    style = baseStyle.copy(
-                        color = textColor,
-                        shadow = Shadow(
-                            color = Color(0xCC000000),
-                            offset = Offset(1f, 1.5f),
-                            blurRadius = if (isMiniPreview) 3f else 5f
-                        )
-                    )
+                    overflow = previewOverflow
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StyledSubtitleTextContent(
+    text: String,
+    baseTextStyle: TextStyle,
+    textColor: Color,
+    borderStyle: SubtitleBorderStyle,
+    isMiniPreview: Boolean,
+    defaultFloatingOutline: Boolean = false,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+    modifier: Modifier = Modifier
+) {
+    val showCrispOutline = if (isMiniPreview) {
+        defaultFloatingOutline
+    } else {
+        borderStyle == SubtitleBorderStyle.CRISP_OUTLINE
+    }
+    val showDropShadow = if (isMiniPreview) {
+        defaultFloatingOutline
+    } else {
+        borderStyle == SubtitleBorderStyle.DROP_SHADOW
+    }
+
+    val effectiveShadow = when {
+        isMiniPreview && defaultFloatingOutline -> Shadow(
+            color = Color(0xCC000000),
+            offset = Offset(1f, 1.5f),
+            blurRadius = 3f
+        )
+        showDropShadow -> Shadow(
+            color = Color(0xF0000000),
+            offset = Offset(3f, 3.5f),
+            blurRadius = 8f
+        )
+        else -> null
+    }
+
+    if (showCrispOutline) {
+        val strokeWidthPx = if (isMiniPreview) 2.4f else 5f
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+        ) {
+            Text(
+                text = text,
+                maxLines = maxLines,
+                overflow = overflow,
+                style = baseTextStyle.copy(
+                    color = Color.Black,
+                    drawStyle = Stroke(
+                        width = strokeWidthPx,
+                        join = StrokeJoin.Round
+                    ),
+                    shadow = if (isMiniPreview) {
+                        Shadow(
+                            color = Color(0xE6000000),
+                            offset = Offset(1.5f, 2f),
+                            blurRadius = 4f
+                        )
+                    } else {
+                        null
+                    }
+                )
+            )
+            Text(
+                text = text,
+                maxLines = maxLines,
+                overflow = overflow,
+                style = baseTextStyle.copy(
+                    color = textColor,
+                    shadow = effectiveShadow
+                )
+            )
+        }
+    } else {
+        Text(
+            text = text,
+            maxLines = maxLines,
+            overflow = overflow,
+            style = baseTextStyle.copy(
+                color = textColor,
+                shadow = effectiveShadow
+            ),
+            modifier = modifier
+        )
     }
 }
