@@ -1112,6 +1112,35 @@ fun SubtitleRightDrawer(
                         onCheckedChange = { bold -> onUpdateCustomization { it.copy(isBold = bold) } }
                     )
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Vertical Position Slider (0% to 100%)
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Vertical Position", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                    Text(
+                        text = "${(customization.subtitleVerticalPosition.coerceIn(0f, 1.0f) * 100f).roundToInt()}%",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 13.sp,
+                        color = Color.White
+                    )
+                }
+                Slider(
+                    value = customization.subtitleVerticalPosition.coerceIn(0f, 1.0f),
+                    onValueChange = { pos ->
+                        onUpdateCustomization { it.copy(subtitleVerticalPosition = pos.coerceIn(0f, 1.0f)) }
+                    },
+                    valueRange = 0f..1.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                    ),
+                    modifier = Modifier.testTag("subtitle_vertical_position_slider")
+                )
             }
         }
                 }

@@ -330,13 +330,22 @@ class NocturnePrefs(context: Context) {
             val border = SubtitleBorderStyle.entries.find { it.name == styleRaw } ?: SubtitleBorderStyle.GLASS_PILL
             val onyxStyleRaw = prefs.getString("stage2_sub_onyx_style", OnyxSubtitleStyle.ONYX_PILL.name)
             val onyxStyle = OnyxSubtitleStyle.entries.find { it.name == onyxStyleRaw } ?: OnyxSubtitleStyle.ONYX_PILL
+            val savedBottomMargin = prefs.getFloat("stage2_sub_bottom_margin", 42f)
+            val verticalPosition = if (prefs.contains("stage2_sub_vertical_position")) {
+                prefs.getFloat("stage2_sub_vertical_position", 0.10f).coerceIn(0f, 1.0f)
+            } else if (prefs.contains("stage2_sub_bottom_margin")) {
+                ((savedBottomMargin - 12f) / 300f).coerceIn(0f, 1.0f)
+            } else {
+                0.10f
+            }
             return SubtitleCustomization(
                 fontSizeSp = prefs.getFloat("stage2_sub_font_size", 22f),
                 textColorHex = prefs.getLong("stage2_sub_color_hex", SubtitleColorOption.PURE_WHITE.hexColor),
                 borderStyle = border,
                 style = onyxStyle,
                 backgroundOpacity = prefs.getFloat("stage2_sub_bg_opacity", 0.65f),
-                bottomMarginDp = prefs.getFloat("stage2_sub_bottom_margin", 42f),
+                bottomMarginDp = savedBottomMargin,
+                subtitleVerticalPosition = verticalPosition,
                 isBold = prefs.getBoolean("stage2_sub_bold", true)
             )
         }
@@ -348,6 +357,7 @@ class NocturnePrefs(context: Context) {
                 .putString("stage2_sub_onyx_style", value.style.name)
                 .putFloat("stage2_sub_bg_opacity", value.backgroundOpacity)
                 .putFloat("stage2_sub_bottom_margin", value.bottomMarginDp)
+                .putFloat("stage2_sub_vertical_position", value.subtitleVerticalPosition.coerceIn(0f, 1.0f))
                 .putBoolean("stage2_sub_bold", value.isBold)
                 .apply()
         }

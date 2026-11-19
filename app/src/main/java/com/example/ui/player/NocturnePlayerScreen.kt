@@ -1123,16 +1123,25 @@ fun NocturnePlayerScreen(
 
         // 3. LIVE 60FPS BUILT-IN SUBTITLE OVERLAY LAYER (Scoped leaf composable for zero parent recompositions)
         if (subtitlesEnabled && !isSystemPipMode) {
+            val density = LocalDensity.current
+            val minBottomMarginDp = 12.dp
+            val maxVerticalLiftPx = with(density) {
+                (containerH * 0.65f - minBottomMarginDp).coerceAtLeast(0.dp).toPx()
+            }
             LiveSubtitleOverlayLeaf(
                 playerEngine = playerEngine,
                 customization = subtitleCustomization,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(
-                        bottom = subtitleCustomization.bottomMarginDp.dp,
+                        bottom = minBottomMarginDp,
                         start = 24.dp,
                         end = 24.dp
                     )
+                    .graphicsLayer {
+                        val pos = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
+                        translationY = -(maxVerticalLiftPx * pos)
+                    }
             )
         }
 

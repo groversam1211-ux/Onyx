@@ -255,6 +255,7 @@ data class SubtitleCustomization(
     val style: OnyxSubtitleStyle = OnyxSubtitleStyle.ONYX_PILL,
     val backgroundOpacity: Float = 0.65f,
     val bottomMarginDp: Float = 42f,
+    val subtitleVerticalPosition: Float = 0.10f,
     val isBold: Boolean = true
 )
 

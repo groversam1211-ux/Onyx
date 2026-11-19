@@ -2194,9 +2194,24 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     // ========================================================================
 
     fun updateSubtitleCustomization(transform: (SubtitleCustomization) -> SubtitleCustomization) {
-        val updated = transform(_subtitleCustomization.value)
-        _subtitleCustomization.value = updated
-        prefs.subtitleCustomization = updated
+        val prev = _subtitleCustomization.value
+        val raw = transform(prev)
+        val synced = when {
+            raw.subtitleVerticalPosition != prev.subtitleVerticalPosition -> {
+                val pos = raw.subtitleVerticalPosition.coerceIn(0f, 1.0f)
+                raw.copy(
+                    subtitleVerticalPosition = pos,
+                    bottomMarginDp = (12f + pos * 300f).coerceIn(8f, 120f)
+                )
+            }
+            raw.bottomMarginDp != prev.bottomMarginDp -> {
+                val pos = ((raw.bottomMarginDp - 12f) / 300f).coerceIn(0f, 1.0f)
+                raw.copy(subtitleVerticalPosition = pos)
+            }
+            else -> raw
+        }
+        _subtitleCustomization.value = synced
+        prefs.subtitleCustomization = synced
     }
 
     fun updateVideoDisplaySettings(transform: (VideoDisplaySettings) -> VideoDisplaySettings) {
