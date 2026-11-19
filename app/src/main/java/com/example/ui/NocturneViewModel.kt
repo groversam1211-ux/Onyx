@@ -37,6 +37,7 @@ import com.example.model.LibrarySubScreen
 import com.example.model.NocturneGlobalSettings
 import com.example.model.QuickActionItem
 import com.example.model.QuickFilter
+import com.example.model.RememberStateConfig
 import com.example.model.ResolvedStreamMetadata
 import com.example.model.SearchQuickFilterPill
 import com.example.model.SettingsCategory
@@ -63,6 +64,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import java.io.FileInputStream
 import java.io.FileOutputStream
 
@@ -175,13 +177,30 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _tabScrollToTopTick = MutableStateFlow(BottomTab.HOME to 0)
     val tabScrollToTopTick: StateFlow<Pair<BottomTab, Int>> = _tabScrollToTopTick.asStateFlow()
 
+    // Point 2B: Pre-computed in-memory folder lookup maps for O(1) <1ms folder scoping (zero MediaStore/disk I/O on drawer open)
+    @Volatile
+    private var folderVideosByBucketId: Map<String, List<VideoItem>> = emptyMap()
+    @Volatile
+    private var folderVideosByParentPath: Map<String, List<VideoItem>> = emptyMap()
+    @Volatile
+    private var folderVideosByName: Map<String, List<VideoItem>> = emptyMap()
+
     private val _isInAppPipActive = MutableStateFlow(false)
     val isInAppPipActive: StateFlow<Boolean> = _isInAppPipActive.asStateFlow()
 
-    private val _isBackgroundPlayEnabled = MutableStateFlow(prefs.backgroundPlayEnabled)
+    private val _isPipPreferenceEnabled = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.pipMode) prefs.savedPipPreferenceEnabled else false
+    )
+    val isPipPreferenceEnabled: StateFlow<Boolean> = _isPipPreferenceEnabled.asStateFlow()
+
+    private val _isBackgroundPlayEnabled = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.backgroundPlay) prefs.backgroundPlayEnabled else false
+    )
     val isBackgroundPlayEnabled: StateFlow<Boolean> = _isBackgroundPlayEnabled.asStateFlow()
 
-    private val _isNightModeEnabled = MutableStateFlow(prefs.nightModeEnabled)
+    private val _isNightModeEnabled = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.nightMode) prefs.nightModeEnabled else false
+    )
     val isNightModeEnabled: StateFlow<Boolean> = _isNightModeEnabled.asStateFlow()
 
     private val _doubleTapSkipSec = MutableStateFlow(prefs.doubleTapSkipSeconds)
@@ -358,15 +377,46 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun initializeBrightness(app: Application): Float {
-        if (prefs.globalSettings.rememberBrightnessAcrossSessions) {
+        if (prefs.globalSettings.rememberState.screenBrightness) {
             val saved = prefs.virtualBrightness
             if (saved >= -0.5f) return saved.coerceIn(0f, 1.0f)
         }
+        return readSystemBrightnessFraction(app)
+    }
+
+    private fun readSystemBrightnessFraction(app: Application = getApplication()): Float {
         return try {
             val sys = Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 140)
             (sys / 255f).coerceIn(0.1f, 1.0f)
         } catch (_: Exception) {
             0.55f
+        }
+    }
+
+    private fun applyViewModelRememberedStatesForSession() {
+        val rem = _globalSettings.value.rememberState
+        if (rem.backgroundPlay) {
+            _isBackgroundPlayEnabled.value = prefs.backgroundPlayEnabled
+        } else if (!playerEngine.isMusicOnlyMode.value) {
+            _isBackgroundPlayEnabled.value = false
+        }
+        if (rem.nightMode) {
+            _isNightModeEnabled.value = prefs.nightModeEnabled
+        } else {
+            _isNightModeEnabled.value = false
+        }
+        if (rem.pipMode) {
+            _isPipPreferenceEnabled.value = prefs.savedPipPreferenceEnabled
+        } else {
+            _isPipPreferenceEnabled.value = false
+        }
+        if (rem.screenBrightness) {
+            val saved = prefs.virtualBrightness
+            if (saved >= -0.5f) {
+                _virtualBrightness.value = saved.coerceIn(0f, 1.0f)
+            }
+        } else {
+            _virtualBrightness.value = readSystemBrightnessFraction()
         }
     }
 
@@ -568,6 +618,43 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         ).filter { it.videos.isNotEmpty() }
         val sortedFolders = scanner.sortFolders(publicFolders, _sortField.value, _sortOrder.value)
         _folders.value = sortedFolders
+
+        // Point 2B: Pre-build O(1) folder lookup maps preserving current folder sort order
+        val byBucket = HashMap<String, List<VideoItem>>(sortedFolders.size)
+        val byParent = HashMap<String, List<VideoItem>>(sortedFolders.size)
+        val byName = HashMap<String, List<VideoItem>>(sortedFolders.size)
+        sortedFolders.forEach { folder ->
+            val folderVideos = folder.videos
+            if (folder.bucketId.isNotBlank()) {
+                byBucket[folder.bucketId] = folderVideos
+            }
+            val normalizedFolderPath = folder.path.trim().trimEnd('/').lowercase(Locale.US)
+            if (normalizedFolderPath.isNotBlank()) {
+                byParent[normalizedFolderPath] = folderVideos
+            }
+            val firstParent = folderVideos.firstOrNull()?.path
+                ?.takeIf { it.isNotBlank() }
+                ?.let { File(it).parent?.trim()?.trimEnd('/')?.lowercase(Locale.US) }
+            if (!firstParent.isNullOrBlank()) {
+                byParent[firstParent] = folderVideos
+            }
+            val normalizedName = folder.name.trim().lowercase(Locale.US)
+            if (normalizedName.isNotBlank() && !byName.containsKey(normalizedName)) {
+                byName[normalizedName] = folderVideos
+            }
+        }
+        folderVideosByBucketId = byBucket
+        folderVideosByParentPath = byParent
+        folderVideosByName = byName
+
+        if (_isPlayerFullScreenOpen.value && playerEngine.playlistQueue.value.size <= 1) {
+            playerEngine.currentVideo.value?.let { activeVid ->
+                val scoped = resolveScopedPlaylistForVideo(activeVid, _isPlayingFromVault.value)
+                if (scoped.size > 1) {
+                    playerEngine.updateScopedQueueIfNeeded(scoped)
+                }
+            }
+        }
 
         _selectedFolder.value?.let { currentFolder ->
             _selectedFolder.value = sortedFolders.find { it.bucketId == currentFolder.bucketId }
@@ -881,12 +968,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _playbackSessionId.value = _playbackSessionId.value + 1
         _isPlayingFromVault.value = false
         _isInAppPipActive.value = false
+        applyViewModelRememberedStatesForSession()
         _currentVideoBookmarks.value = prefs.getBookmarks(uriString)
         playerEngine.setMusicOnlyMode(false)
+        val scopedQueue = resolveScopedPlaylistForVideo(reconstructedVideo, isFromVault = false)
         playerEngine.preparePausedAtExactFrame(
             video = reconstructedVideo,
             exactPosMs = exactPosMs,
-            queue = _allVideos.value.ifEmpty { listOf(reconstructedVideo) }
+            queue = scopedQueue
         )
         _isPlayerFullScreenOpen.value = true
         return true
@@ -983,13 +1072,86 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _searchQuickFilter.value = if (_searchQuickFilter.value == pill) null else pill
     }
 
+    private fun isVaultVideoItem(video: VideoItem): Boolean {
+        val rawUriStr = video.uri.toString()
+        return _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT ||
+            rawUriStr.contains("/.onyx_vault/") ||
+            video.path.contains("/.onyx_vault/") ||
+            rawUriStr in _lockedVaultUris.value
+    }
+
+    /**
+     * Point 2A & 2B: O(1) strictly folder-scoped / vault-isolated playlist resolver.
+     * Uses pre-computed in-memory folder maps — zero MediaStore or disk I/O on click.
+     */
+    fun resolveScopedPlaylistForVideo(
+        video: VideoItem,
+        isFromVault: Boolean = isVaultVideoItem(video)
+    ): List<VideoItem> {
+        if (isFromVault) {
+            val vaultList = _vaultVideos.value
+            return when {
+                vaultList.isEmpty() -> listOf(video)
+                vaultList.any { it.uri == video.uri } -> vaultList
+                else -> listOf(video) + vaultList
+            }
+        }
+
+        val uriStr = video.uri.toString()
+        val isNetworkStream = video.isSampleStream ||
+            uriStr.startsWith("http://", ignoreCase = true) ||
+            uriStr.startsWith("https://", ignoreCase = true) ||
+            video.bucketId == "network_stream_transient"
+        if (isNetworkStream) {
+            return listOf(video)
+        }
+
+        // Lookup 1: Pre-indexed by bucketId
+        val byBucket = video.bucketId
+            .takeIf { it.isNotBlank() && it != "restored_session" }
+            ?.let { folderVideosByBucketId[it] }
+        if (!byBucket.isNullOrEmpty()) {
+            return if (byBucket.any { it.uri == video.uri }) byBucket else listOf(video) + byBucket
+        }
+
+        // Lookup 2: Pre-indexed by normalized parent directory path
+        val normalizedParent = video.path
+            .takeIf { it.isNotBlank() }
+            ?.let { File(it).parent?.trim()?.trimEnd('/')?.lowercase(Locale.US) }
+        val byParent = normalizedParent?.let { folderVideosByParentPath[it] }
+        if (!byParent.isNullOrEmpty()) {
+            return if (byParent.any { it.uri == video.uri }) byParent else listOf(video) + byParent
+        }
+
+        // Lookup 3: Pre-indexed by folder display name
+        val normalizedName = video.bucketName.trim().lowercase(Locale.US)
+        val byName = normalizedName
+            .takeIf { it.isNotBlank() && it != "restored" }
+            ?.let { folderVideosByName[it] }
+        if (!byName.isNullOrEmpty()) {
+            return if (byName.any { it.uri == video.uri }) byName else listOf(video) + byName
+        }
+
+        // Fallback: Check in-memory _allVideos for matching video to discover its bucketId
+        val matchedLibraryItem = _allVideos.value.firstOrNull { it.uri == video.uri }
+        if (matchedLibraryItem != null) {
+            val matchedByBucket = folderVideosByBucketId[matchedLibraryItem.bucketId]
+            if (!matchedByBucket.isNullOrEmpty()) {
+                return matchedByBucket
+            }
+        }
+
+        return listOf(video)
+    }
+
     fun openVideoInPlayer(
         video: VideoItem,
         queue: List<VideoItem> = _allVideos.value,
         overrideDecoder: DecoderMode? = null,
         startFromBeginning: Boolean = false,
         musicOnly: Boolean = false,
-        streamQuality: StreamQualityOption? = null
+        streamQuality: StreamQualityOption? = null,
+        preserveExplicitQueue: Boolean = false
     ) {
         launchVideo(
             video = video,
@@ -997,14 +1159,15 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             overrideDecoder = overrideDecoder,
             startFromBeginning = startFromBeginning,
             musicOnly = musicOnly,
-            streamQuality = streamQuality
+            streamQuality = streamQuality,
+            preserveExplicitQueue = preserveExplicitQueue
         )
     }
 
     /**
-     * Point 4: Unified playback launcher used by folder video cards, watch history, search,
-     * and the Floating Resume Play Button so ExoPlayer is always prepared with a valid MediaItem
-     * and seek position, guarded by a monotonically increasing playbackSessionId.
+     * Point 4 & Point 2A: Unified playback launcher used by folder video cards, watch history, search,
+     * Vault, and the Floating Resume Play Button so ExoPlayer is always prepared with a valid MediaItem,
+     * strictly folder-scoped (or vault-isolated) queue, and Remember State settings.
      */
     fun launchVideo(
         video: VideoItem,
@@ -1012,7 +1175,8 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         overrideDecoder: DecoderMode? = null,
         startFromBeginning: Boolean = false,
         musicOnly: Boolean = false,
-        streamQuality: StreamQualityOption? = null
+        streamQuality: StreamQualityOption? = null,
+        preserveExplicitQueue: Boolean = false
     ) {
         val rawUriStr = video.uri.toString()
         // Spec 1A: NEVER pass a YouTube, Instagram, or webpage HTML URL directly to MediaItem.fromUri()
@@ -1032,10 +1196,20 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _playbackSessionId.value = _playbackSessionId.value + 1
 
         // Spec 7.3: Track if user started playing a video from inside the Private Vault
-        val isFromVault = _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT ||
-            rawUriStr.contains("/.onyx_vault/") ||
-            rawUriStr in _lockedVaultUris.value
+        val isFromVault = isVaultVideoItem(video)
         _isPlayingFromVault.value = isFromVault
+
+        // Point 2A: Strictly scope active queue to Vault (if Vault) or current video's folder (all regular launches)
+        val scopedQueue = if (preserveExplicitQueue && !isFromVault && queue.isNotEmpty()) {
+            queue
+        } else {
+            resolveScopedPlaylistForVideo(video = video, isFromVault = isFromVault)
+        }
+
+        // Point 1: Apply ViewModel-owned Remember State toggles on fresh launch
+        if (!_isPlayerFullScreenOpen.value) {
+            applyViewModelRememberedStatesForSession()
+        }
 
         // Point 5: Update lastPublicLocalVideoUri & _lastPlayedVideo ONLY when playing a public local video
         val isNetworkStream = video.isSampleStream ||
@@ -1063,7 +1237,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             playerEngine.isWarmReadyFor(video.uri)
 
         val resumedWarm = if (canWarmResume) {
-            playerEngine.resumeFromWarmStandby(queue)
+            playerEngine.resumeFromWarmStandby(scopedQueue)
         } else {
             false
         }
@@ -1071,17 +1245,20 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         if (!resumedWarm) {
             playerEngine.loadAndPlayVideo(
                 video = video,
-                queue = queue,
+                queue = scopedQueue,
                 overrideDecoder = overrideDecoder,
                 startFromBeginning = startFromBeginning,
-                streamQuality = streamQuality
+                streamQuality = streamQuality,
+                isNewPlayerSession = !_isPlayerFullScreenOpen.value
             )
         }
         _currentVideoBookmarks.value = prefs.getBookmarks(video.uri.toString())
         _isInAppPipActive.value = false
         if (musicOnly) {
             _isBackgroundPlayEnabled.value = true
-            prefs.backgroundPlayEnabled = true
+            if (_globalSettings.value.rememberState.backgroundPlay) {
+                prefs.backgroundPlayEnabled = true
+            }
             playerEngine.showGlassToast("Playing in Background Music Mode: ${video.title}")
         } else {
             if (!isFromVault) {
@@ -1155,6 +1332,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun enterInAppPipMode() {
         _isInAppPipActive.value = true
+        _isPipPreferenceEnabled.value = true
+        if (_globalSettings.value.rememberState.pipMode) {
+            prefs.savedPipPreferenceEnabled = true
+        }
         _isPlayerFullScreenOpen.value = false
         playerEngine.saveCurrentProgressSnapshot()
         refreshSavedMetadataOnItems()
@@ -1167,6 +1348,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun closeInAppPip() {
         _isInAppPipActive.value = false
+        _isPipPreferenceEnabled.value = false
+        if (_globalSettings.value.rememberState.pipMode) {
+            prefs.savedPipPreferenceEnabled = false
+        }
         playerEngine.saveCurrentProgressSnapshot()
         playerEngine.pause()
     }
@@ -1198,6 +1383,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 item
             }
         }
+        val scopedQueue = resolveScopedPlaylistForVideo(refreshed, isFromVault = false)
 
         // Point 3A: Instant <100ms Warm-Standby Resume (covers Back-to-Home warm standby as well as BG Play / Music / PiP)
         val canSeamlessReattach = playerEngine.isWarmReadyFor(refreshed.uri) ||
@@ -1207,10 +1393,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
         if (canSeamlessReattach) {
             _playbackSessionId.value = _playbackSessionId.value + 1
+            applyViewModelRememberedStatesForSession()
             playerEngine.setMusicOnlyMode(false)
             _isInAppPipActive.value = false
             _currentVideoBookmarks.value = prefs.getBookmarks(candidateUriStr)
-            if (playerEngine.resumeFromWarmStandby(_allVideos.value)) {
+            if (playerEngine.resumeFromWarmStandby(scopedQueue)) {
                 prefs.saveActivePlayerSession(
                     uriString = candidateUriStr,
                     title = refreshed.title,
@@ -1221,10 +1408,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // Point 3B: Keyframe-First Cold Start (CLOSEST_SYNC seek after prepare)
+        // Point 3B: Keyframe-First Cold Start (strictly folder-scoped queue)
         launchVideo(
             video = refreshed,
-            queue = _allVideos.value
+            queue = scopedQueue
         )
     }
 
@@ -1532,7 +1719,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun toggleBackgroundPlay() {
         val next = !_isBackgroundPlayEnabled.value
         _isBackgroundPlayEnabled.value = next
-        prefs.backgroundPlayEnabled = next
+        if (_globalSettings.value.rememberState.backgroundPlay) {
+            prefs.backgroundPlayEnabled = next
+        }
         playerEngine.showGlassToast(
             if (next) "Background Audio Play: ON" else "Background Audio Play: OFF"
         )
@@ -1541,7 +1730,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun toggleNightMode() {
         val next = !_isNightModeEnabled.value
         _isNightModeEnabled.value = next
-        prefs.nightModeEnabled = next
+        if (_globalSettings.value.rememberState.nightMode) {
+            prefs.nightModeEnabled = next
+        }
         playerEngine.showGlassToast(
             if (next) "Eye-Care Night Mode: ON" else "Eye-Care Night Mode: OFF"
         )
@@ -1556,7 +1747,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun setVirtualBrightness(value: Float) {
         val clamped = value.coerceIn(0f, 1.0f)
         _virtualBrightness.value = clamped
-        if (_globalSettings.value.rememberBrightnessAcrossSessions) {
+        if (_globalSettings.value.rememberState.screenBrightness) {
             prefs.virtualBrightness = clamped
         }
     }
@@ -2284,7 +2475,8 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             video = finalQueue.first(),
             queue = finalQueue,
             startFromBeginning = false,
-            musicOnly = musicOnly
+            musicOnly = musicOnly,
+            preserveExplicitQueue = true
         )
     }
 
@@ -2294,10 +2486,47 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     fun updateGlobalSettings(transform: (NocturneGlobalSettings) -> NocturneGlobalSettings) {
         val prev = _globalSettings.value
-        val updated = transform(prev)
+        var updated = transform(prev)
+        // Keep legacy rememberBrightnessAcrossSessions checkbox strictly synced with RememberStateConfig.screenBrightness
+        if (updated.rememberBrightnessAcrossSessions != prev.rememberBrightnessAcrossSessions &&
+            updated.rememberState.screenBrightness == prev.rememberState.screenBrightness
+        ) {
+            updated = updated.copy(
+                rememberState = updated.rememberState.copy(
+                    screenBrightness = updated.rememberBrightnessAcrossSessions
+                )
+            )
+        } else if (updated.rememberState.screenBrightness != updated.rememberBrightnessAcrossSessions) {
+            updated = updated.copy(
+                rememberBrightnessAcrossSessions = updated.rememberState.screenBrightness
+            )
+        }
         _globalSettings.value = updated
         prefs.globalSettings = updated
         playerEngine.applyGlobalSettingsToPlayer(updated)
+
+        if (prev.rememberState != updated.rememberState) {
+            val rem = updated.rememberState
+            if (rem.backgroundPlay) {
+                prefs.backgroundPlayEnabled = _isBackgroundPlayEnabled.value
+            } else {
+                prefs.backgroundPlayEnabled = false
+            }
+            if (rem.nightMode) {
+                prefs.nightModeEnabled = _isNightModeEnabled.value
+            } else {
+                prefs.nightModeEnabled = false
+            }
+            if (rem.pipMode) {
+                prefs.savedPipPreferenceEnabled = _isPipPreferenceEnabled.value
+            } else {
+                prefs.savedPipPreferenceEnabled = false
+            }
+            if (rem.screenBrightness) {
+                prefs.virtualBrightness = _virtualBrightness.value
+            }
+            playerEngine.applyRememberStateConfig(rem)
+        }
 
         if (
             prev.hiddenFolderBucketIds != updated.hiddenFolderBucketIds ||
@@ -2306,6 +2535,23 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             prev.highlightLastMediaInFolder != updated.highlightLastMediaInFolder
         ) {
             refreshLibrary()
+        }
+    }
+
+    fun updateRememberState(transform: (RememberStateConfig) -> RememberStateConfig) {
+        updateGlobalSettings { current ->
+            val prevRem = current.rememberState
+            var nextRem = transform(prevRem)
+            // Enforce strict mutual exclusivity between Playback Speed (Per Video) and Playback Speed (All Videos)
+            if (nextRem.playbackSpeedPerVideo && !prevRem.playbackSpeedPerVideo) {
+                nextRem = nextRem.copy(playbackSpeedAllVideos = false)
+            } else if (nextRem.playbackSpeedAllVideos && !prevRem.playbackSpeedAllVideos) {
+                nextRem = nextRem.copy(playbackSpeedPerVideo = false)
+            }
+            current.copy(
+                rememberState = nextRem,
+                rememberBrightnessAcrossSessions = nextRem.screenBrightness
+            )
         }
     }
 
@@ -2359,8 +2605,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _sortField.value = prefs.sortField
         _sortOrder.value = prefs.sortOrder
         _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
-        _isBackgroundPlayEnabled.value = prefs.backgroundPlayEnabled
-        _isNightModeEnabled.value = prefs.nightModeEnabled
+        _isBackgroundPlayEnabled.value = false
+        _isNightModeEnabled.value = false
+        _isPipPreferenceEnabled.value = false
         _subtitleCustomization.value = prefs.subtitleCustomization
         _videoDisplaySettings.value = prefs.videoDisplaySettings
         _gestureConfig.value = prefs.gestureConfig

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +66,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -686,92 +690,170 @@ fun PlaylistsQueueRightDrawer(
     onSelectVideo: (VideoItem) -> Unit,
     onMoveItem: (Int, Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    folderLabel: String = "Playlist"
 ) {
-    RightFrostedGlassDrawerContainer(
-        title = "Queue & Playlist (${queue.size})",
+    val cleanLabel = folderLabel.ifBlank { "Playlist" }
+    val headerTitle = if (cleanLabel.equals("Playlist", ignoreCase = true)) {
+        "Playlist (${queue.size})"
+    } else {
+        "$cleanLabel (${queue.size})"
+    }
+    val listState = rememberLazyListState()
+    val currentUri = currentVideo?.uri
+
+    LaunchedEffect(Unit) {
+        if (currentUri != null && queue.isNotEmpty()) {
+            val activeIdx = queue.indexOfFirst { it.uri == currentUri }
+            if (activeIdx >= 0) {
+                listState.scrollToItem((activeIdx - 1).coerceAtLeast(0))
+            }
+        }
+    }
+
+    PlayerFloatingSideTile(
+        title = headerTitle,
         icon = Icons.AutoMirrored.Filled.QueueMusic,
         onClose = onClose,
+        useLazyContainer = true,
         modifier = Modifier.testTag("playlists_queue_drawer")
     ) {
-        queue.forEachIndexed { index, item ->
-            val isCurrent = item.uri == currentVideo?.uri
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+        if (queue.isEmpty()) {
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (isCurrent) NocturneViolet.copy(alpha = 0.25f) else NocturneCard)
-                    .border(
-                        width = 1.dp,
-                        color = if (isCurrent) NocturneCyan else NocturneBorder,
-                        shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    text = "No videos in this folder",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+            }
+        } else {
+            val lastIndex = queue.lastIndex
+            val canRemove = queue.size > 1
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("playlists_queue_lazy_column")
+            ) {
+                itemsIndexed(
+                    items = queue,
+                    key = { index, item -> "${item.uri}_$index" },
+                    contentType = { _, _ -> "playlist_row" }
+                ) { index, item ->
+                    PlaylistQueueRowItem(
+                        item = item,
+                        index = index,
+                        lastIndex = lastIndex,
+                        isCurrent = item.uri == currentUri,
+                        canRemove = canRemove,
+                        onSelectVideo = onSelectVideo,
+                        onMoveItem = onMoveItem,
+                        onRemoveItem = onRemoveItem
                     )
-                    .clickable { onSelectVideo(item) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistQueueRowItem(
+    item: VideoItem,
+    index: Int,
+    lastIndex: Int,
+    isCurrent: Boolean,
+    canRemove: Boolean,
+    onSelectVideo: (VideoItem) -> Unit,
+    onMoveItem: (Int, Int) -> Unit,
+    onRemoveItem: (Int) -> Unit
+) {
+    val metaSubtitle = remember(item.durationMs, item.resolutionBadge) {
+        "${formatDuration(item.durationMs)} • ${item.resolutionBadge}"
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isCurrent) NocturneViolet.copy(alpha = 0.25f) else NocturneCard)
+            .border(
+                width = 1.dp,
+                color = if (isCurrent) NocturneCyan else NocturneBorder,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable { onSelectVideo(item) }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.PlayArrow,
+            contentDescription = null,
+            tint = if (isCurrent) NocturneCyan else TextSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = metaSubtitle,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 10.sp,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        IconButton(
+            onClick = { if (index > 0) onMoveItem(index, index - 1) },
+            enabled = index > 0,
+            modifier = Modifier.size(28.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.ArrowUpward,
+                contentDescription = "Move Up",
+                tint = if (index > 0) TextSecondary else TextMuted.copy(alpha = 0.3f),
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        IconButton(
+            onClick = { if (index < lastIndex) onMoveItem(index, index + 1) },
+            enabled = index < lastIndex,
+            modifier = Modifier.size(28.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.ArrowDownward,
+                contentDescription = "Move Down",
+                tint = if (index < lastIndex) TextSecondary else TextMuted.copy(alpha = 0.3f),
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        if (canRemove) {
+            IconButton(
+                onClick = { onRemoveItem(index) },
+                modifier = Modifier.size(28.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = if (isCurrent) NocturneCyan else TextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Remove from Queue",
+                    tint = NocturneCoral,
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.title,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${formatDuration(item.durationMs)} • ${item.resolutionBadge}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = TextSecondary
-                    )
-                }
-
-                IconButton(
-                    onClick = { if (index > 0) onMoveItem(index, index - 1) },
-                    enabled = index > 0,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowUpward,
-                        contentDescription = "Move Up",
-                        tint = if (index > 0) TextSecondary else TextMuted.copy(alpha = 0.3f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                IconButton(
-                    onClick = { if (index < queue.lastIndex) onMoveItem(index, index + 1) },
-                    enabled = index < queue.lastIndex,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowDownward,
-                        contentDescription = "Move Down",
-                        tint = if (index < queue.lastIndex) TextSecondary else TextMuted.copy(alpha = 0.3f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                if (queue.size > 1) {
-                    IconButton(
-                        onClick = { onRemoveItem(index) },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Remove from Queue",
-                            tint = NocturneCoral,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
             }
         }
     }

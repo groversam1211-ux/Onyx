@@ -57,8 +57,10 @@ import com.example.model.EqPreset
 import com.example.model.LiveDecoderTelemetry
 import com.example.model.LoopMode
 import com.example.model.NocturneGlobalSettings
+import com.example.model.RememberStateConfig
 import com.example.model.ResumeMode
 import com.example.model.SavedSubtitleMode
+import com.example.model.SavedVideoAudioPreference
 import com.example.model.SavedVideoSubtitlePreference
 import com.example.model.StereoMode
 import com.example.model.StreamQualityOption
@@ -243,19 +245,37 @@ class PlayerEngineManager(
     private val _pixelWidthHeightRatio = MutableStateFlow(1.0f)
     val pixelWidthHeightRatio: StateFlow<Float> = _pixelWidthHeightRatio.asStateFlow()
 
-    private val _playbackSpeed = MutableStateFlow(1.0f)
+    private val _playbackSpeed = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.playbackSpeedAllVideos) {
+            prefs.globalPlaybackSpeed.coerceIn(0.1f, 5.0f)
+        } else {
+            1.0f
+        }
+    )
     val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
 
-    private val _aspectRatioMode = MutableStateFlow(prefs.getOrientationAspectRatio(isLandscape = true))
+    private val _aspectRatioMode = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.aspectRatio) {
+            prefs.getOrientationAspectRatio(isLandscape = true)
+        } else {
+            AspectRatioMode.FIT
+        }
+    )
     val aspectRatioMode: StateFlow<AspectRatioMode> = _aspectRatioMode.asStateFlow()
 
-    private val _loopMode = MutableStateFlow(LoopMode.OFF)
+    private val _loopMode = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.loopMode) prefs.savedLoopMode else LoopMode.OFF
+    )
     val loopMode: StateFlow<LoopMode> = _loopMode.asStateFlow()
 
-    private val _isShuffleEnabled = MutableStateFlow(false)
+    private val _isShuffleEnabled = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.shuffle) prefs.savedShuffleEnabled else false
+    )
     val isShuffleEnabled: StateFlow<Boolean> = _isShuffleEnabled.asStateFlow()
 
-    private val _isMuted = MutableStateFlow(false)
+    private val _isMuted = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.mute) prefs.savedMuteEnabled else false
+    )
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
     private val _isMusicOnlyMode = MutableStateFlow(false)
@@ -318,16 +338,24 @@ class PlayerEngineManager(
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    private val _eqBands = MutableStateFlow(buildDefaultEqBands())
+    private val _eqBands = MutableStateFlow(
+        buildDefaultEqBands(loadSaved = prefs.globalSettings.rememberState.equalizer)
+    )
     val eqBands: StateFlow<List<EqBand>> = _eqBands.asStateFlow()
 
-    private val _eqEnabled = MutableStateFlow(prefs.eqEnabled)
+    private val _eqEnabled = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.equalizer) prefs.eqEnabled else false
+    )
     val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
 
-    private val _eqPreset = MutableStateFlow(prefs.eqPreset)
+    private val _eqPreset = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.equalizer) prefs.eqPreset else EqPreset.FLAT
+    )
     val eqPreset: StateFlow<EqPreset> = _eqPreset.asStateFlow()
 
-    private val _bassBoostStrength = MutableStateFlow(prefs.bassBoostStrength)
+    private val _bassBoostStrength = MutableStateFlow(
+        if (prefs.globalSettings.rememberState.equalizer) prefs.bassBoostStrength else 0
+    )
     val bassBoostStrength: StateFlow<Int> = _bassBoostStrength.asStateFlow()
 
     // Virtual volume 0.0f .. 2.0f (where 1.0f = 100%, 2.0f = 200% boost)
@@ -352,6 +380,8 @@ class PlayerEngineManager(
     private var hasRestoredSubtitlesForCurrentVideo: Boolean = false
     private var pendingSavedSubtitlePref: SavedVideoSubtitlePreference? = null
     private var currentExternalSubtitleUriString: String? = null
+    private var hasRestoredAudioForCurrentVideo: Boolean = true
+    private var pendingSavedAudioPref: SavedVideoAudioPreference? = null
     private var pendingRestorePreviousSyncAfterReady: Boolean = false
 
     private fun updateEffectivePlayingState(player: ExoPlayer?) {
@@ -442,6 +472,7 @@ class PlayerEngineManager(
         override fun onTracksChanged(tracks: Tracks) {
             parseTracks(tracks)
             maybeRestoreSavedSubtitleTrack(tracks)
+            maybeRestoreSavedAudioTrack(tracks)
         }
 
         override fun onCues(cueGroup: CueGroup) {
@@ -515,11 +546,15 @@ class PlayerEngineManager(
         }
     }
 
-    private fun buildDefaultEqBands(): List<EqBand> {
+    private fun buildDefaultEqBands(loadSaved: Boolean = true): List<EqBand> {
         val defaultFreqs = listOf(60, 230, 910, 3600, 14000)
-        val presetLevels = prefs.eqPreset.bandLevelsMb
+        val presetLevels = if (loadSaved) prefs.eqPreset.bandLevelsMb else EqPreset.FLAT.bandLevelsMb
         return defaultFreqs.mapIndexed { idx, freq ->
-            val savedMb = prefs.getSavedEqBandLevel(idx, presetLevels.getOrElse(idx) { 0 })
+            val savedMb = if (loadSaved) {
+                prefs.getSavedEqBandLevel(idx, presetLevels.getOrElse(idx) { 0 })
+            } else {
+                0
+            }
             EqBand(
                 index = idx,
                 centerFreqHz = freq,
@@ -650,12 +685,132 @@ class PlayerEngineManager(
         _exoPlayerFlow.value = player
     }
 
+    private fun resolveTargetPlaybackSpeed(videoUri: String, rem: RememberStateConfig): Float {
+        return when {
+            rem.playbackSpeedPerVideo -> prefs.getVideoPlaybackSpeed(videoUri) ?: 1.0f
+            rem.playbackSpeedAllVideos -> prefs.globalPlaybackSpeed.coerceIn(0.1f, 5.0f)
+            else -> 1.0f
+        }
+    }
+
+    private fun applyRememberedStatesBeforePlayback(
+        video: VideoItem,
+        isNewPlayerSession: Boolean
+    ) {
+        val rem = prefs.globalSettings.rememberState
+        val videoUriStr = video.uri.toString()
+
+        // 1. Loop Mode
+        if (rem.loopMode) {
+            _loopMode.value = prefs.savedLoopMode
+        } else if (isNewPlayerSession) {
+            _loopMode.value = LoopMode.OFF
+        }
+
+        // 2 & 4. Playback Speed (Per Video / All Videos / OFF -> 1.0x)
+        val targetSpeed = resolveTargetPlaybackSpeed(videoUriStr, rem)
+        baseUserPlaybackSpeed = targetSpeed
+        isSpeedHoldActive = false
+        _playbackSpeed.value = targetSpeed
+
+        // 3. Aspect Ratio
+        _aspectRatioMode.value = if (rem.aspectRatio) {
+            prefs.getOrientationAspectRatio(lastKnownIsLandscape)
+        } else {
+            AspectRatioMode.FIT
+        }
+
+        // 6. Shuffle
+        if (rem.shuffle) {
+            _isShuffleEnabled.value = prefs.savedShuffleEnabled
+        } else if (isNewPlayerSession) {
+            _isShuffleEnabled.value = false
+        }
+
+        // 7. Mute
+        if (rem.mute) {
+            _isMuted.value = prefs.savedMuteEnabled
+        } else if (isNewPlayerSession) {
+            _isMuted.value = false
+        }
+
+        // 9. A-B Repeat (per video URI)
+        if (rem.abRepeat) {
+            val savedA = prefs.getVideoAbPointA(videoUriStr)
+            val savedB = prefs.getVideoAbPointB(videoUriStr)
+            _abPointAMs.value = savedA
+            _abPointBMs.value = if (savedA != null && savedB != null && savedB > savedA + 300L) savedB else null
+        } else {
+            _abPointAMs.value = null
+            _abPointBMs.value = null
+        }
+
+        // 10. Equalizer
+        if (rem.equalizer) {
+            _eqEnabled.value = prefs.eqEnabled
+            _eqPreset.value = prefs.eqPreset
+            _bassBoostStrength.value = prefs.bassBoostStrength
+            _eqBands.value = buildDefaultEqBands(loadSaved = true)
+        } else if (isNewPlayerSession) {
+            _eqEnabled.value = false
+            _eqPreset.value = EqPreset.FLAT
+            _bassBoostStrength.value = 0
+            _eqBands.value = buildDefaultEqBands(loadSaved = false)
+            try {
+                systemEqualizer?.enabled = false
+                systemBassBoost?.enabled = false
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun applyRememberStateConfig(config: RememberStateConfig) {
+        val current = _currentVideo.value
+        if (config.loopMode) {
+            prefs.savedLoopMode = _loopMode.value
+        }
+        if (config.shuffle) {
+            prefs.savedShuffleEnabled = _isShuffleEnabled.value
+        }
+        if (config.mute) {
+            prefs.savedMuteEnabled = _isMuted.value
+        }
+        if (config.playbackSpeedPerVideo && current != null) {
+            prefs.setVideoPlaybackSpeed(current.uri.toString(), baseUserPlaybackSpeed)
+        } else if (config.playbackSpeedAllVideos) {
+            prefs.globalPlaybackSpeed = baseUserPlaybackSpeed
+        }
+        if (config.aspectRatio) {
+            prefs.setOrientationAspectRatio(lastKnownIsLandscape, _aspectRatioMode.value)
+        }
+        if (config.equalizer) {
+            prefs.eqEnabled = _eqEnabled.value
+            prefs.eqPreset = _eqPreset.value
+            prefs.bassBoostStrength = _bassBoostStrength.value
+            _eqBands.value.forEach { band ->
+                prefs.setSavedEqBandLevel(band.index, band.currentLevelMb)
+            }
+        }
+        if (config.abRepeat && current != null) {
+            prefs.saveVideoAbPoints(current.uri.toString(), _abPointAMs.value, _abPointBMs.value)
+        }
+    }
+
+    fun updateScopedQueueIfNeeded(scopedQueue: List<VideoItem>) {
+        if (scopedQueue.isEmpty()) return
+        val currentUri = _currentVideo.value?.uri ?: return
+        if (scopedQueue.any { it.uri == currentUri }) {
+            _playlistQueue.value = scopedQueue
+        }
+    }
+
     fun loadAndPlayVideo(
         video: VideoItem,
         queue: List<VideoItem> = listOf(video),
         overrideDecoder: DecoderMode? = null,
         startFromBeginning: Boolean = false,
-        streamQuality: StreamQualityOption? = null
+        streamQuality: StreamQualityOption? = null,
+        isNewPlayerSession: Boolean = false
     ) {
         saveCurrentProgressSnapshot()
         stopExternalAudioFallback()
@@ -665,18 +820,9 @@ class PlayerEngineManager(
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
-        _abPointAMs.value = null
-        _abPointBMs.value = null
         _pendingResumePromptPositionMs.value = null
 
-        // Spec 3: Smart Playback Speed Persistence:
-        // When opening or advancing to another video, reset playback speed to 1.0f.
-        baseUserPlaybackSpeed = 1.0f
-        isSpeedHoldActive = false
-        _playbackSpeed.value = 1.0f
-
-        // Spec 9: Remember Last-Played Aspect Ratio Separately for Landscape vs. Portrait
-        _aspectRatioMode.value = prefs.getOrientationAspectRatio(lastKnownIsLandscape)
+        applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = isNewPlayerSession)
 
         _currentVideo.value = video
         _playlistQueue.value = if (queue.isNotEmpty()) queue else listOf(video)
@@ -727,6 +873,18 @@ class PlayerEngineManager(
         // from the exact preceding IDR keyframe with zero frozen frames on long-GOP 4K HEVC MKVs.
         player.setScrubbingModeEnabled(false)
         player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+
+        // 13. Restore per-video Audio Track preference if enabled in Remember State
+        val remAudio = prefs.globalSettings.rememberState.audioTrack
+        val savedAudioPref = if (remAudio) prefs.getVideoAudioPreference(video.uri.toString()) else null
+        pendingSavedAudioPref = savedAudioPref
+        hasRestoredAudioForCurrentVideo = (savedAudioPref == null)
+        _isAudioTrackDisabled.value = false
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .build()
 
         // Point 1: Restore per-video subtitle state (OFF / EMBEDDED / EXTERNAL / Default)
         hasRestoredSubtitlesForCurrentVideo = false
@@ -863,7 +1021,20 @@ class PlayerEngineManager(
         if (queue.isNotEmpty()) {
             _playlistQueue.value = queue
         }
-        _aspectRatioMode.value = prefs.getOrientationAspectRatio(lastKnownIsLandscape)
+        _currentVideo.value?.let { vid ->
+            applyRememberedStatesBeforePlayback(video = vid, isNewPlayerSession = true)
+        }
+        player.pauseAtEndOfMediaItems = false
+        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+        player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
+        applyVolumeAndUltraSlowAudioGuard()
+        if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
+            attachAudioEffectsIfReady(player.audioSessionId)
+        }
         val pos = player.currentPosition.coerceAtLeast(0L)
         _currentPositionMs.value = pos
         val dur = player.duration
@@ -906,7 +1077,7 @@ class PlayerEngineManager(
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
 
-        _aspectRatioMode.value = prefs.getOrientationAspectRatio(lastKnownIsLandscape)
+        applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = true)
         _currentVideo.value = video
         if (queue.isNotEmpty()) {
             _playlistQueue.value = queue
@@ -926,6 +1097,18 @@ class PlayerEngineManager(
         }
         val player = _exoPlayerFlow.value ?: return
         val clampedPos = exactPosMs.coerceAtLeast(0L)
+
+        // Restore per-video Audio Track preference if enabled in Remember State
+        val remAudio = prefs.globalSettings.rememberState.audioTrack
+        val savedAudioPref = if (remAudio) prefs.getVideoAudioPreference(video.uri.toString()) else null
+        pendingSavedAudioPref = savedAudioPref
+        hasRestoredAudioForCurrentVideo = (savedAudioPref == null)
+        _isAudioTrackDisabled.value = false
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .build()
 
         // Restore per-video subtitle preference (OFF / EXTERNAL / EMBEDDED / Default)
         hasRestoredSubtitlesForCurrentVideo = false
@@ -1378,6 +1561,14 @@ class PlayerEngineManager(
     fun setPlaybackSpeed(speed: Float) {
         val rounded = ((speed * 10f).roundToInt() / 10f).coerceIn(0.1f, 5.0f)
         baseUserPlaybackSpeed = rounded
+        val rem = prefs.globalSettings.rememberState
+        if (rem.playbackSpeedPerVideo) {
+            _currentVideo.value?.uri?.toString()?.let { uriStr ->
+                prefs.setVideoPlaybackSpeed(uriStr, rounded)
+            }
+        } else if (rem.playbackSpeedAllVideos) {
+            prefs.globalPlaybackSpeed = rounded
+        }
         if (!isSpeedHoldActive) {
             _playbackSpeed.value = rounded
             _exoPlayerFlow.value?.setPlaybackParameters(PlaybackParameters(rounded))
@@ -1424,16 +1615,20 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 9: Remember Last-Played Aspect Ratio Separately for Landscape vs. Portrait.
+     * Spec 9: Remember Last-Played Aspect Ratio Separately for Landscape vs. Portrait (gated by Remember State).
      */
     fun applyOrientationAspectRatio(isLandscape: Boolean) {
         lastKnownIsLandscape = isLandscape
-        _aspectRatioMode.value = prefs.getOrientationAspectRatio(isLandscape)
+        _aspectRatioMode.value = if (prefs.globalSettings.rememberState.aspectRatio) {
+            prefs.getOrientationAspectRatio(isLandscape)
+        } else {
+            AspectRatioMode.FIT
+        }
     }
 
     /**
      * Spec 9 & Spec 10: Cycle strictly through enabled aspect ratios from `Settings -> Player & Gestures`
-     * and save the choice to the active orientation's preference (`player_aspect_landscape` vs `player_aspect_portrait`).
+     * and save the choice to the active orientation's preference when Remember State -> Aspect Ratio is ON.
      */
     fun cycleAspectRatio(isLandscape: Boolean = lastKnownIsLandscape): AspectRatioMode {
         lastKnownIsLandscape = isLandscape
@@ -1449,14 +1644,18 @@ class PlayerEngineManager(
             enabledModes.first()
         }
         _aspectRatioMode.value = next
-        prefs.setOrientationAspectRatio(isLandscape, next)
+        if (prefs.globalSettings.rememberState.aspectRatio) {
+            prefs.setOrientationAspectRatio(isLandscape, next)
+        }
         return next
     }
 
     fun setAspectRatioMode(mode: AspectRatioMode, isLandscape: Boolean = lastKnownIsLandscape) {
         lastKnownIsLandscape = isLandscape
         _aspectRatioMode.value = mode
-        prefs.setOrientationAspectRatio(isLandscape, mode)
+        if (prefs.globalSettings.rememberState.aspectRatio) {
+            prefs.setOrientationAspectRatio(isLandscape, mode)
+        }
     }
 
     /**
@@ -1467,6 +1666,9 @@ class PlayerEngineManager(
         val modes = LoopMode.entries
         val next = modes[(_loopMode.value.ordinal + 1) % modes.size]
         _loopMode.value = next
+        if (prefs.globalSettings.rememberState.loopMode) {
+            prefs.savedLoopMode = next
+        }
         _exoPlayerFlow.value?.let { player ->
             player.pauseAtEndOfMediaItems = false
             player.repeatMode = if (next == LoopMode.LOOP_ONE) {
@@ -1481,12 +1683,18 @@ class PlayerEngineManager(
     fun toggleShuffle(): Boolean {
         val next = !_isShuffleEnabled.value
         _isShuffleEnabled.value = next
+        if (prefs.globalSettings.rememberState.shuffle) {
+            prefs.savedShuffleEnabled = next
+        }
         return next
     }
 
     fun toggleMute(): Boolean {
         val next = !_isMuted.value
         _isMuted.value = next
+        if (prefs.globalSettings.rememberState.mute) {
+            prefs.savedMuteEnabled = next
+        }
         applyVolumeAndUltraSlowAudioGuard()
         return next
     }
@@ -1495,7 +1703,11 @@ class PlayerEngineManager(
         val maxAllowed = if (_isVolumeBoostEnabled.value) 2.0f else 1.0f
         val clamped = volume.coerceIn(0f, maxAllowed)
         _virtualVolume.value = clamped
-        _isMuted.value = (clamped <= 0.001f)
+        val nowMuted = (clamped <= 0.001f)
+        _isMuted.value = nowMuted
+        if (prefs.globalSettings.rememberState.mute) {
+            prefs.savedMuteEnabled = nowMuted
+        }
         prefs.virtualVolume = clamped
 
         // Point 6: Throttle synchronous Binder IPC `audioManager.setStreamVolume` so it ONLY fires
@@ -1521,7 +1733,8 @@ class PlayerEngineManager(
         lastAppliedVolumeStepInt = (hwFraction * maxHw).roundToInt().coerceIn(0, maxHw)
         if (forceEvenIfBoosted || _virtualVolume.value <= 1.0f || hwFraction < 1.0f) {
             _virtualVolume.value = hwFraction
-            _isMuted.value = (hwFraction <= 0.001f)
+            val keepPersistedMute = prefs.globalSettings.rememberState.mute && prefs.savedMuteEnabled
+            _isMuted.value = if (keepPersistedMute) true else (hwFraction <= 0.001f)
             applyVolumeAndUltraSlowAudioGuard()
             applyAudioEffectsGain()
         }
@@ -1915,10 +2128,107 @@ class PlayerEngineManager(
             }
         } else {
             _isAudioTrackDisabled.value = false
+            hasRestoredAudioForCurrentVideo = true
             builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
             applyVolumeAndUltraSlowAudioGuard()
+
+            if (prefs.globalSettings.rememberState.audioTrack) {
+                val videoKey = _currentVideo.value?.uri?.toString()
+                if (!videoKey.isNullOrBlank()) {
+                    val format = group.getTrackFormat(track.trackIndex)
+                    var seqAudioIndex = 0
+                    var resolvedAudioIndex = -1
+                    outerAudio@ for (gIdx in groups.indices) {
+                        val g = groups[gIdx]
+                        if (g.type == C.TRACK_TYPE_AUDIO) {
+                            for (tIdx in 0 until g.length) {
+                                if (gIdx == track.groupIndex && tIdx == track.trackIndex) {
+                                    resolvedAudioIndex = seqAudioIndex
+                                    break@outerAudio
+                                }
+                                seqAudioIndex++
+                            }
+                        }
+                    }
+                    val pref = SavedVideoAudioPreference(
+                        trackId = format.id,
+                        trackLang = format.language,
+                        trackLabel = format.label,
+                        trackIndex = resolvedAudioIndex
+                    )
+                    pendingSavedAudioPref = pref
+                    prefs.saveVideoAudioPreference(videoKey, pref)
+                }
+            }
         }
         player.trackSelectionParameters = builder.build()
+    }
+
+    private fun maybeRestoreSavedAudioTrack(tracks: Tracks) {
+        if (hasRestoredAudioForCurrentVideo) return
+        if (!prefs.globalSettings.rememberState.audioTrack) {
+            hasRestoredAudioForCurrentVideo = true
+            return
+        }
+        val saved = pendingSavedAudioPref ?: run {
+            hasRestoredAudioForCurrentVideo = true
+            return
+        }
+        val player = _exoPlayerFlow.value ?: return
+
+        data class CandidateAudioTrack(
+            val group: Tracks.Group,
+            val trackIndex: Int,
+            val format: Format,
+            val sequentialAudioIndex: Int
+        )
+
+        val candidates = mutableListOf<CandidateAudioTrack>()
+        var seqIdx = 0
+        tracks.groups.forEach { group ->
+            if (group.type == C.TRACK_TYPE_AUDIO) {
+                for (tIdx in 0 until group.length) {
+                    candidates.add(
+                        CandidateAudioTrack(
+                            group = group,
+                            trackIndex = tIdx,
+                            format = group.getTrackFormat(tIdx),
+                            sequentialAudioIndex = seqIdx++
+                        )
+                    )
+                }
+            }
+        }
+        if (candidates.isEmpty()) return
+
+        val matched: CandidateAudioTrack? =
+            saved.trackId?.takeIf { it.isNotBlank() }?.let { id ->
+                candidates.firstOrNull { it.format.id == id }
+            } ?: run {
+                val lang = saved.trackLang?.takeIf { it.isNotBlank() }
+                val label = saved.trackLabel?.takeIf { it.isNotBlank() }
+                when {
+                    lang != null && label != null -> candidates.firstOrNull {
+                        it.format.language.equals(lang, ignoreCase = true) &&
+                            it.format.label.equals(label, ignoreCase = true)
+                    } ?: candidates.firstOrNull { it.format.language.equals(lang, ignoreCase = true) }
+                    lang != null -> candidates.firstOrNull { it.format.language.equals(lang, ignoreCase = true) }
+                    label != null -> candidates.firstOrNull { it.format.label.equals(label, ignoreCase = true) }
+                    else -> null
+                }
+            } ?: saved.trackIndex.takeIf { it >= 0 }?.let { idx ->
+                candidates.firstOrNull { it.sequentialAudioIndex == idx }
+            }
+
+        hasRestoredAudioForCurrentVideo = true
+        if (matched != null) {
+            val override = TrackSelectionOverride(matched.group.mediaTrackGroup, listOf(matched.trackIndex))
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .setOverrideForType(override)
+                .build()
+        }
     }
 
     fun setAbPointA() {
@@ -1927,6 +2237,11 @@ class PlayerEngineManager(
         if (b != null && b <= (_abPointAMs.value ?: 0L)) {
             _abPointBMs.value = null
         }
+        if (prefs.globalSettings.rememberState.abRepeat) {
+            _currentVideo.value?.uri?.toString()?.let { uriStr ->
+                prefs.saveVideoAbPoints(uriStr, _abPointAMs.value, _abPointBMs.value)
+            }
+        }
     }
 
     fun setAbPointB() {
@@ -1934,12 +2249,22 @@ class PlayerEngineManager(
         val a = _abPointAMs.value ?: 0L
         if (current > a + 300L) {
             _abPointBMs.value = current
+            if (prefs.globalSettings.rememberState.abRepeat) {
+                _currentVideo.value?.uri?.toString()?.let { uriStr ->
+                    prefs.saveVideoAbPoints(uriStr, _abPointAMs.value, _abPointBMs.value)
+                }
+            }
         }
     }
 
     fun clearAbRepeat() {
         _abPointAMs.value = null
         _abPointBMs.value = null
+        if (prefs.globalSettings.rememberState.abRepeat) {
+            _currentVideo.value?.uri?.toString()?.let { uriStr ->
+                prefs.saveVideoAbPoints(uriStr, null, null)
+            }
+        }
     }
 
     fun cycleAbRepeatQuickAction(): Boolean {
@@ -2082,7 +2407,9 @@ class PlayerEngineManager(
 
     fun setEqualizerEnabled(enabled: Boolean) {
         _eqEnabled.value = enabled
-        prefs.eqEnabled = enabled
+        if (prefs.globalSettings.rememberState.equalizer) {
+            prefs.eqEnabled = enabled
+        }
         try {
             systemEqualizer?.enabled = enabled
             systemBassBoost?.enabled = enabled && _bassBoostStrength.value > 0
@@ -2092,10 +2419,15 @@ class PlayerEngineManager(
 
     fun applyEqPreset(preset: EqPreset) {
         _eqPreset.value = preset
-        prefs.eqPreset = preset
+        val saveEq = prefs.globalSettings.rememberState.equalizer
+        if (saveEq) {
+            prefs.eqPreset = preset
+        }
         val updatedBands = _eqBands.value.mapIndexed { idx, band ->
             val level = preset.bandLevelsMb.getOrElse(idx) { 0 }
-            prefs.setSavedEqBandLevel(idx, level)
+            if (saveEq) {
+                prefs.setSavedEqBandLevel(idx, level)
+            }
             band.copy(currentLevelMb = level)
         }
         _eqBands.value = updatedBands
@@ -2104,9 +2436,12 @@ class PlayerEngineManager(
 
     fun setEqBandLevel(bandIndex: Int, levelMb: Int) {
         val clamped = levelMb.coerceIn(-1500, 1500)
-        prefs.setSavedEqBandLevel(bandIndex, clamped)
+        val saveEq = prefs.globalSettings.rememberState.equalizer
+        if (saveEq) {
+            prefs.setSavedEqBandLevel(bandIndex, clamped)
+            prefs.eqPreset = EqPreset.CUSTOM
+        }
         _eqPreset.value = EqPreset.CUSTOM
-        prefs.eqPreset = EqPreset.CUSTOM
         val updated = _eqBands.value.map { band ->
             if (band.index == bandIndex) band.copy(currentLevelMb = clamped) else band
         }
@@ -2117,7 +2452,9 @@ class PlayerEngineManager(
     fun setBassBoost(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
         _bassBoostStrength.value = clamped
-        prefs.bassBoostStrength = clamped
+        if (prefs.globalSettings.rememberState.equalizer) {
+            prefs.bassBoostStrength = clamped
+        }
         try {
             systemBassBoost?.setStrength(clamped.toShort())
             systemBassBoost?.enabled = _eqEnabled.value && clamped > 0

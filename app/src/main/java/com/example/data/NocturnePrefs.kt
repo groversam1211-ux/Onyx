@@ -19,17 +19,20 @@ import com.example.model.HudSlotPosition
 import com.example.model.IndicatorSideLayout
 import com.example.model.LayoutMode
 import com.example.model.LongPressAction
+import com.example.model.LoopMode
 import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
 import com.example.model.OnyxSubtitleStyle
 import com.example.model.QuickActionItem
+import com.example.model.RememberStateConfig
 import com.example.model.ResumeMode
+import com.example.model.SavedSubtitleMode
+import com.example.model.SavedVideoAudioPreference
+import com.example.model.SavedVideoSubtitlePreference
 import com.example.model.SingleTapAction
 import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.StereoMode
-import com.example.model.SavedSubtitleMode
-import com.example.model.SavedVideoSubtitlePreference
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleCustomization
@@ -272,6 +275,117 @@ class NocturnePrefs(context: Context) {
                 it.label.equals(raw, ignoreCase = true) ||
                 it.badge.equals(raw, ignoreCase = true)
         } ?: AspectRatioMode.FIT
+    }
+
+    // ========================================================================
+    // REMEMBER STATE PERSISTENCE VALUES
+    // ========================================================================
+
+    var savedLoopMode: LoopMode
+        get() {
+            val raw = prefs.getString("onyx_saved_loop_mode", LoopMode.OFF.name)
+            return LoopMode.entries.find { it.name == raw } ?: LoopMode.OFF
+        }
+        set(value) {
+            prefs.edit().putString("onyx_saved_loop_mode", value.name).apply()
+        }
+
+    var globalPlaybackSpeed: Float
+        get() = prefs.getFloat("speed_global", 1.0f).coerceIn(0.1f, 5.0f)
+        set(value) {
+            prefs.edit().putFloat("speed_global", value.coerceIn(0.1f, 5.0f)).apply()
+        }
+
+    fun getVideoPlaybackSpeed(uriString: String): Float? {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return null
+        val key = "speed_video_$normalized"
+        if (!prefs.contains(key)) return null
+        return prefs.getFloat(key, 1.0f).coerceIn(0.1f, 5.0f)
+    }
+
+    fun setVideoPlaybackSpeed(uriString: String, speed: Float) {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return
+        prefs.edit().putFloat("speed_video_$normalized", speed.coerceIn(0.1f, 5.0f)).apply()
+    }
+
+    var savedShuffleEnabled: Boolean
+        get() = prefs.getBoolean("onyx_saved_shuffle_enabled", false)
+        set(value) {
+            prefs.edit().putBoolean("onyx_saved_shuffle_enabled", value).apply()
+        }
+
+    var savedMuteEnabled: Boolean
+        get() = prefs.getBoolean("onyx_saved_mute_enabled", false)
+        set(value) {
+            prefs.edit().putBoolean("onyx_saved_mute_enabled", value).apply()
+        }
+
+    var savedPipPreferenceEnabled: Boolean
+        get() = prefs.getBoolean("onyx_saved_pip_mode_enabled", false)
+        set(value) {
+            prefs.edit().putBoolean("onyx_saved_pip_mode_enabled", value).apply()
+        }
+
+    fun getVideoAbPointA(uriString: String): Long? {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return null
+        val key = "ab_a_$normalized"
+        if (!prefs.contains(key)) return null
+        val v = prefs.getLong(key, -1L)
+        return if (v >= 0L) v else null
+    }
+
+    fun getVideoAbPointB(uriString: String): Long? {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return null
+        val key = "ab_b_$normalized"
+        if (!prefs.contains(key)) return null
+        val v = prefs.getLong(key, -1L)
+        return if (v >= 0L) v else null
+    }
+
+    fun saveVideoAbPoints(uriString: String, pointAMs: Long?, pointBMs: Long?) {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return
+        val editor = prefs.edit()
+        if (pointAMs != null && pointAMs >= 0L) {
+            editor.putLong("ab_a_$normalized", pointAMs)
+        } else {
+            editor.remove("ab_a_$normalized")
+        }
+        if (pointBMs != null && pointBMs >= 0L) {
+            editor.putLong("ab_b_$normalized", pointBMs)
+        } else {
+            editor.remove("ab_b_$normalized")
+        }
+        editor.apply()
+    }
+
+    fun getVideoAudioPreference(uriString: String): SavedVideoAudioPreference? {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return null
+        val markerKey = "audio_track_saved_$normalized"
+        if (!prefs.contains(markerKey)) return null
+        return SavedVideoAudioPreference(
+            trackId = prefs.getString("audio_track_id_$normalized", null),
+            trackLang = prefs.getString("audio_track_lang_$normalized", null),
+            trackLabel = prefs.getString("audio_track_label_$normalized", null),
+            trackIndex = prefs.getInt("audio_track_index_$normalized", -1)
+        )
+    }
+
+    fun saveVideoAudioPreference(uriString: String, pref: SavedVideoAudioPreference) {
+        val normalized = uriString.trim()
+        if (normalized.isEmpty()) return
+        prefs.edit()
+            .putBoolean("audio_track_saved_$normalized", true)
+            .putString("audio_track_id_$normalized", pref.trackId)
+            .putString("audio_track_lang_$normalized", pref.trackLang)
+            .putString("audio_track_label_$normalized", pref.trackLabel)
+            .putInt("audio_track_index_$normalized", pref.trackIndex)
+            .apply()
     }
 
     fun getHudSlotAssignments(): Map<HudSlotPosition, QuickActionItem?> {
@@ -926,11 +1040,34 @@ class NocturnePrefs(context: Context) {
                     ?: DefaultOrientationOption.AUTO_VIDEO_ASPECT,
                 cutoutMode = CutoutMode.entries.find { it.name == cutoutRaw } ?: CutoutMode.EXTEND_INTO_CUTOUT,
                 showScreenLockButton = prefs.getBoolean("stage3_set_show_lock_btn", true),
-                rememberBrightnessAcrossSessions = prefs.getBoolean("stage3_set_rem_brightness", true),
+                rememberBrightnessAcrossSessions = prefs.getBoolean("onyx_rem_state_screen_brightness", false),
                 fastKeyframeScrubbing = prefs.getBoolean("stage3_set_fast_scrub", true),
                 quickZoomEnabled = prefs.getBoolean("stage3_set_quick_zoom", true),
                 resumeMode = ResumeMode.entries.find { it.name == resumeRaw } ?: ResumeMode.RESUME_AUTOMATICALLY,
                 enabledAspectRatios = savedAspectRatios,
+                rememberState = run {
+                    val speedAll = prefs.getBoolean("onyx_rem_state_speed_all_videos", false)
+                    val speedPerVideo = if (speedAll) {
+                        false
+                    } else {
+                        prefs.getBoolean("onyx_rem_state_speed_per_video", true)
+                    }
+                    RememberStateConfig(
+                        loopMode = prefs.getBoolean("onyx_rem_state_loop_mode", true),
+                        playbackSpeedPerVideo = speedPerVideo,
+                        aspectRatio = prefs.getBoolean("onyx_rem_state_aspect_ratio", true),
+                        playbackSpeedAllVideos = speedAll,
+                        backgroundPlay = prefs.getBoolean("onyx_rem_state_background_play", false),
+                        shuffle = prefs.getBoolean("onyx_rem_state_shuffle", false),
+                        mute = prefs.getBoolean("onyx_rem_state_mute", false),
+                        pipMode = prefs.getBoolean("onyx_rem_state_pip_mode", false),
+                        abRepeat = prefs.getBoolean("onyx_rem_state_ab_repeat", false),
+                        equalizer = prefs.getBoolean("onyx_rem_state_equalizer", false),
+                        nightMode = prefs.getBoolean("onyx_rem_state_night_mode", false),
+                        screenBrightness = prefs.getBoolean("onyx_rem_state_screen_brightness", false),
+                        audioTrack = prefs.getBoolean("onyx_rem_state_audio_track", false)
+                    )
+                },
 
                 hwPlusLocalDefault = prefs.getBoolean("stage3_set_hwplus_local", true),
                 hwPlusNetworkDefault = prefs.getBoolean("stage3_set_hwplus_network", true),
@@ -955,6 +1092,9 @@ class NocturnePrefs(context: Context) {
                         it.name.equals(token, ignoreCase = true)
                 }?.label
             }.toSet().ifEmpty { setOf(AspectRatioMode.FIT.label) }
+            val rem = value.rememberState
+            val normalizedSpeedAll = rem.playbackSpeedAllVideos && !rem.playbackSpeedPerVideo
+            val normalizedSpeedPer = rem.playbackSpeedPerVideo && !normalizedSpeedAll
             prefs.edit()
                 .putString("onyx_base_theme_mode", value.baseThemeMode.name)
                 .putString("stage3_set_accent", value.accentTheme.name)
@@ -982,7 +1122,20 @@ class NocturnePrefs(context: Context) {
                 .putString("stage3_set_orientation", value.defaultOrientation.name)
                 .putString("stage3_set_cutout", value.cutoutMode.name)
                 .putBoolean("stage3_set_show_lock_btn", value.showScreenLockButton)
-                .putBoolean("stage3_set_rem_brightness", value.rememberBrightnessAcrossSessions)
+                .putBoolean("stage3_set_rem_brightness", rem.screenBrightness)
+                .putBoolean("onyx_rem_state_loop_mode", rem.loopMode)
+                .putBoolean("onyx_rem_state_speed_per_video", normalizedSpeedPer)
+                .putBoolean("onyx_rem_state_aspect_ratio", rem.aspectRatio)
+                .putBoolean("onyx_rem_state_speed_all_videos", normalizedSpeedAll)
+                .putBoolean("onyx_rem_state_background_play", rem.backgroundPlay)
+                .putBoolean("onyx_rem_state_shuffle", rem.shuffle)
+                .putBoolean("onyx_rem_state_mute", rem.mute)
+                .putBoolean("onyx_rem_state_pip_mode", rem.pipMode)
+                .putBoolean("onyx_rem_state_ab_repeat", rem.abRepeat)
+                .putBoolean("onyx_rem_state_equalizer", rem.equalizer)
+                .putBoolean("onyx_rem_state_night_mode", rem.nightMode)
+                .putBoolean("onyx_rem_state_screen_brightness", rem.screenBrightness)
+                .putBoolean("onyx_rem_state_audio_track", rem.audioTrack)
                 .putBoolean("stage3_set_fast_scrub", value.fastKeyframeScrubbing)
                 .putBoolean("stage3_set_quick_zoom", value.quickZoomEnabled)
                 .putString("stage3_set_resume_mode", value.resumeMode.name)
@@ -1025,6 +1178,11 @@ class NocturnePrefs(context: Context) {
         volumeBoostEnabled = true
         backgroundPlayEnabled = false
         nightModeEnabled = false
+        savedLoopMode = LoopMode.OFF
+        globalPlaybackSpeed = 1.0f
+        savedShuffleEnabled = false
+        savedMuteEnabled = false
+        savedPipPreferenceEnabled = false
         swAudioPreferred = false
         stereoMode = StereoMode.STEREO
         audioSyncOffsetMs = 0L

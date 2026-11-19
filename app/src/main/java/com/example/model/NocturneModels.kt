@@ -531,6 +531,31 @@ enum class AppBaseThemeMode(val label: String, val subtitle: String) {
     LIGHT("Light", "Clean Frosted Daylight (#F4F5F7)")
 }
 
+data class RememberStateConfig(
+    // ONLY 3 ON BY DEFAULT:
+    val loopMode: Boolean = true,
+    val playbackSpeedPerVideo: Boolean = true,
+    val aspectRatio: Boolean = true,
+    // ALL OTHER 10 OFF BY DEFAULT:
+    val playbackSpeedAllVideos: Boolean = false,
+    val backgroundPlay: Boolean = false,
+    val shuffle: Boolean = false,
+    val mute: Boolean = false,
+    val pipMode: Boolean = false,
+    val abRepeat: Boolean = false,
+    val equalizer: Boolean = false,
+    val nightMode: Boolean = false,
+    val screenBrightness: Boolean = false,
+    val audioTrack: Boolean = false
+)
+
+data class SavedVideoAudioPreference(
+    val trackId: String? = null,
+    val trackLang: String? = null,
+    val trackLabel: String? = null,
+    val trackIndex: Int = -1
+)
+
 data class NocturneGlobalSettings(
     // UI & Themes settings
     val baseThemeMode: AppBaseThemeMode = AppBaseThemeMode.AMOLED,
@@ -563,11 +588,12 @@ data class NocturneGlobalSettings(
     val defaultOrientation: DefaultOrientationOption = DefaultOrientationOption.AUTO_VIDEO_ASPECT,
     val cutoutMode: CutoutMode = CutoutMode.EXTEND_INTO_CUTOUT,
     val showScreenLockButton: Boolean = true,
-    val rememberBrightnessAcrossSessions: Boolean = true,
+    val rememberBrightnessAcrossSessions: Boolean = false,
     val fastKeyframeScrubbing: Boolean = true,
     val quickZoomEnabled: Boolean = true,
     val resumeMode: ResumeMode = ResumeMode.RESUME_AUTOMATICALLY,
     val enabledAspectRatios: Set<String> = DEFAULT_ASPECT_RATIOS,
+    val rememberState: RememberStateConfig = RememberStateConfig(),
 
     // C. Settings -> Decoder
     val hwPlusLocalDefault: Boolean = true,

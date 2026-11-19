@@ -457,6 +457,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            viewModel.isPlayerFullScreenOpen.value &&
+            !viewModel.isPlayingFromVault.value &&
+            viewModel.globalSettings.value.rememberState.pipMode &&
+            viewModel.isPipPreferenceEnabled.value &&
+            viewModel.playerEngine.isPlaying.value
+        ) {
+            try {
+                val params = android.app.PictureInPictureParams.Builder().build()
+                enterPictureInPictureMode(params)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     override fun onDestroy() {
         removePendingSystemSplash()
         super.onDestroy()

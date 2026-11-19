@@ -93,6 +93,7 @@ import com.example.model.NocturneGlobalSettings
 import com.example.model.OnyxSubtitleStyle
 import com.example.model.PlayerControlsTheme
 import com.example.model.PlayerSliderTheme
+import com.example.model.RememberStateConfig
 import com.example.model.ResumeMode
 import com.example.model.SettingsCategory
 import com.example.model.SubtitleBorderStyle
@@ -144,6 +145,7 @@ fun NocturneSettingsScreen(
     var showFolderScanDialog by remember { mutableStateOf(false) }
     var showExtensionsDialog by remember { mutableStateOf(false) }
     var showAspectRatiosDialog by remember { mutableStateOf(false) }
+    var showRememberStateDialog by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showFactoryResetConfirm by remember { mutableStateOf(false) }
 
@@ -292,6 +294,7 @@ fun NocturneSettingsScreen(
                         viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
                     },
                     onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
+                    onOpenRememberStateDialog = { showRememberStateDialog = true },
                     onOpenGestureSensitivity = {
                         viewModel.openSettingsCategory(SettingsCategory.GESTURE_SENSITIVITY)
                     },
@@ -373,6 +376,14 @@ fun NocturneSettingsScreen(
             enabledAspectRatios = globalSettings.enabledAspectRatios,
             onToggleAspectRatio = { mode -> viewModel.toggleAspectRatioEnabled(mode) },
             onDismiss = { showAspectRatiosDialog = false }
+        )
+    }
+
+    if (showRememberStateDialog) {
+        RememberStateSelectionDialog(
+            config = globalSettings.rememberState,
+            onUpdateConfig = { transform -> viewModel.updateRememberState(transform) },
+            onDismiss = { showRememberStateDialog = false }
         )
     }
 
@@ -1630,6 +1641,7 @@ private fun PlayerSettingsSubScreen(
     onToggleBatteryClock: (Boolean) -> Unit,
     onToggleDoubleTapBack: (Boolean) -> Unit,
     onOpenAspectRatiosDialog: () -> Unit,
+    onOpenRememberStateDialog: () -> Unit,
     onOpenGestureSensitivity: () -> Unit,
     onOpenGesturesHub: () -> Unit
 ) {
@@ -1905,6 +1917,36 @@ private fun PlayerSettingsSubScreen(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = NocturneCyan
+                        )
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .clickable { onOpenRememberStateDialog() }
+                        .padding(14.dp)
+                        .testTag("setting_player_remember_state_button")
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Remember State",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Choose which player states persist across restarts",
+                            fontSize = 11.sp,
+                            color = TextSecondary
                         )
                     }
                     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
@@ -2843,6 +2885,173 @@ private fun AspectRatiosSelectionDialog(
                         OnyxSwitch(
                             checked = checked,
                             onCheckedChange = { onToggleAspectRatio(mode) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+private data class RememberStateToggleRow(
+    val key: String,
+    val label: String,
+    val checked: Boolean,
+    val onToggle: (RememberStateConfig, Boolean) -> RememberStateConfig
+)
+
+@Composable
+private fun RememberStateSelectionDialog(
+    config: RememberStateConfig,
+    onUpdateConfig: ((RememberStateConfig) -> RememberStateConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val toggleRows = listOf(
+        RememberStateToggleRow(
+            key = "loop_mode",
+            label = "Loop Mode",
+            checked = config.loopMode,
+            onToggle = { cur, enabled -> cur.copy(loopMode = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "playback_speed_per_video",
+            label = "Playback Speed (Per Video)",
+            checked = config.playbackSpeedPerVideo,
+            onToggle = { cur, enabled ->
+                cur.copy(
+                    playbackSpeedPerVideo = enabled,
+                    playbackSpeedAllVideos = if (enabled) false else cur.playbackSpeedAllVideos
+                )
+            }
+        ),
+        RememberStateToggleRow(
+            key = "aspect_ratio",
+            label = "Aspect Ratio",
+            checked = config.aspectRatio,
+            onToggle = { cur, enabled -> cur.copy(aspectRatio = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "playback_speed_all_videos",
+            label = "Playback Speed (All Videos)",
+            checked = config.playbackSpeedAllVideos,
+            onToggle = { cur, enabled ->
+                cur.copy(
+                    playbackSpeedAllVideos = enabled,
+                    playbackSpeedPerVideo = if (enabled) false else cur.playbackSpeedPerVideo
+                )
+            }
+        ),
+        RememberStateToggleRow(
+            key = "background_play",
+            label = "Background Play",
+            checked = config.backgroundPlay,
+            onToggle = { cur, enabled -> cur.copy(backgroundPlay = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "shuffle",
+            label = "Shuffle",
+            checked = config.shuffle,
+            onToggle = { cur, enabled -> cur.copy(shuffle = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "mute",
+            label = "Mute",
+            checked = config.mute,
+            onToggle = { cur, enabled -> cur.copy(mute = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "pip_mode",
+            label = "PiP Mode",
+            checked = config.pipMode,
+            onToggle = { cur, enabled -> cur.copy(pipMode = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "ab_repeat",
+            label = "A-B Repeat",
+            checked = config.abRepeat,
+            onToggle = { cur, enabled -> cur.copy(abRepeat = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "equalizer",
+            label = "Equalizer",
+            checked = config.equalizer,
+            onToggle = { cur, enabled -> cur.copy(equalizer = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "night_mode",
+            label = "Night Mode",
+            checked = config.nightMode,
+            onToggle = { cur, enabled -> cur.copy(nightMode = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "screen_brightness",
+            label = "Screen Brightness",
+            checked = config.screenBrightness,
+            onToggle = { cur, enabled -> cur.copy(screenBrightness = enabled) }
+        ),
+        RememberStateToggleRow(
+            key = "audio_track",
+            label = "Audio Track",
+            checked = config.audioTrack,
+            onToggle = { cur, enabled -> cur.copy(audioTrack = enabled) }
+        )
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NocturneCardElevated,
+        title = {
+            Text(
+                text = "Player → Remember State",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = "Choose which player states persist across restarts:",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+                toggleRows.forEach { row ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NocturneCard)
+                            .clickable {
+                                onUpdateConfig { current -> row.onToggle(current, !row.checked) }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("setting_remember_state_${row.key}")
+                    ) {
+                        Text(
+                            text = row.label,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = TextPrimary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                        OnyxSwitch(
+                            checked = row.checked,
+                            onCheckedChange = { enabled ->
+                                onUpdateConfig { current -> row.onToggle(current, enabled) }
+                            }
                         )
                     }
                 }

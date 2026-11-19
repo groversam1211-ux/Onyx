@@ -414,7 +414,7 @@ fun NocturnePlayerScreen(
         if (activeVid != null && !playerEngine.hasLoadedMediaItem()) {
             playerEngine.loadAndPlayVideo(
                 video = activeVid,
-                queue = playlistQueue.ifEmpty { viewModel.allVideos.value }
+                queue = playlistQueue.ifEmpty { viewModel.resolveScopedPlaylistForVideo(activeVid) }
             )
         }
         val pos = (exoPlayer?.currentPosition?.takeIf { it > 0L }
@@ -2708,9 +2708,18 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.PLAYLISTS -> {
+                    val isVaultPlayback by viewModel.isPlayingFromVault.collectAsState()
+                    val scopedFolderLabel = remember(isVaultPlayback, currentVideo?.bucketName) {
+                        if (isVaultPlayback) {
+                            "Vault"
+                        } else {
+                            currentVideo?.bucketName?.takeIf { it.isNotBlank() } ?: "Playlist"
+                        }
+                    }
                     PlaylistsQueueRightDrawer(
                         queue = playlistQueue,
                         currentVideo = currentVideo,
+                        folderLabel = scopedFolderLabel,
                         onSelectVideo = { selected ->
                             playerEngine.loadAndPlayVideo(selected, playlistQueue, startFromBeginning = true)
                         },
