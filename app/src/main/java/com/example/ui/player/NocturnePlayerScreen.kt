@@ -150,6 +150,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -162,6 +163,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -471,8 +473,11 @@ fun NocturnePlayerScreen(
     var activeVideoSurfaceView by remember { mutableStateOf<android.view.SurfaceView?>(null) }
     var showScreenshotFlash by remember { mutableStateOf(false) }
 
-    // Point 1: Exact measured rendered height (px) of the bottom HUD container for 144Hz HUD-aware subtitle lift
-    var bottomHudHeightPx by remember { mutableIntStateOf(0) }
+    // Point 1 & 3: Exact root height, timeline slider top edge in root coords, and live subtitle height
+    var playerRootHeightPx by remember { mutableIntStateOf(0) }
+    var timelineTopYInRootPx by remember(configuration.orientation) { mutableFloatStateOf(0f) }
+    var activeSubtitleHeightPx by remember { mutableIntStateOf(0) }
+    var hasActiveSubtitleCues by remember { mutableStateOf(false) }
 
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
@@ -1034,10 +1039,44 @@ fun NocturnePlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(OledBlack)
+            .onSizeChanged { size ->
+                if (size.height > 0) {
+                    playerRootHeightPx = size.height
+                }
+            }
             .testTag("nocturne_player_root")
     ) {
         val containerW = maxWidth
         val containerH = maxHeight
+        val layoutDensity = LocalDensity.current
+        val minBottomMarginDp = 12.dp
+        val minBottomMarginPx = with(layoutDensity) { minBottomMarginDp.toPx() }
+        val maxVerticalLiftPx = with(layoutDensity) {
+            (containerH * 0.65f - minBottomMarginDp).coerceAtLeast(0.dp).toPx()
+        }
+        val sliderTopFromBottomPx = with(layoutDensity) {
+            if (playerRootHeightPx > 0 && timelineTopYInRootPx > 0f) {
+                (playerRootHeightPx - timelineTopYInRootPx).coerceIn(60.dp.toPx(), 150.dp.toPx())
+            } else {
+                96.dp.toPx()
+            }
+        }
+        val minHudSafeBottomPx = sliderTopFromBottomPx + with(layoutDensity) { 12.dp.toPx() }
+        val userSubtitlePosFraction = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
+        val userBottomOffsetPx = minBottomMarginPx + (maxVerticalLiftPx * userSubtitlePosFraction)
+        val targetSubtitleBottomPx = if (showFullHud) {
+            maxOf(userBottomOffsetPx, minHudSafeBottomPx)
+        } else {
+            userBottomOffsetPx
+        }
+        val targetSubtitleShiftPx = -(targetSubtitleBottomPx - userBottomOffsetPx)
+        val animatedSubtitleShiftY by animateFloatAsState(
+            targetValue = targetSubtitleShiftPx,
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            label = "subtitleHudLift"
+        )
+        val currentSubtitleEffectiveBottomPx =
+            (userBottomOffsetPx - animatedSubtitleShiftY).coerceAtLeast(minBottomMarginPx)
         val containerRatio = if (containerH.value > 0f) containerW.value / containerH.value else 1.77f
         val safeVideoRatio = if (videoHeight > 0 && videoWidth > 0) {
             (videoWidth.toFloat() * pixelWidthHeightRatio.coerceAtLeast(0.1f)) / videoHeight.toFloat()
@@ -1202,38 +1241,21 @@ fun NocturnePlayerScreen(
 
         // 3. LIVE 60FPS BUILT-IN SUBTITLE OVERLAY LAYER (Scoped leaf composable + 144Hz GPU-only HUD-aware lift)
         // Z-Order: zIndex(10f) stays strictly ABOVE the bottom dark HUD gradient scrim (zIndex 5f),
-        // and strictly BELOW right-side menus (zIndex 20f) and the Ribbon Customization modal (zIndex 25f).
+        // and strictly BELOW player toasts (zIndex 15f), right-side menus (zIndex 20f), and Customization modal (zIndex 25f).
+        LaunchedEffect(subtitlesEnabled, isSystemPipMode) {
+            if (!subtitlesEnabled || isSystemPipMode) {
+                hasActiveSubtitleCues = false
+                activeSubtitleHeightPx = 0
+            }
+        }
         if (subtitlesEnabled && !isSystemPipMode) {
-            val density = LocalDensity.current
-            val minBottomMarginDp = 12.dp
-            val minBottomMarginPx = with(density) { minBottomMarginDp.toPx() }
-            val maxVerticalLiftPx = with(density) {
-                (containerH * 0.65f - minBottomMarginDp).coerceAtLeast(0.dp).toPx()
-            }
-            val fallbackHudHeightPx = with(density) { 116.dp.toPx() }
-            val effectiveBottomHudHeightPx = if (bottomHudHeightPx > 0) {
-                bottomHudHeightPx.toFloat()
-            } else {
-                fallbackHudHeightPx
-            }
-            val minHudSafeBottomPx = effectiveBottomHudHeightPx + with(density) { 18.dp.toPx() }
-            val userPosFraction = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
-            val userBottomOffsetPx = minBottomMarginPx + (maxVerticalLiftPx * userPosFraction)
-            val targetBottomPx = if (showFullHud) {
-                maxOf(userBottomOffsetPx, minHudSafeBottomPx)
-            } else {
-                userBottomOffsetPx
-            }
-            val targetShiftPx = -(targetBottomPx - userBottomOffsetPx)
-            val animatedShiftY by animateFloatAsState(
-                targetValue = targetShiftPx,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                label = "subtitleHudLift"
-            )
-
             LiveSubtitleOverlayLeaf(
                 playerEngine = playerEngine,
                 customization = subtitleCustomization,
+                onSubtitleVisibilityAndHeightChanged = { hasCues, heightPx ->
+                    hasActiveSubtitleCues = hasCues
+                    activeSubtitleHeightPx = if (hasCues) heightPx else 0
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(10f)
@@ -1244,7 +1266,7 @@ fun NocturnePlayerScreen(
                     )
                     .graphicsLayer {
                         val pos = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
-                        translationY = -(maxVerticalLiftPx * pos) + animatedShiftY
+                        translationY = -(maxVerticalLiftPx * pos) + animatedSubtitleShiftY
                     }
             )
         }
@@ -1998,14 +2020,10 @@ fun NocturnePlayerScreen(
                 .align(Alignment.BottomCenter)
                 .zIndex(5f)
         ) {
+            val hudVisibilityTransition = transition
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { size ->
-                        if (size.height > 0) {
-                            bottomHudHeightPx = size.height
-                        }
-                    }
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -2019,6 +2037,7 @@ fun NocturnePlayerScreen(
             ) {
                 // Point 1A: Standalone leaf composable IsolatedBottomTimelineBar so ONLY the bottom slider bar
                 // reads timelineClock.positionMs and recomposes during playback!
+                // Measure strictly the tight timeline slider bar top edge in root coords (never the full gradient scrim).
                 IsolatedBottomTimelineBar(
                     timelineClock = timelineClock,
                     isUserScrubbing = isUserScrubbing,
@@ -2037,6 +2056,12 @@ fun NocturnePlayerScreen(
                     onToggleRemainingTime = {
                         viewModel.updateVideoDisplaySettings {
                             it.copy(showRemainingTimeOnTimeline = !it.showRemainingTimeOnTimeline)
+                        }
+                    },
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val topY = coords.positionInRoot().y
+                        if (topY > 0f && (!hudVisibilityTransition.isRunning || timelineTopYInRootPx == 0f)) {
+                            timelineTopYInRootPx = topY
                         }
                     },
                     onScrubStart = { startMs ->
@@ -2941,15 +2966,41 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 9. SECTION 4: COMPACT, LOWERED ON-SCREEN NOTIFICATION PILL NEAR TIMELINE SCRUBBER
-        val isPortraitForToast = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+        // 9. POINT 3: TRANSIENT PLAYER TOAST/STATUS NOTIFICATIONS ABOVE TIMELINE SLIDER & STACKED ABOVE SUBTITLES
+        val baseNotifBottomPx = if (showFullHud) {
+            minHudSafeBottomPx
+        } else {
+            with(layoutDensity) { 28.dp.toPx() }
+        }
+        val isSubtitleBlockingNotif =
+            subtitlesEnabled && !isSystemPipMode && hasActiveSubtitleCues && activeSubtitleHeightPx > 0
+        val targetNotifBottomPx = if (isSubtitleBlockingNotif) {
+            val subtitleTopFromBottomPx = currentSubtitleEffectiveBottomPx + activeSubtitleHeightPx
+            val clearanceThresholdPx = with(layoutDensity) { 8.dp.toPx() }
+            val stackGapPx = with(layoutDensity) { 10.dp.toPx() }
+            if (subtitleTopFromBottomPx + clearanceThresholdPx > baseNotifBottomPx) {
+                subtitleTopFromBottomPx + stackGapPx
+            } else {
+                baseNotifBottomPx
+            }
+        } else {
+            baseNotifBottomPx
+        }
+        val animatedNotifBottomPx by animateFloatAsState(
+            targetValue = targetNotifBottomPx,
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+            label = "playerToastBottomLift"
+        )
         AnimatedVisibility(
             visible = toastMessage != null && !isSystemPipMode,
             enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
             exit = fadeOut(tween(180)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (isPortraitForToast) 148.dp else 96.dp)
+                .zIndex(15f)
+                .graphicsLayer {
+                    translationY = -animatedNotifBottomPx
+                }
         ) {
             Box(
                 modifier = Modifier
@@ -3062,19 +3113,35 @@ fun NocturnePlayerScreen(
 private fun LiveSubtitleOverlayLeaf(
     playerEngine: com.example.player.PlayerEngineManager,
     customization: SubtitleCustomization,
+    onSubtitleVisibilityAndHeightChanged: (hasCues: Boolean, heightPx: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeSubtitleText by playerEngine.activeSubtitleText.collectAsState()
+    val hasCues = !activeSubtitleText.isNullOrBlank()
+    var measuredHeightPx by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(hasCues, measuredHeightPx) {
+        onSubtitleVisibilityAndHeightChanged(hasCues, if (hasCues) measuredHeightPx else 0)
+    }
+
     AnimatedVisibility(
-        visible = !activeSubtitleText.isNullOrBlank(),
+        visible = hasCues,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier
     ) {
-        LiveSubtitleOverlayCueBox(
-            text = activeSubtitleText ?: "",
-            customization = customization
-        )
+        Box(
+            modifier = Modifier.onSizeChanged { size ->
+                if (size.height != measuredHeightPx) {
+                    measuredHeightPx = size.height
+                }
+            }
+        ) {
+            LiveSubtitleOverlayCueBox(
+                text = activeSubtitleText ?: "",
+                customization = customization
+            )
+        }
     }
 }
 
@@ -3120,7 +3187,8 @@ fun IsolatedBottomTimelineBar(
     onScrubStart: (Long) -> Unit,
     onScrubMove: (Long) -> Unit,
     onScrubEnd: (Long) -> Unit,
-    onSeekTo: (Long) -> Unit
+    onSeekTo: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val safeDur = maxOf(fallbackDurationMs, timelineClock.durationMs, 1L)
     val activePositionMs = if (isUserScrubbing) {
@@ -3136,7 +3204,7 @@ fun IsolatedBottomTimelineBar(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Text(
             text = formatDuration(displayedPositionMs),
@@ -4093,53 +4161,126 @@ private fun ContinuousRibbonToolItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val onyxTheme = LocalOnyxThemeState.current
-    val hasCustomAccent = onyxTheme.accentOption != AccentThemeOption.OBSIDIAN_MONOCHROME
     val isLit = isActive || isAccentHighlighted
+    val activeAccentFill = if (userAccentColor == Color.White) Color(0xFFF5F7FA) else userAccentColor
 
-    val buttonShape = when (controlsTheme) {
-        PlayerControlsTheme.FROSTED_SQUIRCLE -> RoundedCornerShape(14.dp)
-        PlayerControlsTheme.SEGMENTED_PILL -> RoundedCornerShape(17.dp)
-        else -> CircleShape
-    }
-    val btnWidth = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
-    val btnHeight = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
+    // Fixed outer slot height (40.dp) across all 7 themes & both inactive/active states so the Quick Ribbon
+    // never shifts vertically by even 1px and active icons NEVER clip at the top edge.
+    val outerSlotWidth = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
+    val outerSlotHeight = 40.dp
+    val pillVisualHeight = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
 
-    // Points 2 & 4: Uniform full-visibility smoked obsidian inactive state + classy Inverted-Platinum active state
-    val targetDiscFill = if (isLit) {
-        if (hasCustomAccent) onyxTheme.accentColor else Color(0xFFF5F7FA)
-    } else {
-        Color(0xD912141A)
+    // Points 2 & 4: Strict inset concentric styling harmonized across all 7 PlayerControlsTheme styles
+    val targetInnerFill: Color
+    val targetOuterStrokeColor: Color
+    val targetOuterStrokeWidthDp: Float
+    val targetInnerBezelColor: Color
+    val targetInnerInsetDp: Float
+    val targetIconTint: Color
+
+    when (controlsTheme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+            targetInnerFill = if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
+            targetOuterStrokeColor = if (isLit) Color(0x55FFFFFF) else Color(0x28FFFFFF)
+            targetOuterStrokeWidthDp = if (isLit) 1.5f else 1.0f
+            targetInnerBezelColor = Color.Transparent
+            targetInnerInsetDp = if (isLit) 2.2f else 0f
+            targetIconTint = if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
+        }
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+            targetInnerFill = if (isLit) Color(0xFFF5F7FA) else Color(0xCC181B23)
+            targetOuterStrokeColor = if (isLit) Color(0x66FFFFFF) else Color(0x48FFFFFF)
+            targetOuterStrokeWidthDp = if (isLit) 1.5f else 1.0f
+            targetInnerBezelColor = Color.Transparent
+            targetInnerInsetDp = if (isLit) 2.2f else 0f
+            targetIconTint = if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
+        }
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+            targetInnerFill = if (isLit) Color(0xFFF5F7FA) else Color(0x18000000)
+            targetOuterStrokeColor = if (isLit) Color(0x88FFFFFF) else Color(0xCCFFFFFF)
+            targetOuterStrokeWidthDp = if (isLit) 1.0f else 1.2f
+            targetInnerBezelColor = Color.Transparent
+            targetInnerInsetDp = if (isLit) 2.2f else 0f
+            targetIconTint = if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
+        }
+        PlayerControlsTheme.CINEMA_DOCK -> {
+            targetInnerFill = if (isLit) Color(0xFFF5F7FA) else Color(0xE00D1016)
+            targetOuterStrokeColor = if (isLit) Color(0x66FFFFFF) else Color(0x3DFFFFFF)
+            targetOuterStrokeWidthDp = if (isLit) 1.5f else 1.0f
+            targetInnerBezelColor = Color.Transparent
+            targetInnerInsetDp = if (isLit) 2.2f else 0f
+            targetIconTint = if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
+        }
+        PlayerControlsTheme.SEGMENTED_PILL -> {
+            targetInnerFill = if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
+            targetOuterStrokeColor = if (isLit) Color(0x55FFFFFF) else Color(0x33FFFFFF)
+            targetOuterStrokeWidthDp = if (isLit) 1.5f else 1.0f
+            targetInnerBezelColor = Color.Transparent
+            targetInnerInsetDp = if (isLit) 2.2f else 0f
+            targetIconTint = if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
+        }
+        PlayerControlsTheme.TACTILE_MATTE -> {
+            targetInnerFill = if (isLit) Color(0xFFECEFF4) else Color(0xF00B0B0F)
+            targetOuterStrokeColor = if (isLit) Color(0x66FFFFFF) else Color(0x38FFFFFF)
+            targetOuterStrokeWidthDp = if (isLit) 1.5f else 1.0f
+            targetInnerBezelColor = if (isLit) Color.Transparent else Color(0x1FFFFFFF)
+            targetInnerInsetDp = if (isLit) 2.2f else 0f
+            targetIconTint = if (isLit) Color(0xFF0B0B0F) else Color(0xFFF2F5FA)
+        }
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+            targetInnerFill = if (isLit) activeAccentFill else Color(0xD912141A)
+            targetOuterStrokeColor = if (isLit) {
+                userAccentColor.copy(alpha = 0.50f)
+            } else {
+                userAccentColor.copy(alpha = 0.72f)
+            }
+            targetOuterStrokeWidthDp = if (isLit) 1.5f else 1.2f
+            targetInnerBezelColor = Color.Transparent
+            targetInnerInsetDp = if (isLit) 2.2f else 0f
+            targetIconTint = if (isLit) {
+                if (activeAccentFill.luminance() > 0.5f) Color(0xFF0A0C10) else Color.White
+            } else {
+                Color(0xFFF2F5FA)
+            }
+        }
     }
-    val targetIconTint = if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
-    val targetBorderColor = if (isLit) Color.Transparent else Color(0x28FFFFFF)
-    val targetHaloColor = if (isLit) Color(0x55FFFFFF) else Color.Transparent
+
     val targetLabelColor = if (isLit) Color.White else Color(0xFFD8DCE6)
 
-    val discFillColor by animateColorAsState(
-        targetValue = targetDiscFill,
+    val innerFillColor by animateColorAsState(
+        targetValue = targetInnerFill,
         animationSpec = tween(durationMillis = 200),
         label = "ribbonDiscFill_${item.id}"
+    )
+    val outerStrokeColor by animateColorAsState(
+        targetValue = targetOuterStrokeColor,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonOuterStroke_${item.id}"
+    )
+    val innerBezelColor by animateColorAsState(
+        targetValue = targetInnerBezelColor,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonInnerBezel_${item.id}"
     )
     val iconTintColor by animateColorAsState(
         targetValue = targetIconTint,
         animationSpec = tween(durationMillis = 200),
         label = "ribbonIconTint_${item.id}"
     )
-    val borderColor by animateColorAsState(
-        targetValue = targetBorderColor,
-        animationSpec = tween(durationMillis = 200),
-        label = "ribbonBorder_${item.id}"
-    )
-    val haloColor by animateColorAsState(
-        targetValue = targetHaloColor,
-        animationSpec = tween(durationMillis = 200),
-        label = "ribbonHalo_${item.id}"
-    )
     val labelColor by animateColorAsState(
         targetValue = targetLabelColor,
         animationSpec = tween(durationMillis = 200),
         label = "ribbonLabel_${item.id}"
+    )
+    val innerInsetDp by animateFloatAsState(
+        targetValue = targetInnerInsetDp,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonInnerInset_${item.id}"
+    )
+    val outerStrokeWidthDp by animateFloatAsState(
+        targetValue = targetOuterStrokeWidthDp,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonOuterStrokeW_${item.id}"
     )
 
     Column(
@@ -4152,79 +4293,133 @@ private fun ContinuousRibbonToolItem(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .width(btnWidth)
-                .height(btnHeight)
-                .drawBehind {
-                    if (haloColor.alpha > 0.01f) {
-                        val strokePx = 1.5.dp.toPx()
-                        val expandPx = strokePx * 0.5f
+                .width(outerSlotWidth)
+                .height(outerSlotHeight)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(outerSlotWidth)
+                    .height(pillVisualHeight)
+                    .drawBehind {
+                        val strokePx = outerStrokeWidthDp.dp.toPx()
+                        val halfStrokePx = strokePx * 0.5f
+                        val insetPx = innerInsetDp.dp.toPx()
+
                         when (controlsTheme) {
                             PlayerControlsTheme.FROSTED_SQUIRCLE -> {
-                                val cornerPx = 14.dp.toPx() + expandPx
+                                val outerCornerPx = 13.dp.toPx()
+                                val innerCornerPx = (outerCornerPx - insetPx).coerceAtLeast(4.dp.toPx())
+                                // 1. Solid inner fill strictly inset inside outer bounds
                                 drawRoundRect(
-                                    color = haloColor,
-                                    topLeft = Offset(-expandPx, -expandPx),
-                                    size = Size(size.width + strokePx, size.height + strokePx),
-                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
-                                    style = Stroke(width = strokePx)
+                                    color = innerFillColor,
+                                    topLeft = Offset(insetPx, insetPx),
+                                    size = Size(
+                                        (size.width - insetPx * 2f).coerceAtLeast(0f),
+                                        (size.height - insetPx * 2f).coerceAtLeast(0f)
+                                    ),
+                                    cornerRadius = CornerRadius(innerCornerPx, innerCornerPx)
                                 )
+                                // 2. Outer ring drawn flush inside [0..width, 0..height] (zero overflow)
+                                if (outerStrokeColor.alpha > 0.005f) {
+                                    val strokeCornerPx = (outerCornerPx - halfStrokePx).coerceAtLeast(2f)
+                                    drawRoundRect(
+                                        color = outerStrokeColor,
+                                        topLeft = Offset(halfStrokePx, halfStrokePx),
+                                        size = Size(
+                                            (size.width - strokePx).coerceAtLeast(0f),
+                                            (size.height - strokePx).coerceAtLeast(0f)
+                                        ),
+                                        cornerRadius = CornerRadius(strokeCornerPx, strokeCornerPx),
+                                        style = Stroke(width = strokePx)
+                                    )
+                                }
                             }
                             PlayerControlsTheme.SEGMENTED_PILL -> {
-                                val cornerPx = 17.dp.toPx() + expandPx
+                                val outerCornerPx = size.height * 0.5f
+                                val innerH = (size.height - insetPx * 2f).coerceAtLeast(0f)
+                                val innerW = (size.width - insetPx * 2f).coerceAtLeast(0f)
+                                val innerCornerPx = innerH * 0.5f
                                 drawRoundRect(
-                                    color = haloColor,
-                                    topLeft = Offset(-expandPx, -expandPx),
-                                    size = Size(size.width + strokePx, size.height + strokePx),
-                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
-                                    style = Stroke(width = strokePx)
+                                    color = innerFillColor,
+                                    topLeft = Offset(insetPx, insetPx),
+                                    size = Size(innerW, innerH),
+                                    cornerRadius = CornerRadius(innerCornerPx, innerCornerPx)
                                 )
+                                if (outerStrokeColor.alpha > 0.005f) {
+                                    val strokeCornerPx = (outerCornerPx - halfStrokePx).coerceAtLeast(2f)
+                                    drawRoundRect(
+                                        color = outerStrokeColor,
+                                        topLeft = Offset(halfStrokePx, halfStrokePx),
+                                        size = Size(
+                                            (size.width - strokePx).coerceAtLeast(0f),
+                                            (size.height - strokePx).coerceAtLeast(0f)
+                                        ),
+                                        cornerRadius = CornerRadius(strokeCornerPx, strokeCornerPx),
+                                        style = Stroke(width = strokePx)
+                                    )
+                                }
                             }
                             else -> {
+                                val maxRadius = size.minDimension * 0.5f
+                                // 1. Solid inner circle strictly inset inside outer bounds
                                 drawCircle(
-                                    color = haloColor,
-                                    radius = (size.minDimension / 2f) + expandPx,
-                                    center = center,
-                                    style = Stroke(width = strokePx)
+                                    color = innerFillColor,
+                                    radius = (maxRadius - insetPx).coerceAtLeast(0f),
+                                    center = center
                                 )
+                                // 2. Optional secondary fine inner bezel ring (Tactile Matte inactive)
+                                if (innerBezelColor.alpha > 0.005f) {
+                                    val bezelStrokePx = 0.75.dp.toPx()
+                                    val bezelRadius = (maxRadius - strokePx - 1.4.dp.toPx()).coerceAtLeast(0f)
+                                    drawCircle(
+                                        color = innerBezelColor,
+                                        radius = bezelRadius,
+                                        center = center,
+                                        style = Stroke(width = bezelStrokePx)
+                                    )
+                                }
+                                // 3. Outer halo/border ring flush inside [0..width, 0..height] (zero top clipping)
+                                if (outerStrokeColor.alpha > 0.005f) {
+                                    drawCircle(
+                                        color = outerStrokeColor,
+                                        radius = (maxRadius - halfStrokePx).coerceAtLeast(0f),
+                                        center = center,
+                                        style = Stroke(width = strokePx)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                .clip(buttonShape)
-                .background(discFillColor)
-                .border(
-                    width = 1.dp,
-                    color = borderColor,
-                    shape = buttonShape
-                )
-        ) {
-            when (item) {
-                QuickActionItem.SPEED -> {
-                    Text(
-                        text = formatSpeedLabel(playbackSpeed),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        color = iconTintColor
-                    )
-                }
-                QuickActionItem.DECODER_BADGE -> {
-                    Text(
-                        text = activeDecoderBadge,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        color = iconTintColor
-                    )
-                }
-                else -> {
-                    QuickActionIconGraphic(
-                        item = item,
-                        loopMode = loopMode,
-                        isMuted = isMuted,
-                        tint = iconTintColor,
-                        modifier = Modifier.size(if (item == QuickActionItem.AB_REPEAT) 22.dp else 18.dp)
-                    )
+            ) {
+                when (item) {
+                    QuickActionItem.SPEED -> {
+                        Text(
+                            text = formatSpeedLabel(playbackSpeed),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = iconTintColor
+                        )
+                    }
+                    QuickActionItem.DECODER_BADGE -> {
+                        Text(
+                            text = activeDecoderBadge,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = iconTintColor
+                        )
+                    }
+                    else -> {
+                        QuickActionIconGraphic(
+                            item = item,
+                            loopMode = loopMode,
+                            isMuted = isMuted,
+                            tint = iconTintColor,
+                            modifier = Modifier.size(if (item == QuickActionItem.AB_REPEAT) 22.dp else 18.dp)
+                        )
+                    }
                 }
             }
         }
