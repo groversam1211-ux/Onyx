@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -234,26 +236,27 @@ class MainActivity : ComponentActivity() {
                                     mod
                                 }
                             },
-                        color = if (!isSplashFinished && !isInitialScanComplete) {
-                            Color(0xFF000000)
-                        } else {
-                            LocalOnyxThemeState.current.backgroundCanvasColor
-                        }
+                        color = LocalOnyxThemeState.current.backgroundCanvasColor
                     ) {
                         AnimatedContent(
                             targetState = isPlayerOpen,
                             transitionSpec = {
-                                (fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)) +
-                                    scaleIn(
-                                        initialScale = 0.96f,
-                                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                                    )).togetherWith(
-                                    fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)) +
-                                        scaleOut(
-                                            targetScale = 0.96f,
+                                if (!targetState) {
+                                    // Point 2.2: 0ms instant Frame-0 transition back from Video Player to Folder / Home
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    (fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)) +
+                                        scaleIn(
+                                            initialScale = 0.96f,
                                             animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                                        )
-                                )
+                                        )).togetherWith(
+                                        fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)) +
+                                            scaleOut(
+                                                targetScale = 0.96f,
+                                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                                            )
+                                    )
+                                }
                             },
                             label = "NocturneRootTransition"
                         ) { showPlayer ->
@@ -279,7 +282,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Point 3: Smooth 0.6x (1900ms) Orbital Squircle Ring Startup Animation
+                    // Point 1: Unconditional 0.6x (1900ms) Startup Animation on every launch
                     if (!isSplashFinished) {
                         OnyxKineticSplashOverlay(
                             capturedIconBitmap = capturedSplashIconBitmap,
@@ -288,8 +291,6 @@ class MainActivity : ComponentActivity() {
                             systemSplashIconSizePx = exactSplashIconWidthPx,
                             systemSplashCenterXOffsetPx = systemSplashCenterXOffsetPx,
                             systemSplashCenterYOffsetPx = systemSplashCenterYOffsetPx,
-                            isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,
-                            hasStoragePermission = hasStoragePermission,
                             onDissolveStarted = {
                                 viewModel.onSplashAnimationFinished()
                                 hasSplashDissolveStarted = true

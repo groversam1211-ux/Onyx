@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -473,16 +474,16 @@ fun NocturnePlayerScreen(
     }
 
     val handleExitPlayer: () -> Unit = {
+        // Point 2.2: Frame 0 instant exit — restore system bars & silence audio (<1ms),
+        // then flip isPlayerOpen = false immediately before any stop/clear or disk I/O runs.
         restoreSystemBrightness()
+        val activity = context as? Activity
+        val window = activity?.window
+        if (window != null && !view.isInEditMode) {
+            WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
+        }
         if (!isBackgroundPlay && !isInAppPipActive) {
-            exoPlayer?.let { player ->
-                player.playWhenReady = false
-                player.pause()
-            }
-            playerEngine.enforceBackgroundPauseIfRequired(
-                isBackgroundPlayEnabled = false,
-                isInPipMode = false
-            )
+            exoPlayer?.playWhenReady = false
         }
         onBackToLibrary()
     }
@@ -675,11 +676,14 @@ fun NocturnePlayerScreen(
             playerEngine.setOverlayMenuOpen(false)
             restoreSystemBrightness()
             val activity = context as? Activity
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             val window = activity?.window
             if (window != null && !view.isInEditMode) {
                 val insetsController = WindowCompat.getInsetsController(window, view)
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
+            // Defer orientation reset past Frame 0 so Back navigation renders Library instantaneously
+            view.post {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }
@@ -1169,10 +1173,10 @@ fun NocturnePlayerScreen(
                 scrubPreviewPositionMsState.longValue = initialPos
                 playerEngine.beginScrubbing()
             },
-            onScrubMove = { targetPos, _ ->
+            onScrubMove = { targetPos, shouldHwSeek ->
                 isUserScrubbing = true
                 scrubPreviewPositionMsState.longValue = targetPos
-                playerEngine.updateScrubPreviewPosition(targetPos, shouldHardwareSeek = false)
+                playerEngine.updateScrubPreviewPosition(targetPos, shouldHardwareSeek = shouldHwSeek)
             },
             onScrubEnd = { finalPos ->
                 scrubPreviewPositionMsState.longValue = finalPos
@@ -1185,36 +1189,153 @@ fun NocturnePlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 5. LOCKED SCREEN FLOATING TRANSLUCENT PADLOCK
+        // 5. Point 3: REPOSITIONED & REDESIGNED ONYX SMOKED-OBSIDIAN & PLATINUM SCREEN LOCK MEDALLION
         AnimatedVisibility(
             visible = isLocked && showLockedPadlock && !isSystemPipMode,
             enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)),
             exit = fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 28.dp)
+                .displayCutoutPadding()
+                .padding(start = 36.dp)
         ) {
+            val medallionScale = remember { androidx.compose.animation.core.Animatable(1.0f) }
+            val medallionScope = rememberCoroutineScope()
+
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(50.dp)
+                    .graphicsLayer {
+                        scaleX = medallionScale.value
+                        scaleY = medallionScale.value
+                    }
                     .clip(CircleShape)
-                    .background(onyxTheme.glassSurfaceColor)
-                    .border(1.5.dp, NocturneAmber, CircleShape)
+                    .background(Color(0xD90D0F14))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0x28FFFFFF),
+                                Color(0x0AFFFFFF),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.2.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xB3FFFFFF),
+                                Color(0x26FFFFFF),
+                                Color(0x80FFFFFF)
+                            )
+                        ),
+                        shape = CircleShape
+                    )
                     .clickable {
-                        isLocked = false
-                        showLockedPadlock = false
-                        isHudVisible = true
-                        playerEngine.showGlassToast("Controls Unlocked")
+                        medallionScope.launch {
+                            medallionScale.animateTo(
+                                targetValue = 0.88f,
+                                animationSpec = tween(durationMillis = 55)
+                            )
+                            medallionScale.animateTo(
+                                targetValue = 1.08f,
+                                animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f)
+                            )
+                            medallionScale.animateTo(
+                                targetValue = 1.0f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f)
+                            )
+                            isLocked = false
+                            showLockedPadlock = false
+                            isHudVisible = true
+                            playerEngine.showGlassToast("Controls Unlocked")
+                        }
                     }
                     .testTag("unlock_padlock_button")
             ) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = "Unlock Screen",
-                    tint = NocturneAmber,
-                    modifier = Modifier.size(26.dp)
-                )
+                // 40.dp Concentric Hairline Inner Ring (0.8.dp, Color(0x22FFFFFF))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .border(0.8.dp, Color(0x22FFFFFF), CircleShape)
+                ) {
+                    // Custom crisp monochrome platinum vector Lock icon (22.dp) with subtle glowing silver keyhole accent
+                    Canvas(modifier = Modifier.size(22.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val plat = Color(0xFFF5F7FA)
+
+                        // Padlock shackle arch
+                        val shackleW = w * 0.46f
+                        val shackleH = h * 0.38f
+                        val shackleLeft = (w - shackleW) / 2f
+                        val shackleTop = h * 0.11f
+                        drawArc(
+                            color = plat,
+                            startAngle = 180f,
+                            sweepAngle = 180f,
+                            useCenter = false,
+                            topLeft = Offset(shackleLeft, shackleTop),
+                            size = Size(shackleW, shackleH * 1.45f),
+                            style = Stroke(width = 1.85.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        // Shackle vertical legs
+                        val legStartY = shackleTop + shackleH * 0.72f
+                        val bodyTop = h * 0.45f
+                        drawLine(
+                            color = plat,
+                            start = Offset(shackleLeft, legStartY),
+                            end = Offset(shackleLeft, bodyTop),
+                            strokeWidth = 1.85.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = plat,
+                            start = Offset(shackleLeft + shackleW, legStartY),
+                            end = Offset(shackleLeft + shackleW, bodyTop),
+                            strokeWidth = 1.85.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+
+                        // Precision beveled rounded lock body
+                        val bodyW = w * 0.70f
+                        val bodyH = h * 0.44f
+                        val bodyLeft = (w - bodyW) / 2f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color(0xFFFFFFFF), Color(0xFFD5DBE6))
+                            ),
+                            topLeft = Offset(bodyLeft, bodyTop),
+                            size = Size(bodyW, bodyH),
+                            cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx())
+                        )
+
+                        // Subtle glowing silver keyhole accent
+                        val keyCx = w / 2f
+                        val keyCy = bodyTop + bodyH * 0.44f
+                        drawCircle(
+                            color = Color(0xFF141820),
+                            radius = 1.8.dp.toPx(),
+                            center = Offset(keyCx, keyCy)
+                        )
+                        drawCircle(
+                            color = Color(0x66FFFFFF),
+                            radius = 3.2.dp.toPx(),
+                            center = Offset(keyCx, keyCy),
+                            style = Stroke(width = 0.7.dp.toPx())
+                        )
+                        drawLine(
+                            color = Color(0xFF141820),
+                            start = Offset(keyCx, keyCy + 1.2.dp.toPx()),
+                            end = Offset(keyCx, bodyTop + bodyH * 0.76f),
+                            strokeWidth = 1.4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
             }
         }
 
@@ -1762,7 +1883,7 @@ fun NocturnePlayerScreen(
                         isUserScrubbing = true
                         scrubPreviewPositionMsState.longValue = targetMs
                         timelineClock.positionMs = targetMs
-                        playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = false)
+                        playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = true)
                     },
                     onScrubEnd = { finalMs ->
                         scrubPreviewPositionMsState.longValue = finalMs

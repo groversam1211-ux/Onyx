@@ -340,6 +340,7 @@ class PlayerEngineManager(
     private var fallbackStreamQualities: List<StreamQualityOption> = emptyList()
     private var isUserScrubbing: Boolean = false
     private var lastContinuousSeekRealtimeMs: Long = 0L
+    private var lastAppliedVolumeStepInt: Int = -1
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -543,9 +544,9 @@ class PlayerEngineManager(
     }
 
     /**
-     * Point 2.1: Memory-Safe High-Bitrate LoadControl with Back-Buffer:
+     * Point 2.1: Instant 0.05s Seek Recovery LoadControl with Back-Buffer:
      * - minBufferMs = 15_000, maxBufferMs = 30_000
-     * - bufferForPlaybackMs = 250, bufferForPlaybackAfterRebufferMs = 1_000
+     * - bufferForPlaybackMs = 50 (50ms), bufferForPlaybackAfterRebufferMs = 150 (150ms)
      * - setPrioritizeTimeOverSizeThresholds(false)
      * - setBackBuffer(15_000, true) so backward seeks within the last 15 seconds are instantaneous from RAM
      */
@@ -554,8 +555,8 @@ class PlayerEngineManager(
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_000
+                /* bufferForPlaybackMs = */ 50,
+                /* bufferForPlaybackAfterRebufferMs = */ 150
             )
             .setPrioritizeTimeOverSizeThresholds(false)
             .setBackBuffer(15_000, true)
@@ -911,25 +912,50 @@ class PlayerEngineManager(
         }
     }
 
+    fun silenceImmediate() {
+        _exoPlayerFlow.value?.playWhenReady = false
+        syncExternalAudioPlayState(play = false)
+    }
+
+    fun stopAndClearAfterExit() {
+        stopPositionPolling()
+        stopExternalAudioFallback()
+        _exoPlayerFlow.value?.let { player ->
+            player.playWhenReady = false
+            player.stop()
+            player.clearMediaItems()
+        }
+        _isPlaying.value = false
+    }
+
     fun beginScrubbing() {
         isUserScrubbing = true
+        lastContinuousSeekRealtimeMs = 0L
     }
 
     /**
-     * Spec 1F: Instant, Zero-Lag Slider Scrubbing & Horizontal Swipe-to-Seek.
-     * While the user is actively dragging the timeline slider or swiping horizontally on the player surface,
-     * update ONLY preview state and subtitle cues — do NOT call exoPlayer.seekTo() during continuous drag movement.
+     * Point 2.1: Instant 0.05s Seek Recovery & Throttled Hardware Keyframe Pre-Seeking.
+     * While `isUserScrubbing == true`, issue non-blocking `SeekParameters.CLOSEST_SYNC` hardware keyframe
+     * preview seeks throttled to at most once every 120ms and only when `!exoPlayer.isLoading`.
      */
-    fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean = false) {
+    fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean = true) {
         isUserScrubbing = true
         val dur = _durationMs.value
         val clamped = if (dur > 0L) targetPosMs.coerceIn(0L, dur) else targetPosMs.coerceAtLeast(0L)
         updateActiveSubtitleCue(clamped)
+        if (shouldHardwareSeek) {
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val player = _exoPlayerFlow.value
+            if (player != null && !player.isLoading && (nowMs - lastContinuousSeekRealtimeMs) >= 120L) {
+                lastContinuousSeekRealtimeMs = nowMs
+                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                player.seekTo(clamped)
+            }
+        }
     }
 
     /**
-     * Spec 2.3: When the user releases their finger, call exoPlayer.seekTo(scrubPreviewPositionMs) once,
-     * immediately set currentPositionMs = scrubPreviewPositionMs and isUserScrubbing = false.
+     * Point 2.1: Final CLOSEST_SYNC seek on finger release — never switches back to SeekParameters.EXACT.
      */
     fun endScrubbing(finalPosMs: Long) {
         val dur = _durationMs.value
@@ -1085,12 +1111,17 @@ class PlayerEngineManager(
         _isMuted.value = (clamped <= 0.001f)
         prefs.virtualVolume = clamped
 
+        // Point 6: Throttle synchronous Binder IPC `audioManager.setStreamVolume` so it ONLY fires
+        // when the integer hardware volume step actually changes — eliminating 144Hz drag stutter.
         val maxHw = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val hwFraction = clamped.coerceAtMost(1.0f)
         val targetHwIndex = (hwFraction * maxHw).roundToInt().coerceIn(0, maxHw)
-        try {
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetHwIndex, 0)
-        } catch (_: SecurityException) {
+        if (targetHwIndex != lastAppliedVolumeStepInt) {
+            lastAppliedVolumeStepInt = targetHwIndex
+            try {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetHwIndex, 0)
+            } catch (_: SecurityException) {
+            }
         }
 
         applyVolumeAndUltraSlowAudioGuard()
@@ -1099,6 +1130,8 @@ class PlayerEngineManager(
 
     fun syncWithSystemVolume(forceEvenIfBoosted: Boolean = false) {
         val hwFraction = readHardwareMusicVolumeFraction()
+        val maxHw = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        lastAppliedVolumeStepInt = (hwFraction * maxHw).roundToInt().coerceIn(0, maxHw)
         if (forceEvenIfBoosted || _virtualVolume.value <= 1.0f || hwFraction < 1.0f) {
             _virtualVolume.value = hwFraction
             _isMuted.value = (hwFraction <= 0.001f)
@@ -1868,6 +1901,23 @@ class PlayerEngineManager(
         positionPollerJob = null
     }
 
+    fun persistProgressSnapshot(video: VideoItem?, positionMs: Long, durationMs: Long) {
+        val current = video ?: return
+        val safePos = positionMs.coerceAtLeast(0L)
+        val safeDur = durationMs.coerceAtLeast(current.durationMs)
+        if (safePos > 1_000L) {
+            prefs.saveVideoProgress(
+                uri = current.uri,
+                title = current.title,
+                folderName = current.bucketName,
+                positionMs = safePos,
+                durationMs = safeDur,
+                incrementPlayCount = false
+            )
+            onProgressSaved()
+        }
+    }
+
     fun saveCurrentProgressSnapshot() {
         val current = _currentVideo.value ?: return
         val liveExoPos = _exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L }
@@ -1875,17 +1925,7 @@ class PlayerEngineManager(
         _currentPositionMs.value = pos
         val liveExoDur = _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
         val dur = (liveExoDur ?: _durationMs.value).coerceAtLeast(current.durationMs)
-        if (pos > 1_000L) {
-            prefs.saveVideoProgress(
-                uri = current.uri,
-                title = current.title,
-                folderName = current.bucketName,
-                positionMs = pos,
-                durationMs = dur,
-                incrementPlayCount = false
-            )
-            onProgressSaved()
-        }
+        persistProgressSnapshot(current, pos, dur)
     }
 
     private fun releasePlayerInternal() {

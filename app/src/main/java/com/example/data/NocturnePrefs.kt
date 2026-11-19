@@ -399,6 +399,10 @@ class NocturnePrefs(context: Context) {
                 swipeSensitivityPercent = prefs.getInt("stage2_gest_swipe_sens", 100),
                 horizontalScrubSensitivity = HorizontalScrubSensitivity.entries.find { it.name == scrubRaw }
                     ?: HorizontalScrubSensitivity.BALANCED,
+                horizontalSeekSensitivity = prefs.getFloat("stage2_gest_h_seek_sens", 1.0f).coerceIn(0.5f, 2.5f),
+                volumeSwipeSensitivity = prefs.getFloat("stage2_gest_vol_sens", 1.0f).coerceIn(0.5f, 2.5f),
+                brightnessSwipeSensitivity = prefs.getFloat("stage2_gest_bright_sens", 1.0f).coerceIn(0.5f, 2.5f),
+                pinchZoomSensitivity = prefs.getFloat("stage2_gest_pinch_sens", 1.0f).coerceIn(0.5f, 2.0f),
                 volumeSwipeEnabled = prefs.getBoolean("stage2_gest_vol_swipe", true),
                 brightnessSwipeEnabled = prefs.getBoolean("stage2_gest_bright_swipe", true),
                 horizontalSeekEnabled = prefs.getBoolean("stage2_gest_h_seek", true),
@@ -419,6 +423,10 @@ class NocturnePrefs(context: Context) {
                 .putString("stage2_gest_indicator_side", value.indicatorSideLayout.name)
                 .putInt("stage2_gest_swipe_sens", value.swipeSensitivityPercent)
                 .putString("stage2_gest_h_scrub", value.horizontalScrubSensitivity.name)
+                .putFloat("stage2_gest_h_seek_sens", value.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f))
+                .putFloat("stage2_gest_vol_sens", value.volumeSwipeSensitivity.coerceIn(0.5f, 2.5f))
+                .putFloat("stage2_gest_bright_sens", value.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f))
+                .putFloat("stage2_gest_pinch_sens", value.pinchZoomSensitivity.coerceIn(0.5f, 2.0f))
                 .putBoolean("stage2_gest_vol_swipe", value.volumeSwipeEnabled)
                 .putBoolean("stage2_gest_bright_swipe", value.brightnessSwipeEnabled)
                 .putBoolean("stage2_gest_h_seek", value.horizontalSeekEnabled)

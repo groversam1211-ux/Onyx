@@ -808,17 +808,34 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun closeFullScreenPlayer() {
-        _isPlayerFullScreenOpen.value = false
-        playerEngine.saveCurrentProgressSnapshot()
-        refreshSavedMetadataOnItems()
-        if (!_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value && !_isInAppPipActive.value) {
-            playerEngine.pause()
+        // Point 2.2: 0ms Instant Back Navigation From Video Player to Folder / Home
+        val exo = playerEngine.exoPlayerFlow.value
+        val lastVid = playerEngine.currentVideo.value
+        val lastPos = (exo?.currentPosition?.takeIf { it >= 0L } ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
+        val lastDur = (exo?.duration?.takeIf { it > 0L } ?: playerEngine.durationMs.value).coerceAtLeast(lastVid?.durationMs ?: 0L)
+        val shouldStopPlayback = !_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value && !_isInAppPipActive.value
+
+        if (shouldStopPlayback) {
+            playerEngine.silenceImmediate()
         }
-        // Spec 7.3: When exiting a Vault video back to the Vault screen, keep `isVaultUnlocked = true`
-        // and reset `isPlayingFromVault = false`.
+
+        // Frame 0: Immediately exit player UI and restore Vault state without blocking
+        _isPlayerFullScreenOpen.value = false
         if (_isPlayingFromVault.value) {
             _isVaultUnlocked.value = true
             _isPlayingFromVault.value = false
+        }
+
+        // Perform teardown and watch-history persistence asynchronously AFTER the UI has transitioned
+        viewModelScope.launch {
+            kotlinx.coroutines.yield()
+            if (shouldStopPlayback && !_isPlayerFullScreenOpen.value && !_isInAppPipActive.value) {
+                playerEngine.stopAndClearAfterExit()
+            }
+            withContext(Dispatchers.IO) {
+                playerEngine.persistProgressSnapshot(lastVid, lastPos, lastDur)
+            }
+            refreshSavedMetadataOnItems()
         }
     }
 

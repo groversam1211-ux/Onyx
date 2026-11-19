@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -81,6 +82,7 @@ import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
 import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
+import com.example.model.GestureCustomizationConfig
 import com.example.model.HudGlassStyle
 import com.example.model.ListRowDensity
 import com.example.model.NewTagPeriod
@@ -135,6 +137,7 @@ fun NocturneSettingsScreen(
     val volumeBoostEnabled by viewModel.playerEngine.isVolumeBoostEnabled.collectAsState()
 
     var showGesturesModal by remember { mutableStateOf(false) }
+    var showGestureSensitivityModal by remember { mutableStateOf(false) }
     var showFolderScanDialog by remember { mutableStateOf(false) }
     var showExtensionsDialog by remember { mutableStateOf(false) }
     var showAspectRatiosDialog by remember { mutableStateOf(false) }
@@ -236,6 +239,7 @@ fun NocturneSettingsScreen(
             SettingsCategory.PLAYER -> {
                 PlayerSettingsSubScreen(
                     settings = globalSettings,
+                    gestureConfig = gestureConfig,
                     showBatteryAndClock = displaySettings.showBatteryAndClock,
                     doubleTapBackToExit = gestureConfig.doubleTapBackToExit,
                     accentColor = accentColor,
@@ -247,6 +251,7 @@ fun NocturneSettingsScreen(
                         viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
                     },
                     onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
+                    onOpenGestureSensitivity = { showGestureSensitivityModal = true },
                     onOpenGesturesHub = { showGesturesModal = true }
                 )
             }
@@ -292,6 +297,15 @@ fun NocturneSettingsScreen(
             config = gestureConfig,
             onUpdateConfig = { viewModel.updateGestureConfig(it) },
             onDismiss = { showGesturesModal = false }
+        )
+    }
+
+    if (showGestureSensitivityModal) {
+        GestureSensitivityDialog(
+            config = gestureConfig,
+            accentColor = accentColor,
+            onUpdateConfig = { viewModel.updateGestureConfig(it) },
+            onDismiss = { showGestureSensitivityModal = false }
         )
     }
 
@@ -1566,6 +1580,7 @@ private fun ListSettingsSubScreen(
 @Composable
 private fun PlayerSettingsSubScreen(
     settings: NocturneGlobalSettings,
+    gestureConfig: GestureCustomizationConfig,
     showBatteryAndClock: Boolean,
     doubleTapBackToExit: Boolean,
     accentColor: Color,
@@ -1573,6 +1588,7 @@ private fun PlayerSettingsSubScreen(
     onToggleBatteryClock: (Boolean) -> Unit,
     onToggleDoubleTapBack: (Boolean) -> Unit,
     onOpenAspectRatiosDialog: () -> Unit,
+    onOpenGestureSensitivity: () -> Unit,
     onOpenGesturesHub: () -> Unit
 ) {
     LazyColumn(
@@ -1687,7 +1703,60 @@ private fun PlayerSettingsSubScreen(
                     testTag = "setting_quick_zoom"
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Point 5: Dedicated "Gesture Sensitivity" Feature Tile
+                val fullSwipeSec = (180f * gestureConfig.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f)).roundToInt()
+                val seekSummary = String.format(
+                    Locale.US,
+                    "Seek %.1fx (±%d:%02d) • Vol %.1fx • Skip %ds • Hold %.1fx",
+                    gestureConfig.horizontalSeekSensitivity,
+                    fullSwipeSec / 60,
+                    fullSwipeSec % 60,
+                    gestureConfig.volumeSwipeSensitivity,
+                    gestureConfig.doubleTapSkipSec,
+                    gestureConfig.longPressSpeedMultiplier
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(1.dp, accentColor.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .clickable { onOpenGestureSensitivity() }
+                        .padding(14.dp)
+                        .testTag("setting_open_gesture_sensitivity_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = null, tint = accentColor)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Gesture Sensitivity",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = seekSummary,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = accentColor)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1696,12 +1765,15 @@ private fun PlayerSettingsSubScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
-                        .border(1.dp, accentColor.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                         .clickable { onOpenGesturesHub() }
                         .padding(14.dp)
                         .testTag("setting_open_gestures_hub_button")
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(Icons.Default.TouchApp, contentDescription = null, tint = NocturneAmber)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
@@ -1713,7 +1785,7 @@ private fun PlayerSettingsSubScreen(
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Swipe zones, sensitivity, double-tap & long-press speed",
+                                text = "Swipe zones, indicator layout, double-tap & long-press actions",
                                 fontSize = 11.sp,
                                 color = TextSecondary
                             )

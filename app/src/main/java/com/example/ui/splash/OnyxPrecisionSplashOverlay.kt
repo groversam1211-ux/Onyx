@@ -19,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -47,24 +46,20 @@ import kotlin.math.sin
 private val CornerOrbitCubicEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /**
- * Point 2: Fixed 0.6x (`1900ms`) Startup Animation:
- * 1. Zero Opening Flash:
- *    - Zero white radial glow behind the icon slices and zero frame-0 specular flash.
- *    - First `80ms` holds at `progress = 0f` (100% static 1:1 match with `splashScreenView.iconView`).
- * 2. Stationary Dark Charcoal Squircle Base (`Color(0xFF1B1D22)` + `Color(0xFF2E323B)` border):
- *    - The dark charcoal squircle box stays 100% stationary at the center (`offset = 0.dp`) and NEVER splits or shifts.
- *    - Only the inner white 'O' and white Play triangle break out inside the inner circular emblem mask
- *      (`radius = iconVisibleSize * 0.34f`) and glide back (`0.dp -> +5.dp` for Play triangle, `-2.5.dp` for 'O' arcs -> `0.dp`),
- *      with the seam behind them filled strictly with `Color(0xFF1B1D22)`.
- * 3. Unclipped Classy Corner-Rotating Squircle Ring Around the Logo Corners:
- *    - Single unclipped Canvas sized to `iconVisibleSizeDp * 1.55f` (`clip = false`).
- *    - Primary Corner-Orbiting Squircle Ring (`ringSize = squircleSize + 10.dp`, `cornerRadius = 26%`, `1.8.dp` stroke)
- *      rotates `0° -> 180°` over `1550ms` with `CubicBezierEasing(0.22f, 1f, 0.36f, 1f)` and a corner-concentrated
- *      metallic `SweepGradient` (`Color.Transparent` on flat mid-sides, gleaming platinum `Color(0xFFE8ECF4)` -> `Color(0xFFFFFFFF)`
- *      on the 4 rounded corners).
- *    - Secondary outer squircle corner hairline (`ringSize = squircleSize + 18.dp`, `0.9.dp` stroke, `alpha = 0.45f`)
- *      rotates counter-clockwise (`0° -> -90°`) and converges into the main squircle border at `1550ms` before the
- *      overlay smoothly dissolves (`1550ms – 1900ms`) into the Home screen.
+ * Point 1: Unified 0.6x (`1900ms`) Startup Animation on Every Single Launch:
+ * 1. One Unconditional Animation Pipeline:
+ *    - Runs identically from `progress = 0f` to `1f` (`1900ms`) on every launch with zero first-install vs cached branching.
+ * 2. Stationary Dark Squircle & Untouched White 'O' + Play-Triangle Shadow-Seam Breakout ONLY:
+ *    - The entire dark charcoal squircle box AND the entire white 'O' remain 100% stationary, whole, and untouched.
+ *    - ONLY the right-side Play Triangle + its narrow angled bevel inside `PlayWedgePath` translates smoothly along X
+ *      (`0.dp -> +7.dp -> 0.dp` via smooth sine curve over `1500ms`) with a subtle metallic diagonal shadow-edge sheen,
+ *      while the narrow Play cavity beneath it is seamlessly filled with dark charcoal (`#1B1D22` / `#101216`) — zero artifact!
+ * 3. Always-Visible Corner-Spinning Squircle Rings Around the Outer Corners:
+ *    - Drawn in an unclipped outer layer ON TOP of the icon layer and strictly outside the visible dark squircle perimeter
+ *      (`ring1Size = visibleSquircleSize + 14.dp`, `ring2Size = visibleSquircleSize + 24.dp`, `cornerRadius = 28%` of ring size)
+ *      so `capturedIconBitmap` can NEVER cover or hide them on subsequent launches.
+ *    - `SweepGradient` stroke (`2.2.dp` inner / `1.1.dp` outer hairline) where flat mid-sides fade to `Color.Transparent`
+ *      and the 4 corners gleam in bright platinum/silver (`#FFFFFF` -> `#C8D0E0`), rotating `0° -> 180°` CW and `0° -> -120°` CCW.
  */
 @Composable
 fun OnyxKineticSplashOverlay(
@@ -74,8 +69,6 @@ fun OnyxKineticSplashOverlay(
     systemSplashIconSizePx: Int = exactIconWidthPx,
     systemSplashCenterXOffsetPx: Float = 0f,
     systemSplashCenterYOffsetPx: Float = 0f,
-    isInitialScanComplete: Boolean = true,
-    hasStoragePermission: Boolean = true,
     onDissolveStarted: () -> Unit = {},
     onSplashFinished: () -> Unit = {},
     onFinished: () -> Unit = onSplashFinished,
@@ -96,22 +89,22 @@ fun OnyxKineticSplashOverlay(
         iconVisibleSizeDp
     }
 
-    // Size the animation Canvas to iconVisibleSizeDp * 1.55f with NO clipping so outer corner rings never clip
-    val canvasWidthDp = iconVisibleSizeDp * 1.55f
-    val canvasHeightDp = iconHeightDp * 1.55f
+    // Generous unclipped Canvas so outer corner rings (+24.dp rotated 45°) never clip at any density
+    val canvasScaleFactor = 1.72f
+    val canvasWidthDp = iconVisibleSizeDp * canvasScaleFactor
+    val canvasHeightDp = iconHeightDp * canvasScaleFactor
 
     val fallbackPainter: Painter = painterResource(id = R.drawable.ic_launcher_foreground)
 
-    // Master elapsed time in ms (0f .. 1900f)
+    // Master elapsed time in ms (0f .. 1900f) — always runs identically on every launch
     var elapsedTimeMs by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
-        // Wait 2 display frames so Frame 0 renders at elapsedTimeMs = 0f (100% static 1:1 match)
-        repeat(2) {
-            withFrameNanos { }
-        }
+        // Hold 1 frame at progress = 0f for 1:1 pixel-locked handoff from system splash
+        withFrameNanos { }
+
         val totalDurationMs = 1900f
-        val dissolveStartMs = 1550f
+        val dissolveStartMs = 1580f
         var currentMs = 0f
         var lastFrameNanos = 0L
         var dissolveNotified = false
@@ -139,27 +132,27 @@ fun OnyxKineticSplashOverlay(
         onFinished()
     }
 
-    // First 80ms: completely static 1:1 match with zero offset or ring alpha so handoff has zero flash
-    val staticHoldMs = 80f
-    val activeOrbitEndMs = 1550f
+    // First 60ms: static 1:1 pixel-locked match with zero opening flash
+    val staticHoldMs = 60f
+    // Active motion spans 1500ms (60ms -> 1560ms)
+    val activeMotionEndMs = 1560f
     val totalDurationMs = 1900f
 
-    // Normalized active phase (80ms -> 1550ms)
     val rawActiveProgress = if (elapsedTimeMs <= staticHoldMs) {
         0f
     } else {
-        ((elapsedTimeMs - staticHoldMs) / (activeOrbitEndMs - staticHoldMs)).coerceIn(0f, 1f)
+        ((elapsedTimeMs - staticHoldMs) / (activeMotionEndMs - staticHoldMs)).coerceIn(0f, 1f)
     }
 
     val orbitPhase = CornerOrbitCubicEasing.transform(rawActiveProgress)
     val breakoutPhase = FastOutSlowInEasing.transform(rawActiveProgress)
     val breakoutEnvelope = sin(breakoutPhase * PI).toFloat().coerceIn(0f, 1f)
 
-    // Dissolve phase (1550ms -> 1900ms)
-    val rawDissolveProgress = if (elapsedTimeMs <= activeOrbitEndMs) {
+    // Smooth dissolve (1560ms -> 1900ms) into the Home screen
+    val rawDissolveProgress = if (elapsedTimeMs <= activeMotionEndMs) {
         0f
     } else {
-        ((elapsedTimeMs - activeOrbitEndMs) / (totalDurationMs - activeOrbitEndMs)).coerceIn(0f, 1f)
+        ((elapsedTimeMs - activeMotionEndMs) / (totalDurationMs - activeMotionEndMs)).coerceIn(0f, 1f)
     }
     val dissolvePhase = FastOutSlowInEasing.transform(rawDissolveProgress)
     val overlayAlpha = (1f - dissolvePhase).coerceIn(0f, 1f)
@@ -188,133 +181,27 @@ fun OnyxKineticSplashOverlay(
                 }
         ) {
             val canvasCenter = Offset(size.width / 2f, size.height / 2f)
-            val iconW = size.width / 1.55f
-            val iconH = size.height / 1.55f
+            val iconW = size.width / canvasScaleFactor
+            val iconH = size.height / canvasScaleFactor
             val iconTopLeft = Offset(canvasCenter.x - iconW / 2f, canvasCenter.y - iconH / 2f)
             val iconMin = minOf(iconW, iconH)
 
             // 108dp adaptive icon coordinate unit `u`
             val u = iconMin / 108f
 
-            // Exact squircle bounds in the 108dp viewport: left = 20*u, top = 20*u, size = 68*u, corner = 16*u
-            val squircleSize = 68f * u
-            val squircleCorner = 16f * u
+            // Exact visible dark squircle perimeter in the 108dp viewport: 20..88 => 68*u
+            val visibleSquircleSize = 68f * u
             val squircleTopLeft = Offset(
-                x = canvasCenter.x - squircleSize / 2f,
-                y = canvasCenter.y - squircleSize / 2f
+                x = canvasCenter.x - visibleSquircleSize / 2f,
+                y = canvasCenter.y - visibleSquircleSize / 2f
             )
 
             // =========================================================================
-            // 1. UNCLIPPED CLASSY CORNER-ROTATING SQUIRCLE RINGS AROUND LOGO CORNERS
-            // =========================================================================
-            if (elapsedTimeMs > staticHoldMs && rawDissolveProgress < 0.99f) {
-                // Smooth fade-in and gentle convergence at 1550ms
-                val ringAlphaEnvelope = sin(orbitPhase * PI).toFloat().coerceIn(0f, 1f)
-                val convergenceFactor = sin(rawActiveProgress * PI).toFloat().coerceIn(0f, 1f)
-
-                // Ring 1: Primary Corner-Orbiting Squircle Ring
-                // ringSize = squircleSize + 10.dp (converging cleanly toward squircleSize at 1550ms), cornerRadius = 26%
-                val ring1ExpandPx = 10.dp.toPx() * (0.25f + 0.75f * convergenceFactor)
-                val ring1Size = squircleSize + ring1ExpandPx
-                val ring1Corner = ring1Size * 0.26f
-                val ring1RotationDeg = 180f * orbitPhase
-                val ring1TopLeft = Offset(
-                    x = canvasCenter.x - ring1Size / 2f,
-                    y = canvasCenter.y - ring1Size / 2f
-                )
-
-                // Corner-focused metallic SweepGradient:
-                // Transparent along the flat mid-sides (0.0, 0.25, 0.50, 0.75, 1.0) and gleaming
-                // platinum/silver (#E8ECF4 -> #FFFFFF) concentrated on the 4 rounded corners (0.125, 0.375, 0.625, 0.875)
-                val cTrans = Color.Transparent
-                val cSilver = Color(0xFFE8ECF4).copy(alpha = 0.78f * ringAlphaEnvelope)
-                val cPlat = Color(0xFFFFFFFF).copy(alpha = 0.96f * ringAlphaEnvelope)
-
-                withTransform({
-                    rotate(degrees = ring1RotationDeg, pivot = canvasCenter)
-                }) {
-                    drawRoundRect(
-                        brush = Brush.sweepGradient(
-                            0.000f to cTrans,
-                            0.065f to cSilver,
-                            0.125f to cPlat,
-                            0.185f to cSilver,
-                            0.250f to cTrans,
-                            0.315f to cSilver,
-                            0.375f to cPlat,
-                            0.435f to cSilver,
-                            0.500f to cTrans,
-                            0.565f to cSilver,
-                            0.625f to cPlat,
-                            0.685f to cSilver,
-                            0.750f to cTrans,
-                            0.815f to cSilver,
-                            0.875f to cPlat,
-                            0.935f to cSilver,
-                            1.000f to cTrans,
-                            center = canvasCenter
-                        ),
-                        topLeft = ring1TopLeft,
-                        size = Size(ring1Size, ring1Size),
-                        cornerRadius = CornerRadius(ring1Corner, ring1Corner),
-                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-
-                // Ring 2: Secondary subtle outer squircle corner hairline
-                // ringSize = squircleSize + 18.dp (converging into main squircle border at 1550ms), 0.9.dp stroke, alpha = 0.45f
-                // Rotating counter-clockwise (0° -> -90°)
-                val ring2ExpandPx = 18.dp.toPx() * convergenceFactor
-                val ring2Size = squircleSize + ring2ExpandPx
-                val ring2Corner = ring2Size * 0.26f
-                val ring2RotationDeg = -90f * orbitPhase
-                val ring2TopLeft = Offset(
-                    x = canvasCenter.x - ring2Size / 2f,
-                    y = canvasCenter.y - ring2Size / 2f
-                )
-                val cOuterCorner = Color(0xFFE8ECF4).copy(alpha = 0.45f * ringAlphaEnvelope)
-                val cOuterMid = Color(0xFF9EA4B0).copy(alpha = 0.14f * ringAlphaEnvelope)
-
-                withTransform({
-                    rotate(degrees = ring2RotationDeg, pivot = canvasCenter)
-                }) {
-                    drawRoundRect(
-                        brush = Brush.sweepGradient(
-                            0.000f to cTrans,
-                            0.075f to cOuterMid,
-                            0.125f to cOuterCorner,
-                            0.175f to cOuterMid,
-                            0.250f to cTrans,
-                            0.325f to cOuterMid,
-                            0.375f to cOuterCorner,
-                            0.425f to cOuterMid,
-                            0.500f to cTrans,
-                            0.575f to cOuterMid,
-                            0.625f to cOuterCorner,
-                            0.675f to cOuterMid,
-                            0.750f to cTrans,
-                            0.825f to cOuterMid,
-                            0.875f to cOuterCorner,
-                            0.925f to cOuterMid,
-                            1.000f to cTrans,
-                            center = canvasCenter
-                        ),
-                        topLeft = ring2TopLeft,
-                        size = Size(ring2Size, ring2Size),
-                        cornerRadius = CornerRadius(ring2Corner, ring2Corner),
-                        style = Stroke(width = 0.9.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-            }
-
-            // =========================================================================
-            // 2. LAYER 1: 100% STATIONARY DARK CHARCOAL SQUIRCLE BASE (offset = 0.dp)
-            //    Never splits, shifts, or moves!
+            // 1. STATIONARY BASE ICON (Dark Charcoal Squircle + Entire White 'O' Untouched)
             // =========================================================================
             withTransform({
                 translate(left = iconTopLeft.x, top = iconTopLeft.y)
             }) {
-                // Draw the stationary base icon at 0.dp offset so its outer squircle and border are 1:1 with system splash
                 drawExactIconSource(
                     capturedIconBitmap = capturedIconBitmap,
                     fallbackPainter = fallbackPainter,
@@ -323,157 +210,199 @@ fun OnyxKineticSplashOverlay(
                 )
             }
 
-            // Also reinforce the stationary dark charcoal squircle border & fill the inner emblem circle
-            // strictly with the dark squircle base color (Color(0xFF1B1D22)) when the white logo parts,
-            // so the seam behind the parting white 'O' and Play triangle is NEVER white!
+            // =========================================================================
+            // 2. PLAY-TRIANGLE SHADOW-SEAM BREAKOUT ONLY (Zero 'O' Slicing or Inner Circle!)
+            //    Follows the exact natural diagonal shadow seams of the Onyx vector logo:
+            //    - Play triangle path in 108dp viewport: (54.0, 39.6) -> (78.8, 54.0) -> (54.0, 68.4)
+            //    - Strictly clears the Left 'O' arc (max x = 53.6), Upper-Right 'O' wedge, & Lower-Right 'O' wedge!
+            // =========================================================================
             if (breakoutEnvelope > 0.001f) {
-                // Inner circular emblem mask radius = iconVisibleSize * 0.34f (strictly inside the 68*u stationary squircle)
-                val innerEmblemRadius = iconMin * 0.255f
-                val innerEmblemMaskPath = Path().apply {
-                    addOval(
-                        Rect(
-                            center = canvasCenter,
-                            radius = innerEmblemRadius
-                        )
-                    )
-                }
-
-                // Cover ONLY the inner emblem zone on the stationary dark squircle with the exact dark charcoal base
-                // Color(0xFF1B1D22) -> Color(0xFF0E1013) so the stationary squircle box stays 100% solid and unbroken
-                clipPath(innerEmblemMaskPath) {
-                    drawRoundRect(
-                        color = Color(0xFF1B1D22),
-                        topLeft = squircleTopLeft,
-                        size = Size(squircleSize, squircleSize),
-                        cornerRadius = CornerRadius(squircleCorner, squircleCorner)
-                    )
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            0.00f to Color(0xFF1B1D22),
-                            0.55f to Color(0xFF121418),
-                            1.00f to Color(0xFF0C0E11),
-                            start = squircleTopLeft,
-                            end = Offset(squircleTopLeft.x + squircleSize, squircleTopLeft.y + squircleSize)
-                        ),
-                        topLeft = squircleTopLeft,
-                        size = Size(squircleSize, squircleSize),
-                        cornerRadius = CornerRadius(squircleCorner, squircleCorner)
-                    )
-                }
-
-                // Stationary subtle squircle rim border (Color(0xFF2E323B)) at 0.dp offset
-                drawRoundRect(
-                    color = Color(0xFF2E323B),
-                    topLeft = Offset(squircleTopLeft.x + 0.6f * u, squircleTopLeft.y + 0.6f * u),
-                    size = Size(squircleSize - 1.2f * u, squircleSize - 1.2f * u),
-                    cornerRadius = CornerRadius(15.4f * u, 15.4f * u),
-                    style = Stroke(width = 1.2f * u)
-                )
-
-                // =========================================================================
-                // 3. LAYER 2: INNER WHITE 'O' & PLAY TRIANGLE BREAKOUT ONLY
-                //    Strictly clipped to the inner emblem mask (inside the stationary dark squircle)
-                //    Play triangle glides +5.dp right, 'O' arcs glide -2.5.dp left -> 0.dp
-                // =========================================================================
-                val playOffsetX = 5.0.dp.toPx() * breakoutEnvelope
-                val oArcOffsetX = -2.5.dp.toPx() * breakoutEnvelope
-                val topOArcOffsetY = -1.8.dp.toPx() * breakoutEnvelope
-                val bottomOArcOffsetY = 1.8.dp.toPx() * breakoutEnvelope
+                val playOffsetX = 7.0.dp.toPx() * breakoutEnvelope
 
                 withTransform({
                     translate(left = iconTopLeft.x, top = iconTopLeft.y)
                 }) {
-                    // Local inner emblem mask in icon (0..iconW, 0..iconH) coordinates:
-                    // Radius = iconMin * 0.255f (27.54*u in 108dp coords, which encloses the entire white 'O' & Play triangle
-                    // from 28.6..78.8 while staying 100% inside the 20..88 dark squircle box!)
-                    val localIconCenter = Offset(iconW / 2f, iconH / 2f)
-                    val localEmblemMask = Path().apply {
-                        addOval(
-                            Rect(
-                                center = localIconCenter,
-                                radius = iconMin * 0.255f
-                            )
+                    // Clean triangular wedge clip polygon strictly enclosing ONLY the Play triangle + narrow bevel
+                    val playWedgePath = Path().apply {
+                        moveTo(53.8f * u, 38.6f * u)
+                        lineTo(80.6f * u, 54.0f * u)
+                        lineTo(53.8f * u, 69.2f * u)
+                        close()
+                    }
+
+                    // Seamless dark charcoal cavity cover strictly inside PlayWedgePath (zero outline/border!)
+                    drawPath(
+                        path = playWedgePath,
+                        brush = Brush.linearGradient(
+                            0.00f to Color(0xFF141619),
+                            0.55f to Color(0xFF0E1013),
+                            1.00f to Color(0xFF0A0B0D),
+                            start = Offset(20f * u, 20f * u),
+                            end = Offset(88f * u, 88f * u)
                         )
-                    }
+                    )
 
-                    // 3 Facet sub-paths strictly inside the inner emblem area:
-                    // Facet 1: RightPlayTriangle (the center-right white Play prism)
-                    val rightPlayTriangleClip = Path().apply {
-                        moveTo(51.5f * u, 37.5f * u)
-                        lineTo(82.5f * u, 54.0f * u)
-                        lineTo(51.5f * u, 70.5f * u)
-                        close()
-                    }
+                    // Subtle recessed shadow-seam sheen inside the revealed diagonal cavity
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF2E323B).copy(alpha = 0.45f * breakoutEnvelope),
+                                Color(0xFF565C66).copy(alpha = 0.25f * breakoutEnvelope),
+                                Color.Transparent
+                            ),
+                            start = Offset(53.8f * u, 38.6f * u),
+                            end = Offset(80.6f * u, 54.0f * u)
+                        ),
+                        start = Offset(53.8f * u, 38.8f * u),
+                        end = Offset(79.6f * u, 54.0f * u),
+                        strokeWidth = 1.1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF2E323B).copy(alpha = 0.45f * breakoutEnvelope),
+                                Color(0xFF565C66).copy(alpha = 0.25f * breakoutEnvelope),
+                                Color.Transparent
+                            ),
+                            start = Offset(53.8f * u, 69.2f * u),
+                            end = Offset(80.6f * u, 54.0f * u)
+                        ),
+                        start = Offset(53.8f * u, 69.0f * u),
+                        end = Offset(79.6f * u, 54.0f * u),
+                        strokeWidth = 1.1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
 
-                    // Facet 2: TopLeftOArc (upper half of the white 'O' outside the Play triangle)
-                    val topLeftOArcClip = Path().apply {
-                        moveTo(24.0f * u, 24.0f * u)
-                        lineTo(82.0f * u, 24.0f * u)
-                        lineTo(82.0f * u, 52.0f * u)
-                        lineTo(51.5f * u, 37.5f * u)
-                        lineTo(51.5f * u, 54.0f * u)
-                        lineTo(24.0f * u, 54.0f * u)
-                        close()
-                    }
-
-                    // Facet 3: BottomLeftOArc (lower half of the white 'O' outside the Play triangle)
-                    val bottomLeftOArcClip = Path().apply {
-                        moveTo(24.0f * u, 54.0f * u)
-                        lineTo(51.5f * u, 54.0f * u)
-                        lineTo(51.5f * u, 70.5f * u)
-                        lineTo(82.0f * u, 56.0f * u)
-                        lineTo(82.0f * u, 84.0f * u)
-                        lineTo(24.0f * u, 84.0f * u)
-                        close()
-                    }
-
-                    // Draw Moving Top-Left 'O' Arc (strictly inside localEmblemMask)
-                    withTransform({
-                        translate(left = oArcOffsetX, top = topOArcOffsetY)
-                    }) {
-                        clipPath(localEmblemMask) {
-                            clipPath(topLeftOArcClip) {
-                                drawExactIconSource(
-                                    capturedIconBitmap = capturedIconBitmap,
-                                    fallbackPainter = fallbackPainter,
-                                    targetWidth = iconW,
-                                    targetHeight = iconH
-                                )
-                            }
-                        }
-                    }
-
-                    // Draw Moving Bottom-Left 'O' Arc (strictly inside localEmblemMask)
-                    withTransform({
-                        translate(left = oArcOffsetX, top = bottomOArcOffsetY)
-                    }) {
-                        clipPath(localEmblemMask) {
-                            clipPath(bottomLeftOArcClip) {
-                                drawExactIconSource(
-                                    capturedIconBitmap = capturedIconBitmap,
-                                    fallbackPainter = fallbackPainter,
-                                    targetWidth = iconW,
-                                    targetHeight = iconH
-                                )
-                            }
-                        }
-                    }
-
-                    // Draw Moving Right White Play Triangle (strictly inside localEmblemMask)
+                    // Translate ONLY the clipped PlayWedgePath smoothly along X (0.dp -> +7.dp -> 0.dp)
                     withTransform({
                         translate(left = playOffsetX, top = 0f)
                     }) {
-                        clipPath(localEmblemMask) {
-                            clipPath(rightPlayTriangleClip) {
-                                drawExactIconSource(
-                                    capturedIconBitmap = capturedIconBitmap,
-                                    fallbackPainter = fallbackPainter,
-                                    targetWidth = iconW,
-                                    targetHeight = iconH
-                                )
-                            }
+                        clipPath(playWedgePath) {
+                            drawExactIconSource(
+                                capturedIconBitmap = capturedIconBitmap,
+                                fallbackPainter = fallbackPainter,
+                                targetWidth = iconW,
+                                targetHeight = iconH
+                            )
                         }
+                        // Subtle metallic bevel-edge glint along the moving Play prism's upper & lower diagonal edges
+                        drawLine(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.42f * breakoutEnvelope),
+                                    Color(0xFFC8D0E0).copy(alpha = 0.14f * breakoutEnvelope)
+                                ),
+                                start = Offset(54.0f * u, 39.6f * u),
+                                end = Offset(78.8f * u, 54.0f * u)
+                            ),
+                            start = Offset(54.0f * u, 39.6f * u),
+                            end = Offset(78.8f * u, 54.0f * u),
+                            strokeWidth = 0.9.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
                     }
+                }
+            }
+
+            // =========================================================================
+            // 3. ALWAYS-VISIBLE CORNER-SPINNING SQUIRCLE RINGS (ON TOP & STRICTLY OUTSIDE)
+            //    Drawn AFTER the icon layer so capturedIconBitmap NEVER covers or hides them!
+            // =========================================================================
+            if (elapsedTimeMs > staticHoldMs && rawDissolveProgress < 0.99f) {
+                // Smooth fade-in on launch & crisp sustain through the rotation before gentle dissolve
+                val fadeInFactor = ((rawActiveProgress / 0.14f).coerceIn(0f, 1f))
+                val fadeOutFactor = ((1f - ((rawActiveProgress - 0.86f) / 0.14f)).coerceIn(0f, 1f))
+                val ringAlphaEnvelope = (fadeInFactor * fadeOutFactor).coerceIn(0f, 1f)
+
+                val cTrans = Color.Transparent
+
+                // Ring 1: Primary Inner Corner-Spinning Squircle Ring
+                // ring1Size = visibleSquircleSize + 14.dp, cornerRadius = 28% of ring size, 2.2.dp stroke
+                // Rotates smoothly 0° -> 180° clockwise
+                val ring1Size = visibleSquircleSize + 14.dp.toPx()
+                val ring1Corner = ring1Size * 0.28f
+                val ring1RotationDeg = 180f * orbitPhase
+                val ring1TopLeft = Offset(
+                    x = canvasCenter.x - ring1Size / 2f,
+                    y = canvasCenter.y - ring1Size / 2f
+                )
+                val cSilver1 = Color(0xFFC8D0E0).copy(alpha = 0.82f * ringAlphaEnvelope)
+                val cPlat1 = Color(0xFFFFFFFF).copy(alpha = 0.98f * ringAlphaEnvelope)
+
+                withTransform({
+                    rotate(degrees = ring1RotationDeg, pivot = canvasCenter)
+                }) {
+                    drawRoundRect(
+                        brush = Brush.sweepGradient(
+                            0.000f to cTrans,
+                            0.060f to cSilver1,
+                            0.125f to cPlat1,
+                            0.190f to cSilver1,
+                            0.250f to cTrans,
+                            0.310f to cSilver1,
+                            0.375f to cPlat1,
+                            0.440f to cSilver1,
+                            0.500f to cTrans,
+                            0.560f to cSilver1,
+                            0.625f to cPlat1,
+                            0.690f to cSilver1,
+                            0.750f to cTrans,
+                            0.810f to cSilver1,
+                            0.875f to cPlat1,
+                            0.940f to cSilver1,
+                            1.000f to cTrans,
+                            center = canvasCenter
+                        ),
+                        topLeft = ring1TopLeft,
+                        size = Size(ring1Size, ring1Size),
+                        cornerRadius = CornerRadius(ring1Corner, ring1Corner),
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                // Ring 2: Secondary Outer Hairline Corner-Spinning Squircle Ring
+                // ring2Size = visibleSquircleSize + 24.dp, cornerRadius = 28% of ring size, 1.1.dp stroke
+                // Rotates smoothly 0° -> -120° counter-clockwise
+                val ring2Size = visibleSquircleSize + 24.dp.toPx()
+                val ring2Corner = ring2Size * 0.28f
+                val ring2RotationDeg = -120f * orbitPhase
+                val ring2TopLeft = Offset(
+                    x = canvasCenter.x - ring2Size / 2f,
+                    y = canvasCenter.y - ring2Size / 2f
+                )
+                val cOuterCorner = Color(0xFFFFFFFF).copy(alpha = 0.56f * ringAlphaEnvelope)
+                val cOuterMid = Color(0xFFC8D0E0).copy(alpha = 0.22f * ringAlphaEnvelope)
+
+                withTransform({
+                    rotate(degrees = ring2RotationDeg, pivot = canvasCenter)
+                }) {
+                    drawRoundRect(
+                        brush = Brush.sweepGradient(
+                            0.000f to cTrans,
+                            0.068f to cOuterMid,
+                            0.125f to cOuterCorner,
+                            0.182f to cOuterMid,
+                            0.250f to cTrans,
+                            0.318f to cOuterMid,
+                            0.375f to cOuterCorner,
+                            0.432f to cOuterMid,
+                            0.500f to cTrans,
+                            0.568f to cOuterMid,
+                            0.625f to cOuterCorner,
+                            0.682f to cOuterMid,
+                            0.750f to cTrans,
+                            0.818f to cOuterMid,
+                            0.875f to cOuterCorner,
+                            0.932f to cOuterMid,
+                            1.000f to cTrans,
+                            center = canvasCenter
+                        ),
+                        topLeft = ring2TopLeft,
+                        size = Size(ring2Size, ring2Size),
+                        cornerRadius = CornerRadius(ring2Corner, ring2Corner),
+                        style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
+                    )
                 }
             }
         }
@@ -499,35 +428,4 @@ private fun DrawScope.drawExactIconSource(
             draw(size = Size(targetWidth, targetHeight))
         }
     }
-}
-
-@Composable
-fun OnyxPrecisionSplashOverlay(
-    capturedIconBitmap: ImageBitmap? = null,
-    exactIconWidthPx: Int = 0,
-    exactIconHeightPx: Int = 0,
-    systemSplashIconSizePx: Int = exactIconWidthPx,
-    systemSplashCenterXOffsetPx: Float = 0f,
-    systemSplashCenterYOffsetPx: Float = 0f,
-    isInitialScanComplete: Boolean = true,
-    hasStoragePermission: Boolean = true,
-    onDissolveStarted: () -> Unit = {},
-    onSplashFinished: () -> Unit = {},
-    onFinished: () -> Unit = onSplashFinished,
-    modifier: Modifier = Modifier
-) {
-    OnyxKineticSplashOverlay(
-        capturedIconBitmap = capturedIconBitmap,
-        exactIconWidthPx = exactIconWidthPx,
-        exactIconHeightPx = exactIconHeightPx,
-        systemSplashIconSizePx = systemSplashIconSizePx,
-        systemSplashCenterXOffsetPx = systemSplashCenterXOffsetPx,
-        systemSplashCenterYOffsetPx = systemSplashCenterYOffsetPx,
-        isInitialScanComplete = isInitialScanComplete,
-        hasStoragePermission = hasStoragePermission,
-        onDissolveStarted = onDissolveStarted,
-        onSplashFinished = onSplashFinished,
-        onFinished = onFinished,
-        modifier = modifier
-    )
 }

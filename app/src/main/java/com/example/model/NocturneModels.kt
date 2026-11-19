@@ -289,6 +289,10 @@ data class GestureCustomizationConfig(
     val indicatorSideLayout: IndicatorSideLayout = IndicatorSideLayout.CROSS_HANDED,
     val swipeSensitivityPercent: Int = 100, // 50% .. 200%
     val horizontalScrubSensitivity: HorizontalScrubSensitivity = HorizontalScrubSensitivity.BALANCED,
+    val horizontalSeekSensitivity: Float = 1.0f, // 0.5x (90s) .. 2.5x (7m 30s), default 1.0x (3m 00s)
+    val volumeSwipeSensitivity: Float = 1.0f, // 0.5x .. 2.5x, default 1.0x
+    val brightnessSwipeSensitivity: Float = 1.0f, // 0.5x .. 2.5x, default 1.0x
+    val pinchZoomSensitivity: Float = 1.0f, // 0.5x .. 2.0x, default 1.0x
     val volumeSwipeEnabled: Boolean = true,
     val brightnessSwipeEnabled: Boolean = true,
     val horizontalSeekEnabled: Boolean = true,

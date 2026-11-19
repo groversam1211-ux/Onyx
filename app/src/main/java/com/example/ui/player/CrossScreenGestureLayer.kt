@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -176,6 +177,9 @@ fun CrossScreenGestureLayer(
     var seekStartPosMs by remember { mutableLongStateOf(0L) }
     var seekTargetPosMs by remember { mutableLongStateOf(0L) }
     var seekDeltaMs by remember { mutableLongStateOf(0L) }
+    // Point 6: Continuous unquantized 144Hz volume & brightness floats driven directly by drag deltas
+    var continuousVolumeFloat by remember { mutableFloatStateOf(virtualVolume) }
+    var continuousBrightnessFloat by remember { mutableFloatStateOf(virtualBrightness) }
 
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
     var lastTapSide by remember { mutableIntStateOf(0) } // -1 Left, 0 Center, 1 Right
@@ -338,8 +342,11 @@ fun CrossScreenGestureLayer(
                                 val centroid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
 
                                 if (prevPinchDist > 0f && prevCentroid != null) {
-                                    val zoomFactor = dist / prevPinchDist
-                                    val rawScale = (localScale * zoomFactor).coerceIn(0.5f, 3.0f)
+                                    // Point 5: Apply user-configured Pinch-to-Zoom Sensitivity (0.5x .. 2.0x)
+                                    val pinchSens = cfg.pinchZoomSensitivity.coerceIn(0.5f, 2.0f)
+                                    val rawZoomDelta = (dist / prevPinchDist) - 1f
+                                    val scaledZoomFactor = (1f + rawZoomDelta * pinchSens).coerceIn(0.5f, 2.0f)
+                                    val rawScale = (localScale * scaledZoomFactor).coerceIn(0.5f, 3.0f)
                                     localScale = if (abs(rawScale - 1.0f) < 0.03f) 1.0f else rawScale
 
                                     val panDelta = centroid - prevCentroid!!
@@ -386,52 +393,56 @@ fun CrossScreenGestureLayer(
                                     } else if (abs(totalDy) > abs(totalDx) * 1.2f) {
                                         if (startX > screenW * 0.5f && cfg.volumeSwipeEnabled) {
                                             state = GestureState.VERTICAL_VOLUME
-                                            activeGesture = GestureState.VERTICAL_VOLUME
+                                            // Point 6: Read initial volume ONCE on drag start into continuousVolumeFloat;
+                                            // NEVER re-read audioManager.getStreamVolume() during continuous drag!
                                             if (virtualVolState <= 1.0f) {
                                                 try {
                                                     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                                                     val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                                     val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                                                    val currentSystemPercent = (curVol.toFloat() / maxVol.toFloat()) * 100f
-                                                    localVirtualVol = (currentSystemPercent / 100f).coerceIn(0f, 1f)
-                                                    onVolumeChange(localVirtualVol)
+                                                    localVirtualVol = (curVol.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f)
                                                 } catch (_: Exception) {
                                                     localVirtualVol = virtualVolState
                                                 }
                                             } else {
                                                 localVirtualVol = virtualVolState
                                             }
+                                            continuousVolumeFloat = localVirtualVol
+                                            activeGesture = GestureState.VERTICAL_VOLUME
                                         } else if (startX <= screenW * 0.5f && cfg.brightnessSwipeEnabled) {
                                             state = GestureState.VERTICAL_BRIGHTNESS
-                                            activeGesture = GestureState.VERTICAL_BRIGHTNESS
                                             localVirtualBright = virtualBrightState
+                                            continuousBrightnessFloat = localVirtualBright
+                                            activeGesture = GestureState.VERTICAL_BRIGHTNESS
                                         }
                                         totalDy = 0f
                                     }
                                 }
                             }
 
-                            val sensitivityScale = (cfg.swipeSensitivityPercent / 100f).coerceIn(0.5f, 2.0f)
-                            val verticalDivisor = (screenH * (0.60f / sensitivityScale)).coerceAtLeast(80f)
-
                             when (state) {
                                 GestureState.HORIZONTAL_SEEK -> {
                                     change.consume()
                                     val safeDur = durationState.coerceAtLeast(1_000L)
-                                    val msPerPixel = cfg.horizontalScrubSensitivity.fullSwipeDurationMs.toFloat() / screenW
+                                    // Point 4 & Point 5: Base full-screen swipe = 180,000ms (3 minutes) * horizontalSeekSensitivity
+                                    val effectiveSeekRangeMs = (180_000f * cfg.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f)).toLong()
+                                    val msPerPixel = effectiveSeekRangeMs.toFloat() / screenW
                                     scrubPositionFloat = (scrubPositionFloat + delta.x * msPerPixel).coerceIn(0f, safeDur.toFloat())
                                     val clampedTarget = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                                     seekTargetPosMs = clampedTarget
                                     seekDeltaMs = clampedTarget - seekStartPosMs
-                                    onScrubMove(clampedTarget, false)
+                                    onScrubMove(clampedTarget, true)
                                 }
 
                                 GestureState.VERTICAL_VOLUME -> {
                                     change.consume()
-                                    val deltaPercent = -delta.y / verticalDivisor
+                                    // Point 5 & Point 6: Continuous unquantized 144Hz float volume driven directly by drag delta
+                                    val volumeSensitivity = cfg.volumeSwipeSensitivity.coerceIn(0.5f, 2.5f)
                                     val maxVol = if (isBoostState) 2.0f else 1.0f
                                     val prevOver100 = localVirtualVol > 1.0f
-                                    localVirtualVol = (localVirtualVol + deltaPercent).coerceIn(0f, maxVol)
+                                    val deltaVol = (-delta.y / (screenH * 0.65f)) * volumeSensitivity
+                                    localVirtualVol = (localVirtualVol + deltaVol).coerceIn(0f, maxVol)
+                                    continuousVolumeFloat = localVirtualVol
                                     val nowOver100 = localVirtualVol > 1.0f
                                     if (!prevOver100 && nowOver100) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -441,8 +452,11 @@ fun CrossScreenGestureLayer(
 
                                 GestureState.VERTICAL_BRIGHTNESS -> {
                                     change.consume()
-                                    val deltaBright = -delta.y / verticalDivisor
+                                    // Point 5: Live Brightness Swipe Sensitivity (0.5x .. 2.5x)
+                                    val brightnessSensitivity = cfg.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f)
+                                    val deltaBright = (-delta.y / (screenH * 0.65f)) * brightnessSensitivity
                                     localVirtualBright = (localVirtualBright + deltaBright).coerceIn(0f, 1.0f)
+                                    continuousBrightnessFloat = localVirtualBright
                                     onBrightnessChange(localVirtualBright)
                                 }
 
@@ -671,7 +685,7 @@ fun CrossScreenGestureLayer(
         val volumeAlignment = if (isCrossHanded) Alignment.CenterStart else Alignment.CenterEnd
         val brightnessAlignment = if (isCrossHanded) Alignment.CenterEnd else Alignment.CenterStart
 
-        // 1. VOLUME INDICATOR CAPSULE (7 PlayerControlsTheme Designs)
+        // 1. VOLUME INDICATOR CAPSULE (Point 6: Butter-Smooth 144Hz Continuous Float Fill)
         AnimatedVisibility(
             visible = activeGesture == GestureState.VERTICAL_VOLUME,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
@@ -686,17 +700,14 @@ fun CrossScreenGestureLayer(
                     }
                 )
         ) {
-            val volPercent = (virtualVolume * 100f).roundToInt().coerceIn(0, 200)
+            val liveVolume = continuousVolumeFloat
+            val volPercent = (liveVolume * 100f).roundToInt().coerceIn(0, 200)
             val isBoostActive = volPercent > 100
-            val fillFraction by animateFloatAsState(
-                targetValue = if (isBoostEnabled) {
-                    (virtualVolume / 2.0f).coerceIn(0f, 1f)
-                } else {
-                    virtualVolume.coerceIn(0f, 1f)
-                },
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f),
-                label = "volFill"
-            )
+            val fillFraction = if (isBoostEnabled) {
+                (liveVolume / 2.0f).coerceIn(0f, 1f)
+            } else {
+                liveVolume.coerceIn(0f, 1f)
+            }
             val volIcon = when {
                 volPercent == 0 -> Icons.AutoMirrored.Filled.VolumeOff
                 volPercent > 100 -> Icons.Default.Bolt
@@ -715,7 +726,7 @@ fun CrossScreenGestureLayer(
             )
         }
 
-        // 2. BRIGHTNESS INDICATOR CAPSULE (7 PlayerControlsTheme Designs)
+        // 2. BRIGHTNESS INDICATOR CAPSULE (Butter-Smooth 144Hz Continuous Float Fill)
         AnimatedVisibility(
             visible = activeGesture == GestureState.VERTICAL_BRIGHTNESS,
             enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
@@ -730,12 +741,9 @@ fun CrossScreenGestureLayer(
                     }
                 )
         ) {
-            val brightnessPercent = (virtualBrightness * 100f).roundToInt().coerceIn(0, 100)
-            val normalizedFill by animateFloatAsState(
-                targetValue = (brightnessPercent / 100f).coerceIn(0f, 1f),
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 600f),
-                label = "brightFill"
-            )
+            val liveBright = continuousBrightnessFloat
+            val brightnessPercent = (liveBright * 100f).roundToInt().coerceIn(0, 100)
+            val normalizedFill = liveBright.coerceIn(0f, 1f)
 
             ThemedVerticalGestureMeter(
                 theme = playerControlsTheme,
@@ -930,27 +938,258 @@ fun CrossScreenGestureLayer(
             )
         }
 
-        // 8. CENTER PLAY/PAUSE FEEDBACK CIRCLE (76.dp, Strictly Modifier.align(Alignment.Center) in full-bleed root Box)
+        // 8. Point 7: THEME-AWARE CENTER DOUBLE-TAP PLAY/PAUSE OVERLAY (All 7 PlayerControlsTheme Designs)
         AnimatedVisibility(
             visible = showCenterPlayPauseBadge,
-            enter = fadeIn() + scaleIn(initialScale = 0.7f),
-            exit = fadeOut() + scaleOut(targetScale = 1.15f),
+            enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 520f)) +
+                scaleIn(initialScale = 0.72f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f)),
+            exit = fadeOut(spring(dampingRatio = 0.85f, stiffness = 420f)) +
+                scaleOut(targetScale = 1.14f, animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)),
             modifier = Modifier.align(Alignment.Center)
         ) {
+            ThemedCenterPlayPauseOverlay(
+                theme = playerControlsTheme,
+                isPlaying = isPlaying,
+                accentColor = accentColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemedCenterPlayPauseOverlay(
+    theme: PlayerControlsTheme,
+    isPlaying: Boolean,
+    accentColor: Color
+) {
+    val glyphIcon = if (isPlaying) Icons.Default.PlayArrow else Icons.Default.Pause
+    val glyphDescription = if (isPlaying) "Playing" else "Paused"
+
+    when (theme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+            // 1. Default Onyx Classic: Translucent smoked obsidian circular medallion with platinum specular rim
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(78.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xDD0D0F14))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x28FFFFFF), Color.Transparent)
+                        )
+                    )
+                    .border(
+                        width = 1.3.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color(0xB3FFFFFF), Color(0x26FFFFFF), Color(0x80FFFFFF))
+                        ),
+                        shape = CircleShape
+                    )
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .border(0.8.dp, Color(0x22FFFFFF), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = glyphIcon,
+                        contentDescription = glyphDescription,
+                        tint = Color(0xFFF7F9FC),
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+            // 2. Frosted Squircle: 78dp rounded liquid-glass squircle with luminous top-to-bottom specular border
+            val squircleShape = RoundedCornerShape(22.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(78.dp)
+                    .clip(squircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xD8202430), Color(0xD811131A))
+                        )
+                    )
+                    .border(
+                        width = 1.3.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0x88FFFFFF), Color(0x1EFFFFFF))
+                        ),
+                        shape = squircleShape
+                    )
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Icon(
+                    imageVector = glyphIcon,
+                    contentDescription = glyphDescription,
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+        }
+
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+            // 3. Minimal Wireframe: Zero-fill ultra-minimal transparent ring with razor-crisp 1.5dp outline
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(74.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x5506070A))
+                    .border(1.5.dp, accentColor.copy(alpha = 0.92f), CircleShape)
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Icon(
+                    imageVector = glyphIcon,
+                    contentDescription = glyphDescription,
+                    tint = accentColor,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+        }
+
+        PlayerControlsTheme.CINEMA_DOCK -> {
+            // 4. Cinema Dock: Unified floating smoked-glass stadium dock capsule with warm studio tick accents
+            val dockShape = RoundedCornerShape(32.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(64.dp)
+                    .clip(dockShape)
+                    .background(Color(0xEA14151C))
+                    .border(1.2.dp, accentColor.copy(alpha = 0.55f), dockShape)
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cy = size.height / 2f
+                    val tickColor = accentColor.copy(alpha = 0.45f)
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(14.dp.toPx(), cy - 6.dp.toPx()),
+                        end = Offset(14.dp.toPx(), cy + 6.dp.toPx()),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(size.width - 14.dp.toPx(), cy - 6.dp.toPx()),
+                        end = Offset(size.width - 14.dp.toPx(), cy + 6.dp.toPx()),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                Icon(
+                    imageVector = glyphIcon,
+                    contentDescription = glyphDescription,
+                    tint = Color.White,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+        }
+
+        PlayerControlsTheme.SEGMENTED_PILL -> {
+            // 5. Segmented Pill: Wide segmented capsule pill with split glowing side rim accents
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(104.dp)
+                    .height(62.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xEA161822))
+                    .border(1.2.dp, accentColor.copy(alpha = 0.80f), CircleShape)
+                    .padding(4.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xAA0C0D12))
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 4.dp, height = 16.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.85f))
+                    )
+                    Icon(
+                        imageVector = glyphIcon,
+                        contentDescription = glyphDescription,
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 4.dp, height = 16.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.85f))
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.TACTILE_MATTE -> {
+            // 6. Tactile Matte: Deep carbon-matte #0B0B0E machined squircle with dual bevel rings
+            val matteShape = RoundedCornerShape(18.dp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(76.dp)
-                    .clip(CircleShape)
-                    .background(NocturneGlassStrong)
-                    .border(1.5.dp, NocturneBorderHighlight, CircleShape)
+                    .clip(matteShape)
+                    .background(Color(0xF20B0B0E))
+                    .border(1.6.dp, Color(0xFF2B2E39), matteShape)
+                    .padding(3.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .border(0.9.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(15.dp))
                     .testTag("center_play_pause_feedback_circle")
             ) {
                 Icon(
-                    imageVector = if (isPlaying) Icons.Default.PlayArrow else Icons.Default.Pause,
-                    contentDescription = "Play/Pause",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(40.dp)
+                    imageVector = glyphIcon,
+                    contentDescription = glyphDescription,
+                    tint = Color(0xFFEAECEF),
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+        }
+
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+            // 7. Dynamic Accent Glow: Floating luminous medallion adopting active Curated Accent Color with radial glow
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .shadow(
+                        elevation = 20.dp,
+                        shape = CircleShape,
+                        ambientColor = accentColor,
+                        spotColor = accentColor
+                    )
+                    .size(80.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.36f),
+                                Color(0xE011131B)
+                            )
+                        )
+                    )
+                    .border(1.5.dp, accentColor.copy(alpha = 0.90f), CircleShape)
+                    .testTag("center_play_pause_feedback_circle")
+            ) {
+                Icon(
+                    imageVector = glyphIcon,
+                    contentDescription = glyphDescription,
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp)
                 )
             }
         }
