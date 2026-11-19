@@ -5,6 +5,9 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,15 +25,23 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Create Permanent Keystore (First Run Only)
+        run: |
+          if [ ! -f onyx-permanent.jks ]; then
+            keytool -genkey -v -keystore onyx-permanent.jks -alias onyx -keyalg RSA -keysize 2048 -validity 10000 -storepass onyx1234 -keypass onyx1234 -dname "CN=Onyx, OU=Dev, O=Onyx, L=NewDelhi, ST=Delhi, C=IN"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add onyx-permanent.jks
+            git commit -m "Save permanent signing keystore"
+            git push
+          fi
+
       - name: Build Signed Release APK
         run: |
           gradle wrapper --gradle-version 9.3.1
           chmod +x gradlew
           ./gradlew assembleRelease -x lintVitalRelease
-          
-          # Generate the keystore dynamically during the build
-          keytool -genkey -v -keystore onyx-permanent.jks -alias onyx -keyalg RSA -keysize 2048 -validity 10000 -storepass onyx1234 -keypass onyx1234 -dname "CN=Onyx, OU=Dev, O=Onyx, L=NewDelhi, ST=Delhi, C=IN"
-          
+
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
           $BUILD_TOOLS/zipalign -p -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app-release-aligned.apk
           $BUILD_TOOLS/apksigner sign --ks onyx-permanent.jks --ks-pass pass:onyx1234 --key-pass pass:onyx1234 --out Onyx-Player-Release.apk app-release-aligned.apk
