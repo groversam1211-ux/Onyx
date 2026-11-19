@@ -1,6 +1,7 @@
 package com.example.player
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -57,6 +58,8 @@ import com.example.model.LiveDecoderTelemetry
 import com.example.model.LoopMode
 import com.example.model.NocturneGlobalSettings
 import com.example.model.ResumeMode
+import com.example.model.SavedSubtitleMode
+import com.example.model.SavedVideoSubtitlePreference
 import com.example.model.StereoMode
 import com.example.model.StreamQualityOption
 import com.example.model.SubtitleCue
@@ -346,6 +349,9 @@ class PlayerEngineManager(
     private var isUserScrubbing: Boolean = false
     private var lastContinuousSeekRealtimeMs: Long = 0L
     private var lastAppliedVolumeStepInt: Int = -1
+    private var hasRestoredSubtitlesForCurrentVideo: Boolean = false
+    private var pendingSavedSubtitlePref: SavedVideoSubtitlePreference? = null
+    private var currentExternalSubtitleUriString: String? = null
 
     private fun updateEffectivePlayingState(player: ExoPlayer?) {
         if (player == null) {
@@ -430,6 +436,7 @@ class PlayerEngineManager(
 
         override fun onTracksChanged(tracks: Tracks) {
             parseTracks(tracks)
+            maybeRestoreSavedSubtitleTrack(tracks)
         }
 
         override fun onCues(cueGroup: CueGroup) {
@@ -715,15 +722,88 @@ class PlayerEngineManager(
         // from the exact preceding IDR keyframe with zero frozen frames on long-GOP 4K HEVC MKVs.
         player.setScrubbingModeEnabled(false)
         player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+
+        // Point 1: Restore per-video subtitle state (OFF / EMBEDDED / EXTERNAL / Default)
+        hasRestoredSubtitlesForCurrentVideo = false
+        currentExternalSubtitleUriString = null
+        val savedSubPref = prefs.getVideoSubtitlePreference(video.uri.toString())
+        pendingSavedSubtitlePref = savedSubPref
+        var restoredExternalSubtitleUri: Uri? = null
+
+        when {
+            savedSubPref != null && (!savedSubPref.enabled || savedSubPref.mode == SavedSubtitleMode.OFF) -> {
+                // Case A: Explicitly OFF -> disable text tracks, skip auto-load, mark restored
+                _subtitlesEnabled.value = false
+                exoNativeCueText = null
+                parsedExternalSubtitles = emptyList()
+                _externalSubtitleName.value = null
+                _activeSubtitleText.value = null
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
+            }
+            savedSubPref != null && savedSubPref.enabled && savedSubPref.mode == SavedSubtitleMode.EXTERNAL && !savedSubPref.externalUri.isNullOrBlank() -> {
+                // Case B: Saved EXTERNAL subtitle URI -> verify readability and attach SubtitleConfiguration + parser
+                val parsedUri = runCatching { Uri.parse(savedSubPref.externalUri) }.getOrNull()
+                if (parsedUri != null && canReadContentUri(parsedUri)) {
+                    restoredExternalSubtitleUri = parsedUri
+                    currentExternalSubtitleUriString = savedSubPref.externalUri
+                    _subtitlesEnabled.value = true
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
+                } else {
+                    _subtitlesEnabled.value = true
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
+                    hasRestoredSubtitlesForCurrentVideo = true
+                }
+            }
+            savedSubPref != null && savedSubPref.enabled && savedSubPref.mode == SavedSubtitleMode.EMBEDDED -> {
+                // Case C: Saved EMBEDDED subtitle track -> wait for onTracksChanged(tracks) to match and apply override
+                _subtitlesEnabled.value = true
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+            }
+            else -> {
+                // Case D: Never opened before -> fall back cleanly to default subtitle auto-load setting
+                val defaultEnabled = prefs.globalSettings.autoLoadMatchingSrt
+                _subtitlesEnabled.value = defaultEnabled
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !defaultEnabled)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
+            }
+        }
+
         val mediaSource = buildMediaSourceForVideo(video, streamQuality)
         if (mediaSource != null) {
             player.setMediaSource(mediaSource)
         } else {
-            val mediaItem = MediaItem.Builder()
+            val mediaItemBuilder = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
-                .build()
-            player.setMediaItem(mediaItem)
+            if (restoredExternalSubtitleUri != null) {
+                val subConfig = buildSubtitleConfigurationForUri(restoredExternalSubtitleUri)
+                mediaItemBuilder.setSubtitleConfigurations(listOf(subConfig))
+            }
+            player.setMediaItem(mediaItemBuilder.build())
+        }
+        if (restoredExternalSubtitleUri != null) {
+            loadExternalSubtitleFile(restoredExternalSubtitleUri, persistSelection = false)
         }
         warmLoadedVideoUri = video.uri
 
@@ -1317,6 +1397,7 @@ class PlayerEngineManager(
 
     fun toggleSubtitlesEnabled(enabled: Boolean) {
         _subtitlesEnabled.value = enabled
+        hasRestoredSubtitlesForCurrentVideo = true
         val player = _exoPlayerFlow.value
         if (player != null) {
             player.trackSelectionParameters = player.trackSelectionParameters
@@ -1324,13 +1405,74 @@ class PlayerEngineManager(
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled)
                 .build()
         }
+        val videoKey = _currentVideo.value?.uri?.toString()
+        if (!videoKey.isNullOrBlank()) {
+            if (!enabled) {
+                pendingSavedSubtitlePref = SavedVideoSubtitlePreference(
+                    enabled = false,
+                    mode = SavedSubtitleMode.OFF
+                )
+                prefs.saveVideoSubtitlePreference(videoKey, pendingSavedSubtitlePref!!)
+            } else {
+                val extUri = currentExternalSubtitleUriString
+                if (!extUri.isNullOrBlank()) {
+                    val pref = SavedVideoSubtitlePreference(
+                        enabled = true,
+                        mode = SavedSubtitleMode.EXTERNAL,
+                        externalUri = extUri
+                    )
+                    pendingSavedSubtitlePref = pref
+                    prefs.saveVideoSubtitlePreference(videoKey, pref)
+                } else {
+                    val selectedTrack = _subtitleTracks.value.firstOrNull { it.isSelected }
+                        ?: _subtitleTracks.value.firstOrNull()
+                    val pref = SavedVideoSubtitlePreference(
+                        enabled = true,
+                        mode = SavedSubtitleMode.EMBEDDED,
+                        trackId = selectedTrack?.formatId,
+                        trackLang = selectedTrack?.rawLanguage,
+                        trackLabel = selectedTrack?.rawLabel,
+                        trackIndex = selectedTrack?.textTrackIndex ?: -1
+                    )
+                    pendingSavedSubtitlePref = pref
+                    prefs.saveVideoSubtitlePreference(videoKey, pref)
+                }
+            }
+        }
         updateActiveSubtitleCue(_currentPositionMs.value)
     }
 
-    fun loadExternalSubtitleFile(uri: Uri) {
+    fun loadExternalSubtitleFile(uri: Uri, persistSelection: Boolean = true) {
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+        }
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Subtitles.srt"
+        currentExternalSubtitleUriString = uri.toString()
         _externalSubtitleName.value = name
         _subtitlesEnabled.value = true
+        _exoPlayerFlow.value?.let { player ->
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .build()
+        }
+        if (persistSelection) {
+            hasRestoredSubtitlesForCurrentVideo = true
+            val videoKey = _currentVideo.value?.uri?.toString()
+            if (!videoKey.isNullOrBlank()) {
+                val pref = SavedVideoSubtitlePreference(
+                    enabled = true,
+                    mode = SavedSubtitleMode.EXTERNAL,
+                    externalUri = uri.toString()
+                )
+                pendingSavedSubtitlePref = pref
+                prefs.saveVideoSubtitlePreference(videoKey, pref)
+            }
+        }
         scope.launch(Dispatchers.IO) {
             val cues = parseSrtOrVttSubtitleFile(uri)
             withContext(Dispatchers.Main) {
@@ -1338,6 +1480,118 @@ class PlayerEngineManager(
                 updateActiveSubtitleCue(_currentPositionMs.value)
             }
         }
+    }
+
+    private fun canReadContentUri(uri: Uri): Boolean {
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { true } ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun buildSubtitleConfigurationForUri(uri: Uri): MediaItem.SubtitleConfiguration {
+        val path = uri.toString().lowercase()
+        val mimeType = when {
+            path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+            path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
+            else -> MimeTypes.APPLICATION_SUBRIP
+        }
+        val label = uri.lastPathSegment?.substringAfterLast('/') ?: "External Subtitle"
+        return MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(mimeType)
+            .setLabel(label)
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+    }
+
+    private fun maybeRestoreSavedSubtitleTrack(tracks: Tracks) {
+        if (hasRestoredSubtitlesForCurrentVideo) return
+        val saved = pendingSavedSubtitlePref ?: return
+        val player = _exoPlayerFlow.value ?: return
+
+        if (!saved.enabled || saved.mode == SavedSubtitleMode.OFF) {
+            _subtitlesEnabled.value = false
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            hasRestoredSubtitlesForCurrentVideo = true
+            return
+        }
+
+        data class CandidateTextTrack(
+            val group: Tracks.Group,
+            val trackIndex: Int,
+            val format: Format,
+            val sequentialTextIndex: Int
+        )
+
+        val textCandidates = mutableListOf<CandidateTextTrack>()
+        var seqIdx = 0
+        tracks.groups.forEach { group ->
+            if (group.type == C.TRACK_TYPE_TEXT) {
+                for (tIdx in 0 until group.length) {
+                    textCandidates.add(
+                        CandidateTextTrack(
+                            group = group,
+                            trackIndex = tIdx,
+                            format = group.getTrackFormat(tIdx),
+                            sequentialTextIndex = seqIdx++
+                        )
+                    )
+                }
+            }
+        }
+        if (textCandidates.isEmpty()) return
+
+        val matched: CandidateTextTrack? = when (saved.mode) {
+            SavedSubtitleMode.EXTERNAL -> {
+                val extLabel = saved.externalUri?.substringAfterLast('/')
+                textCandidates.firstOrNull { candidate ->
+                    !extLabel.isNullOrBlank() &&
+                        candidate.format.label?.equals(extLabel, ignoreCase = true) == true
+                } ?: textCandidates.lastOrNull()
+            }
+            SavedSubtitleMode.EMBEDDED -> {
+                // Priority 1: exact format.id
+                val byId = saved.trackId?.takeIf { it.isNotBlank() }?.let { savedId ->
+                    textCandidates.firstOrNull { it.format.id == savedId }
+                }
+                // Priority 2: exact language + label
+                val byLangLabel = if (byId == null && (!saved.trackLang.isNullOrBlank() || !saved.trackLabel.isNullOrBlank())) {
+                    textCandidates.firstOrNull { candidate ->
+                        val langMatch = (candidate.format.language?.trim() ?: "")
+                            .equals(saved.trackLang?.trim() ?: "", ignoreCase = true)
+                        val labelMatch = (candidate.format.label?.trim() ?: "")
+                            .equals(saved.trackLabel?.trim() ?: "", ignoreCase = true)
+                        langMatch && labelMatch
+                    }
+                } else {
+                    null
+                }
+                // Priority 3: fallback saved text track index
+                val byIndex = if (byId == null && byLangLabel == null && saved.trackIndex >= 0) {
+                    textCandidates.firstOrNull { it.sequentialTextIndex == saved.trackIndex }
+                } else {
+                    null
+                }
+                byId ?: byLangLabel ?: byIndex
+            }
+            SavedSubtitleMode.OFF -> null
+        }
+
+        if (matched != null) {
+            val override = TrackSelectionOverride(matched.group.mediaTrackGroup, listOf(matched.trackIndex))
+            _subtitlesEnabled.value = true
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(override)
+                .build()
+        }
+        hasRestoredSubtitlesForCurrentVideo = true
     }
 
     private fun parseSrtOrVttSubtitleFile(uri: Uri): List<SubtitleCue> {
@@ -1422,7 +1676,42 @@ class PlayerEngineManager(
             .setOverrideForType(override)
         if (isSub) {
             _subtitlesEnabled.value = true
+            parsedExternalSubtitles = emptyList()
+            _externalSubtitleName.value = null
+            currentExternalSubtitleUriString = null
+            hasRestoredSubtitlesForCurrentVideo = true
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+
+            val videoKey = _currentVideo.value?.uri?.toString()
+            if (!videoKey.isNullOrBlank()) {
+                val format = group.getTrackFormat(track.trackIndex)
+                var seqTextIndex = 0
+                var resolvedSeqIndex = track.textTrackIndex
+                if (resolvedSeqIndex < 0) {
+                    outer@ for (gIdx in groups.indices) {
+                        val g = groups[gIdx]
+                        if (g.type == C.TRACK_TYPE_TEXT) {
+                            for (tIdx in 0 until g.length) {
+                                if (gIdx == track.groupIndex && tIdx == track.trackIndex) {
+                                    resolvedSeqIndex = seqTextIndex
+                                    break@outer
+                                }
+                                seqTextIndex++
+                            }
+                        }
+                    }
+                }
+                val pref = SavedVideoSubtitlePreference(
+                    enabled = true,
+                    mode = SavedSubtitleMode.EMBEDDED,
+                    trackId = format.id,
+                    trackLang = format.language,
+                    trackLabel = format.label,
+                    trackIndex = resolvedSeqIndex
+                )
+                pendingSavedSubtitlePref = pref
+                prefs.saveVideoSubtitlePreference(videoKey, pref)
+            }
         } else {
             _isAudioTrackDisabled.value = false
             builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
@@ -1746,6 +2035,7 @@ class PlayerEngineManager(
                         }
                         val lang = langName ?: (format.language?.trim()?.takeIf { it.isNotEmpty() } ?: "und")
                         val codec = format.sampleMimeType?.substringAfter('/')?.uppercase() ?: "SRT"
+                        val textSeqIndex = subList.size
                         subList.add(
                             TrackItem(
                                 groupIndex = groupIdx,
@@ -1754,7 +2044,11 @@ class PlayerEngineManager(
                                 label = formattedTitle,
                                 language = lang,
                                 codecInfo = codec,
-                                isSelected = isSelected
+                                isSelected = isSelected,
+                                formatId = format.id,
+                                rawLanguage = format.language,
+                                rawLabel = format.label,
+                                textTrackIndex = textSeqIndex
                             )
                         )
                     }

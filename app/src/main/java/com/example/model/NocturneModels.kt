@@ -248,6 +248,22 @@ data class SubtitleCue(
     val text: String
 )
 
+enum class SavedSubtitleMode {
+    OFF,
+    EMBEDDED,
+    EXTERNAL
+}
+
+data class SavedVideoSubtitlePreference(
+    val enabled: Boolean,
+    val mode: SavedSubtitleMode,
+    val trackId: String? = null,
+    val trackLang: String? = null,
+    val trackLabel: String? = null,
+    val trackIndex: Int = -1,
+    val externalUri: String? = null
+)
+
 data class SubtitleCustomization(
     val fontSizeSp: Float = 22f,
     val textColorHex: Long = SubtitleColorOption.PURE_WHITE.hexColor,
@@ -329,6 +345,7 @@ data class GestureCustomizationConfig(
     val volumeSwipeSensitivity: Float = 1.0f, // 0.5x .. 2.5x, default 1.0x
     val brightnessSwipeSensitivity: Float = 1.0f, // 0.5x .. 2.5x, default 1.0x
     val pinchZoomSensitivity: Float = 1.0f, // 0.5x .. 2.0x, default 1.0x
+    val menuDismissSensitivity: Float = 1.0f, // 0.5x .. 2.0x, default 1.0x
     val edgeSwipeDeadZoneDp: Int = 28, // 16 (Narrow), 28 (Standard), 44 (Wide)
     val volumeSwipeEnabled: Boolean = true,
     val brightnessSwipeEnabled: Boolean = true,
@@ -730,7 +747,11 @@ data class TrackItem(
     val language: String,
     val codecInfo: String,
     val isSelected: Boolean,
-    val isExternal: Boolean = false
+    val isExternal: Boolean = false,
+    val formatId: String? = null,
+    val rawLanguage: String? = null,
+    val rawLabel: String? = null,
+    val textTrackIndex: Int = -1
 )
 
 data class EqBand(

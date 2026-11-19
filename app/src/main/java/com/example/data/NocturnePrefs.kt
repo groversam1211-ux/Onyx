@@ -28,6 +28,8 @@ import com.example.model.SingleTapAction
 import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.StereoMode
+import com.example.model.SavedSubtitleMode
+import com.example.model.SavedVideoSubtitlePreference
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleCustomization
@@ -362,6 +364,43 @@ class NocturnePrefs(context: Context) {
                 .apply()
         }
 
+    fun getVideoSubtitlePreference(videoKey: String): SavedVideoSubtitlePreference? {
+        val normalized = videoKey.trim()
+        if (normalized.isEmpty()) return null
+        val enabledKey = "sub_enabled_$normalized"
+        val modeKey = "sub_mode_$normalized"
+        if (!prefs.contains(enabledKey) && !prefs.contains(modeKey)) return null
+        val enabled = prefs.getBoolean(enabledKey, false)
+        val modeRaw = prefs.getString(modeKey, if (enabled) SavedSubtitleMode.EMBEDDED.name else SavedSubtitleMode.OFF.name)
+        val mode = SavedSubtitleMode.entries.find { it.name == modeRaw }
+            ?: if (enabled) SavedSubtitleMode.EMBEDDED else SavedSubtitleMode.OFF
+        return SavedVideoSubtitlePreference(
+            enabled = enabled && mode != SavedSubtitleMode.OFF,
+            mode = if (!enabled) SavedSubtitleMode.OFF else mode,
+            trackId = prefs.getString("sub_track_id_$normalized", null),
+            trackLang = prefs.getString("sub_track_lang_$normalized", null),
+            trackLabel = prefs.getString("sub_track_label_$normalized", null),
+            trackIndex = prefs.getInt("sub_track_index_$normalized", -1),
+            externalUri = prefs.getString("sub_external_uri_$normalized", null)
+        )
+    }
+
+    fun saveVideoSubtitlePreference(videoKey: String, pref: SavedVideoSubtitlePreference) {
+        val normalized = videoKey.trim()
+        if (normalized.isEmpty()) return
+        val effectiveEnabled = pref.enabled && pref.mode != SavedSubtitleMode.OFF
+        val effectiveMode = if (effectiveEnabled) pref.mode else SavedSubtitleMode.OFF
+        prefs.edit()
+            .putBoolean("sub_enabled_$normalized", effectiveEnabled)
+            .putString("sub_mode_$normalized", effectiveMode.name)
+            .putString("sub_track_id_$normalized", pref.trackId)
+            .putString("sub_track_lang_$normalized", pref.trackLang)
+            .putString("sub_track_label_$normalized", pref.trackLabel)
+            .putInt("sub_track_index_$normalized", pref.trackIndex)
+            .putString("sub_external_uri_$normalized", pref.externalUri)
+            .apply()
+    }
+
     var videoDisplaySettings: VideoDisplaySettings
         get() = VideoDisplaySettings(
             brightnessOffset = prefs.getFloat("stage2_disp_brightness", 0f),
@@ -418,6 +457,7 @@ class NocturnePrefs(context: Context) {
                 volumeSwipeSensitivity = prefs.getFloat("stage2_gest_vol_sens", 1.0f).coerceIn(0.5f, 2.5f),
                 brightnessSwipeSensitivity = prefs.getFloat("stage2_gest_bright_sens", 1.0f).coerceIn(0.5f, 2.5f),
                 pinchZoomSensitivity = prefs.getFloat("stage2_gest_pinch_sens", 1.0f).coerceIn(0.5f, 2.0f),
+                menuDismissSensitivity = prefs.getFloat("stage2_gest_menu_dismiss_sens", 1.0f).coerceIn(0.5f, 2.0f),
                 edgeSwipeDeadZoneDp = prefs.getInt("stage2_gest_edge_dead_zone_dp", 28).coerceIn(16, 44),
                 volumeSwipeEnabled = prefs.getBoolean("stage2_gest_vol_swipe", true),
                 brightnessSwipeEnabled = prefs.getBoolean("stage2_gest_bright_swipe", true),
@@ -443,6 +483,7 @@ class NocturnePrefs(context: Context) {
                 .putFloat("stage2_gest_vol_sens", value.volumeSwipeSensitivity.coerceIn(0.5f, 2.5f))
                 .putFloat("stage2_gest_bright_sens", value.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f))
                 .putFloat("stage2_gest_pinch_sens", value.pinchZoomSensitivity.coerceIn(0.5f, 2.0f))
+                .putFloat("stage2_gest_menu_dismiss_sens", value.menuDismissSensitivity.coerceIn(0.5f, 2.0f))
                 .putInt("stage2_gest_edge_dead_zone_dp", value.edgeSwipeDeadZoneDp.coerceIn(16, 44))
                 .putBoolean("stage2_gest_vol_swipe", value.volumeSwipeEnabled)
                 .putBoolean("stage2_gest_bright_swipe", value.brightnessSwipeEnabled)

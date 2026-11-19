@@ -186,6 +186,11 @@ fun CrossScreenGestureLayer(
     var lastTapPosition by remember { mutableStateOf(Offset.Zero) }
     var lastTapClosedOverlay by remember { mutableStateOf(false) }
     var lastOverlayDismissRealtimeMs by remember { mutableLongStateOf(0L) }
+    var lastDragGestureEndRealtimeMs by remember { mutableLongStateOf(0L) }
+    var isUserScrubbingLocal by remember { mutableStateOf(false) }
+    var isVolumeDragging by remember { mutableStateOf(false) }
+    var isBrightnessDragging by remember { mutableStateOf(false) }
+    var isPinching by remember { mutableStateOf(false) }
     var singleTapJob by remember { mutableStateOf<Job?>(null) }
     var rippleCleanupJob by remember { mutableStateOf<Job?>(null) }
     var centerBadgeJob by remember { mutableStateOf<Job?>(null) }
@@ -274,6 +279,7 @@ fun CrossScreenGestureLayer(
                         startY in edgeVerticalPx..(screenH - edgeVerticalPx)
 
                     var state = GestureState.IDLE
+                    var gestureWasDragOrPinch = false
                     var totalDx = 0f
                     var totalDy = 0f
                     var scrubPositionFloat = currentPosProviderState().toFloat()
@@ -295,11 +301,15 @@ fun CrossScreenGestureLayer(
                             when (cfg.longPressAction) {
                                 LongPressAction.SPEED_FF -> {
                                     state = GestureState.LONG_PRESS_SPEED
+                                    gestureWasDragOrPinch = true
                                     activeGesture = GestureState.LONG_PRESS_SPEED
+                                    singleTapJob?.cancel()
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onSpeedHoldChange(true, cfg.longPressSpeedMultiplier)
                                 }
                                 LongPressAction.QUICK_LOCK -> {
+                                    gestureWasDragOrPinch = true
+                                    singleTapJob?.cancel()
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onQuickLockScreen()
                                 }
@@ -308,7 +318,10 @@ fun CrossScreenGestureLayer(
                                         isOneFingerQuickZoom = true
                                         initialQuickZoomScale = localScale
                                         state = GestureState.ZOOM_PAN
+                                        gestureWasDragOrPinch = true
+                                        isPinching = true
                                         activeGesture = GestureState.ZOOM_PAN
+                                        singleTapJob?.cancel()
                                         showZoomPill = true
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     }
@@ -322,6 +335,9 @@ fun CrossScreenGestureLayer(
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val pressedChanges = event.changes.filter { it.pressed }
                             if (pressedChanges.isEmpty()) {
+                                if (state != GestureState.IDLE || gestureWasDragOrPinch) {
+                                    event.changes.forEach { it.consume() }
+                                }
                                 break
                             }
 
@@ -330,10 +346,13 @@ fun CrossScreenGestureLayer(
                             // 1. Two-Finger Pinch-to-Zoom & Pan
                             if (pressedChanges.size >= 2 && (cfg.pinchZoomPanEnabled || quickZoomState)) {
                                 longPressJob.cancel()
+                                singleTapJob?.cancel()
                                 if (state == GestureState.LONG_PRESS_SPEED) {
                                     onSpeedHoldChange(false, cfg.longPressSpeedMultiplier)
                                 }
                                 state = GestureState.ZOOM_PAN
+                                gestureWasDragOrPinch = true
+                                isPinching = true
                                 activeGesture = GestureState.ZOOM_PAN
                                 showZoomPill = true
                                 zoomPillHideJob?.cancel()
@@ -383,6 +402,9 @@ fun CrossScreenGestureLayer(
                                     longPressJob.cancel()
                                     if (abs(totalDx) > abs(totalDy) * 1.2f && cfg.horizontalSeekEnabled) {
                                         state = GestureState.HORIZONTAL_SEEK
+                                        gestureWasDragOrPinch = true
+                                        isUserScrubbingLocal = true
+                                        singleTapJob?.cancel()
                                         activeGesture = GestureState.HORIZONTAL_SEEK
                                         val initialPos = currentPosProviderState()
                                         seekStartPosMs = initialPos
@@ -395,6 +417,9 @@ fun CrossScreenGestureLayer(
                                     } else if (abs(totalDy) > abs(totalDx) * 1.2f) {
                                         if (startX > screenW * 0.5f && cfg.volumeSwipeEnabled) {
                                             state = GestureState.VERTICAL_VOLUME
+                                            gestureWasDragOrPinch = true
+                                            isVolumeDragging = true
+                                            singleTapJob?.cancel()
                                             // Point 6: Read initial volume ONCE on drag start into continuousVolumeFloat;
                                             // NEVER re-read audioManager.getStreamVolume() during continuous drag!
                                             if (virtualVolState <= 1.0f) {
@@ -413,6 +438,9 @@ fun CrossScreenGestureLayer(
                                             activeGesture = GestureState.VERTICAL_VOLUME
                                         } else if (startX <= screenW * 0.5f && cfg.brightnessSwipeEnabled) {
                                             state = GestureState.VERTICAL_BRIGHTNESS
+                                            gestureWasDragOrPinch = true
+                                            isBrightnessDragging = true
+                                            singleTapJob?.cancel()
                                             localVirtualBright = virtualBrightState
                                             continuousBrightnessFloat = localVirtualBright
                                             activeGesture = GestureState.VERTICAL_BRIGHTNESS
@@ -488,8 +516,15 @@ fun CrossScreenGestureLayer(
                         if (state == GestureState.HORIZONTAL_SEEK) {
                             onScrubEnd(seekTargetPosMs)
                             activeGesture = GestureState.IDLE
-                            state = GestureState.IDLE
                         }
+                        if (gestureWasDragOrPinch || state != GestureState.IDLE) {
+                            lastDragGestureEndRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                            singleTapJob?.cancel()
+                        }
+                        isUserScrubbingLocal = false
+                        isVolumeDragging = false
+                        isBrightnessDragging = false
+                        isPinching = false
                     }
 
                     val cfg = configState
@@ -503,7 +538,7 @@ fun CrossScreenGestureLayer(
                         }
 
                         GestureState.HORIZONTAL_SEEK -> {
-                            // Handled safely in finally block above for both normal release and cancellation
+                            // Handled safely in finally block above — NEVER mutate HUD visibility on horizontal seek!
                             activeGesture = GestureState.IDLE
                         }
 
@@ -523,6 +558,15 @@ fun CrossScreenGestureLayer(
 
                         GestureState.IDLE -> {
                             val nowRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                            if (gestureWasDragOrPinch ||
+                                isUserScrubbingLocal ||
+                                isVolumeDragging ||
+                                isBrightnessDragging ||
+                                isPinching ||
+                                (nowRealtimeMs - lastDragGestureEndRealtimeMs < 280L)
+                            ) {
+                                return@awaitEachGesture
+                            }
 
                             // Point 3.1: Clean Separation When Any Menu/Sheet Is Open
                             if (isAnyOverlayMenuOpenState) {

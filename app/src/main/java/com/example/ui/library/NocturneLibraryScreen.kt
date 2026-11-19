@@ -115,10 +115,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ripple
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -1260,35 +1265,92 @@ private fun OnyxFloatingResumeFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val onyxTheme = LocalOnyxThemeState.current
+    val clampedProgress = progressFraction.coerceIn(0f, 1f)
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(54.dp)
-            .clip(CircleShape)
-            .background(onyxTheme.glassSurfaceColor)
-            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-            .clickable(onClick = onClick)
+            .size(56.dp)
+            .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, radius = 28.dp, color = Color.White),
+                onClick = onClick
+            )
             .testTag("floating_resume_fab")
     ) {
-        // Thin circular progress ring around perimeter indicating watch percentage of last played video
-        if (progressFraction > 0.01f) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = 2.2.dp.toPx()
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
+
+            // 1. Smooth Obsidian Disc Base (subtle vertical obsidian gradient, zero competing outer border)
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF1A1D24), Color(0xFF101218)),
+                    startY = 0f,
+                    endY = size.height
+                ),
+                radius = baseRadius,
+                center = center
+            )
+
+            // 2. Properly Inset Ring Geometry (zero edge clipping or pixelation)
+            val strokeWidthPx = 2.2.dp.toPx()
+            val ringInset = strokeWidthPx / 2f + 2.2.dp.toPx()
+            val arcTopLeft = Offset(ringInset, ringInset)
+            val arcSize = Size(
+                width = (size.width - ringInset * 2f).coerceAtLeast(1f),
+                height = (size.height - ringInset * 2f).coerceAtLeast(1f)
+            )
+
+            // 3. Unified Recessed 360° Background Track
+            drawArc(
+                color = Color(0x22FFFFFF),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = strokeWidthPx)
+            )
+
+            // 4. Razor-Sharp Progress Arc + Compact Micro-Sheen (contained well inside button bounds)
+            if (clampedProgress > 0.005f) {
+                val sweep = 360f * clampedProgress
                 drawArc(
-                    color = onyxTheme.accentColor.copy(alpha = 0.90f),
+                    color = Color(0x28FFFFFF),
                     startAngle = -90f,
-                    sweepAngle = 360f * progressFraction.coerceIn(0f, 1f),
+                    sweepAngle = sweep,
                     useCenter = false,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(
+                        width = strokeWidthPx + 2.2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                )
+                drawArc(
+                    color = Color(0xFFF2F5FA),
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(
+                        width = strokeWidthPx,
+                        cap = StrokeCap.Round
+                    )
                 )
             }
         }
+
+        // 5. Optically Centered Crisp Vector Play Icon (+1.dp optical horizontal offset)
         Icon(
-            imageVector = Icons.Default.PlayArrow,
+            imageVector = Icons.Rounded.PlayArrow,
             contentDescription = "Resume Last Played Video",
-            tint = TextPrimary,
-            modifier = Modifier.size(26.dp)
+            tint = Color.White,
+            modifier = Modifier
+                .size(24.dp)
+                .offset(x = 1.dp)
         )
     }
 }

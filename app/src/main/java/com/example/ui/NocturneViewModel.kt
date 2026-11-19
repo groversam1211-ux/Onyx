@@ -370,9 +370,19 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun loadPinnedQuickActions(): List<QuickActionItem> {
+        val activeHudItems = prefs.getHudSlotAssignments().values.filterNotNull().toSet()
         val ids = prefs.pinnedRibbonIds
         val mapped = ids.mapNotNull { id -> QuickActionItem.entries.find { it.id == id } }
-        return mapped.ifEmpty { QuickActionItem.entries.filter { it.defaultPinned } }
+        val base = mapped.ifEmpty { QuickActionItem.entries.filter { it.defaultPinned } }
+            .filter { it != QuickActionItem.DECODER_BADGE && it !in activeHudItems }
+            .distinct()
+            .toMutableList()
+        QuickActionItem.entries.forEach { tool ->
+            if (tool != QuickActionItem.DECODER_BADGE && tool !in activeHudItems && tool !in base) {
+                base.add(tool)
+            }
+        }
+        return base
     }
 
     fun refreshLibrary() {
@@ -1482,14 +1492,21 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _hudSlotAssignments.value = newAssignments
         prefs.saveHudSlotAssignments(newAssignments)
 
-        val baseRibbon = (newRibbonOrder ?: _pinnedRibbonItems.value).toMutableList()
         val activeHudItems = newAssignments.values.filterNotNull().toSet()
-        // Remove any item from the ribbon that is now placed on the main HUD
-        baseRibbon.removeAll { it in activeHudItems }
+        val baseRibbon = (newRibbonOrder ?: _pinnedRibbonItems.value)
+            .filter { it != QuickActionItem.DECODER_BADGE && it !in activeHudItems }
+            .distinct()
+            .toMutableList()
         // Add any item that was removed from the HUD back to the ribbon if not already present
         previousAssignments.values.filterNotNull().forEach { oldHudItem ->
-            if (oldHudItem !in activeHudItems && !baseRibbon.contains(oldHudItem)) {
-                baseRibbon.add(0, oldHudItem)
+            if (oldHudItem != QuickActionItem.DECODER_BADGE && oldHudItem !in activeHudItems && !baseRibbon.contains(oldHudItem)) {
+                baseRibbon.add(oldHudItem)
+            }
+        }
+        // Ensure every remaining non-HUD tool exists cleanly in ribbonOrder
+        QuickActionItem.entries.forEach { tool ->
+            if (tool != QuickActionItem.DECODER_BADGE && tool !in activeHudItems && !baseRibbon.contains(tool)) {
+                baseRibbon.add(tool)
             }
         }
         _pinnedRibbonItems.value = baseRibbon
@@ -1501,7 +1518,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _hudSlotAssignments.value = defaultMap
         prefs.saveHudSlotAssignments(defaultMap)
 
-        val defaultRibbon = QuickActionItem.entries.filter { it.defaultPinned }
+        val defaultHudSet = defaultMap.values.filterNotNull().toSet()
+        val defaultRibbon = QuickActionItem.entries
+            .filter { it != QuickActionItem.DECODER_BADGE && it !in defaultHudSet }
         _pinnedRibbonItems.value = defaultRibbon
         prefs.pinnedRibbonIds = defaultRibbon.map { it.id }
     }

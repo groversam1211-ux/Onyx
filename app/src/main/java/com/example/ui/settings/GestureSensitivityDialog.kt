@@ -180,6 +180,7 @@ fun GestureSensitivityDialog(
                                         doubleTapSkipSec = 10,
                                         longPressSpeedMultiplier = 2.0f,
                                         pinchZoomSensitivity = 1.0f,
+                                        menuDismissSensitivity = 1.0f,
                                         edgeSwipeDeadZoneDp = 28
                                     )
                                 }
@@ -467,6 +468,24 @@ private fun GestureSensitivityControlsBody(
             onValueChange = { raw ->
                 val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.0f)
                 onUpdateConfig { it.copy(pinchZoomSensitivity = snapped) }
+            }
+        )
+
+        // 7. Menu Swipe-to-Close Sensitivity: 0.5x .. 2.0x, step 0.1x, default 1.0x
+        val menuDismissSens = config.menuDismissSensitivity.coerceIn(0.5f, 2.0f)
+        SensitivitySliderBlock(
+            title = "Menu Swipe-to-Close Sensitivity",
+            subtitle = "Left-to-right swipe distance to dismiss Audio, Subtitles & Tools",
+            badgeText = String.format(Locale.US, "%.1fx", menuDismissSens),
+            value = menuDismissSens,
+            valueRange = 0.5f..2.0f,
+            leftLabel = "0.5x Firm",
+            rightLabel = "2.0x Light",
+            accentColor = accentColor,
+            testTag = "slider_menu_dismiss_sensitivity",
+            onValueChange = { raw ->
+                val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.0f)
+                onUpdateConfig { it.copy(menuDismissSensitivity = snapped) }
             }
         )
 

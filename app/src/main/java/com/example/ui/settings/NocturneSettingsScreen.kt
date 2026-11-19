@@ -225,6 +225,7 @@ fun NocturneSettingsScreen(
                                         doubleTapSkipSec = 10,
                                         longPressSpeedMultiplier = 2.0f,
                                         pinchZoomSensitivity = 1.0f,
+                                        menuDismissSensitivity = 1.0f,
                                         edgeSwipeDeadZoneDp = 28
                                     )
                                 }
