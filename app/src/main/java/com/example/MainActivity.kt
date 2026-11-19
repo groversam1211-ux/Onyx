@@ -155,15 +155,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawableResource(android.R.color.black)
 
-        val rawPrefs = getSharedPreferences("nocturne_prefs", MODE_PRIVATE)
-        val shouldRestoreActivePlayer = rawPrefs.getBoolean("active_player_was_open", false) &&
-            !rawPrefs.getString("active_player_uri", null).isNullOrBlank()
-        val bypassSplashAnimation = savedInstanceState != null || shouldRestoreActivePlayer
+        // Point 5: Restore active player ONLY when Android preserves savedInstanceState (app stayed in Recents
+        // and OS reclaimed the process). Swiping Onyx from Recents clears savedInstanceState (null),
+        // guaranteeing a fresh cold-start splash animation straight into Home.
+        val restorePlayerOpen = savedInstanceState?.getBoolean(STATE_PLAYER_OPEN, false) == true
+        val restorePlayerUri = savedInstanceState?.getString(STATE_PLAYER_URI)
+        val restorePlayerTitle = savedInstanceState?.getString(STATE_PLAYER_TITLE).orEmpty()
+        val restorePlayerPosMs = savedInstanceState?.getLong(STATE_PLAYER_POS_MS, 0L) ?: 0L
+        val shouldRestoreActivePlayer = restorePlayerOpen && !restorePlayerUri.isNullOrBlank()
+        val bypassSplashAnimation = savedInstanceState != null
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (bypassSplashAnimation) {
-                // Point 6C: Returning after OS process death or configuration recreation ->
-                // remove the system splash instantly so Onyx never freezes on a landscape splash logo.
+                // Returning from Recents after OS process death or config recreation ->
+                // remove system splash immediately so Onyx never freezes on a landscape splash logo.
                 splashScreen.setOnExitAnimationListener { splashScreenView ->
                     splashScreenView.remove()
                 }
@@ -220,8 +225,12 @@ class MainActivity : ComponentActivity() {
 
         if (bypassSplashAnimation) {
             viewModel.setSplashVisible(false)
-            if (shouldRestoreActivePlayer && !viewModel.isPlayerFullScreenOpen.value) {
-                viewModel.restoreActivePlayerSessionPaused()
+            if (shouldRestoreActivePlayer && !viewModel.isPlayerFullScreenOpen.value && restorePlayerUri != null) {
+                viewModel.restoreActivePlayerFromInstanceState(
+                    uriString = restorePlayerUri,
+                    title = restorePlayerTitle,
+                    positionMs = restorePlayerPosMs
+                )
             }
         } else {
             viewModel.setSplashVisible(true)
@@ -434,6 +443,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val isPlayerOpen = viewModel.isPlayerFullScreenOpen.value && !viewModel.isPlayingFromVault.value
+        val activeVideo = viewModel.playerEngine.currentVideo.value
+        if (isPlayerOpen && activeVideo != null) {
+            outState.putBoolean(STATE_PLAYER_OPEN, true)
+            outState.putString(STATE_PLAYER_URI, activeVideo.uri.toString())
+            outState.putString(STATE_PLAYER_TITLE, activeVideo.title)
+            outState.putLong(STATE_PLAYER_POS_MS, viewModel.getLiveExactPlayerPositionMs())
+        } else {
+            outState.putBoolean(STATE_PLAYER_OPEN, false)
+        }
+    }
+
     override fun onDestroy() {
         removePendingSystemSplash()
         super.onDestroy()
@@ -449,5 +472,12 @@ class MainActivity : ComponentActivity() {
             val uri = intent.data ?: return
             viewModel.handlePickedVideoUri(uri)
         }
+    }
+
+    companion object {
+        private const val STATE_PLAYER_OPEN = "state_player_open"
+        private const val STATE_PLAYER_URI = "state_player_uri"
+        private const val STATE_PLAYER_TITLE = "state_player_title"
+        private const val STATE_PLAYER_POS_MS = "state_player_pos_ms"
     }
 }
