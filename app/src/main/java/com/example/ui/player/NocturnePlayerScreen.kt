@@ -159,10 +159,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -473,11 +473,10 @@ fun NocturnePlayerScreen(
     var activeVideoSurfaceView by remember { mutableStateOf<android.view.SurfaceView?>(null) }
     var showScreenshotFlash by remember { mutableStateOf(false) }
 
-    // Points 1 & 3: Exact root height, timeline slider top edge, and live subtitle height for 144Hz GPU-only lifting & toast stacking
+    // Points 1 & 2: Exact root height and timeline track center from bottom for tight above-slider subtitle & notification alignment
     var rootHeightPx by remember { mutableIntStateOf(0) }
-    var bottomHudColumnHeightPx by remember { mutableIntStateOf(0) }
-    var sliderTopFromBottomPx by remember { mutableFloatStateOf(0f) }
-    var activeSubtitleHeightPx by remember { mutableIntStateOf(0) }
+    var bottomHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var sliderTrackCenterFromBottomPx by remember { mutableFloatStateOf(0f) }
 
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
@@ -1210,20 +1209,20 @@ fun NocturnePlayerScreen(
             )
         }
 
-        // Shared exact above-slider anchor (measured from actual IsolatedBottomTimelineBar top edge + 8dp gap)
+        // Shared exact above-slider anchor: visual center of timeline slider track + 14dp
         val layoutDensity = LocalDensity.current
         val minBottomMarginDp = 12.dp
         val minBottomMarginPx = with(layoutDensity) { minBottomMarginDp.toPx() }
         val maxVerticalLiftPx = with(layoutDensity) {
             (containerH * 0.65f - minBottomMarginDp).coerceAtLeast(0.dp).toPx()
         }
-        val fallbackSliderTopFromBottomPx = with(layoutDensity) { 102.dp.toPx() }
-        val effectiveSliderTopFromBottomPx = if (sliderTopFromBottomPx > 0f) {
-            sliderTopFromBottomPx
+        val fallbackSliderTrackCenterFromBottomPx = with(layoutDensity) { 92.dp.toPx() }
+        val effectiveSliderTrackCenterFromBottomPx = if (sliderTrackCenterFromBottomPx > 0f) {
+            sliderTrackCenterFromBottomPx
         } else {
-            fallbackSliderTopFromBottomPx
+            fallbackSliderTrackCenterFromBottomPx
         }
-        val hudAboveSliderBottomPx = effectiveSliderTopFromBottomPx + with(layoutDensity) { 8.dp.toPx() }
+        val hudAboveSliderBottomPx = effectiveSliderTrackCenterFromBottomPx + with(layoutDensity) { 14.dp.toPx() }
 
         val userSubtitlePosFraction = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
         val userSubtitleBottomOffsetPx = minBottomMarginPx + (maxVerticalLiftPx * userSubtitlePosFraction)
@@ -1246,11 +1245,6 @@ fun NocturnePlayerScreen(
             LiveSubtitleOverlayLeaf(
                 playerEngine = playerEngine,
                 customization = subtitleCustomization,
-                onSubtitleHeightChanged = { measuredHeight ->
-                    if (activeSubtitleHeightPx != measuredHeight) {
-                        activeSubtitleHeightPx = measuredHeight
-                    }
-                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(10f)
@@ -1264,8 +1258,6 @@ fun NocturnePlayerScreen(
                         translationY = -(maxVerticalLiftPx * pos) + animatedSubtitleShiftY
                     }
             )
-        } else if (activeSubtitleHeightPx != 0) {
-            activeSubtitleHeightPx = 0
         }
 
         // 4. UNIFIED ZERO-BUG CROSS-SCREEN GESTURE ENGINE LAYER
@@ -1905,7 +1897,11 @@ fun NocturnePlayerScreen(
                                     .clip(CircleShape)
                                     .background(Color(0xCC16161B))
                                     .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                    .clickable(enabled = expandArrowAlpha > 0.15f) {
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        enabled = expandArrowAlpha > 0.15f
+                                    ) {
                                         uiScope.launch {
                                             isRibbonExpanded = true
                                             scrollState.animateScrollTo(
@@ -2020,10 +2016,8 @@ fun NocturnePlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { size ->
-                        if (size.height > 0) {
-                            bottomHudColumnHeightPx = size.height
-                        }
+                    .onGloballyPositioned { colCoords ->
+                        bottomHudColumnCoords = colCoords
                     }
                     .background(
                         Brush.verticalGradient(
@@ -2059,23 +2053,21 @@ fun NocturnePlayerScreen(
                         }
                     },
                     modifier = Modifier.onGloballyPositioned { coords ->
-                        val settledFromParent = if (bottomHudColumnHeightPx > 0) {
-                            (bottomHudColumnHeightPx - coords.positionInParent().y).coerceAtLeast(0f)
+                        val colCoords = bottomHudColumnCoords?.takeIf { it.isAttached }
+                        val measuredCenterFromBottom = if (colCoords != null && coords.size.height > 0) {
+                            val colBottomInRoot = colCoords.positionInRoot().y + colCoords.size.height.toFloat()
+                            val sliderCenterInRoot = coords.positionInRoot().y + coords.size.height / 2f
+                            (colBottomInRoot - sliderCenterInRoot).coerceAtLeast(0f)
                         } else {
-                            0f
-                        }
-                        val measured = if (settledFromParent > 0f) {
-                            settledFromParent
-                        } else {
-                            val topY = coords.positionInRoot().y
-                            if (rootHeightPx > 0 && topY > 0f) {
-                                (rootHeightPx - topY).coerceAtLeast(0f)
+                            val centerY = coords.boundsInRoot().center.y
+                            if (rootHeightPx > 0 && centerY > 0f) {
+                                (rootHeightPx - centerY).coerceAtLeast(0f)
                             } else {
                                 0f
                             }
                         }
-                        if (measured > 0f) {
-                            sliderTopFromBottomPx = measured
+                        if (measuredCenterFromBottom > 0f) {
+                            sliderTrackCenterFromBottomPx = measuredCenterFromBottom
                         }
                     },
                     onScrubStart = { startMs ->
@@ -2980,19 +2972,7 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 9. POINT 3: UNIFIED ABOVE-SLIDER & SUBTITLE-AWARE IN-PLAYER NOTIFICATION PILL (zIndex = 15f)
-        val effectiveSubtitleHeightPx = if (subtitlesEnabled && !isSystemPipMode) activeSubtitleHeightPx else 0
-        val targetNotifBottomPx = if (effectiveSubtitleHeightPx == 0) {
-            hudAboveSliderBottomPx
-        } else {
-            val currentSubtitleTopFromBottomPx = targetSubtitleBottomPx + effectiveSubtitleHeightPx.toFloat()
-            maxOf(hudAboveSliderBottomPx, currentSubtitleTopFromBottomPx + with(layoutDensity) { 8.dp.toPx() })
-        }
-        val animatedNotifBottomPx by animateFloatAsState(
-            targetValue = targetNotifBottomPx,
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-            label = "inPlayerToastLift"
-        )
+        // 9. POINT 2: UNIFIED ABOVE-SLIDER IN-PLAYER NOTIFICATION PILL (zIndex = 15f — cleanly overlaps subtitles at exact same line)
         AnimatedVisibility(
             visible = toastMessage != null && !isSystemPipMode,
             enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
@@ -3001,7 +2981,7 @@ fun NocturnePlayerScreen(
                 .align(Alignment.BottomCenter)
                 .zIndex(15f)
                 .graphicsLayer {
-                    translationY = -animatedNotifBottomPx
+                    translationY = -hudAboveSliderBottomPx
                 }
         ) {
             Box(
@@ -3115,34 +3095,19 @@ fun NocturnePlayerScreen(
 private fun LiveSubtitleOverlayLeaf(
     playerEngine: com.example.player.PlayerEngineManager,
     customization: SubtitleCustomization,
-    onSubtitleHeightChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeSubtitleText by playerEngine.activeSubtitleText.collectAsState()
-    val isSubtitleVisible = !activeSubtitleText.isNullOrBlank()
-    LaunchedEffect(isSubtitleVisible) {
-        if (!isSubtitleVisible) {
-            onSubtitleHeightChanged(0)
-        }
-    }
     AnimatedVisibility(
-        visible = isSubtitleVisible,
+        visible = !activeSubtitleText.isNullOrBlank(),
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier
     ) {
-        Box(
-            modifier = Modifier.onSizeChanged { size ->
-                if (isSubtitleVisible) {
-                    onSubtitleHeightChanged(size.height)
-                }
-            }
-        ) {
-            LiveSubtitleOverlayCueBox(
-                text = activeSubtitleText ?: "",
-                customization = customization
-            )
-        }
+        LiveSubtitleOverlayCueBox(
+            text = activeSubtitleText ?: "",
+            customization = customization
+        )
     }
 }
 
@@ -4259,7 +4224,11 @@ private fun ContinuousRibbonToolItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .width(48.dp)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
             .testTag("ribbon_item_${item.id}")
     ) {
         Box(
