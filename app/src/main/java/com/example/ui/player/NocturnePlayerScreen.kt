@@ -195,6 +195,7 @@ import com.example.player.resolveLanguageName
 import kotlin.math.PI
 import kotlin.math.sin
 import com.example.ui.NocturneViewModel
+import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.library.UrlStreamDialog
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -316,6 +317,7 @@ fun NocturnePlayerScreen(
     val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
+    val playbackSessionId by viewModel.playbackSessionId.collectAsState()
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -376,14 +378,34 @@ fun NocturnePlayerScreen(
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
 
+    val lockTimelineSeek: (Long) -> Unit = { rawTarget ->
+        val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
+        val clamped = rawTarget.coerceIn(0L, safeMax)
+        scrubPreviewPositionMsState.longValue = clamped
+        timelineClock.positionMs = clamped
+        timelineClock.pendingSeekTargetMs = clamped
+        timelineClock.seekLockUntilRealtimeMs = android.os.SystemClock.elapsedRealtime() + 500L
+    }
+
     LaunchedEffect(durationMs) {
         if (durationMs > 0L) {
             timelineClock.durationMs = durationMs.coerceAtLeast(1L)
         }
     }
 
-    LaunchedEffect(currentVideo?.uri) {
-        val pos = (exoPlayer?.currentPosition ?: 0L).coerceAtLeast(0L)
+    // Point 4: Key playback session validation & timeline reset on both video URI and monotonic playbackSessionId
+    LaunchedEffect(currentVideo?.uri, playbackSessionId) {
+        timelineClock.pendingSeekTargetMs = -1L
+        timelineClock.seekLockUntilRealtimeMs = 0L
+        val activeVid = currentVideo
+        if (activeVid != null && !playerEngine.hasLoadedMediaItem()) {
+            playerEngine.loadAndPlayVideo(
+                video = activeVid,
+                queue = playlistQueue.ifEmpty { viewModel.allVideos.value }
+            )
+        }
+        val pos = (exoPlayer?.currentPosition?.takeIf { it > 0L }
+            ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
         timelineClock.positionMs = pos
         val dur = (exoPlayer?.duration?.takeIf { it > 0L } ?: durationMs).coerceAtLeast(1L)
         timelineClock.durationMs = dur
@@ -408,7 +430,20 @@ fun NocturnePlayerScreen(
         val player = exoPlayer
         if (!shouldPollTimeline || player == null) return@LaunchedEffect
         while (isActive) {
-            timelineClock.positionMs = player.currentPosition.coerceAtLeast(0L)
+            val realPos = player.currentPosition.coerceAtLeast(0L)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val pending = timelineClock.pendingSeekTargetMs
+            if (pending >= 0L && now < timelineClock.seekLockUntilRealtimeMs) {
+                if (kotlin.math.abs(realPos - pending) <= 1_500L) {
+                    timelineClock.pendingSeekTargetMs = -1L
+                    timelineClock.positionMs = realPos
+                } else {
+                    timelineClock.positionMs = pending
+                }
+            } else {
+                timelineClock.pendingSeekTargetMs = -1L
+                timelineClock.positionMs = realPos
+            }
             val liveDur = player.duration
             if (liveDur > 0L) {
                 timelineClock.durationMs = liveDur.coerceAtLeast(1L)
@@ -1109,10 +1144,12 @@ fun NocturnePlayerScreen(
                 lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
             },
             currentPositionMsProvider = {
-                if (isUserScrubbing) {
-                    scrubPreviewPositionMsState.longValue
-                } else {
-                    (exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
+                val now = android.os.SystemClock.elapsedRealtime()
+                when {
+                    isUserScrubbing -> scrubPreviewPositionMsState.longValue
+                    timelineClock.pendingSeekTargetMs >= 0L && now < timelineClock.seekLockUntilRealtimeMs ->
+                        timelineClock.pendingSeekTargetMs
+                    else -> (exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
                 }
             },
             durationMs = durationMs,
@@ -1165,23 +1202,38 @@ fun NocturnePlayerScreen(
             },
             onTogglePlayPause = { playerEngine.togglePlayPause() },
             onSeekTo = { target ->
+                lockTimelineSeek(target)
                 playerEngine.seekTo(target)
             },
-            onSeekRelative = { delta -> playerEngine.seekRelative(delta) },
+            onSeekRelative = { delta ->
+                val now = android.os.SystemClock.elapsedRealtime()
+                val base = if (timelineClock.pendingSeekTargetMs >= 0L && now < timelineClock.seekLockUntilRealtimeMs) {
+                    timelineClock.pendingSeekTargetMs
+                } else {
+                    (exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
+                }
+                val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
+                val target = (base + delta).coerceIn(0L, safeMax)
+                lockTimelineSeek(target)
+                playerEngine.seekTo(target)
+            },
             onScrubStart = { initialPos ->
                 isUserScrubbing = true
                 scrubPreviewPositionMsState.longValue = initialPos
+                timelineClock.positionMs = initialPos
                 playerEngine.beginScrubbing()
             },
             onScrubMove = { targetPos, shouldHwSeek ->
                 isUserScrubbing = true
                 scrubPreviewPositionMsState.longValue = targetPos
+                timelineClock.positionMs = targetPos
                 playerEngine.updateScrubPreviewPosition(targetPos, shouldHardwareSeek = shouldHwSeek)
             },
             onScrubEnd = { finalPos ->
-                scrubPreviewPositionMsState.longValue = finalPos
-                isUserScrubbing = false
+                // Point 3: Lock timeline target BEFORE calling seekTo and clearing isUserScrubbing
+                lockTimelineSeek(finalPos)
                 playerEngine.endScrubbing(finalPos)
+                isUserScrubbing = false
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright -> viewModel.setVirtualBrightness(bright) },
@@ -1886,14 +1938,12 @@ fun NocturnePlayerScreen(
                         playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = true)
                     },
                     onScrubEnd = { finalMs ->
-                        scrubPreviewPositionMsState.longValue = finalMs
-                        timelineClock.positionMs = finalMs
-                        isUserScrubbing = false
+                        lockTimelineSeek(finalMs)
                         playerEngine.endScrubbing(finalMs)
+                        isUserScrubbing = false
                     },
                     onSeekTo = { targetMs ->
-                        scrubPreviewPositionMsState.longValue = targetMs
-                        timelineClock.positionMs = targetMs
+                        lockTimelineSeek(targetMs)
                         playerEngine.seekTo(targetMs)
                     }
                 )
@@ -2857,6 +2907,8 @@ private fun LiveDecoderTelemetryLeaf(
 class TimelineClockState(initialPositionMs: Long = 0L, initialDurationMs: Long = 1L) {
     var positionMs by mutableLongStateOf(initialPositionMs)
     var durationMs by mutableLongStateOf(initialDurationMs)
+    var pendingSeekTargetMs: Long = -1L
+    var seekLockUntilRealtimeMs: Long = 0L
 }
 
 @Composable
@@ -4756,65 +4808,12 @@ private fun LiveSubtitleOverlayCueBox(
     text: String,
     customization: SubtitleCustomization
 ) {
-    val textColor = Color(customization.textColorHex)
-    val bgAlpha = customization.backgroundOpacity.coerceIn(0f, 0.90f)
-
-    val boxModifier = when (customization.borderStyle) {
-        SubtitleBorderStyle.GLASS_PILL -> {
-            Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0A0A10).copy(alpha = bgAlpha))
-                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        }
-        SubtitleBorderStyle.CRISP_OUTLINE -> {
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color.Black.copy(alpha = bgAlpha * 0.6f))
-                .border(1.5.dp, textColor.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-        }
-        SubtitleBorderStyle.DROP_SHADOW,
-        SubtitleBorderStyle.NONE -> {
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    if (customization.borderStyle == SubtitleBorderStyle.NONE) {
-                        Color.Transparent
-                    } else {
-                        Color.Black.copy(alpha = bgAlpha * 0.35f)
-                    }
-                )
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-        }
-    }
-
-    val shadow = when (customization.borderStyle) {
-        SubtitleBorderStyle.DROP_SHADOW,
-        SubtitleBorderStyle.CRISP_OUTLINE -> Shadow(
-            color = Color.Black,
-            offset = Offset(2f, 2f),
-            blurRadius = 6f
-        )
-        else -> null
-    }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = boxModifier.testTag("live_subtitle_overlay_box")
-    ) {
-        Text(
-            text = text,
-            style = TextStyle(
-                fontFamily = InterFontFamily,
-                fontWeight = if (customization.isBold) FontWeight.Bold else FontWeight.Normal,
-                fontSize = customization.fontSizeSp.sp,
-                color = textColor,
-                shadow = shadow,
-                textAlign = TextAlign.Center
-            )
-        )
-    }
+    // Point 5: Render live embedded (ExoPlayer onCues) and external (.srt/.ass/.vtt) subtitles
+    // using the selected OnyxSubtitleStyle preset + live font size/opacity/color customization.
+    OnyxStyledSubtitleCue(
+        text = text,
+        customization = customization
+    )
 }
 
 private fun iconForQuickAction(

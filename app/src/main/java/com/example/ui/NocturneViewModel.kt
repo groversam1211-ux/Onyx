@@ -168,6 +168,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _isPlayerFullScreenOpen = MutableStateFlow(false)
     val isPlayerFullScreenOpen: StateFlow<Boolean> = _isPlayerFullScreenOpen.asStateFlow()
 
+    private val _playbackSessionId = MutableStateFlow(0)
+    val playbackSessionId: StateFlow<Int> = _playbackSessionId.asStateFlow()
+
+    private val _tabScrollToTopTick = MutableStateFlow(BottomTab.HOME to 0)
+    val tabScrollToTopTick: StateFlow<Pair<BottomTab, Int>> = _tabScrollToTopTick.asStateFlow()
+
     private val _isInAppPipActive = MutableStateFlow(false)
     val isInAppPipActive: StateFlow<Boolean> = _isInAppPipActive.asStateFlow()
 
@@ -611,12 +617,70 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             _isVaultUnlocked.value = false
             _isPlayingFromVault.value = false
         }
+        // Point 6: Preserve remembered Home selectedFolder and Settings activeSettingsCategory across tab switches
         _activeTab.value = tab
         _activeSubScreen.value = LibrarySubScreen.NONE
-        _selectedFolder.value = null
         clearMultiSelection()
-        if (tab == BottomTab.SETTINGS) {
-            _activeSettingsCategory.value = SettingsCategory.ROOT
+    }
+
+    /**
+     * Point 6: Preserve tab navigation state when switching tabs, and return to root / scroll-to-top
+     * when re-tapping the already-active bottom tab.
+     */
+    fun onBottomTabClicked(tab: BottomTab) {
+        if (tab != _activeTab.value) {
+            selectTab(tab)
+            return
+        }
+        // Already on this tab: first close any full-screen overlay subScreen (e.g., Vault / Network Stream)
+        if (_activeSubScreen.value != LibrarySubScreen.NONE) {
+            openSubScreen(LibrarySubScreen.NONE)
+            return
+        }
+        when (tab) {
+            BottomTab.HOME -> {
+                if (_selectedFolder.value != null) {
+                    _selectedFolder.value = null
+                    clearMultiSelection()
+                } else {
+                    bumpTabScrollToTop(BottomTab.HOME)
+                }
+            }
+            BottomTab.SETTINGS -> {
+                if (_activeSettingsCategory.value != SettingsCategory.ROOT) {
+                    _activeSettingsCategory.value = SettingsCategory.ROOT
+                } else {
+                    bumpTabScrollToTop(BottomTab.SETTINGS)
+                }
+            }
+            BottomTab.HISTORY -> {
+                bumpTabScrollToTop(BottomTab.HISTORY)
+            }
+            BottomTab.SEARCH -> {
+                bumpTabScrollToTop(BottomTab.SEARCH)
+            }
+        }
+    }
+
+    private fun bumpTabScrollToTop(tab: BottomTab) {
+        _tabScrollToTopTick.value = tab to (_tabScrollToTopTick.value.second + 1)
+    }
+
+    /**
+     * Point 1 & 6: Pops one level up in the Settings sub-page hierarchy:
+     * GESTURE_SENSITIVITY -> PLAYER -> ROOT. Returns true if consumed.
+     */
+    fun navigateBackSettingsCategory(): Boolean {
+        return when (_activeSettingsCategory.value) {
+            SettingsCategory.GESTURE_SENSITIVITY -> {
+                _activeSettingsCategory.value = SettingsCategory.PLAYER
+                true
+            }
+            SettingsCategory.ROOT -> false
+            else -> {
+                _activeSettingsCategory.value = SettingsCategory.ROOT
+                true
+            }
         }
     }
 
@@ -752,6 +816,29 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         musicOnly: Boolean = false,
         streamQuality: StreamQualityOption? = null
     ) {
+        launchVideo(
+            video = video,
+            queue = queue,
+            overrideDecoder = overrideDecoder,
+            startFromBeginning = startFromBeginning,
+            musicOnly = musicOnly,
+            streamQuality = streamQuality
+        )
+    }
+
+    /**
+     * Point 4: Unified playback launcher used by folder video cards, watch history, search,
+     * and the Floating Resume Play Button so ExoPlayer is always prepared with a valid MediaItem
+     * and seek position, guarded by a monotonically increasing playbackSessionId.
+     */
+    fun launchVideo(
+        video: VideoItem,
+        queue: List<VideoItem> = _allVideos.value,
+        overrideDecoder: DecoderMode? = null,
+        startFromBeginning: Boolean = false,
+        musicOnly: Boolean = false,
+        streamQuality: StreamQualityOption? = null
+    ) {
         val rawUriStr = video.uri.toString()
         // Spec 1A: NEVER pass a YouTube, Instagram, or webpage HTML URL directly to MediaItem.fromUri()
         if (streamQuality == null &&
@@ -765,6 +852,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             )
             return
         }
+
+        // Bump session ID immediately so any in-flight deferred closeFullScreenPlayer() teardown is cancelled
+        _playbackSessionId.value = _playbackSessionId.value + 1
 
         // Spec 7.3: Track if user started playing a video from inside the Private Vault
         val isFromVault = _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT ||
@@ -808,12 +898,35 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun closeFullScreenPlayer() {
-        // Point 2.2: 0ms Instant Back Navigation From Video Player to Folder / Home
+        // Point 2.2 & Point 4: Instant Back Navigation + synchronous in-memory progress save
+        // so tapping Floating Resume immediately after Back always resumes from the exact position.
+        val closingSessionId = _playbackSessionId.value
         val exo = playerEngine.exoPlayerFlow.value
         val lastVid = playerEngine.currentVideo.value
         val lastPos = (exo?.currentPosition?.takeIf { it >= 0L } ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
         val lastDur = (exo?.duration?.takeIf { it > 0L } ?: playerEngine.durationMs.value).coerceAtLeast(lastVid?.durationMs ?: 0L)
         val shouldStopPlayback = !_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value && !_isInAppPipActive.value
+
+        // Save progress to SharedPreferences (apply() is instant in-memory) and update _lastPlayedVideo BEFORE exiting
+        if (lastVid != null) {
+            playerEngine.persistProgressSnapshot(lastVid, lastPos, lastDur)
+            val uriStr = lastVid.uri.toString()
+            val isLocalPublic = !lastVid.isSampleStream &&
+                !uriStr.startsWith("http://", ignoreCase = true) &&
+                !uriStr.startsWith("https://", ignoreCase = true) &&
+                !uriStr.contains("/.onyx_vault/") &&
+                lastVid.bucketId != "network_stream_transient" &&
+                uriStr !in _lockedVaultUris.value
+            if (isLocalPublic) {
+                prefs.lastPublicLocalVideoUri = uriStr
+                prefs.lastPlayedUri = uriStr
+                _lastPlayedVideo.value = lastVid.copy(
+                    lastPositionMs = lastPos,
+                    durationMs = if (lastDur > 0L) lastDur else lastVid.durationMs,
+                    lastPlayedTimestamp = System.currentTimeMillis()
+                )
+            }
+        }
 
         if (shouldStopPlayback) {
             playerEngine.silenceImmediate()
@@ -826,14 +939,15 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             _isPlayingFromVault.value = false
         }
 
-        // Perform teardown and watch-history persistence asynchronously AFTER the UI has transitioned
+        // Perform teardown AFTER the UI has transitioned, strictly guarded by closingSessionId
         viewModelScope.launch {
             kotlinx.coroutines.yield()
-            if (shouldStopPlayback && !_isPlayerFullScreenOpen.value && !_isInAppPipActive.value) {
+            if (shouldStopPlayback &&
+                _playbackSessionId.value == closingSessionId &&
+                !_isPlayerFullScreenOpen.value &&
+                !_isInAppPipActive.value
+            ) {
                 playerEngine.stopAndClearAfterExit()
-            }
-            withContext(Dispatchers.IO) {
-                playerEngine.persistProgressSnapshot(lastVid, lastPos, lastDur)
             }
             refreshSavedMetadataOnItems()
         }
@@ -858,22 +972,55 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun reopenActivePlayer() {
-        val currentEngineItem = playerEngine.currentVideo.value?.takeIf {
-            !it.isSampleStream &&
-                !it.uri.toString().startsWith("http", ignoreCase = true) &&
-                !it.uri.toString().contains("/.onyx_vault/") &&
-                it.uri.toString() !in _lockedVaultUris.value
+        val currentEngineItem = playerEngine.currentVideo.value?.takeIf { video ->
+            val u = video.uri.toString()
+            !video.isSampleStream &&
+                !u.startsWith("http://", ignoreCase = true) &&
+                !u.startsWith("https://", ignoreCase = true) &&
+                !u.contains("/.onyx_vault/") &&
+                video.bucketId != "network_stream_transient" &&
+                u !in _lockedVaultUris.value
         }
-        val current = currentEngineItem ?: _lastPlayedVideo.value ?: return
+        val candidate = currentEngineItem ?: _lastPlayedVideo.value ?: return
         // Do not reopen a locked vault video from public mini-player when vault is locked
-        if (!_isVaultUnlocked.value && (current.uri.toString() in _lockedVaultUris.value || current.uri.toString().contains("/.onyx_vault/"))) return
-        playerEngine.setMusicOnlyMode(false)
-        _isInAppPipActive.value = false
-        if (playerEngine.currentVideo.value == null || currentEngineItem == null) {
-            playerEngine.loadAndPlayVideo(current, _allVideos.value)
+        val candidateUriStr = candidate.uri.toString()
+        if (!_isVaultUnlocked.value && (candidateUriStr in _lockedVaultUris.value || candidateUriStr.contains("/.onyx_vault/"))) return
+
+        // Refresh metadata from library list if available, preserving freshest saved position
+        val savedProgress = prefs.getVideoProgress(candidateUriStr)
+        val refreshed = (_allVideos.value.find { it.uri == candidate.uri } ?: candidate).let { item ->
+            if (savedProgress != null) {
+                item.copy(
+                    lastPositionMs = savedProgress.positionMs,
+                    durationMs = if (savedProgress.durationMs > 0L) savedProgress.durationMs else item.durationMs
+                )
+            } else {
+                item
+            }
         }
-        _currentVideoBookmarks.value = prefs.getBookmarks(current.uri.toString())
-        _isPlayerFullScreenOpen.value = true
+
+        // Only skip reload if ExoPlayer ALREADY has this exact media item loaded & prepared (e.g. BG Play / Music Mode / PiP)
+        val canSeamlessReattach = playerEngine.hasLoadedMediaItem() &&
+            playerEngine.currentVideo.value?.uri == refreshed.uri &&
+            (_isBackgroundPlayEnabled.value || playerEngine.isMusicOnlyMode.value || _isInAppPipActive.value)
+
+        if (canSeamlessReattach) {
+            _playbackSessionId.value = _playbackSessionId.value + 1
+            playerEngine.setMusicOnlyMode(false)
+            _isInAppPipActive.value = false
+            _currentVideoBookmarks.value = prefs.getBookmarks(candidateUriStr)
+            playerEngine.exoPlayerFlow.value?.let { player ->
+                player.playWhenReady = true
+                player.play()
+            }
+            _isPlayerFullScreenOpen.value = true
+        } else {
+            // Point 4: Always re-load & prepare MediaItem with saved resume position so we never open a dead black screen at 00:00
+            launchVideo(
+                video = refreshed,
+                queue = _allVideos.value
+            )
+        }
     }
 
     fun handlePickedVideoUri(uri: Uri) {

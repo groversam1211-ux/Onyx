@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -52,6 +53,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -62,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -87,6 +90,7 @@ import com.example.model.HudGlassStyle
 import com.example.model.ListRowDensity
 import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
+import com.example.model.OnyxSubtitleStyle
 import com.example.model.PlayerControlsTheme
 import com.example.model.PlayerSliderTheme
 import com.example.model.ResumeMode
@@ -137,7 +141,6 @@ fun NocturneSettingsScreen(
     val volumeBoostEnabled by viewModel.playerEngine.isVolumeBoostEnabled.collectAsState()
 
     var showGesturesModal by remember { mutableStateOf(false) }
-    var showGestureSensitivityModal by remember { mutableStateOf(false) }
     var showFolderScanDialog by remember { mutableStateOf(false) }
     var showExtensionsDialog by remember { mutableStateOf(false) }
     var showAspectRatiosDialog by remember { mutableStateOf(false) }
@@ -148,9 +151,7 @@ fun NocturneSettingsScreen(
     val accentColor = onyxTheme.accentColor
 
     BackHandler(enabled = activeCategory != SettingsCategory.ROOT || !isEmbeddedTab) {
-        if (activeCategory != SettingsCategory.ROOT) {
-            viewModel.openSettingsCategory(SettingsCategory.ROOT)
-        } else {
+        if (!viewModel.navigateBackSettingsCategory()) {
             onClose()
         }
     }
@@ -171,9 +172,7 @@ fun NocturneSettingsScreen(
             ) {
                 IconButton(
                     onClick = {
-                        if (activeCategory != SettingsCategory.ROOT) {
-                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                        } else {
+                        if (!viewModel.navigateBackSettingsCategory()) {
                             onClose()
                         }
                     },
@@ -206,6 +205,47 @@ fun NocturneSettingsScreen(
                         fontSize = 11.sp,
                         color = TextSecondary
                     )
+                }
+
+                // Point 1: Top-right "Reset" button on Gesture Sensitivity sub-page
+                if (activeCategory == SettingsCategory.GESTURE_SENSITIVITY) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(onyxTheme.glassSurfaceColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                            .clickable {
+                                viewModel.updateGestureConfig {
+                                    it.copy(
+                                        horizontalSeekSensitivity = 1.0f,
+                                        volumeSwipeSensitivity = 1.0f,
+                                        brightnessSwipeSensitivity = 1.0f,
+                                        doubleTapSkipSec = 10,
+                                        longPressSpeedMultiplier = 2.0f,
+                                        pinchZoomSensitivity = 1.0f,
+                                        edgeSwipeDeadZoneDp = 28
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("gesture_sensitivity_reset_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = "Reset Gesture Sensitivity",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Reset",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = TextPrimary
+                        )
+                    }
                 }
             }
         }
@@ -251,8 +291,18 @@ fun NocturneSettingsScreen(
                         viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
                     },
                     onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
-                    onOpenGestureSensitivity = { showGestureSensitivityModal = true },
+                    onOpenGestureSensitivity = {
+                        viewModel.openSettingsCategory(SettingsCategory.GESTURE_SENSITIVITY)
+                    },
                     onOpenGesturesHub = { showGesturesModal = true }
+                )
+            }
+
+            SettingsCategory.GESTURE_SENSITIVITY -> {
+                GestureSensitivitySubScreen(
+                    config = gestureConfig,
+                    accentColor = accentColor,
+                    onUpdateConfig = { viewModel.updateGestureConfig(it) }
                 )
             }
 
@@ -297,15 +347,6 @@ fun NocturneSettingsScreen(
             config = gestureConfig,
             onUpdateConfig = { viewModel.updateGestureConfig(it) },
             onDismiss = { showGesturesModal = false }
-        )
-    }
-
-    if (showGestureSensitivityModal) {
-        GestureSensitivityDialog(
-            config = gestureConfig,
-            accentColor = accentColor,
-            onUpdateConfig = { viewModel.updateGestureConfig(it) },
-            onDismiss = { showGestureSensitivityModal = false }
         )
     }
 
@@ -1705,18 +1746,7 @@ private fun PlayerSettingsSubScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Point 5: Dedicated "Gesture Sensitivity" Feature Tile
-                val fullSwipeSec = (180f * gestureConfig.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f)).roundToInt()
-                val seekSummary = String.format(
-                    Locale.US,
-                    "Seek %.1fx (±%d:%02d) • Vol %.1fx • Skip %ds • Hold %.1fx",
-                    gestureConfig.horizontalSeekSensitivity,
-                    fullSwipeSec / 60,
-                    fullSwipeSec % 60,
-                    gestureConfig.volumeSwipeSensitivity,
-                    gestureConfig.doubleTapSkipSec,
-                    gestureConfig.longPressSpeedMultiplier
-                )
+                // Point 1: Dedicated "Gesture Sensitivity" Tile opening full sub-page
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1733,7 +1763,7 @@ private fun PlayerSettingsSubScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.Tune, contentDescription = null, tint = accentColor)
+                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = accentColor)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
@@ -1744,8 +1774,7 @@ private fun PlayerSettingsSubScreen(
                                 color = TextPrimary
                             )
                             Text(
-                                text = seekSummary,
-                                fontFamily = JetBrainsMonoFontFamily,
+                                text = "Swipe seek, volume, brightness, double-tap & zoom",
                                 fontSize = 11.sp,
                                 color = TextSecondary,
                                 maxLines = 1,
@@ -2119,8 +2148,154 @@ private fun SubtitleSettingsSubScreen(
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("subtitle_settings_sub_screen")
     ) {
+        // Point 5: Live Interactive Cinema Preview Box
+        item {
+            SettingsSectionCard(title = "LIVE CINEMA PREVIEW") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(144.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF151923),
+                                    Color(0xFF0C0F16),
+                                    Color(0xFF050609)
+                                )
+                            )
+                        )
+                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(16.dp))
+                        .testTag("subtitle_live_preview_box")
+                ) {
+                    // Subtle cinematic radial lighting highlight inside frame
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0x2299AABB),
+                                        Color(0x0A445566),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(220f, 90f),
+                                    radius = 360f
+                                )
+                            )
+                    )
+
+                    // Top-left active style label badge
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x88000000))
+                            .border(0.7.dp, Color(0x33FFFFFF), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = subtitleCustomization.style.label,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.sp,
+                            color = Color(0xFFDDE2EB)
+                        )
+                    }
+
+                    // Live rendered subtitle cue at lower third
+                    Box(
+                        contentAlignment = Alignment.BottomCenter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 18.dp)
+                    ) {
+                        OnyxStyledSubtitleCue(
+                            text = "What about you?!",
+                            customization = subtitleCustomization,
+                            fontSizeOverrideSp = subtitleCustomization.fontSizeSp.coerceIn(14f, 26f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Point 5: 7 Distinct Onyx Subtitle Styles
+        item {
+            SettingsSectionCard(title = "SUBTITLE STYLE PRESETS (7 STYLES)") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OnyxSubtitleStyle.entries.forEach { style ->
+                        val selected = subtitleCustomization.style == style
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
+                                .border(
+                                    width = if (selected) 1.3.dp else 0.8.dp,
+                                    color = if (selected) accentColor else NocturneBorder,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    onUpdateSub { it.copy(style = style) }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("subtitle_style_${style.name.lowercase()}")
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = style.label,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = style.subtitle,
+                                    fontSize = 11.sp,
+                                    color = TextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            if (selected) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = OledBlack,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .border(1.2.dp, NocturneBorder, CircleShape)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SettingsSectionCard(title = "DEFAULT SUBTITLE TYPOGRAPHY") {
                 Row(
@@ -2146,7 +2321,10 @@ private fun SubtitleSettingsSubScreen(
 
                 Text("Default Text Color Swatch", fontSize = 12.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     swatches.forEach { (hex, name) ->
                         val selected = subtitleCustomization.textColorHex == hex
                         Row(
@@ -2211,24 +2389,6 @@ private fun SubtitleSettingsSubScreen(
                     valueRange = 8f..120f,
                     colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = accentColor)
                 )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SubtitleBorderStyle.entries.forEach { style ->
-                        val selected = subtitleCustomization.borderStyle == style
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated)
-                                .border(1.dp, if (selected) accentColor else NocturneBorder, CircleShape)
-                                .clickable { onUpdateSub { it.copy(borderStyle = style) } }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(style.label, fontSize = 12.sp, color = TextPrimary)
-                        }
-                    }
-                }
             }
         }
 

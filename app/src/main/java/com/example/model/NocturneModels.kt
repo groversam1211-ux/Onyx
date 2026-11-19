@@ -208,6 +208,40 @@ enum class SubtitleColorOption(val label: String, val hexColor: Long) {
     WARM_AMBER("Warm Amber", 0xFFFF9F0A)
 }
 
+enum class OnyxSubtitleStyle(
+    val label: String,
+    val subtitle: String
+) {
+    ONYX_PILL(
+        label = "Onyx Pill (Default)",
+        subtitle = "Crisp white sans-serif inside a dark translucent smoked rounded pill"
+    ),
+    CINEMA_PURE(
+        label = "Cinema Pure (Outline)",
+        subtitle = "Borderless pure-white theatrical text with crisp outline & drop shadow"
+    ),
+    OBSIDIAN_GLASS(
+        label = "Obsidian Glass",
+        subtitle = "Smoked glass capsule framed by a 1dp platinum hairline border"
+    ),
+    CINEMA_GOLD(
+        label = "Cinema Gold",
+        subtitle = "Borderless warm champagne gold text with dark outline & soft shadow"
+    ),
+    EDITORIAL_SERIF(
+        label = "Editorial Serif",
+        subtitle = "Arthouse ivory serif typography over a subtle feathered vignette"
+    ),
+    MINIMALIST_BAR(
+        label = "Minimalist Bar",
+        subtitle = "Architectural lower-third dark strip with 2.5dp platinum left bar"
+    ),
+    HIGH_CONTRAST_HUD(
+        label = "High-Contrast HUD",
+        subtitle = "Matte obsidian plate with silver border & bold high-legibility tracking"
+    )
+}
+
 data class SubtitleCue(
     val startTimeMs: Long,
     val endTimeMs: Long,
@@ -218,6 +252,7 @@ data class SubtitleCustomization(
     val fontSizeSp: Float = 22f,
     val textColorHex: Long = SubtitleColorOption.PURE_WHITE.hexColor,
     val borderStyle: SubtitleBorderStyle = SubtitleBorderStyle.GLASS_PILL,
+    val style: OnyxSubtitleStyle = OnyxSubtitleStyle.ONYX_PILL,
     val backgroundOpacity: Float = 0.65f,
     val bottomMarginDp: Float = 42f,
     val isBold: Boolean = true
@@ -293,6 +328,7 @@ data class GestureCustomizationConfig(
     val volumeSwipeSensitivity: Float = 1.0f, // 0.5x .. 2.5x, default 1.0x
     val brightnessSwipeSensitivity: Float = 1.0f, // 0.5x .. 2.5x, default 1.0x
     val pinchZoomSensitivity: Float = 1.0f, // 0.5x .. 2.0x, default 1.0x
+    val edgeSwipeDeadZoneDp: Int = 28, // 16 (Narrow), 28 (Standard), 44 (Wide)
     val volumeSwipeEnabled: Boolean = true,
     val brightnessSwipeEnabled: Boolean = true,
     val horizontalSeekEnabled: Boolean = true,
@@ -578,8 +614,9 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     UI_THEMES("UI & Themes", "Accent colors, 7x7 player controls & slider themes, thumbnail & density"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & scrubbing"),
+    GESTURE_SENSITIVITY("Gesture Sensitivity", "Swipe seek, volume, brightness, double-tap & zoom"),
     AUDIO("Audio & Volume Boost", "200% boost limit, output channels, focus & headphone rules"),
-    SUBTITLE("Subtitles", "Default font size, color swatch, opacity & auto-load .srt"),
+    SUBTITLE("Subtitles", "7 Onyx subtitle styles, font size, position & auto-load .srt"),
     GENERAL("General & Tools", "Network stream, external file picker, clear history & telemetry HUD")
 }
 

@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +48,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.GestureCustomizationConfig
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneCardElevated
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -54,10 +58,38 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Point 5: Smoked-Obsidian Gesture Sensitivity Configuration Sheet/Dialog.
+ * Point 1: Dedicated Gesture Sensitivity Sub-Page inside Settings -> Player & Gestures.
  * Live-persisted in SharedPreferences and immediately active inside CrossScreenGestureLayer.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GestureSensitivitySubScreen(
+    config: GestureCustomizationConfig,
+    accentColor: Color,
+    onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("gesture_sensitivity_sub_screen")
+    ) {
+        item {
+            GestureSensitivityControlsBody(
+                config = config,
+                accentColor = accentColor,
+                onUpdateConfig = onUpdateConfig
+            )
+        }
+        item {
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+/**
+ * Optional dialog wrapper reusing the exact same 7 gesture sensitivity controls.
+ */
 @Composable
 fun GestureSensitivityDialog(
     config: GestureCustomizationConfig,
@@ -87,7 +119,6 @@ fun GestureSensitivityDialog(
                 .padding(horizontal = 20.dp, vertical = 18.dp)
                 .testTag("gesture_sensitivity_dialog")
         ) {
-            // Top Header with Title + Top-Right "Reset" Button + Close Button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -106,7 +137,7 @@ fun GestureSensitivityDialog(
                             .border(1.dp, Color(0x33FFFFFF), CircleShape)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Tune,
+                            imageVector = Icons.Rounded.Tune,
                             contentDescription = null,
                             tint = accentColor,
                             modifier = Modifier.size(18.dp)
@@ -122,7 +153,7 @@ fun GestureSensitivityDialog(
                             color = TextPrimary
                         )
                         Text(
-                            text = "Precision swipe, skip & zoom tuning",
+                            text = "Swipe seek, volume, brightness, double-tap & zoom",
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -133,7 +164,6 @@ fun GestureSensitivityDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Top-right "Reset" button restoring all 6 parameters to defaults
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -149,7 +179,8 @@ fun GestureSensitivityDialog(
                                         brightnessSwipeSensitivity = 1.0f,
                                         doubleTapSkipSec = 10,
                                         longPressSpeedMultiplier = 2.0f,
-                                        pinchZoomSensitivity = 1.0f
+                                        pinchZoomSensitivity = 1.0f,
+                                        edgeSwipeDeadZoneDp = 28
                                     )
                                 }
                             }
@@ -192,230 +223,326 @@ fun GestureSensitivityDialog(
             Spacer(modifier = Modifier.height(12.dp))
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
             ) {
-                // 1. Horizontal Swipe Seek Sensitivity: 0.5x (1m 30s) .. 2.5x (7m 30s), default 1.0x (3m 00s)
-                val hSeek = config.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f)
-                val fullSwipeSec = (180f * hSeek).roundToInt()
-                val mins = fullSwipeSec / 60
-                val secs = fullSwipeSec % 60
-                val fullSwipeFormatted = String.format(Locale.US, "±%d:%02d", mins, secs)
-
-                SensitivitySliderBlock(
-                    title = "Horizontal Swipe Seek",
-                    subtitle = "Full-screen drag travel range across timeline",
-                    badgeText = String.format(Locale.US, "%.1fx  •  %s", hSeek, fullSwipeFormatted),
-                    value = hSeek,
-                    valueRange = 0.5f..2.5f,
-                    leftLabel = "0.5x (±1:30)",
-                    rightLabel = "2.5x (±7:30)",
+                GestureSensitivityControlsBody(
+                    config = config,
                     accentColor = accentColor,
-                    testTag = "slider_horizontal_seek_sensitivity",
-                    onValueChange = { raw ->
-                        val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
-                        onUpdateConfig { it.copy(horizontalSeekSensitivity = snapped) }
-                    }
+                    onUpdateConfig = onUpdateConfig
                 )
+            }
+        }
+    }
+}
 
-                // 2. Volume Swipe Sensitivity: 0.5x (Fine/Slow) .. 2.5x (Fast), default 1.0x
-                val volSens = config.volumeSwipeSensitivity.coerceIn(0.5f, 2.5f)
-                SensitivitySliderBlock(
-                    title = "Volume Swipe Sensitivity",
-                    subtitle = "Right-side vertical swipe responsiveness",
-                    badgeText = String.format(Locale.US, "%.1fx", volSens),
-                    value = volSens,
-                    valueRange = 0.5f..2.5f,
-                    leftLabel = "0.5x Fine",
-                    rightLabel = "2.5x Fast",
-                    accentColor = accentColor,
-                    testTag = "slider_volume_swipe_sensitivity",
-                    onValueChange = { raw ->
-                        val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
-                        onUpdateConfig { it.copy(volumeSwipeSensitivity = snapped) }
-                    }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GestureSensitivityControlsBody(
+    config: GestureCustomizationConfig,
+    accentColor: Color,
+    onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        // 1. Horizontal Swipe Seek Sensitivity: 0.5x (±1:30) .. 2.5x (±7:30), step 0.1x, default 1.0x (±3:00)
+        val hSeek = config.horizontalSeekSensitivity.coerceIn(0.5f, 2.5f)
+        val fullSwipeSec = (180f * hSeek).roundToInt()
+        val mins = fullSwipeSec / 60
+        val secs = fullSwipeSec % 60
+        val fullSwipeFormatted = String.format(Locale.US, "±%d:%02d", mins, secs)
+
+        SensitivitySliderBlock(
+            title = "Horizontal Swipe Seek Sensitivity",
+            subtitle = "Full-swipe timeline travel across the screen width",
+            badgeText = String.format(Locale.US, "%.1fx • %s", hSeek, fullSwipeFormatted),
+            value = hSeek,
+            valueRange = 0.5f..2.5f,
+            leftLabel = "0.5x (±1:30)",
+            rightLabel = "2.5x (±7:30)",
+            accentColor = accentColor,
+            testTag = "slider_horizontal_seek_sensitivity",
+            onValueChange = { raw ->
+                val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
+                onUpdateConfig { it.copy(horizontalSeekSensitivity = snapped) }
+            }
+        )
+
+        // 2. Volume Swipe Sensitivity: 0.5x .. 2.5x, step 0.1x, default 1.0x
+        val volSens = config.volumeSwipeSensitivity.coerceIn(0.5f, 2.5f)
+        SensitivitySliderBlock(
+            title = "Volume Swipe Sensitivity",
+            subtitle = "Right-side vertical drag responsiveness",
+            badgeText = String.format(Locale.US, "%.1fx", volSens),
+            value = volSens,
+            valueRange = 0.5f..2.5f,
+            leftLabel = "0.5x Fine",
+            rightLabel = "2.5x Fast",
+            accentColor = accentColor,
+            testTag = "slider_volume_swipe_sensitivity",
+            onValueChange = { raw ->
+                val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
+                onUpdateConfig { it.copy(volumeSwipeSensitivity = snapped) }
+            }
+        )
+
+        // 3. Brightness Swipe Sensitivity: 0.5x .. 2.5x, step 0.1x, default 1.0x
+        val brightSens = config.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f)
+        SensitivitySliderBlock(
+            title = "Brightness Swipe Sensitivity",
+            subtitle = "Left-side vertical drag responsiveness",
+            badgeText = String.format(Locale.US, "%.1fx", brightSens),
+            value = brightSens,
+            valueRange = 0.5f..2.5f,
+            leftLabel = "0.5x Fine",
+            rightLabel = "2.5x Fast",
+            accentColor = accentColor,
+            testTag = "slider_brightness_swipe_sensitivity",
+            onValueChange = { raw ->
+                val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
+                onUpdateConfig { it.copy(brightnessSwipeSensitivity = snapped) }
+            }
+        )
+
+        // 4. Double-Tap Skip Duration pills: 5s, 10s, 15s, 20s, 30s (default 10s)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(onyxTheme.glassSurfaceColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(18.dp))
+                .padding(15.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Double-Tap Skip Duration",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Left & right side double-tap seek step",
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                }
+                Text(
+                    text = "±${config.doubleTapSkipSec}s",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = accentColor
                 )
-
-                // 3. Brightness Swipe Sensitivity: 0.5x (Fine/Slow) .. 2.5x (Fast), default 1.0x
-                val brightSens = config.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f)
-                SensitivitySliderBlock(
-                    title = "Brightness Swipe Sensitivity",
-                    subtitle = "Left-side vertical swipe responsiveness",
-                    badgeText = String.format(Locale.US, "%.1fx", brightSens),
-                    value = brightSens,
-                    valueRange = 0.5f..2.5f,
-                    leftLabel = "0.5x Fine",
-                    rightLabel = "2.5x Fast",
-                    accentColor = accentColor,
-                    testTag = "slider_brightness_swipe_sensitivity",
-                    onValueChange = { raw ->
-                        val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
-                        onUpdateConfig { it.copy(brightnessSwipeSensitivity = snapped) }
-                    }
-                )
-
-                // 4. Double-Tap Skip Duration: 5s, 10s, 15s, 20s, 30s (default 10s)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF12141C))
-                        .border(1.dp, Color(0x1CFFFFFF), RoundedCornerShape(16.dp))
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(5, 10, 15, 20, 30).forEach { sec ->
+                    val selected = config.doubleTapSkipSec == sec
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) accentColor else NocturneBorder,
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                onUpdateConfig { it.copy(doubleTapSkipSec = sec) }
+                            }
+                            .padding(horizontal = 15.dp, vertical = 9.dp)
+                            .testTag("chip_double_tap_skip_${sec}s")
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Double-Tap Skip Duration",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Left & right side double-tap jump step",
-                                fontSize = 11.sp,
-                                color = TextSecondary
-                            )
-                        }
                         Text(
-                            text = "±${config.doubleTapSkipSec}s",
+                            text = "${sec}s",
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = accentColor
+                            color = if (selected) accentColor else TextPrimary
                         )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(5, 10, 15, 20, 30).forEach { sec ->
-                            val selected = config.doubleTapSkipSec == sec
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (selected) accentColor else NocturneBorder,
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        onUpdateConfig { it.copy(doubleTapSkipSec = sec) }
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                                    .testTag("chip_double_tap_skip_${sec}s")
-                            ) {
-                                Text(
-                                    text = "${sec}s",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                    color = if (selected) accentColor else TextPrimary
-                                )
-                            }
-                        }
-                    }
                 }
+            }
+        }
 
-                // 5. Long-Press Hold Speed: 1.5x, 2.0x, 2.5x, 3.0x, 4.0x (default 2.0x)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF12141C))
-                        .border(1.dp, Color(0x1CFFFFFF), RoundedCornerShape(16.dp))
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+        // 5. Long-Press Hold Speed pills: 1.5x, 2.0x, 2.5x, 3.0x, 4.0x (default 2.0x)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(onyxTheme.glassSurfaceColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(18.dp))
+                .padding(15.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Long-Press Hold Speed",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Temporary playback speed while holding the screen",
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                }
+                Text(
+                    text = String.format(Locale.US, "%.1fx", config.longPressSpeedMultiplier),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = accentColor
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(1.5f, 2.0f, 2.5f, 3.0f, 4.0f).forEach { speed ->
+                    val selected = kotlin.math.abs(config.longPressSpeedMultiplier - speed) < 0.05f
+                    val label = String.format(Locale.US, "%.1fx", speed)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) accentColor else NocturneBorder,
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                onUpdateConfig { it.copy(longPressSpeedMultiplier = speed) }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                            .testTag("chip_long_press_speed_${label}")
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Long-Press Hold Speed",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Temporary boost speed while holding screen",
-                                fontSize = 11.sp,
-                                color = TextSecondary
-                            )
-                        }
                         Text(
-                            text = String.format(Locale.US, "%.1fx", config.longPressSpeedMultiplier),
+                            text = label,
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = accentColor
+                            color = if (selected) accentColor else TextPrimary
                         )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(1.5f, 2.0f, 2.5f, 3.0f, 4.0f).forEach { speed ->
-                            val selected = kotlin.math.abs(config.longPressSpeedMultiplier - speed) < 0.05f
-                            val label = String.format(Locale.US, "%.1fx", speed)
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (selected) accentColor else NocturneBorder,
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        onUpdateConfig { it.copy(longPressSpeedMultiplier = speed) }
-                                    }
-                                    .padding(horizontal = 13.dp, vertical = 8.dp)
-                                    .testTag("chip_long_press_speed_${label}")
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                    color = if (selected) accentColor else TextPrimary
-                                )
+                }
+            }
+        }
+
+        // 6. Pinch-to-Zoom Sensitivity: 0.5x .. 2.0x, step 0.1x, default 1.0x
+        val pinchSens = config.pinchZoomSensitivity.coerceIn(0.5f, 2.0f)
+        SensitivitySliderBlock(
+            title = "Pinch-to-Zoom Sensitivity",
+            subtitle = "Two-finger zoom scale responsiveness",
+            badgeText = String.format(Locale.US, "%.1fx", pinchSens),
+            value = pinchSens,
+            valueRange = 0.5f..2.0f,
+            leftLabel = "0.5x Gentle",
+            rightLabel = "2.0x Snappy",
+            accentColor = accentColor,
+            testTag = "slider_pinch_zoom_sensitivity",
+            onValueChange = { raw ->
+                val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.0f)
+                onUpdateConfig { it.copy(pinchZoomSensitivity = snapped) }
+            }
+        )
+
+        // 7. Edge Swipe Dead-Zone: Narrow (16dp), Standard (28dp), Wide (44dp) — default Standard (28dp)
+        val deadZoneOptions = listOf(
+            16 to "Narrow (16dp)",
+            28 to "Standard (28dp)",
+            44 to "Wide (44dp)"
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(onyxTheme.glassSurfaceColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(18.dp))
+                .padding(15.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Edge Swipe Dead-Zone",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Protects Android system back-swipe edges from accidental seeks",
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                }
+                Text(
+                    text = "${config.edgeSwipeDeadZoneDp}dp",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = accentColor
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                deadZoneOptions.forEach { (dpVal, label) ->
+                    val selected = config.edgeSwipeDeadZoneDp == dpVal
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) accentColor else NocturneBorder,
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                onUpdateConfig { it.copy(edgeSwipeDeadZoneDp = dpVal) }
                             }
-                        }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                            .testTag("chip_edge_dead_zone_${dpVal}dp")
+                    ) {
+                        Text(
+                            text = label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 12.sp,
+                            color = if (selected) accentColor else TextPrimary
+                        )
                     }
                 }
-
-                // 6. Pinch-to-Zoom Sensitivity: 0.5x .. 2.0x, default 1.0x
-                val pinchSens = config.pinchZoomSensitivity.coerceIn(0.5f, 2.0f)
-                SensitivitySliderBlock(
-                    title = "Pinch-to-Zoom Sensitivity",
-                    subtitle = "Two-finger zoom scale responsiveness",
-                    badgeText = String.format(Locale.US, "%.1fx", pinchSens),
-                    value = pinchSens,
-                    valueRange = 0.5f..2.0f,
-                    leftLabel = "0.5x Gentle",
-                    rightLabel = "2.0x Snappy",
-                    accentColor = accentColor,
-                    testTag = "slider_pinch_zoom_sensitivity",
-                    onValueChange = { raw ->
-                        val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.0f)
-                        onUpdateConfig { it.copy(pinchZoomSensitivity = snapped) }
-                    }
-                )
             }
         }
     }
@@ -434,13 +561,14 @@ private fun SensitivitySliderBlock(
     testTag: String,
     onValueChange: (Float) -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF12141C))
-            .border(1.dp, Color(0x1CFFFFFF), RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(onyxTheme.glassSurfaceColor)
+            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(18.dp))
+            .padding(horizontal = 15.dp, vertical = 13.dp)
     ) {
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -461,6 +589,7 @@ private fun SensitivitySliderBlock(
                     color = TextSecondary
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
                     .clip(CircleShape)

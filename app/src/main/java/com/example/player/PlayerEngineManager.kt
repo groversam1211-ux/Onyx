@@ -684,13 +684,13 @@ class PlayerEngineManager(
 
         val mediaSource = buildMediaSourceForVideo(video, streamQuality)
         if (mediaSource != null) {
-            player.setMediaSource(mediaSource)
+            player.setMediaSource(mediaSource, startPosMs)
         } else {
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
                 .build()
-            player.setMediaItem(mediaItem)
+            player.setMediaItem(mediaItem, startPosMs)
         }
 
         // Spec 4: Bind repeatMode and pauseAtEndOfMediaItems = false
@@ -701,16 +701,17 @@ class PlayerEngineManager(
             Player.REPEAT_MODE_OFF
         }
 
-        player.prepare()
-        if (startPosMs > 0L) {
-            player.seekTo(startPosMs)
-            _currentPositionMs.value = startPosMs
-        } else {
-            _currentPositionMs.value = 0L
-        }
+        _currentPositionMs.value = startPosMs
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
+        player.prepare()
         player.playWhenReady = true
+        player.play()
+    }
+
+    fun hasLoadedMediaItem(): Boolean {
+        val player = _exoPlayerFlow.value ?: return false
+        return player.mediaItemCount > 0 && player.playbackState != Player.STATE_IDLE
     }
 
     fun setFallbackStreamQualities(qualities: List<StreamQualityOption>) {

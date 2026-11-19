@@ -48,6 +48,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -127,6 +128,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -196,6 +198,7 @@ fun NocturneLibraryScreen(
     val activeTab by viewModel.activeTab.collectAsState()
     val activeSubScreen by viewModel.activeSubScreen.collectAsState()
     val activeSettingsCategory by viewModel.activeSettingsCategory.collectAsState()
+    val tabScrollToTopTick by viewModel.tabScrollToTopTick.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
     val layoutMode by viewModel.layoutMode.collectAsState()
     val sortField by viewModel.sortField.collectAsState()
@@ -297,7 +300,8 @@ fun NocturneLibraryScreen(
     BackHandler(
         enabled = isMultiSelectActive ||
             activeSubScreen != LibrarySubScreen.NONE ||
-            selectedFolder != null ||
+            (activeTab == BottomTab.SETTINGS && activeSettingsCategory != SettingsCategory.ROOT) ||
+            (activeTab == BottomTab.HOME && selectedFolder != null) ||
             activeTab != BottomTab.HOME
     ) {
         when {
@@ -306,7 +310,10 @@ fun NocturneLibraryScreen(
             }
             isMultiSelectActive -> viewModel.clearMultiSelection()
             activeSubScreen != LibrarySubScreen.NONE -> viewModel.openSubScreen(LibrarySubScreen.NONE)
-            selectedFolder != null -> viewModel.openFolder(null)
+            activeTab == BottomTab.SETTINGS && activeSettingsCategory != SettingsCategory.ROOT -> {
+                viewModel.navigateBackSettingsCategory()
+            }
+            activeTab == BottomTab.HOME && selectedFolder != null -> viewModel.openFolder(null)
             else -> viewModel.selectTab(BottomTab.HOME)
         }
     }
@@ -578,6 +585,7 @@ fun NocturneLibraryScreen(
                                 lastPlayedVideo = lastPlayedVideo,
                                 selectedVideoUris = selectedVideoUris,
                                 isRefreshing = isRefreshing,
+                                scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HOME) tabScrollToTopTick.second else 0,
                                 onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
                                 onRequestPermission = requestVideoPermission,
                                 onOpenAppSettings = {
@@ -618,6 +626,7 @@ fun NocturneLibraryScreen(
                                 videos = allVideos
                                     .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
                                     .sortedByDescending { it.lastPlayedTimestamp },
+                                scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HISTORY) tabScrollToTopTick.second else 0,
                                 onPlayVideo = { video, queue ->
                                     viewModel.openVideoInPlayer(video, queue)
                                 },
@@ -640,6 +649,7 @@ fun NocturneLibraryScreen(
                                 activePill = searchQuickFilter,
                                 globalSettings = globalSettings,
                                 selectedVideoUris = selectedVideoUris,
+                                scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.SEARCH) tabScrollToTopTick.second else 0,
                                 onQueryChange = { viewModel.setSearchQuery(it) },
                                 onPillToggle = { viewModel.setSearchQuickFilter(it) },
                                 onOpenFolder = { folder ->
@@ -752,11 +762,8 @@ fun NocturneLibraryScreen(
                     OnyxFloatingResumeFab(
                         progressFraction = liveProgress,
                         onClick = {
-                            if (localCurrentEngineVideo != null && localCurrentEngineVideo.uri == resumeTarget.uri) {
-                                viewModel.reopenActivePlayer()
-                            } else {
-                                viewModel.openVideoInPlayer(resumeTarget, allVideos)
-                            }
+                            // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
+                            viewModel.reopenActivePlayer()
                         },
                         modifier = Modifier.align(Alignment.CenterEnd)
                     )
@@ -807,17 +814,11 @@ fun NocturneLibraryScreen(
             }
 
             // 4-Tab Bitchord Bottom Navigation Pill (70dp height, 16dp horizontal margin, vertical icon-over-text stack)
+            // Point 6: Preserves remembered sub-screen when switching tabs; re-tapping active tab returns to root / scrolls to top
             OnyxBottomNavigationPill(
                 activeTab = activeTab,
                 onSelectTab = { tab ->
-                    if (tab == BottomTab.HOME) {
-                        viewModel.openFolder(null)
-                        viewModel.clearMultiSelection()
-                    }
-                    if (tab == BottomTab.SETTINGS) {
-                        viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                    }
-                    viewModel.selectTab(tab)
+                    viewModel.onBottomTabClicked(tab)
                 }
             )
         }
@@ -1546,6 +1547,7 @@ private fun OnyxHomeTabContent(
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
     isRefreshing: Boolean,
+    scrollToTopTick: Int = 0,
     onPullToRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -1563,6 +1565,18 @@ private fun OnyxHomeTabContent(
     onOpenNetworkStream: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val foldersListState = rememberLazyListState()
+    val foldersGridState = rememberLazyGridState()
+
+    LaunchedEffect(scrollToTopTick) {
+        if (scrollToTopTick > 0) {
+            if (layoutMode == LayoutMode.GRID) {
+                foldersGridState.animateScrollToItem(0)
+            } else {
+                foldersListState.animateScrollToItem(0)
+            }
+        }
+    }
 
     // Strict Section 4 Gate: Never flash permission or empty state before initial permission & scan gate
     if (!hasCheckedPermissions) {
@@ -1623,6 +1637,7 @@ private fun OnyxHomeTabContent(
                 globalSettings = globalSettings,
                 lastPlayedVideo = lastPlayedVideo,
                 selectedVideoUris = selectedVideoUris,
+                scrollToTopTick = scrollToTopTick,
                 onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
                 onToggleSelectVideo = onToggleSelectVideo,
                 onAddToPlaylist = onAddToPlaylist,
@@ -1649,6 +1664,7 @@ private fun OnyxHomeTabContent(
                 globalSettings = globalSettings,
                 lastPlayedVideo = lastPlayedVideo,
                 selectedVideoUris = selectedVideoUris,
+                scrollToTopTick = scrollToTopTick,
                 onPlayVideo = { video -> onPlayVideo(video, allVideos) },
                 onToggleSelectVideo = onToggleSelectVideo,
                 onAddToPlaylist = onAddToPlaylist,
@@ -1665,6 +1681,7 @@ private fun OnyxHomeTabContent(
             // Section 5 Case A: Support all 3 LayoutModes on the Folders list itself!
             if (layoutMode == LayoutMode.GRID) {
                 LazyVerticalGrid(
+                    state = foldersGridState,
                     columns = GridCells.Fixed(2),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1684,6 +1701,7 @@ private fun OnyxHomeTabContent(
             } else {
                 val compactFolder = layoutMode == LayoutMode.COMPACT_LIST
                 LazyColumn(
+                    state = foldersListState,
                     contentPadding = PaddingValues(bottom = 28.dp),
                     modifier = Modifier
                         .fillMaxSize()
@@ -2242,7 +2260,8 @@ private fun OnyxVideosCollectionContent(
     onInspectVideo: (VideoItem) -> Unit,
     onRefreshScan: () -> Unit,
     onPickExternalVideo: () -> Unit,
-    onOpenNetworkStream: () -> Unit
+    onOpenNetworkStream: () -> Unit,
+    scrollToTopTick: Int = 0
 ) {
     if (videos.isEmpty()) {
         if (!isInitialScanComplete || isScanning) {
@@ -2262,6 +2281,16 @@ private fun OnyxVideosCollectionContent(
     }
 
     val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(scrollToTopTick) {
+        if (scrollToTopTick > 0) {
+            if (layoutMode == LayoutMode.GRID) {
+                gridState.animateScrollToItem(0)
+            } else {
+                listState.animateScrollToItem(0)
+            }
+        }
+    }
     LaunchedEffect(globalSettings.scrollToLastMedia, lastPlayedVideo?.uri) {
         if (globalSettings.scrollToLastMedia && lastPlayedVideo != null) {
             val idx = videos.indexOfFirst { it.uri == lastPlayedVideo.uri }
@@ -2273,6 +2302,7 @@ private fun OnyxVideosCollectionContent(
 
     if (layoutMode == LayoutMode.GRID) {
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(2),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2813,6 +2843,7 @@ private fun VideoRowActionsDropdown(
 @Composable
 private fun OnyxHistoryTabContent(
     videos: List<VideoItem>,
+    scrollToTopTick: Int = 0,
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onRemoveFromHistory: (VideoItem) -> Unit,
     onMoveToVault: (VideoItem) -> Unit,
@@ -2852,6 +2883,13 @@ private fun OnyxHistoryTabContent(
             }
         }
         return
+    }
+
+    val historyListState = rememberLazyListState()
+    LaunchedEffect(scrollToTopTick) {
+        if (scrollToTopTick > 0) {
+            historyListState.animateScrollToItem(0)
+        }
     }
 
     val startOfTodayMs = remember {
@@ -2905,6 +2943,7 @@ private fun OnyxHistoryTabContent(
         }
 
         LazyColumn(
+            state = historyListState,
             contentPadding = PaddingValues(bottom = 28.dp),
             modifier = Modifier
                 .fillMaxSize()
@@ -3135,6 +3174,7 @@ private fun OnyxSearchTabContent(
     activePill: SearchQuickFilterPill?,
     globalSettings: NocturneGlobalSettings,
     selectedVideoUris: Set<String>,
+    scrollToTopTick: Int = 0,
     onQueryChange: (String) -> Unit,
     onPillToggle: (SearchQuickFilterPill) -> Unit,
     onOpenFolder: (VideoFolder) -> Unit,
@@ -3149,10 +3189,18 @@ private fun OnyxSearchTabContent(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val searchListState = rememberLazyListState()
     LaunchedEffect(Unit) {
         try {
             focusRequester.requestFocus()
         } catch (_: Exception) {
+        }
+    }
+    LaunchedEffect(scrollToTopTick) {
+        if (scrollToTopTick > 0) {
+            focusManager.clearFocus()
+            searchListState.animateScrollToItem(0)
         }
     }
 
@@ -3259,6 +3307,7 @@ private fun OnyxSearchTabContent(
         Spacer(modifier = Modifier.height(10.dp))
 
         LazyColumn(
+            state = searchListState,
             contentPadding = PaddingValues(bottom = 28.dp),
             modifier = Modifier.fillMaxSize()
         ) {

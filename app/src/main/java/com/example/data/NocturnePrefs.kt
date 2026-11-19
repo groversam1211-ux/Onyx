@@ -21,6 +21,7 @@ import com.example.model.LayoutMode
 import com.example.model.LongPressAction
 import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
+import com.example.model.OnyxSubtitleStyle
 import com.example.model.QuickActionItem
 import com.example.model.ResumeMode
 import com.example.model.SingleTapAction
@@ -327,10 +328,13 @@ class NocturnePrefs(context: Context) {
         get() {
             val styleRaw = prefs.getString("stage2_sub_border_style", SubtitleBorderStyle.GLASS_PILL.name)
             val border = SubtitleBorderStyle.entries.find { it.name == styleRaw } ?: SubtitleBorderStyle.GLASS_PILL
+            val onyxStyleRaw = prefs.getString("stage2_sub_onyx_style", OnyxSubtitleStyle.ONYX_PILL.name)
+            val onyxStyle = OnyxSubtitleStyle.entries.find { it.name == onyxStyleRaw } ?: OnyxSubtitleStyle.ONYX_PILL
             return SubtitleCustomization(
                 fontSizeSp = prefs.getFloat("stage2_sub_font_size", 22f),
                 textColorHex = prefs.getLong("stage2_sub_color_hex", SubtitleColorOption.PURE_WHITE.hexColor),
                 borderStyle = border,
+                style = onyxStyle,
                 backgroundOpacity = prefs.getFloat("stage2_sub_bg_opacity", 0.65f),
                 bottomMarginDp = prefs.getFloat("stage2_sub_bottom_margin", 42f),
                 isBold = prefs.getBoolean("stage2_sub_bold", true)
@@ -341,6 +345,7 @@ class NocturnePrefs(context: Context) {
                 .putFloat("stage2_sub_font_size", value.fontSizeSp)
                 .putLong("stage2_sub_color_hex", value.textColorHex)
                 .putString("stage2_sub_border_style", value.borderStyle.name)
+                .putString("stage2_sub_onyx_style", value.style.name)
                 .putFloat("stage2_sub_bg_opacity", value.backgroundOpacity)
                 .putFloat("stage2_sub_bottom_margin", value.bottomMarginDp)
                 .putBoolean("stage2_sub_bold", value.isBold)
@@ -403,6 +408,7 @@ class NocturnePrefs(context: Context) {
                 volumeSwipeSensitivity = prefs.getFloat("stage2_gest_vol_sens", 1.0f).coerceIn(0.5f, 2.5f),
                 brightnessSwipeSensitivity = prefs.getFloat("stage2_gest_bright_sens", 1.0f).coerceIn(0.5f, 2.5f),
                 pinchZoomSensitivity = prefs.getFloat("stage2_gest_pinch_sens", 1.0f).coerceIn(0.5f, 2.0f),
+                edgeSwipeDeadZoneDp = prefs.getInt("stage2_gest_edge_dead_zone_dp", 28).coerceIn(16, 44),
                 volumeSwipeEnabled = prefs.getBoolean("stage2_gest_vol_swipe", true),
                 brightnessSwipeEnabled = prefs.getBoolean("stage2_gest_bright_swipe", true),
                 horizontalSeekEnabled = prefs.getBoolean("stage2_gest_h_seek", true),
@@ -427,6 +433,7 @@ class NocturnePrefs(context: Context) {
                 .putFloat("stage2_gest_vol_sens", value.volumeSwipeSensitivity.coerceIn(0.5f, 2.5f))
                 .putFloat("stage2_gest_bright_sens", value.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f))
                 .putFloat("stage2_gest_pinch_sens", value.pinchZoomSensitivity.coerceIn(0.5f, 2.0f))
+                .putInt("stage2_gest_edge_dead_zone_dp", value.edgeSwipeDeadZoneDp.coerceIn(16, 44))
                 .putBoolean("stage2_gest_vol_swipe", value.volumeSwipeEnabled)
                 .putBoolean("stage2_gest_bright_swipe", value.brightnessSwipeEnabled)
                 .putBoolean("stage2_gest_h_seek", value.horizontalSeekEnabled)

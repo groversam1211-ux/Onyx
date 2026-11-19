@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     private var exactSplashIconHeightPx by mutableIntStateOf(0)
     private var systemSplashCenterXOffsetPx by mutableFloatStateOf(0f)
     private var systemSplashCenterYOffsetPx by mutableFloatStateOf(0f)
+    private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawableResource(android.R.color.black)
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
                     systemSplashCenterXOffsetPx = iconCenterX - rootCenterX
                     systemSplashCenterYOffsetPx = iconCenterY - rootCenterY
                 }
+                hasSystemSplashHandedOff = true
                 splashScreenView.remove()
             }
         }
@@ -282,7 +284,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Point 1: Unconditional 0.6x (1900ms) Startup Animation on every launch
+                    // Point 2: Seamless 1:1 Handoff 1900ms Startup Animation with Orbital Rings + Play Tap Effect
                     if (!isSplashFinished) {
                         OnyxKineticSplashOverlay(
                             capturedIconBitmap = capturedSplashIconBitmap,
@@ -291,6 +293,7 @@ class MainActivity : ComponentActivity() {
                             systemSplashIconSizePx = exactSplashIconWidthPx,
                             systemSplashCenterXOffsetPx = systemSplashCenterXOffsetPx,
                             systemSplashCenterYOffsetPx = systemSplashCenterYOffsetPx,
+                            isReadyToAnimate = hasSystemSplashHandedOff,
                             onDissolveStarted = {
                                 viewModel.onSplashAnimationFinished()
                                 hasSplashDissolveStarted = true

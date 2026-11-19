@@ -216,7 +216,6 @@ fun CrossScreenGestureLayer(
         }
     }
 
-    val edgeHorizontalPx = with(density) { 28.dp.toPx() }
     val edgeVerticalPx = with(density) { 36.dp.toPx() }
     val ribbonZoneTopPx = with(density) { 56.dp.toPx() }
     val ribbonZoneBottomPx = with(density) { 124.dp.toPx() }
@@ -268,7 +267,10 @@ fun CrossScreenGestureLayer(
                         return@awaitEachGesture
                     }
 
-                    val isInsideSafeZone = startX in edgeHorizontalPx..(screenW - edgeHorizontalPx) &&
+                    val dynamicEdgeHorizontalPx = with(density) {
+                        configState.edgeSwipeDeadZoneDp.coerceIn(16, 44).dp.toPx()
+                    }
+                    val isInsideSafeZone = startX in dynamicEdgeHorizontalPx..(screenW - dynamicEdgeHorizontalPx) &&
                         startY in edgeVerticalPx..(screenH - edgeVerticalPx)
 
                     var state = GestureState.IDLE
