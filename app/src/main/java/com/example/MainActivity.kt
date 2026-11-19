@@ -29,15 +29,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.view.WindowCompat
@@ -47,55 +44,142 @@ import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.graphics.Bitmap
 import com.example.model.LibrarySubScreen
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
 import com.example.ui.player.NocturnePlayerScreen
+import com.example.ui.splash.CapturedSplashIconMetrics
 import com.example.ui.splash.OnyxKineticSplashOverlay
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.MyApplicationTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
-    private var capturedSplashIconBitmap by mutableStateOf<ImageBitmap?>(null)
-    private var exactSplashIconWidthPx by mutableIntStateOf(0)
-    private var exactSplashIconHeightPx by mutableIntStateOf(0)
-    private var systemSplashCenterXOffsetPx by mutableFloatStateOf(0f)
-    private var systemSplashCenterYOffsetPx by mutableFloatStateOf(0f)
+    private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
+    private var pendingSystemSplashRemover: (() -> Unit)? = null
+
+    private fun removePendingSystemSplash() {
+        val remover = pendingSystemSplashRemover ?: return
+        pendingSystemSplashRemover = null
+        try {
+            remover()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun measureVisibleSquircleBounds(
+        bitmap: Bitmap,
+        windowLeftPx: Int,
+        windowTopPx: Int,
+        iconWidthPx: Int,
+        iconHeightPx: Int
+    ): CapturedSplashIconMetrics {
+        val bw = bitmap.width
+        val bh = bitmap.height
+        var minX = bw
+        var maxX = -1
+        var minY = bh
+        var maxY = -1
+
+        if (bw > 0 && bh > 0) {
+            val pixels = IntArray(bw * bh)
+            bitmap.getPixels(pixels, 0, bw, 0, 0, bw, bh)
+            var y = 0
+            while (y < bh) {
+                val rowOffset = y * bw
+                var x = 0
+                while (x < bw) {
+                    if (android.graphics.Color.alpha(pixels[rowOffset + x]) > 200) {
+                        if (x < minX) minX = x
+                        if (x > maxX) maxX = x
+                        if (y < minY) minY = y
+                        if (y > maxY) maxY = y
+                    }
+                    x += 2
+                }
+                y += 2
+            }
+        }
+
+        val scaleX = if (bw > 0) iconWidthPx.toFloat() / bw.toFloat() else 1f
+        val scaleY = if (bh > 0) iconHeightPx.toFloat() / bh.toFloat() else 1f
+        val scannedWidth = if (maxX > minX) (maxX - minX).toFloat() * scaleX else 0f
+        val scannedHeight = if (maxY > minY) (maxY - minY).toFloat() * scaleY else 0f
+        val scannedMin = minOf(scannedWidth, scannedHeight)
+
+        val sqLeft: Float
+        val sqTop: Float
+        val sqWidth: Float
+        val sqHeight: Float
+        val screenSqCenterX: Float
+        val screenSqCenterY: Float
+        val screenSqSize: Float
+
+        if (maxX <= minX || maxY <= minY || scannedMin < iconWidthPx * 0.40f) {
+            val fallbackSize = iconWidthPx * 0.68f
+            screenSqCenterX = windowLeftPx + iconWidthPx / 2f
+            screenSqCenterY = windowTopPx + iconHeightPx / 2f
+            sqWidth = fallbackSize
+            sqHeight = fallbackSize
+            sqLeft = screenSqCenterX - fallbackSize / 2f
+            sqTop = screenSqCenterY - fallbackSize / 2f
+            screenSqSize = fallbackSize
+        } else {
+            sqLeft = windowLeftPx + minX.toFloat() * scaleX
+            sqTop = windowTopPx + minY.toFloat() * scaleY
+            sqWidth = scannedWidth
+            sqHeight = scannedHeight
+            screenSqCenterX = sqLeft + sqWidth / 2f
+            screenSqCenterY = sqTop + sqHeight / 2f
+            screenSqSize = scannedMin
+        }
+
+        return CapturedSplashIconMetrics(
+            bitmap = bitmap.asImageBitmap(),
+            iconWindowLeftPx = windowLeftPx,
+            iconWindowTopPx = windowTopPx,
+            iconWidthPx = iconWidthPx,
+            iconHeightPx = iconHeightPx,
+            sqWindowLeftPx = sqLeft,
+            sqWindowTopPx = sqTop,
+            sqWidthPx = sqWidth,
+            sqHeightPx = sqHeight,
+            screenSqCenterXPx = screenSqCenterX,
+            screenSqCenterYPx = screenSqCenterY,
+            screenSqSizePx = screenSqSize
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawableResource(android.R.color.black)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
                 val iconView = splashScreenView.iconView
-                val capturedIconBitmap: ImageBitmap? = iconView?.let { view ->
-                    if (view.width > 0 && view.height > 0) {
-                        try {
-                            view.drawToBitmap().asImageBitmap()
-                        } catch (_: Exception) {
-                            null
-                        }
-                    } else null
+                if (iconView != null && iconView.width > 0 && iconView.height > 0) {
+                    val loc = IntArray(2)
+                    iconView.getLocationInWindow(loc)
+                    val iconW = iconView.width
+                    val iconH = iconView.height
+                    val androidBitmap = try {
+                        iconView.drawToBitmap()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (androidBitmap != null) {
+                        capturedSplashMetrics = measureVisibleSquircleBounds(
+                            bitmap = androidBitmap,
+                            windowLeftPx = loc[0],
+                            windowTopPx = loc[1],
+                            iconWidthPx = iconW,
+                            iconHeightPx = iconH
+                        )
+                    }
                 }
-                val exactIconWidthPx = iconView?.width ?: 0
-                val exactIconHeightPx = iconView?.height ?: 0
-                capturedSplashIconBitmap = capturedIconBitmap
-                exactSplashIconWidthPx = exactIconWidthPx
-                exactSplashIconHeightPx = exactIconHeightPx
-
-                if (iconView != null && exactIconWidthPx > 0 && splashScreenView.width > 0 && splashScreenView.height > 0) {
-                    val iconCenterX = iconView.x + exactIconWidthPx / 2f
-                    val iconCenterY = iconView.y + exactIconHeightPx / 2f
-                    val rootCenterX = splashScreenView.width / 2f
-                    val rootCenterY = splashScreenView.height / 2f
-                    systemSplashCenterXOffsetPx = iconCenterX - rootCenterX
-                    systemSplashCenterYOffsetPx = iconCenterY - rootCenterY
-                }
+                // Hold SplashScreenView until OnyxKineticSplashOverlay commits its first 2 frames underneath
+                pendingSystemSplashRemover = { splashScreenView.remove() }
                 hasSystemSplashHandedOff = true
-                splashScreenView.postOnAnimation {
-                    splashScreenView.remove()
-                }
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -205,11 +289,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Phase 3 (1550ms – 1900ms): Home screen scales cleanly into place (0.98f -> 1.0f)
+            // Exit Dissolve (1550ms – 1850ms): Home screen scales cleanly into place (0.98f -> 1.0f)
             val homeEntranceScale by animateFloatAsState(
                 targetValue = if (hasSplashDissolveStarted || isSplashFinished) 1.0f else 0.98f,
                 animationSpec = tween(
-                    durationMillis = 350,
+                    durationMillis = 300,
                     easing = FastOutSlowInEasing
                 ),
                 label = "homeEntranceScale"
@@ -286,30 +370,30 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Point 2: Seamless 1:1 Handoff 1900ms Startup Animation with Orbital Rings + Play Tap Effect
+                    // Zero-Flash 1:1 Handoff 1850ms Startup Animation with Perimeter-Hugging Squircle Ring & Play Tap
                     if (!isSplashFinished) {
                         OnyxKineticSplashOverlay(
-                            capturedIconBitmap = capturedSplashIconBitmap,
-                            exactIconWidthPx = exactSplashIconWidthPx,
-                            exactIconHeightPx = exactSplashIconHeightPx,
-                            systemSplashIconSizePx = exactSplashIconWidthPx,
-                            systemSplashCenterXOffsetPx = systemSplashCenterXOffsetPx,
-                            systemSplashCenterYOffsetPx = systemSplashCenterYOffsetPx,
+                            capturedMetrics = capturedSplashMetrics,
                             isReadyToAnimate = hasSystemSplashHandedOff,
+                            onReadyToRemoveSystemSplash = { removePendingSystemSplash() },
                             onDissolveStarted = {
-                                viewModel.onSplashAnimationFinished()
                                 hasSplashDissolveStarted = true
                             },
                             onSplashFinished = {
-                                viewModel.onSplashAnimationFinished()
                                 hasSplashDissolveStarted = true
                                 isSplashFinished = true
+                                viewModel.onSplashAnimationFinished()
                             }
                         )
                     }
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        removePendingSystemSplash()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

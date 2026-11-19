@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,14 +24,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
@@ -41,65 +39,62 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val RingOrbitEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
+private val PlayReboundEasing = CubicBezierEasing(0.34f, 1.45f, 0.64f, 1.0f)
 private val TapRippleEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
 /**
- * Seamless 1900ms (0.6x) Startup Animation:
- * 1. Exact 1:1 Handoff (Zero Opening Flash / Size Jump):
- *    - Renders the exact captured `splashScreenView.iconView` bitmap at `exactIconWidthPx × exactIconHeightPx`
- *      (`scale = 1.0f`, `alpha = 1.0f`, `rotationY = 0f`) over `#000000` black.
- * 2. Exact Same-Size Perimeter-Hugging Rotating Squircle Ring (`0ms – 1550ms`, drawn strictly BEHIND icon):
- *    - `ringSize = visibleSquircleSize * 1.02f`, `cornerRadius = ringSize * 0.26f`.
- *    - Rotates clockwise `0° -> 360°` using `CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)`.
- *    - Single luminous directional comet `SweepGradient` (`1.6.dp` core stroke + `3.5.dp` `alpha = 0.18f` glow).
- *    - Fades in `0ms – 200ms`, fades out `1400ms – 1580ms`.
- * 3. Isolated Play-Triangle-Only Tactile Tap (`700ms – 1220ms`, drawn strictly ABOVE icon):
- *    - Dark charcoal squircle and entire white `'O'` remain 100% motionless.
- *    - Isolates ONLY the inner white Play triangle: presses down (`1.0f -> 0.85f` over `700ms – 860ms`)
- *      revealing a recessed dark socket (`#14161B`), springs back (`0.85f -> 1.04f -> 1.0f` over `860ms – 1140ms`),
- *      and emits a crisp circular platinum touch ripple at `850ms` centered on the Play triangle centroid.
- * 4. Smooth Dissolve (`1580ms – 1900ms`):
- *    - Dissolves (`alpha 1f -> 0f`, `scale 1.0f -> 1.04f`) cleanly into the Home screen.
+ * Exact window-coordinate measurements captured directly from Android's system SplashScreenView.iconView
+ * and its 2px-stride opaque dark-squircle bounding box scan.
+ */
+data class CapturedSplashIconMetrics(
+    val bitmap: ImageBitmap,
+    val iconWindowLeftPx: Int,
+    val iconWindowTopPx: Int,
+    val iconWidthPx: Int,
+    val iconHeightPx: Int,
+    val sqWindowLeftPx: Float,
+    val sqWindowTopPx: Float,
+    val sqWidthPx: Float,
+    val sqHeightPx: Float,
+    val screenSqCenterXPx: Float,
+    val screenSqCenterYPx: Float,
+    val screenSqSizePx: Float
+)
+
+/**
+ * Precision 1850ms Onyx Startup Splash Overlay:
+ * 1. Zero-Flash 1:1 Handoff:
+ *    - Draws the exact captured system splash bitmap at exact window coordinates (loc[0], loc[1])
+ *      and (iconW, iconH) over #000000 black, commits 2 Compose frames, then invokes
+ *      [onReadyToRemoveSystemSplash] right before starting the 144Hz-clamped elapsedMs clock.
+ * 2. Unclipped Perimeter-Hugging Rotating Squircle Ring (0ms – 1550ms):
+ *    - Drawn in a full-screen Canvas strictly BEHIND the stationary icon, centered on the
+ *      dynamically measured dark squircle center (screenSqCenterX, screenSqCenterY).
+ *    - ringSize = screenSqSize * 1.045f, cornerRadius = ringSize * 0.25f, 0° -> 360° clockwise,
+ *      directional luminous platinum comet SweepGradient (2.0dp core + 4.5dp 0.18f outer glow),
+ *      fading in 0..240ms and fading out 1360..1550ms.
+ * 3. Isolated Press-In Tap Effect Strictly on the White Play Triangle (650ms – 1150ms):
+ *    - Dark charcoal squircle and entire white 'O' remain 100% motionless (scale = 1.0f, rotation = 0f).
+ *    - Uses exact vector path geometry from ic_launcher_foreground.xml mapped 1:1 into
+ *      (sqLeft, sqTop, sqWidth, sqHeight), pressing 1.0f -> 0.85f (650..810ms) over an opaque
+ *      #15171C recessed bed, springing back 0.85f -> 1.03f -> 1.0f (810..1100ms), and emitting a
+ *      subtle circular platinum touch ripple at 790..1180ms centered on playCentroid.
+ * 4. Smooth Exit Dissolve (1550ms – 1850ms):
+ *    - Dissolves alpha 1.0f -> 0.0f with subtle scale 1.0f -> 1.03f via graphicsLayer directly into Home.
  */
 @Composable
 fun OnyxKineticSplashOverlay(
-    capturedIconBitmap: ImageBitmap? = null,
-    exactIconWidthPx: Int = 0,
-    exactIconHeightPx: Int = 0,
-    systemSplashIconSizePx: Int = exactIconWidthPx,
-    systemSplashCenterXOffsetPx: Float = 0f,
-    systemSplashCenterYOffsetPx: Float = 0f,
+    capturedMetrics: CapturedSplashIconMetrics? = null,
     isReadyToAnimate: Boolean = true,
+    onReadyToRemoveSystemSplash: () -> Unit = {},
     onDissolveStarted: () -> Unit = {},
     onSplashFinished: () -> Unit = {},
-    onFinished: () -> Unit = onSplashFinished,
     modifier: Modifier = Modifier
 ) {
-    val density = LocalDensity.current
-    val resolvedWidthPx = if (exactIconWidthPx > 0) exactIconWidthPx else systemSplashIconSizePx
-    val resolvedHeightPx = if (exactIconHeightPx > 0) exactIconHeightPx else resolvedWidthPx
-
-    val iconVisibleSizeDp = if (resolvedWidthPx > 0) {
-        with(density) { resolvedWidthPx.toDp() }
-    } else {
-        192.dp
-    }
-    val iconHeightDp = if (resolvedHeightPx > 0) {
-        with(density) { resolvedHeightPx.toDp() }
-    } else {
-        iconVisibleSizeDp
-    }
-
-    // Unclipped outer ring container >= visibleSquircleSize * 1.55f and >= full icon bounds
-    val visibleSquircleRatio = 68f / 108f
-    val ringCanvasSizeDp = maxOf(
-        maxOf(iconVisibleSizeDp, iconHeightDp),
-        minOf(iconVisibleSizeDp, iconHeightDp) * visibleSquircleRatio * 1.55f
-    )
-
     val fallbackPainter: Painter = painterResource(id = R.drawable.ic_launcher_foreground)
 
     // Safety release in case an OEM skips setOnExitAnimationListener on Android 12+
@@ -114,17 +109,24 @@ fun OnyxKineticSplashOverlay(
     }
     val effectiveReady = isReadyToAnimate || fallbackGateReleased
 
-    // Master elapsed time in ms (0f .. 1900f) — unconditional pipeline on every launch
-    var elapsedTimeMs by remember { mutableFloatStateOf(0f) }
+    // Track this overlay's window origin (always (0, 0) in edge-to-edge, guarded for all OEMs)
+    var overlayOriginInWindow by remember { mutableStateOf(Offset.Zero) }
+
+    // Master elapsed time in ms (0f .. 1850f) — identical on every launch
+    var elapsedMs by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(effectiveReady) {
         if (!effectiveReady) return@LaunchedEffect
 
-        // Hold 1 exact frame at elapsedTimeMs = 0f for pixel-locked 1:1 OS splash handoff
-        withFrameNanos { }
+        // Wait for Compose to render and commit its first 2 frames pixel-for-pixel behind the OS splash
+        repeat(2) {
+            withFrameNanos { }
+        }
+        // Only now remove the system SplashScreenView so handoff has 0 frames of flash or jump
+        onReadyToRemoveSystemSplash()
 
-        val totalDurationMs = 1900f
-        val dissolveStartMs = 1580f
+        val totalDurationMs = 1850f
+        val dissolveStartMs = 1550f
         var currentMs = 0f
         var lastFrameNanos = 0L
         var dissolveNotified = false
@@ -136,12 +138,12 @@ fun OnyxKineticSplashOverlay(
                 } else {
                     val rawDeltaMs = (frameNanos - lastFrameNanos) / 1_000_000f
                     lastFrameNanos = frameNanos
-                    val clampedDeltaMs = rawDeltaMs.coerceIn(0f, 18f)
+                    val clampedDeltaMs = rawDeltaMs.coerceIn(0f, 16.7f)
                     currentMs = (currentMs + clampedDeltaMs).coerceAtMost(totalDurationMs)
-                    elapsedTimeMs = currentMs
+                    elapsedMs = currentMs
                 }
             }
-            if (!dissolveNotified && elapsedTimeMs >= dissolveStartMs) {
+            if (!dissolveNotified && elapsedMs >= dissolveStartMs) {
                 dissolveNotified = true
                 onDissolveStarted()
             }
@@ -149,69 +151,67 @@ fun OnyxKineticSplashOverlay(
         if (!dissolveNotified) {
             onDissolveStarted()
         }
-        onFinished()
+        onSplashFinished()
     }
 
+    // 1. Rotating Squircle Ring Timeline (0ms – 1550ms)
     val ringOrbitEndMs = 1550f
-    val ringFadeOutStartMs = 1400f
-    val ringFadeOutEndMs = 1580f
-    val dissolveStartMs = 1580f
-    val totalDurationMs = 1900f
-
-    // 1. Same-Size Perimeter-Hugging Rotating Squircle Ring (0ms -> 1550ms rotation, 0->200ms in, 1400->1580ms out)
-    val rawOrbitProgress = (elapsedTimeMs / ringOrbitEndMs).coerceIn(0f, 1f)
-    val orbitAngleDeg = 360f * RingOrbitEasing.transform(rawOrbitProgress)
-    val ringFadeIn = (elapsedTimeMs / 200f).coerceIn(0f, 1f)
-    val ringFadeOut = if (elapsedTimeMs <= ringFadeOutStartMs) {
+    val ringProgress = (elapsedMs / ringOrbitEndMs).coerceIn(0f, 1f)
+    val ringAngleDeg = 360f * RingOrbitEasing.transform(ringProgress)
+    val ringFadeIn = (elapsedMs / 240f).coerceIn(0f, 1f)
+    val ringFadeOut = if (elapsedMs <= 1360f) {
         1f
     } else {
-        (1f - ((elapsedTimeMs - ringFadeOutStartMs) / (ringFadeOutEndMs - ringFadeOutStartMs))).coerceIn(0f, 1f)
+        (1f - ((elapsedMs - 1360f) / (ringOrbitEndMs - 1360f))).coerceIn(0f, 1f)
     }
     val ringAlphaEnvelope = (ringFadeIn * ringFadeOut).coerceIn(0f, 1f)
 
-    // 2. Isolated Play-Triangle-Only Tactile Tap (700ms -> 1220ms)
-    //    700-860ms Press Down: playScale 1.0f -> 0.85f (FastOutSlowInEasing), pressDepth 0f -> 1f
-    //    860-1140ms Spring Release: playScale 0.85f -> 1.04f -> 1.0f, pressDepth 1f -> 0f
-    val (playScale, pressDepth) = when {
-        elapsedTimeMs < 700f || elapsedTimeMs > 1140f -> 1.0f to 0f
-        elapsedTimeMs <= 860f -> {
-            val t = FastOutSlowInEasing.transform(((elapsedTimeMs - 700f) / 160f).coerceIn(0f, 1f))
-            (1.0f - 0.15f * t) to t
-        }
-        elapsedTimeMs <= 1010f -> {
-            val t = FastOutSlowInEasing.transform(((elapsedTimeMs - 860f) / 150f).coerceIn(0f, 1f))
-            (0.85f + 0.19f * t) to (1f - t)
+    // 2. Isolated White Play Triangle Press-In Timeline (650ms – 1150ms)
+    //    650..810ms Press Down: 1.0f -> 0.85f (FastOutSlowInEasing)
+    //    810..1100ms Spring Rebound: 0.85f -> ~1.03f -> 1.0f (CubicBezierEasing(0.34f, 1.45f, 0.64f, 1.0f))
+    val playScale = when {
+        elapsedMs < 650f || elapsedMs > 1100f -> 1.0f
+        elapsedMs <= 810f -> {
+            val t = FastOutSlowInEasing.transform(((elapsedMs - 650f) / 160f).coerceIn(0f, 1f))
+            1.0f - 0.15f * t
         }
         else -> {
-            val t = FastOutSlowInEasing.transform(((elapsedTimeMs - 1010f) / 130f).coerceIn(0f, 1f))
-            (1.04f - 0.04f * t) to 0f
+            val t = PlayReboundEasing.transform(((elapsedMs - 810f) / 290f).coerceIn(0f, 1f))
+            0.85f + 0.15f * t
         }
     }
-    val isPlayTapMotionActive = elapsedTimeMs in 700f..1140f
+    val pressDepth = ((1.0f - playScale) / 0.15f).coerceIn(0f, 1f)
+    val isPlayScaleActive = elapsedMs in 650f..1150f && abs(1f - playScale) > 0.002f
 
-    // Circular platinum touch ripple emitted at 850ms centered on playCentroid (850ms -> 1220ms)
-    val rippleStartMs = 850f
-    val rippleDurationMs = 370f
-    val rippleRawProgress = ((elapsedTimeMs - rippleStartMs) / rippleDurationMs).coerceIn(0f, 1f)
-    val isRippleActive = elapsedTimeMs in rippleStartMs..(rippleStartMs + rippleDurationMs)
-    val ripplePhase = TapRippleEasing.transform(rippleRawProgress)
+    // Localized Touch Ripple (790ms – 1180ms) centered on playCentroid
+    val rippleStartMs = 790f
+    val rippleEndMs = 1180f
+    val isRippleActive = elapsedMs in rippleStartMs..rippleEndMs
+    val rippleRaw = ((elapsedMs - rippleStartMs) / (rippleEndMs - rippleStartMs)).coerceIn(0f, 1f)
+    val ripplePhase = TapRippleEasing.transform(rippleRaw)
 
-    // 3. Smooth Dissolve (1580ms -> 1900ms): alpha 1f -> 0f, scale 1.0f -> 1.04f
-    val rawDissolveProgress = if (elapsedTimeMs <= dissolveStartMs) {
+    // 3. Smooth Exit Dissolve (1550ms – 1850ms): alpha 1.0f -> 0.0f, scale 1.0f -> 1.03f
+    val dissolveStartMs = 1550f
+    val totalDurationMs = 1850f
+    val dissolveRaw = if (elapsedMs <= dissolveStartMs) {
         0f
     } else {
-        ((elapsedTimeMs - dissolveStartMs) / (totalDurationMs - dissolveStartMs)).coerceIn(0f, 1f)
+        ((elapsedMs - dissolveStartMs) / (totalDurationMs - dissolveStartMs)).coerceIn(0f, 1f)
     }
-    val dissolvePhase = FastOutSlowInEasing.transform(rawDissolveProgress)
+    val dissolvePhase = FastOutSlowInEasing.transform(dissolveRaw)
     val overlayAlpha = (1f - dissolvePhase).coerceIn(0f, 1f)
-    val dissolveScale = 1.0f + 0.04f * dissolvePhase
+    val dissolveScale = 1.0f + 0.03f * dissolvePhase
 
     Box(
-        contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                overlayOriginInWindow = coords.positionInWindow()
+            }
             .graphicsLayer {
                 alpha = overlayAlpha
+                scaleX = dissolveScale
+                scaleY = dissolveScale
                 clip = false
             }
             .background(Color(0xFF000000))
@@ -221,205 +221,227 @@ fun OnyxKineticSplashOverlay(
             .testTag("onyx_precision_splash_overlay")
     ) {
         if (effectiveReady) {
-            Box(
-                contentAlignment = Alignment.Center,
+            // LAYER 0 (STRICTLY BEHIND ICON): Full-Screen Unclipped Perimeter-Hugging Rotating Squircle Ring
+            Canvas(
                 modifier = Modifier
-                    .size(ringCanvasSizeDp)
+                    .fillMaxSize()
+                    .graphicsLayer { clip = false }
+            ) {
+                if (ringAlphaEnvelope > 0.002f) {
+                    val sqCenter: Offset
+                    val sqSize: Float
+
+                    if (capturedMetrics != null) {
+                        sqCenter = Offset(
+                            x = capturedMetrics.screenSqCenterXPx - overlayOriginInWindow.x,
+                            y = capturedMetrics.screenSqCenterYPx - overlayOriginInWindow.y
+                        )
+                        sqSize = capturedMetrics.screenSqSizePx
+                    } else {
+                        val fallbackIconPx = 192.dp.toPx()
+                        sqCenter = Offset(size.width / 2f, size.height / 2f)
+                        sqSize = fallbackIconPx * (68f / 108f)
+                    }
+
+                    val ringSize = sqSize * 1.045f
+                    val cornerRadiusPx = ringSize * 0.25f
+                    val ringTopLeft = Offset(
+                        x = sqCenter.x - ringSize / 2f,
+                        y = sqCenter.y - ringSize / 2f
+                    )
+
+                    val cometColors = listOf(
+                        Color.Transparent,
+                        Color.Transparent,
+                        Color(0x2EB8C0CE).copy(alpha = 0.18f * ringAlphaEnvelope),
+                        Color(0xA6DCE2EC).copy(alpha = 0.65f * ringAlphaEnvelope),
+                        Color(0xFFFFFFFF).copy(alpha = 1.00f * ringAlphaEnvelope),
+                        Color(0x73C8D0DE).copy(alpha = 0.45f * ringAlphaEnvelope),
+                        Color.Transparent
+                    )
+                    val glowColors = listOf(
+                        Color.Transparent,
+                        Color.Transparent,
+                        Color(0x2EB8C0CE).copy(alpha = 0.18f * 0.18f * ringAlphaEnvelope),
+                        Color(0xA6DCE2EC).copy(alpha = 0.65f * 0.18f * ringAlphaEnvelope),
+                        Color(0xFFFFFFFF).copy(alpha = 0.18f * ringAlphaEnvelope),
+                        Color(0x73C8D0DE).copy(alpha = 0.45f * 0.18f * ringAlphaEnvelope),
+                        Color.Transparent
+                    )
+
+                    withTransform({
+                        rotate(degrees = ringAngleDeg, pivot = sqCenter)
+                    }) {
+                        // Refined outer metallic sheen pass (4.5dp, alpha 0.18f)
+                        drawRoundRect(
+                            brush = Brush.sweepGradient(colors = glowColors, center = sqCenter),
+                            topLeft = ringTopLeft,
+                            size = Size(ringSize, ringSize),
+                            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                            style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        // Razor-sharp core directional platinum comet stroke (2.0dp)
+                        drawRoundRect(
+                            brush = Brush.sweepGradient(colors = cometColors, center = sqCenter),
+                            topLeft = ringTopLeft,
+                            size = Size(ringSize, ringSize),
+                            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+                            style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                }
+            }
+
+            // LAYER 1 (MIDDLE, 100% MOTIONLESS): Exact 1:1 Captured System Splash Icon at Window Coordinates
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
                     .graphicsLayer {
-                        translationX = systemSplashCenterXOffsetPx
-                        translationY = systemSplashCenterYOffsetPx
-                        scaleX = dissolveScale
-                        scaleY = dissolveScale
+                        scaleX = 1.0f
+                        scaleY = 1.0f
+                        rotationZ = 0f
+                        alpha = 1.0f
                         clip = false
                     }
             ) {
-                // LAYER 0 (STRICTLY BEHIND ICON): Exact Same-Size Perimeter-Hugging Rotating Squircle Ring
+                if (capturedMetrics != null) {
+                    val dstLeft = (capturedMetrics.iconWindowLeftPx - overlayOriginInWindow.x).roundToInt()
+                    val dstTop = (capturedMetrics.iconWindowTopPx - overlayOriginInWindow.y).roundToInt()
+                    drawImage(
+                        image = capturedMetrics.bitmap,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(capturedMetrics.bitmap.width, capturedMetrics.bitmap.height),
+                        dstOffset = IntOffset(dstLeft, dstTop),
+                        dstSize = IntSize(capturedMetrics.iconWidthPx, capturedMetrics.iconHeightPx)
+                    )
+                } else {
+                    val fallbackIconPx = 192.dp.toPx()
+                    val left = (size.width - fallbackIconPx) / 2f
+                    val top = (size.height - fallbackIconPx) / 2f
+                    translate(left = left, top = top) {
+                        with(fallbackPainter) {
+                            draw(size = Size(fallbackIconPx, fallbackIconPx))
+                        }
+                    }
+                }
+            }
+
+            // LAYER 2 (FOREGROUND ABOVE ICON): Isolated White Play-Triangle Press-In & Localized Touch Ripple
+            if (isPlayScaleActive || isRippleActive) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { clip = false }
                 ) {
-                    if (ringAlphaEnvelope > 0.002f) {
-                        val iconMinPx = minOf(iconVisibleSizeDp.toPx(), iconHeightDp.toPx())
-                        val visibleSquircleSize = iconMinPx * visibleSquircleRatio
-                        val ringSize = visibleSquircleSize * 1.02f
-                        val cornerRadiusPx = ringSize * 0.26f
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        val topLeft = Offset(
-                            x = center.x - ringSize / 2f,
-                            y = center.y - ringSize / 2f
-                        )
+                    val sqLeft: Float
+                    val sqTop: Float
+                    val sqWidth: Float
+                    val sqHeight: Float
+                    val sqSize: Float
 
-                        val cometColors = listOf(
-                            Color.Transparent,
-                            Color.Transparent,
-                            Color(0x33B8C0CE).copy(alpha = 0.20f * ringAlphaEnvelope),
-                            Color(0xB3DCE2EC).copy(alpha = 0.70f * ringAlphaEnvelope),
-                            Color(0xFFFFFFFF).copy(alpha = 1.00f * ringAlphaEnvelope),
-                            Color(0x66C8D0DE).copy(alpha = 0.40f * ringAlphaEnvelope),
-                            Color.Transparent
-                        )
-                        val glowColors = listOf(
-                            Color.Transparent,
-                            Color.Transparent,
-                            Color(0x33B8C0CE).copy(alpha = 0.20f * 0.18f * ringAlphaEnvelope),
-                            Color(0xB3DCE2EC).copy(alpha = 0.70f * 0.18f * ringAlphaEnvelope),
-                            Color(0xFFFFFFFF).copy(alpha = 0.18f * ringAlphaEnvelope),
-                            Color(0x66C8D0DE).copy(alpha = 0.40f * 0.18f * ringAlphaEnvelope),
-                            Color.Transparent
-                        )
-
-                        withTransform({
-                            rotate(degrees = orbitAngleDeg, pivot = center)
-                        }) {
-                            // Subtle 3.5dp soft outer glow pass (alpha = 0.18f)
-                            drawRoundRect(
-                                brush = Brush.sweepGradient(colors = glowColors, center = center),
-                                topLeft = topLeft,
-                                size = Size(ringSize, ringSize),
-                                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                            // Crisp 1.6dp luminous directional comet stroke
-                            drawRoundRect(
-                                brush = Brush.sweepGradient(colors = cometColors, center = center),
-                                topLeft = topLeft,
-                                size = Size(ringSize, ringSize),
-                                cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
+                    if (capturedMetrics != null) {
+                        sqLeft = capturedMetrics.sqWindowLeftPx - overlayOriginInWindow.x
+                        sqTop = capturedMetrics.sqWindowTopPx - overlayOriginInWindow.y
+                        sqWidth = capturedMetrics.sqWidthPx
+                        sqHeight = capturedMetrics.sqHeightPx
+                        sqSize = capturedMetrics.screenSqSizePx
+                    } else {
+                        val fallbackIconPx = 192.dp.toPx()
+                        val fallbackSqPx = fallbackIconPx * (68f / 108f)
+                        sqLeft = (size.width - fallbackSqPx) / 2f
+                        sqTop = (size.height - fallbackSqPx) / 2f
+                        sqWidth = fallbackSqPx
+                        sqHeight = fallbackSqPx
+                        sqSize = fallbackSqPx
                     }
-                }
 
-                // LAYER 1 (MIDDLE, 100% MOTIONLESS): Exact 1:1 Captured OS Splash Icon
-                Canvas(
-                    modifier = Modifier
-                        .size(width = iconVisibleSizeDp, height = iconHeightDp)
-                        .graphicsLayer {
-                            scaleX = 1.0f
-                            scaleY = 1.0f
-                            rotationY = 0f
-                            alpha = 1.0f
-                            clip = false
-                        }
-                ) {
-                    drawExactIconSource(
-                        capturedIconBitmap = capturedIconBitmap,
-                        fallbackPainter = fallbackPainter,
-                        targetWidth = size.width,
-                        targetHeight = size.height
+                    // Exact vector coordinate mapper from ic_launcher_foreground.xml squircle [20..88] -> [0..1]
+                    fun mapX(vecX: Float): Float = sqLeft + ((vecX - 20f) / 68f) * sqWidth
+                    fun mapY(vecY: Float): Float = sqTop + ((vecY - 20f) / 68f) * sqHeight
+
+                    // Exact Play triangle path from ic_launcher_foreground.xml: M54.0,39.6 L78.8,54.0 L54.0,68.4 Z
+                    val playTrianglePath = Path().apply {
+                        moveTo(mapX(54.0f), mapY(39.6f))
+                        lineTo(mapX(78.8f), mapY(54.0f))
+                        lineTo(mapX(54.0f), mapY(68.4f))
+                        close()
+                    }
+                    // Exact bottom-right bevel highlight from ic_launcher_foreground.xml
+                    val playBevelPath = Path().apply {
+                        moveTo(mapX(54.0f), mapY(66.8f))
+                        lineTo(mapX(76.2f), mapY(53.8f))
+                        lineTo(mapX(78.8f), mapY(54.0f))
+                        lineTo(mapX(54.0f), mapY(68.4f))
+                        close()
+                    }
+                    // Tightly padded recessed bed path (strictly >= x=53.85 / 0.498f so left 'O' is never touched)
+                    // covers anti-aliased edge pixels of the static white Play triangle when playScale < 0.998f
+                    val recessedBedPath = Path().apply {
+                        moveTo(mapX(53.85f), mapY(39.1f))
+                        lineTo(mapX(79.35f), mapY(54.0f))
+                        lineTo(mapX(53.85f), mapY(68.9f))
+                        close()
+                    }
+                    // Exact geometric centroid of (54.0, 39.6), (78.8, 54.0), (54.0, 68.4) = (62.267, 54.0)
+                    val playCentroid = Offset(
+                        x = mapX(62.267f),
+                        y = mapY(54.0f)
                     )
-                }
 
-                // LAYER 2 (STRICTLY ABOVE ICON): Isolated Play-Triangle-Only Tactile Tap & Ripple
-                if (isPlayTapMotionActive || isRippleActive) {
-                    Canvas(
-                        modifier = Modifier
-                            .size(width = iconVisibleSizeDp, height = iconHeightDp)
-                            .graphicsLayer { clip = false }
-                    ) {
-                        val iconMin = minOf(size.width, size.height)
-                        val unit = iconMin / 108f
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val visibleSquircleSize = iconMin * visibleSquircleRatio
-
-                        // Exact forward-pointing white Play triangle from ic_launcher_foreground.xml
-                        // M54.0,39.6 L78.8,54.0 L54.0,68.4 Z with tiny sub-unit feather to prevent edge halo
-                        val leftEdgeX = cx - 0.15f * unit
-                        val topY = cy - 14.7f * unit
-                        val bottomY = cy + 14.7f * unit
-                        val tipX = cx + 25.2f * unit
-                        val playCentroid = Offset(cx + 8.27f * unit, cy)
-
-                        val playTrianglePath = Path().apply {
-                            moveTo(leftEdgeX, topY)
-                            lineTo(tipX, cy)
-                            lineTo(leftEdgeX, bottomY)
-                            close()
+                    if (isPlayScaleActive) {
+                        // 1. Opaque recessed dark bed (zero ghosting while shrinking inward)
+                        if (playScale < 0.998f) {
+                            drawPath(
+                                path = recessedBedPath,
+                                color = Color(0xFF15171C)
+                            )
                         }
 
-                        if (isPlayTapMotionActive) {
-                            // 1. Dark recessed socket underneath the depressing Play triangle
-                            val socketAlpha = when {
-                                playScale < 0.998f -> (pressDepth * 0.90f).coerceIn(0.45f, 0.96f)
-                                else -> (pressDepth * 0.90f).coerceIn(0f, 0.90f)
-                            }
-                            if (socketAlpha > 0.005f) {
+                        // 2. Animated white Play triangle scaled cleanly around playCentroid
+                        withTransform({
+                            scale(
+                                scaleX = playScale,
+                                scaleY = playScale,
+                                pivot = playCentroid
+                            )
+                        }) {
+                            drawPath(
+                                path = playTrianglePath,
+                                color = Color.White
+                            )
+                            drawPath(
+                                path = playBevelPath,
+                                color = Color(0xFFD5D9E0)
+                            )
+                            // Subtle physical press-depth darkening overlay at maximum press depth
+                            if (pressDepth > 0.005f) {
                                 drawPath(
                                     path = playTrianglePath,
-                                    color = Color(0xFF14161B).copy(alpha = socketAlpha)
+                                    color = Color.Black.copy(alpha = pressDepth * 0.14f)
                                 )
-                            }
-
-                            // 2. Scale ONLY the clipped Play triangle around playCentroid
-                            withTransform({
-                                scale(
-                                    scaleX = playScale,
-                                    scaleY = playScale,
-                                    pivot = playCentroid
-                                )
-                            }) {
-                                clipPath(playTrianglePath) {
-                                    drawExactIconSource(
-                                        capturedIconBitmap = capturedIconBitmap,
-                                        fallbackPainter = fallbackPainter,
-                                        targetWidth = size.width,
-                                        targetHeight = size.height
-                                    )
-                                    // Subtle press shadow tint during press-down
-                                    if (pressDepth > 0.005f) {
-                                        drawPath(
-                                            path = playTrianglePath,
-                                            color = Color.Black.copy(alpha = pressDepth * 0.14f)
-                                        )
-                                    }
-                                }
                             }
                         }
+                    }
 
-                        // 3. Single crisp circular platinum touch ripple emitted at 850ms centered on playCentroid
-                        if (isRippleActive) {
-                            val startRadiusPx = 4.dp.toPx()
-                            val endRadiusPx = (visibleSquircleSize * 0.24f).coerceAtLeast(startRadiusPx + 8.dp.toPx())
-                            val rippleRadius = startRadiusPx + (endRadiusPx - startRadiusPx) * ripplePhase
-                            val rippleStrokePx = 1.6.dp.toPx() * (1f - ripplePhase) + 0.5.dp.toPx() * ripplePhase
-                            val rippleAlpha = (0.60f * (1f - ripplePhase)).coerceIn(0f, 0.60f)
+                    // 3. Subtle localized circular platinum touch ripple (790ms – 1180ms) centered on playCentroid
+                    if (isRippleActive) {
+                        val startRadiusPx = 6.dp.toPx()
+                        val endRadiusPx = (sqSize * 0.25f).coerceAtLeast(startRadiusPx + 10.dp.toPx())
+                        val rippleRadius = startRadiusPx + (endRadiusPx - startRadiusPx) * ripplePhase
+                        val rippleStrokePx = 1.6.dp.toPx() * (1f - ripplePhase) + 0.4.dp.toPx() * ripplePhase
+                        val rippleAlpha = (0.55f * (1f - ripplePhase)).coerceIn(0f, 0.55f)
 
-                            if (rippleAlpha > 0.004f) {
-                                drawCircle(
-                                    color = Color(0xFFF4F7FC).copy(alpha = rippleAlpha),
-                                    radius = rippleRadius,
-                                    center = playCentroid,
-                                    style = Stroke(width = rippleStrokePx)
-                                )
-                            }
+                        if (rippleAlpha > 0.004f) {
+                            drawCircle(
+                                color = Color(0xFFF4F7FC).copy(alpha = rippleAlpha),
+                                radius = rippleRadius,
+                                center = playCentroid,
+                                style = Stroke(width = rippleStrokePx)
+                            )
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-private fun DrawScope.drawExactIconSource(
-    capturedIconBitmap: ImageBitmap?,
-    fallbackPainter: Painter,
-    targetWidth: Float = size.width,
-    targetHeight: Float = size.height
-) {
-    if (capturedIconBitmap != null) {
-        drawImage(
-            image = capturedIconBitmap,
-            srcOffset = IntOffset.Zero,
-            srcSize = IntSize(capturedIconBitmap.width, capturedIconBitmap.height),
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(targetWidth.roundToInt(), targetHeight.roundToInt())
-        )
-    } else {
-        with(fallbackPainter) {
-            draw(size = Size(targetWidth, targetHeight))
         }
     }
 }
