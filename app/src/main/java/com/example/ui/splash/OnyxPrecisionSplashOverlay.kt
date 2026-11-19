@@ -109,6 +109,15 @@ fun OnyxKineticSplashOverlay(
     }
     val effectiveReady = isReadyToAnimate || fallbackGateReleased
 
+    // Absolute anti-hang watchdog: guarantees Onyx can never freeze permanently on the splash screen
+    // even if an unusual orientation/recents transition fails to deliver an exit callback.
+    LaunchedEffect(Unit) {
+        delay(2400L)
+        onReadyToRemoveSystemSplash()
+        onDissolveStarted()
+        onSplashFinished()
+    }
+
     // Track this overlay's window origin (always (0, 0) in edge-to-edge, guarded for all OEMs)
     var overlayOriginInWindow by remember { mutableStateOf(Offset.Zero) }
 

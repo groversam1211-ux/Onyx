@@ -154,32 +154,48 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setBackgroundDrawableResource(android.R.color.black)
+
+        val rawPrefs = getSharedPreferences("nocturne_prefs", MODE_PRIVATE)
+        val shouldRestoreActivePlayer = rawPrefs.getBoolean("active_player_was_open", false) &&
+            !rawPrefs.getString("active_player_uri", null).isNullOrBlank()
+        val bypassSplashAnimation = savedInstanceState != null || shouldRestoreActivePlayer
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            splashScreen.setOnExitAnimationListener { splashScreenView ->
-                val iconView = splashScreenView.iconView
-                if (iconView != null && iconView.width > 0 && iconView.height > 0) {
-                    val loc = IntArray(2)
-                    iconView.getLocationInWindow(loc)
-                    val iconW = iconView.width
-                    val iconH = iconView.height
-                    val androidBitmap = try {
-                        iconView.drawToBitmap()
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (androidBitmap != null) {
-                        capturedSplashMetrics = measureVisibleSquircleBounds(
-                            bitmap = androidBitmap,
-                            windowLeftPx = loc[0],
-                            windowTopPx = loc[1],
-                            iconWidthPx = iconW,
-                            iconHeightPx = iconH
-                        )
-                    }
+            if (bypassSplashAnimation) {
+                // Point 6C: Returning after OS process death or configuration recreation ->
+                // remove the system splash instantly so Onyx never freezes on a landscape splash logo.
+                splashScreen.setOnExitAnimationListener { splashScreenView ->
+                    splashScreenView.remove()
                 }
-                // Hold SplashScreenView until OnyxKineticSplashOverlay commits its first 2 frames underneath
-                pendingSystemSplashRemover = { splashScreenView.remove() }
                 hasSystemSplashHandedOff = true
+            } else {
+                // Normal fresh cold-start launch: exact untouched 1:1 zero-flash splash handoff
+                splashScreen.setOnExitAnimationListener { splashScreenView ->
+                    val iconView = splashScreenView.iconView
+                    if (iconView != null && iconView.width > 0 && iconView.height > 0) {
+                        val loc = IntArray(2)
+                        iconView.getLocationInWindow(loc)
+                        val iconW = iconView.width
+                        val iconH = iconView.height
+                        val androidBitmap = try {
+                            iconView.drawToBitmap()
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (androidBitmap != null) {
+                            capturedSplashMetrics = measureVisibleSquircleBounds(
+                                bitmap = androidBitmap,
+                                windowLeftPx = loc[0],
+                                windowTopPx = loc[1],
+                                iconWidthPx = iconW,
+                                iconHeightPx = iconH
+                            )
+                        }
+                    }
+                    // Hold SplashScreenView until OnyxKineticSplashOverlay commits its first 2 frames underneath
+                    pendingSystemSplashRemover = { splashScreenView.remove() }
+                    hasSystemSplashHandedOff = true
+                }
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -202,7 +218,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (savedInstanceState == null) {
+        if (bypassSplashAnimation) {
+            viewModel.setSplashVisible(false)
+            if (shouldRestoreActivePlayer && !viewModel.isPlayerFullScreenOpen.value) {
+                viewModel.restoreActivePlayerSessionPaused()
+            }
+        } else {
             viewModel.setSplashVisible(true)
         }
 
@@ -218,8 +239,8 @@ class MainActivity : ComponentActivity() {
             val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
             val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
 
-            var isSplashFinished by rememberSaveable { mutableStateOf(false) }
-            var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(false) }
+            var isSplashFinished by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
+            var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
             var isAppInBackground by remember { mutableStateOf(false) }
 
             LaunchedEffect(isSplashFinished) {
@@ -268,10 +289,32 @@ class MainActivity : ComponentActivity() {
                         Lifecycle.Event.ON_START -> {
                             viewModel.onAppForegrounded()
                             isAppInBackground = false
+                            if (viewModel.isPlayerFullScreenOpen.value) {
+                                removePendingSystemSplash()
+                                isSplashFinished = true
+                                hasSplashDissolveStarted = true
+                                viewModel.setSplashVisible(false)
+                                WindowInsetsControllerCompat(window, window.decorView).apply {
+                                    systemBarsBehavior =
+                                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                    hide(WindowInsetsCompat.Type.systemBars())
+                                }
+                            }
                         }
                         Lifecycle.Event.ON_RESUME -> {
                             isAppInBackground = false
                             viewModel.recheckStoragePermission()
+                            if (viewModel.isPlayerFullScreenOpen.value) {
+                                removePendingSystemSplash()
+                                isSplashFinished = true
+                                hasSplashDissolveStarted = true
+                                viewModel.setSplashVisible(false)
+                                WindowInsetsControllerCompat(window, window.decorView).apply {
+                                    systemBarsBehavior =
+                                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                    hide(WindowInsetsCompat.Type.systemBars())
+                                }
+                            }
                         }
                         else -> {}
                     }

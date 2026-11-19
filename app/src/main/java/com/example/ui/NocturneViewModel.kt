@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ActivePlayerSessionSnapshot
 import com.example.data.CustomStreamEntry
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
@@ -742,6 +743,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _activeSubScreen.value = LibrarySubScreen.NONE
         _selectedFolder.value = null
         _activeTab.value = BottomTab.HOME
+        prefs.clearActivePlayerSession()
     }
 
     fun onAppBackgroundedOrStopped() {
@@ -773,6 +775,137 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             } else {
                 // Keep _isVaultUnlocked.value = true so quick app switches under 5 seconds don't force re-entering PIN
             }
+        }
+    }
+
+    /**
+     * Point 6A: Persist active player session & resume position continuously on ON_PAUSE / ON_STOP
+     * so returning after hours or full Android OS process death restores the exact paused video frame.
+     */
+    fun persistActivePlayerSessionOnBackground(exactPosMs: Long) {
+        if (!_isPlayerFullScreenOpen.value) return
+        val activeVid = playerEngine.currentVideo.value ?: return
+        val safePos = exactPosMs.coerceAtLeast(0L)
+        val exo = playerEngine.exoPlayerFlow.value
+        val dur = (exo?.duration?.takeIf { it > 0L } ?: playerEngine.durationMs.value)
+            .coerceAtLeast(activeVid.durationMs)
+        playerEngine.persistProgressSnapshot(activeVid, safePos, dur)
+
+        val uriStr = activeVid.uri.toString()
+        val isVaultVideo = _isPlayingFromVault.value ||
+            uriStr.contains("/.onyx_vault/") ||
+            uriStr in _lockedVaultUris.value
+        if (!isVaultVideo) {
+            prefs.saveActivePlayerSession(
+                uriString = uriStr,
+                title = activeVid.title,
+                positionMs = safePos
+            )
+            val isLocalPublic = !activeVid.isSampleStream &&
+                !uriStr.startsWith("http://", ignoreCase = true) &&
+                !uriStr.startsWith("https://", ignoreCase = true) &&
+                activeVid.bucketId != "network_stream_transient"
+            if (isLocalPublic) {
+                prefs.lastPublicLocalVideoUri = uriStr
+                prefs.lastPlayedUri = uriStr
+                _lastPlayedVideo.value = activeVid.copy(
+                    lastPositionMs = safePos,
+                    durationMs = if (dur > 0L) dur else activeVid.durationMs,
+                    lastPlayedTimestamp = System.currentTimeMillis()
+                )
+            }
+        }
+    }
+
+    fun getPendingActivePlayerSession(): ActivePlayerSessionSnapshot? {
+        return prefs.getActivePlayerSession()
+    }
+
+    fun getRestorableActivePositionMs(video: VideoItem?, fallbackClockPosMs: Long): Long {
+        val session = prefs.getActivePlayerSession()
+        if (video != null && session != null && session.uriString == video.uri.toString()) {
+            return maxOf(session.positionMs, fallbackClockPosMs, 0L)
+        }
+        val savedProgress = video?.let { prefs.getVideoProgress(it.uri.toString())?.positionMs } ?: 0L
+        return maxOf(fallbackClockPosMs, savedProgress, 0L)
+    }
+
+    /**
+     * Point 6C: Restore the previously open fullscreen player after OS process death in PAUSED exact-frame mode.
+     * Verifies the URI is still readable; falls back cleanly to Home and clears the flag if unreadable.
+     */
+    fun restoreActivePlayerSessionPaused(): Boolean {
+        val session = prefs.getActivePlayerSession() ?: return false
+        val uri = runCatching { Uri.parse(session.uriString) }.getOrNull()
+        if (uri == null || !isVideoUriReadable(uri)) {
+            prefs.clearActivePlayerSession()
+            return false
+        }
+        val uriStr = session.uriString
+        if (uriStr.contains("/.onyx_vault/") || uriStr in _lockedVaultUris.value) {
+            prefs.clearActivePlayerSession()
+            return false
+        }
+
+        val savedProgress = prefs.getVideoProgress(uriStr)
+        val exactPosMs = if (session.positionMs > 0L) {
+            session.positionMs
+        } else {
+            savedProgress?.positionMs ?: 0L
+        }
+
+        val existing = _allVideos.value.find { it.uri.toString() == uriStr }
+        val isHttpStream = uriStr.startsWith("http://", ignoreCase = true) ||
+            uriStr.startsWith("https://", ignoreCase = true)
+        val reconstructedVideo = existing?.copy(
+            lastPositionMs = exactPosMs,
+            durationMs = maxOf(existing.durationMs, savedProgress?.durationMs ?: 0L)
+        ) ?: VideoItem(
+            id = uriStr.hashCode().toLong(),
+            uri = uri,
+            title = session.title.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "Video" },
+            displayName = session.title.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "Video" },
+            durationMs = savedProgress?.durationMs ?: 0L,
+            sizeBytes = 0L,
+            dateAddedSec = System.currentTimeMillis() / 1000L,
+            dateModifiedSec = System.currentTimeMillis() / 1000L,
+            width = 1920,
+            height = 1080,
+            frameRate = 60f,
+            bucketId = if (isHttpStream) "network_stream_transient" else "restored_session",
+            bucketName = if (isHttpStream) "Network Stream" else "Videos",
+            path = if (uri.scheme == "file") uri.path.orEmpty() else "",
+            lastPositionMs = exactPosMs,
+            isSampleStream = isHttpStream
+        )
+
+        _playbackSessionId.value = _playbackSessionId.value + 1
+        _isPlayingFromVault.value = false
+        _isInAppPipActive.value = false
+        _currentVideoBookmarks.value = prefs.getBookmarks(uriStr)
+        playerEngine.setMusicOnlyMode(false)
+        playerEngine.preparePausedAtExactFrame(
+            video = reconstructedVideo,
+            exactPosMs = exactPosMs,
+            queue = _allVideos.value.ifEmpty { listOf(reconstructedVideo) }
+        )
+        _isPlayerFullScreenOpen.value = true
+        return true
+    }
+
+    private fun isVideoUriReadable(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme == "http" || scheme == "https" || scheme == "rtsp") return true
+        if (scheme == "file") {
+            val path = uri.path ?: return false
+            return File(path).exists() && File(path).canRead()
+        }
+        return try {
+            getApplication<Application>().contentResolver
+                .openAssetFileDescriptor(uri, "r")
+                ?.use { true } ?: false
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -936,6 +1069,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             prefs.backgroundPlayEnabled = true
             playerEngine.showGlassToast("Playing in Background Music Mode: ${video.title}")
         } else {
+            if (!isFromVault) {
+                val initialPos = playerEngine.currentPositionMs.value.coerceAtLeast(video.lastPositionMs)
+                prefs.saveActivePlayerSession(
+                    uriString = rawUriStr,
+                    title = video.title,
+                    positionMs = initialPos
+                )
+            }
             _isPlayerFullScreenOpen.value = true
         }
     }
@@ -976,6 +1117,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         if (shouldStopPlayback) {
             playerEngine.pauseForWarmStandby()
         }
+
+        // Point 6A: Clear active_player_was_open ONLY when the user explicitly exits back to Home/Folders
+        prefs.clearActivePlayerSession()
 
         // Frame 0: Immediately exit player UI and restore Vault state without blocking
         _isPlayerFullScreenOpen.value = false
@@ -1051,6 +1195,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             _isInAppPipActive.value = false
             _currentVideoBookmarks.value = prefs.getBookmarks(candidateUriStr)
             if (playerEngine.resumeFromWarmStandby(_allVideos.value)) {
+                prefs.saveActivePlayerSession(
+                    uriString = candidateUriStr,
+                    title = refreshed.title,
+                    positionMs = playerEngine.currentPositionMs.value.coerceAtLeast(refreshed.lastPositionMs)
+                )
                 _isPlayerFullScreenOpen.value = true
                 return
             }

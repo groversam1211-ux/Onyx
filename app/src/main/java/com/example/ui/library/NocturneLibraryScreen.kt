@@ -12,8 +12,11 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
@@ -729,7 +732,8 @@ fun NocturneLibraryScreen(
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Point 5: Bottom-Right Floating Resume Button (FAB) — Local Videos ONLY & Hidden Inside Vault
+            // Point 5: Bottom-Right Floating Resume Button (FAB) — Strictly on Home & History Tabs Only
+            val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
             val isVaultScreenOpen = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT
             val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
                 val uriStr = video.uri.toString()
@@ -741,26 +745,33 @@ fun NocturneLibraryScreen(
                     uriStr !in viewModel.lockedVaultUris.value
             }
             val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
-            if (
+            val showResumeFab = globalSettings.showFloatingResumeMiniBar &&
+                resumeTarget != null &&
+                !isPlayerOpen &&
                 !isMultiSelectActive &&
                 !isInAppPipActive &&
                 !isVaultScreenOpen &&
-                resumeTarget != null &&
-                globalSettings.showFloatingResumeMiniBar
+                (activeTab == BottomTab.HOME || activeTab == BottomTab.HISTORY)
+
+            AnimatedVisibility(
+                visible = showResumeFab,
+                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = tween(180)),
+                exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.88f, animationSpec = tween(150))
             ) {
+                val safeTarget = resumeTarget ?: return@AnimatedVisibility
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
                 ) {
                     val liveProgress = run {
-                        val pos = if (localCurrentEngineVideo?.uri == resumeTarget.uri) {
+                        val pos = if (localCurrentEngineVideo?.uri == safeTarget.uri) {
                             currentEnginePosMs
                         } else {
-                            resumeTarget.lastPositionMs
+                            safeTarget.lastPositionMs
                         }
-                        if (resumeTarget.durationMs > 0L) {
-                            (pos.toFloat() / resumeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
+                        if (safeTarget.durationMs > 0L) {
+                            (pos.toFloat() / safeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
                         } else 0f
                     }
 

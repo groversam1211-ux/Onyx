@@ -18,6 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -119,6 +120,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -144,6 +146,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -165,6 +168,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -181,6 +186,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.NetworkStreamResolver
+import com.example.model.AccentThemeOption
 import com.example.model.AspectRatioMode
 import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
@@ -465,6 +471,9 @@ fun NocturnePlayerScreen(
     var activeVideoSurfaceView by remember { mutableStateOf<android.view.SurfaceView?>(null) }
     var showScreenshotFlash by remember { mutableStateOf(false) }
 
+    // Point 1: Exact measured rendered height (px) of the bottom HUD container for 144Hz HUD-aware subtitle lift
+    var bottomHudHeightPx by remember { mutableIntStateOf(0) }
+
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
 
@@ -473,29 +482,72 @@ fun NocturnePlayerScreen(
         playerEngine.syncWithSystemVolume(forceEvenIfBoosted = false)
     }
 
-    // Section 2: Stop Audio Immediately on App Exit / Home / Screen Lock When "BG Play" Is OFF
+    // Section 2 & Point 6: Persist active session & pause cleanly on backgrounding; restore exact paused frame on return
     val lifecycleOwner = LocalLifecycleOwner.current
     val isBackgroundPlayState by rememberUpdatedState(isBackgroundPlay)
     val isInAppPipState by rememberUpdatedState(isInAppPipActive)
     val isSystemPipState by rememberUpdatedState(isSystemPipMode)
+    val currentVideoState by rememberUpdatedState(currentVideo)
+    val exoPlayerState by rememberUpdatedState(exoPlayer)
 
-    DisposableEffect(lifecycleOwner, isBackgroundPlay, isSystemPipMode, isInAppPipActive) {
+    DisposableEffect(lifecycleOwner) {
+        var hasBeenBackgroundedSinceMount = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                val activity = context as? Activity
-                val inPip = isSystemPipState ||
-                    isInAppPipState ||
-                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true)
-                if (!isBackgroundPlayState && !inPip) {
-                    exoPlayer?.let { player ->
-                        player.playWhenReady = false
-                        player.pause()
+            val activity = context as? Activity
+            val inPip = isSystemPipState ||
+                isInAppPipState ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true)
+
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    hasBeenBackgroundedSinceMount = true
+                    val activeExo = exoPlayerState
+                    val exoPos = activeExo?.currentPosition?.takeIf { it > 0L }
+                    val exactPos = (exoPos ?: timelineClock.positionMs).coerceAtLeast(0L)
+                    viewModel.persistActivePlayerSessionOnBackground(exactPos)
+
+                    if (!isBackgroundPlayState && !inPip) {
+                        activeExo?.let { player ->
+                            player.playWhenReady = false
+                            player.pause()
+                        }
+                        playerEngine.enforceBackgroundPauseIfRequired(
+                            isBackgroundPlayEnabled = false,
+                            isInPipMode = false
+                        )
                     }
-                    playerEngine.enforceBackgroundPauseIfRequired(
-                        isBackgroundPlayEnabled = false,
-                        isInPipMode = false
-                    )
                 }
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    val win = activity?.window
+                    if (win != null && !inPip && !view.isInEditMode) {
+                        WindowCompat.getInsetsController(win, view).apply {
+                            systemBarsBehavior =
+                                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            hide(WindowInsetsCompat.Type.systemBars())
+                        }
+                    }
+                    if (hasBeenBackgroundedSinceMount) {
+                        val activeVid = currentVideoState
+                        if (activeVid != null) {
+                            val savedExactPos = viewModel.getRestorableActivePositionMs(
+                                video = activeVid,
+                                fallbackClockPosMs = timelineClock.positionMs
+                            )
+                            playerEngine.ensureForegroundExactFrameRestored(
+                                video = activeVid,
+                                savedExactPosMs = savedExactPos,
+                                surfaceView = activeVideoSurfaceView
+                            )
+                            if (savedExactPos > 0L || timelineClock.positionMs == 0L) {
+                                timelineClock.positionMs = savedExactPos
+                            }
+                        }
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            hasBeenBackgroundedSinceMount = false
+                        }
+                    }
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1062,6 +1114,22 @@ fun NocturnePlayerScreen(
                             )
                             keepScreenOn = true
                             activeVideoSurfaceView = this
+                            holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                                override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                                    playerEngine.refreshPausedSurfaceFrameIfNeeded(this@apply)
+                                }
+
+                                override fun surfaceChanged(
+                                    holder: android.view.SurfaceHolder,
+                                    format: Int,
+                                    width: Int,
+                                    height: Int
+                                ) {
+                                }
+
+                                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                                }
+                            })
                         }
                     },
                     update = { surfaceView ->
@@ -1132,18 +1200,43 @@ fun NocturnePlayerScreen(
             )
         }
 
-        // 3. LIVE 60FPS BUILT-IN SUBTITLE OVERLAY LAYER (Scoped leaf composable for zero parent recompositions)
+        // 3. LIVE 60FPS BUILT-IN SUBTITLE OVERLAY LAYER (Scoped leaf composable + 144Hz GPU-only HUD-aware lift)
+        // Z-Order: zIndex(10f) stays strictly ABOVE the bottom dark HUD gradient scrim (zIndex 5f),
+        // and strictly BELOW right-side menus (zIndex 20f) and the Ribbon Customization modal (zIndex 25f).
         if (subtitlesEnabled && !isSystemPipMode) {
             val density = LocalDensity.current
             val minBottomMarginDp = 12.dp
+            val minBottomMarginPx = with(density) { minBottomMarginDp.toPx() }
             val maxVerticalLiftPx = with(density) {
                 (containerH * 0.65f - minBottomMarginDp).coerceAtLeast(0.dp).toPx()
             }
+            val fallbackHudHeightPx = with(density) { 116.dp.toPx() }
+            val effectiveBottomHudHeightPx = if (bottomHudHeightPx > 0) {
+                bottomHudHeightPx.toFloat()
+            } else {
+                fallbackHudHeightPx
+            }
+            val minHudSafeBottomPx = effectiveBottomHudHeightPx + with(density) { 18.dp.toPx() }
+            val userPosFraction = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
+            val userBottomOffsetPx = minBottomMarginPx + (maxVerticalLiftPx * userPosFraction)
+            val targetBottomPx = if (showFullHud) {
+                maxOf(userBottomOffsetPx, minHudSafeBottomPx)
+            } else {
+                userBottomOffsetPx
+            }
+            val targetShiftPx = -(targetBottomPx - userBottomOffsetPx)
+            val animatedShiftY by animateFloatAsState(
+                targetValue = targetShiftPx,
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                label = "subtitleHudLift"
+            )
+
             LiveSubtitleOverlayLeaf(
                 playerEngine = playerEngine,
                 customization = subtitleCustomization,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .zIndex(10f)
                     .padding(
                         bottom = minBottomMarginDp,
                         start = 24.dp,
@@ -1151,7 +1244,7 @@ fun NocturnePlayerScreen(
                     )
                     .graphicsLayer {
                         val pos = subtitleCustomization.subtitleVerticalPosition.coerceIn(0f, 1.0f)
-                        translationY = -(maxVerticalLiftPx * pos)
+                        translationY = -(maxVerticalLiftPx * pos) + animatedShiftY
                     }
             )
         }
@@ -1901,11 +1994,18 @@ fun NocturnePlayerScreen(
                 targetOffsetY = { it },
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
             ) + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(5f)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        if (size.height > 0) {
+                            bottomHudHeightPx = size.height
+                        }
+                    }
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -2378,6 +2478,7 @@ fun NocturnePlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(19f)
                     .pointerInput(Unit) {
                         detectTapGestures(
                             onTap = {
@@ -2405,6 +2506,7 @@ fun NocturnePlayerScreen(
             ) + fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
+                .zIndex(20f)
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
@@ -2827,9 +2929,10 @@ fun NocturnePlayerScreen(
                         )
                     }
                     else -> {
-                        Icon(
-                            imageVector = iconForQuickAction(draggedItem, loopMode, isMuted),
-                            contentDescription = draggedItem.label,
+                        QuickActionIconGraphic(
+                            item = draggedItem,
+                            loopMode = loopMode,
+                            isMuted = isMuted,
                             tint = Color(0xFF4ADE80),
                             modifier = Modifier.size(24.dp)
                         )
@@ -3990,11 +4093,8 @@ private fun ContinuousRibbonToolItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accentColor = if (controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) {
-        userAccentColor
-    } else {
-        LocalOnyxThemeState.current.accentColor
-    }
+    val onyxTheme = LocalOnyxThemeState.current
+    val hasCustomAccent = onyxTheme.accentOption != AccentThemeOption.OBSIDIAN_MONOCHROME
     val isLit = isActive || isAccentHighlighted
 
     val buttonShape = when (controlsTheme) {
@@ -4005,24 +4105,47 @@ private fun ContinuousRibbonToolItem(
     val btnWidth = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
     val btnHeight = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
 
-    val isSecondaryItem = item !in listOf(
-        QuickActionItem.SPEED,
-        QuickActionItem.SCREENSHOT,
-        QuickActionItem.BACKGROUND_PLAY,
-        QuickActionItem.SCREEN_ROTATION,
-        QuickActionItem.LOOP
+    // Points 2 & 4: Uniform full-visibility smoked obsidian inactive state + classy Inverted-Platinum active state
+    val targetDiscFill = if (isLit) {
+        if (hasCustomAccent) onyxTheme.accentColor else Color(0xFFF5F7FA)
+    } else {
+        Color(0xD912141A)
+    }
+    val targetIconTint = if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
+    val targetBorderColor = if (isLit) Color.Transparent else Color(0x28FFFFFF)
+    val targetHaloColor = if (isLit) Color(0x55FFFFFF) else Color.Transparent
+    val targetLabelColor = if (isLit) Color.White else Color(0xFFD8DCE6)
+
+    val discFillColor by animateColorAsState(
+        targetValue = targetDiscFill,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonDiscFill_${item.id}"
+    )
+    val iconTintColor by animateColorAsState(
+        targetValue = targetIconTint,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonIconTint_${item.id}"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = targetBorderColor,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonBorder_${item.id}"
+    )
+    val haloColor by animateColorAsState(
+        targetValue = targetHaloColor,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonHalo_${item.id}"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = targetLabelColor,
+        animationSpec = tween(durationMillis = 200),
+        label = "ribbonLabel_${item.id}"
     )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .width(48.dp)
-            .graphicsLayer {
-                if (isSecondaryItem) {
-                    translationX = (1f - expandProgress.coerceIn(0f, 1f)) * 12f
-                    alpha = (0.35f + 0.65f * expandProgress.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-                }
-            }
             .clickable(onClick = onClick)
             .testTag("ribbon_item_${item.id}")
     ) {
@@ -4031,61 +4154,47 @@ private fun ContinuousRibbonToolItem(
             modifier = Modifier
                 .width(btnWidth)
                 .height(btnHeight)
-                .then(
-                    if (controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && isLit) {
-                        Modifier.shadow(
-                            elevation = 10.dp,
-                            shape = buttonShape,
-                            ambientColor = userAccentColor,
-                            spotColor = userAccentColor
-                        )
-                    } else if (controlsTheme == PlayerControlsTheme.CINEMA_DOCK && isLit) {
-                        Modifier.border(2.2.dp, userAccentColor.copy(alpha = 0.45f), buttonShape)
-                    } else {
-                        Modifier
+                .drawBehind {
+                    if (haloColor.alpha > 0.01f) {
+                        val strokePx = 1.5.dp.toPx()
+                        val expandPx = strokePx * 0.5f
+                        when (controlsTheme) {
+                            PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+                                val cornerPx = 14.dp.toPx() + expandPx
+                                drawRoundRect(
+                                    color = haloColor,
+                                    topLeft = Offset(-expandPx, -expandPx),
+                                    size = Size(size.width + strokePx, size.height + strokePx),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                    style = Stroke(width = strokePx)
+                                )
+                            }
+                            PlayerControlsTheme.SEGMENTED_PILL -> {
+                                val cornerPx = 17.dp.toPx() + expandPx
+                                drawRoundRect(
+                                    color = haloColor,
+                                    topLeft = Offset(-expandPx, -expandPx),
+                                    size = Size(size.width + strokePx, size.height + strokePx),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                    style = Stroke(width = strokePx)
+                                )
+                            }
+                            else -> {
+                                drawCircle(
+                                    color = haloColor,
+                                    radius = (size.minDimension / 2f) + expandPx,
+                                    center = center,
+                                    style = Stroke(width = strokePx)
+                                )
+                            }
+                        }
                     }
-                )
+                }
                 .clip(buttonShape)
-                .background(
-                    when (controlsTheme) {
-                        PlayerControlsTheme.MINIMAL_WIREFRAME -> Color.Transparent
-                        PlayerControlsTheme.TACTILE_MATTE -> Color(0xFF0B0B0E)
-                        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
-                            if (isLit) userAccentColor.copy(alpha = 0.30f) else Color(0xCC16161B)
-                        }
-                        else -> {
-                            when {
-                                isAccentHighlighted -> accentColor.copy(alpha = 0.28f)
-                                isActive -> Color(0xE62E2E38)
-                                else -> Color(0xCC16161B)
-                            }
-                        }
-                    }
-                )
+                .background(discFillColor)
                 .border(
-                    width = when (controlsTheme) {
-                        PlayerControlsTheme.MINIMAL_WIREFRAME -> 1.3.dp
-                        PlayerControlsTheme.TACTILE_MATTE -> 1.4.dp
-                        else -> if (isLit) 1.2.dp else 0.7.dp
-                    },
-                    color = when (controlsTheme) {
-                        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
-                            if (isLit) userAccentColor else Color.White.copy(alpha = 0.55f)
-                        }
-                        PlayerControlsTheme.TACTILE_MATTE -> {
-                            if (isLit) userAccentColor else Color(0xFF282A34)
-                        }
-                        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
-                            if (isLit) userAccentColor else userAccentColor.copy(alpha = 0.35f)
-                        }
-                        else -> {
-                            when {
-                                isAccentHighlighted -> accentColor
-                                isActive -> Color.White.copy(alpha = 0.65f)
-                                else -> Color.White.copy(alpha = 0.16f)
-                            }
-                        }
-                    },
+                    width = 1.dp,
+                    color = borderColor,
                     shape = buttonShape
                 )
         ) {
@@ -4096,11 +4205,7 @@ private fun ContinuousRibbonToolItem(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
-                        color = if (controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && isLit) {
-                            userAccentColor
-                        } else {
-                            Color.White
-                        }
+                        color = iconTintColor
                     )
                 }
                 QuickActionItem.DECODER_BADGE -> {
@@ -4109,20 +4214,16 @@ private fun ContinuousRibbonToolItem(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
-                        color = Color.White
+                        color = iconTintColor
                     )
                 }
                 else -> {
-                    Icon(
-                        imageVector = iconForQuickAction(item, loopMode, isMuted),
-                        contentDescription = item.label,
-                        tint = when {
-                            controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && isLit -> userAccentColor
-                            isAccentHighlighted -> accentColor
-                            isActive -> Color.White
-                            else -> Color(0xFFE2E2EA)
-                        },
-                        modifier = Modifier.size(18.dp)
+                    QuickActionIconGraphic(
+                        item = item,
+                        loopMode = loopMode,
+                        isMuted = isMuted,
+                        tint = iconTintColor,
+                        modifier = Modifier.size(if (item == QuickActionItem.AB_REPEAT) 22.dp else 18.dp)
                     )
                 }
             }
@@ -4140,14 +4241,9 @@ private fun ContinuousRibbonToolItem(
             Text(
                 text = shortRibbonLabel(item),
                 fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Medium,
+                fontWeight = if (isLit) FontWeight.SemiBold else FontWeight.Medium,
                 fontSize = 10.sp,
-                color = when {
-                    controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && isLit -> userAccentColor
-                    isAccentHighlighted -> accentColor
-                    isActive -> Color.White
-                    else -> Color(0xFFD0D0DC)
-                },
+                color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
@@ -4418,11 +4514,12 @@ private fun CustomizableHudSlotView(
                     .size(buttonSize)
                     .testTag(testTagName)
             ) {
-                Icon(
-                    imageVector = iconForQuickAction(assignedItem, loopMode, isMuted),
-                    contentDescription = assignedItem.label,
+                QuickActionIconGraphic(
+                    item = assignedItem,
+                    loopMode = loopMode,
+                    isMuted = isMuted,
                     tint = if (isHighlighted) Color.White else Color(0xFFE0E0E6),
-                    modifier = Modifier.size(iconSize)
+                    modifier = Modifier.size(if (assignedItem == QuickActionItem.AB_REPEAT) 22.dp else iconSize)
                 )
             }
         }
@@ -5050,11 +5147,12 @@ private fun CustomizeHudGridCell(
                         )
                     }
                     else -> {
-                        Icon(
-                            imageVector = iconForQuickAction(item, loopMode, isMuted),
-                            contentDescription = item.label,
-                            tint = if (isPlacedOnHud) Color.White else Color(0xFFD2D2DC),
-                            modifier = Modifier.size(19.dp)
+                        QuickActionIconGraphic(
+                            item = item,
+                            loopMode = loopMode,
+                            isMuted = isMuted,
+                            tint = if (isPlacedOnHud) Color.White else Color(0xFFF2F5FA),
+                            modifier = Modifier.size(if (item == QuickActionItem.AB_REPEAT) 22.dp else 19.dp)
                         )
                     }
                 }
@@ -5143,6 +5241,105 @@ private fun LiveSubtitleOverlayCueBox(
         text = text,
         customization = customization
     )
+}
+
+/**
+ * Point 3: Distinct custom monochrome vector/Canvas icon for "A-B Repeat":
+ * Geometric bold micro-letters A (bottom-left) and B (bottom-right) linked across the top
+ * by a sleek horizontal repeat bracket/arc with a crisp directional arrowhead looping from B back to A.
+ */
+@Composable
+private fun AbRepeatGlyphIcon(
+    tint: Color,
+    modifier: Modifier = Modifier.size(22.dp)
+) {
+    Canvas(
+        modifier = modifier.semantics {
+            contentDescription = "A-B Repeat"
+        }
+    ) {
+        val w = size.width
+        val h = size.height
+        val strokePx = 1.75.dp.toPx()
+        val stroke = Stroke(
+            width = strokePx,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+
+        // 1. Sleek top repeat bracket/arc looping from above B back toward A
+        val topBracketPath = Path().apply {
+            moveTo(w * 0.80f, h * 0.40f)
+            lineTo(w * 0.80f, h * 0.30f)
+            quadraticTo(w * 0.80f, h * 0.21f, w * 0.70f, h * 0.21f)
+            lineTo(w * 0.22f, h * 0.21f)
+        }
+        drawPath(path = topBracketPath, color = tint, style = stroke)
+
+        // Crisp left-pointing directional arrowhead at the A end of the top loop
+        val arrowPath = Path().apply {
+            moveTo(w * 0.34f, h * 0.11f)
+            lineTo(w * 0.20f, h * 0.21f)
+            lineTo(w * 0.34f, h * 0.31f)
+        }
+        drawPath(path = arrowPath, color = tint, style = stroke)
+
+        // 2. Geometric bold micro-letter "A" (bottom-left)
+        val letterAPath = Path().apply {
+            moveTo(w * 0.15f, h * 0.88f)
+            lineTo(w * 0.29f, h * 0.50f)
+            lineTo(w * 0.43f, h * 0.88f)
+            moveTo(w * 0.20f, h * 0.76f)
+            lineTo(w * 0.38f, h * 0.76f)
+        }
+        drawPath(path = letterAPath, color = tint, style = stroke)
+
+        // 3. Geometric bold micro-letter "B" (bottom-right)
+        val letterBPath = Path().apply {
+            moveTo(w * 0.58f, h * 0.50f)
+            lineTo(w * 0.58f, h * 0.88f)
+            moveTo(w * 0.58f, h * 0.50f)
+            lineTo(w * 0.73f, h * 0.50f)
+            cubicTo(
+                w * 0.84f, h * 0.50f,
+                w * 0.84f, h * 0.68f,
+                w * 0.73f, h * 0.68f
+            )
+            lineTo(w * 0.58f, h * 0.68f)
+            moveTo(w * 0.58f, h * 0.68f)
+            lineTo(w * 0.75f, h * 0.68f)
+            cubicTo(
+                w * 0.87f, h * 0.68f,
+                w * 0.87f, h * 0.88f,
+                w * 0.75f, h * 0.88f
+            )
+            lineTo(w * 0.58f, h * 0.88f)
+        }
+        drawPath(path = letterBPath, color = tint, style = stroke)
+    }
+}
+
+@Composable
+private fun QuickActionIconGraphic(
+    item: QuickActionItem,
+    loopMode: LoopMode,
+    isMuted: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    if (item == QuickActionItem.AB_REPEAT) {
+        AbRepeatGlyphIcon(
+            tint = tint,
+            modifier = modifier
+        )
+    } else {
+        Icon(
+            imageVector = iconForQuickAction(item, loopMode, isMuted),
+            contentDescription = item.label,
+            tint = tint,
+            modifier = modifier
+        )
+    }
 }
 
 private fun iconForQuickAction(

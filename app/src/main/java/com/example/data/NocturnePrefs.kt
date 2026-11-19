@@ -64,6 +64,13 @@ data class CustomStreamEntry(
     val thumbnailUrl: String = ""
 )
 
+data class ActivePlayerSessionSnapshot(
+    val wasOpen: Boolean,
+    val uriString: String,
+    val title: String,
+    val positionMs: Long
+)
+
 class NocturnePrefs(context: Context) {
     private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
@@ -185,6 +192,35 @@ class NocturnePrefs(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_LAST_PLAYED_FOLDER, value).apply()
         }
+
+    fun saveActivePlayerSession(uriString: String, title: String, positionMs: Long) {
+        prefs.edit()
+            .putBoolean(KEY_ACTIVE_PLAYER_WAS_OPEN, true)
+            .putString(KEY_ACTIVE_PLAYER_URI, uriString)
+            .putString(KEY_ACTIVE_PLAYER_TITLE, title)
+            .putLong(KEY_ACTIVE_PLAYER_POSITION_MS, positionMs.coerceAtLeast(0L))
+            .apply()
+    }
+
+    fun clearActivePlayerSession() {
+        prefs.edit()
+            .putBoolean(KEY_ACTIVE_PLAYER_WAS_OPEN, false)
+            .apply()
+    }
+
+    fun getActivePlayerSession(): ActivePlayerSessionSnapshot? {
+        val wasOpen = prefs.getBoolean(KEY_ACTIVE_PLAYER_WAS_OPEN, false)
+        val uriString = prefs.getString(KEY_ACTIVE_PLAYER_URI, null)
+        if (!wasOpen || uriString.isNullOrBlank()) return null
+        val title = prefs.getString(KEY_ACTIVE_PLAYER_TITLE, null).orEmpty()
+        val positionMs = prefs.getLong(KEY_ACTIVE_PLAYER_POSITION_MS, 0L).coerceAtLeast(0L)
+        return ActivePlayerSessionSnapshot(
+            wasOpen = true,
+            uriString = uriString,
+            title = title,
+            positionMs = positionMs
+        )
+    }
 
     var pinnedRibbonIds: List<String>
         get() {
@@ -1280,5 +1316,9 @@ class NocturnePrefs(context: Context) {
         private const val KEY_LAST_PLAYED_FOLDER = "last_played_folder"
         private const val KEY_PINNED_RIBBON = "onyx_pinned_ribbon_ids_v3"
         private const val KEY_CUSTOM_STREAMS = "custom_streams_json"
+        private const val KEY_ACTIVE_PLAYER_WAS_OPEN = "active_player_was_open"
+        private const val KEY_ACTIVE_PLAYER_URI = "active_player_uri"
+        private const val KEY_ACTIVE_PLAYER_TITLE = "active_player_title"
+        private const val KEY_ACTIVE_PLAYER_POSITION_MS = "active_player_position_ms"
     }
 }

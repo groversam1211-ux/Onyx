@@ -352,6 +352,7 @@ class PlayerEngineManager(
     private var hasRestoredSubtitlesForCurrentVideo: Boolean = false
     private var pendingSavedSubtitlePref: SavedVideoSubtitlePreference? = null
     private var currentExternalSubtitleUriString: String? = null
+    private var pendingRestorePreviousSyncAfterReady: Boolean = false
 
     private fun updateEffectivePlayingState(player: ExoPlayer?) {
         if (player == null) {
@@ -384,6 +385,10 @@ class PlayerEngineManager(
             val player = _exoPlayerFlow.value ?: return
             updateEffectivePlayingState(player)
             if (playbackState == Player.STATE_READY) {
+                if (pendingRestorePreviousSyncAfterReady) {
+                    pendingRestorePreviousSyncAfterReady = false
+                    player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+                }
                 val dur = player.duration
                 if (dur != C.TIME_UNSET && dur > 0L) {
                     _durationMs.value = dur
@@ -878,6 +883,202 @@ class PlayerEngineManager(
     fun hasLoadedMediaItem(): Boolean {
         val player = _exoPlayerFlow.value ?: return false
         return player.mediaItemCount > 0 && player.playbackState != Player.STATE_IDLE
+    }
+
+    /**
+     * Point 6B/6C: Silently re-prepare a video in PAUSED exact-frame mode at [exactPosMs].
+     * Uses SeekParameters.EXACT momentarily for this single frame restoration, then restores
+     * SeekParameters.PREVIOUS_SYNC on STATE_READY so subsequent user swipes remain instant & zero-freeze.
+     */
+    fun preparePausedAtExactFrame(
+        video: VideoItem,
+        exactPosMs: Long,
+        queue: List<VideoItem> = emptyList()
+    ) {
+        stopPositionPolling()
+        stopExternalAudioFallback()
+        isUserScrubbing = false
+        fallbackRetryCount = 0
+        parsedExternalSubtitles = emptyList()
+        exoNativeCueText = null
+        _externalSubtitleName.value = null
+        _externalAudioName.value = null
+        _activeSubtitleText.value = null
+        _pendingResumePromptPositionMs.value = null
+
+        _aspectRatioMode.value = prefs.getOrientationAspectRatio(lastKnownIsLandscape)
+        _currentVideo.value = video
+        if (queue.isNotEmpty()) {
+            _playlistQueue.value = queue
+        } else if (_playlistQueue.value.isEmpty()) {
+            _playlistQueue.value = listOf(video)
+        }
+        if (video.width > 0 && video.height > 0) {
+            _videoWidth.value = video.width
+            _videoHeight.value = video.height
+        }
+        if (video.durationMs > 0L) {
+            _durationMs.value = video.durationMs
+        }
+
+        if (_exoPlayerFlow.value == null) {
+            initializeExoPlayer(_activeDecoder.value)
+        }
+        val player = _exoPlayerFlow.value ?: return
+        val clampedPos = exactPosMs.coerceAtLeast(0L)
+
+        // Restore per-video subtitle preference (OFF / EXTERNAL / EMBEDDED / Default)
+        hasRestoredSubtitlesForCurrentVideo = false
+        currentExternalSubtitleUriString = null
+        val savedSubPref = prefs.getVideoSubtitlePreference(video.uri.toString())
+        pendingSavedSubtitlePref = savedSubPref
+        var restoredExternalSubtitleUri: Uri? = null
+
+        when {
+            savedSubPref != null && (!savedSubPref.enabled || savedSubPref.mode == SavedSubtitleMode.OFF) -> {
+                _subtitlesEnabled.value = false
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
+            }
+            savedSubPref != null && savedSubPref.enabled && savedSubPref.mode == SavedSubtitleMode.EXTERNAL && !savedSubPref.externalUri.isNullOrBlank() -> {
+                val parsedUri = runCatching { Uri.parse(savedSubPref.externalUri) }.getOrNull()
+                if (parsedUri != null && canReadContentUri(parsedUri)) {
+                    restoredExternalSubtitleUri = parsedUri
+                    currentExternalSubtitleUriString = savedSubPref.externalUri
+                    _subtitlesEnabled.value = true
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
+                } else {
+                    _subtitlesEnabled.value = true
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
+                    hasRestoredSubtitlesForCurrentVideo = true
+                }
+            }
+            savedSubPref != null && savedSubPref.enabled && savedSubPref.mode == SavedSubtitleMode.EMBEDDED -> {
+                _subtitlesEnabled.value = true
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+            }
+            else -> {
+                val defaultEnabled = prefs.globalSettings.autoLoadMatchingSrt
+                _subtitlesEnabled.value = defaultEnabled
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !defaultEnabled)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
+            }
+        }
+
+        val mediaSource = buildMediaSourceForVideo(video, activeStreamQuality)
+        if (mediaSource != null) {
+            player.setMediaSource(mediaSource)
+        } else {
+            val mediaItemBuilder = MediaItem.Builder()
+                .setUri(video.uri)
+                .setMediaId(video.uri.toString())
+            if (restoredExternalSubtitleUri != null) {
+                val subConfig = buildSubtitleConfigurationForUri(restoredExternalSubtitleUri)
+                mediaItemBuilder.setSubtitleConfigurations(listOf(subConfig))
+            }
+            player.setMediaItem(mediaItemBuilder.build())
+        }
+        if (restoredExternalSubtitleUri != null) {
+            loadExternalSubtitleFile(restoredExternalSubtitleUri, persistSelection = false)
+        }
+        warmLoadedVideoUri = video.uri
+
+        player.setScrubbingModeEnabled(false)
+        pendingRestorePreviousSyncAfterReady = true
+        player.setSeekParameters(SeekParameters.EXACT)
+        player.pauseAtEndOfMediaItems = false
+        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+        player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
+        applyVolumeAndUltraSlowAudioGuard()
+        player.playWhenReady = false
+        player.prepare()
+        if (clampedPos > 0L) {
+            player.seekTo(clampedPos)
+        }
+        _currentPositionMs.value = clampedPos
+        _isPlaying.value = false
+        _isEffectivelyPlaying.value = false
+    }
+
+    /**
+     * Point 6B: Called on ON_START / ON_RESUME while the fullscreen player is open.
+     * Re-prepares paused at the exact saved frame if ExoPlayer lost decoder/media state in background,
+     * or rebinds the SurfaceView and paints the exact paused frame if the decoder stayed alive.
+     */
+    fun ensureForegroundExactFrameRestored(
+        video: VideoItem,
+        savedExactPosMs: Long,
+        surfaceView: android.view.SurfaceView?
+    ) {
+        val player = _exoPlayerFlow.value
+        val needsRePrepare = player == null ||
+            player.mediaItemCount == 0 ||
+            player.playbackState == Player.STATE_IDLE ||
+            player.playbackState == Player.STATE_ENDED ||
+            warmLoadedVideoUri != video.uri
+
+        if (needsRePrepare) {
+            preparePausedAtExactFrame(
+                video = video,
+                exactPosMs = savedExactPosMs,
+                queue = _playlistQueue.value
+            )
+            surfaceView?.let { _exoPlayerFlow.value?.setVideoSurfaceView(it) }
+        } else {
+            surfaceView?.let { player.setVideoSurfaceView(it) }
+            if (!player.isPlaying && !player.playWhenReady && player.playbackState == Player.STATE_READY) {
+                val targetPos = player.currentPosition.takeIf { it > 0L } ?: savedExactPosMs.coerceAtLeast(0L)
+                pendingRestorePreviousSyncAfterReady = true
+                player.setSeekParameters(SeekParameters.EXACT)
+                player.seekTo(targetPos)
+                player.playWhenReady = false
+                _currentPositionMs.value = targetPos
+            }
+        }
+    }
+
+    /**
+     * Called when the player SurfaceView creates a fresh Surface (e.g., returning after hours in background)
+     * so a paused ExoPlayer immediately paints its exact paused frame onto the newly attached Surface.
+     */
+    fun refreshPausedSurfaceFrameIfNeeded(surfaceView: android.view.SurfaceView) {
+        val player = _exoPlayerFlow.value ?: return
+        player.setVideoSurfaceView(surfaceView)
+        if (!player.isPlaying &&
+            !player.playWhenReady &&
+            player.mediaItemCount > 0 &&
+            player.playbackState == Player.STATE_READY
+        ) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            pendingRestorePreviousSyncAfterReady = true
+            player.setSeekParameters(SeekParameters.EXACT)
+            player.seekTo(pos)
+            player.playWhenReady = false
+        }
     }
 
     fun setFallbackStreamQualities(qualities: List<StreamQualityOption>) {
