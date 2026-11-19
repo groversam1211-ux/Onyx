@@ -69,6 +69,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,6 +120,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -429,6 +432,7 @@ fun NocturnePlayerScreen(
         !isToolsMenuOpen &&
         !isAspectRatioSheetOpen &&
         !isSpeedSheetOpen &&
+        !isHudCustomizeMode &&
         activeRightDrawer == ActiveRightDrawer.NONE
 
     LaunchedEffect(exoPlayer, shouldPollTimeline) {
@@ -1615,13 +1619,7 @@ fun NocturnePlayerScreen(
                     }
                 }
 
-                // SECTION 1: QUICK RIBBON — REVERSE-INDEXED 1:1 SWIPE-RIGHT-TO-OPEN & SWIPE-LEFT-TO-CLOSE
-                // - Single persistent horizontally scrollable container (`Row` with `rememberScrollState`) that never unmounts or swaps
-                // - Left/Leading Items (Indices 0 .. N-6): Secondary tools (`Night Mode`, `Customize`, `Shuffle`, `Mute`, `Sleep Timer`, `A-B Repeat`, `Equalizer`)
-                // - Right/Trailing Items (Last 5 Indices): Primary tools (`1.0x Speed`, `Screenshot`, `Background Play`, `Screen Rotation`, `Loop`)
-                // - Collapsed State (`scrollState.value == scrollState.maxValue`): Secondary tools sit off-screen to the left, 5 primary tools sit at the left edge followed by `>`
-                // - Swiping Right or Tapping `>` decreases `scrollState.value` toward 0 at 1:1 finger speed, gliding the 5 primary icons rightward while secondary tools enter from the left
-                // - Swiping Left back to `scrollState.maxValue` slides secondary icons off the left edge, settles the 5 primary icons at the left edge, fades out labels, and fades `>` back in
+                // SECTION 1: QUICK RIBBON — SINGLE UNIFIED LEFT-TO-RIGHT 0..N ORDER (1:1 SYNC WITH CUSTOMIZATION MODAL)
                 if (displaySettings.showQuickShortcutsRibbon) {
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -1630,46 +1628,67 @@ fun NocturnePlayerScreen(
                         normalizeRibbonOrder(activeRibbonSource, effectiveHudSlots)
                     }
 
-                    val primaryTools = remember(orderedRibbonTools) {
-                        orderedRibbonTools.take(5)
-                    }
-                    val secondaryTools = remember(orderedRibbonTools) {
-                        orderedRibbonTools.drop(5)
-                    }
-                    // Single continuous reverse-indexed list: [0 .. N-6 = secondaryTools] + [Last 5 = primaryTools]
-                    val reverseIndexedRibbonTools = remember(secondaryTools, primaryTools) {
-                        secondaryTools + primaryTools
-                    }
-
-                    // Initialize scrollState to a large value so Compose clamps it to `scrollState.maxValue` on Frame 0
-                    val scrollState = rememberScrollState(initial = 100_000)
-                    var hasInitializedCollapsedAnchor by remember { mutableStateOf(false) }
-
-                    LaunchedEffect(scrollState.maxValue) {
-                        if (scrollState.maxValue > 0 && !hasInitializedCollapsedAnchor) {
-                            scrollState.scrollTo(scrollState.maxValue)
-                            hasInitializedCollapsedAnchor = true
-                        } else if (scrollState.maxValue > 0 && !isRibbonExpanded && !scrollState.isScrollInProgress) {
-                            scrollState.scrollTo(scrollState.maxValue)
-                        }
-                    }
-
+                    val collapsedVisibleCount = orderedRibbonTools.size.coerceAtMost(5)
+                    val scrollState = rememberScrollState(initial = 0)
                     val density = LocalDensity.current
                     val fadeThresholdPx = with(density) { 96.dp.toPx() }.coerceAtLeast(1f)
-                    val isCurrentlyExpanded = scrollState.maxValue > 0 && scrollState.value < (scrollState.maxValue - 8)
 
-                    LaunchedEffect(isCurrentlyExpanded) {
-                        if (isRibbonExpanded != isCurrentlyExpanded) {
-                            isRibbonExpanded = isCurrentlyExpanded
+                    // Automatically expand when user swipes horizontally on the collapsed ribbon
+                    LaunchedEffect(scrollState.value) {
+                        if (scrollState.value > 8 && !isRibbonExpanded) {
+                            isRibbonExpanded = true
                         }
                     }
 
-                    val expandProgress = if (scrollState.maxValue > 0) {
-                        ((scrollState.maxValue - scrollState.value).toFloat() / fadeThresholdPx).coerceIn(0f, 1f)
-                    } else {
-                        0f
+                    // Keep collapsed ribbon cleanly anchored at index 0
+                    LaunchedEffect(isRibbonExpanded) {
+                        if (!isRibbonExpanded && scrollState.value != 0) {
+                            scrollState.animateScrollTo(
+                                value = 0,
+                                animationSpec = tween(
+                                    durationMillis = 260,
+                                    easing = FastOutSlowInEasing
+                                )
+                            )
+                        }
                     }
+
+                    val animatedExpandProgress by animateFloatAsState(
+                        targetValue = if (isRibbonExpanded) 1f else 0f,
+                        animationSpec = tween(
+                            durationMillis = 320,
+                            easing = FastOutSlowInEasing
+                        ),
+                        label = "ribbon_expand_progress"
+                    )
+                    val scrollExpandProgress = (scrollState.value.toFloat() / fadeThresholdPx).coerceIn(0f, 1f)
+                    val expandProgress = maxOf(animatedExpandProgress, scrollExpandProgress).coerceIn(0f, 1f)
                     val expandArrowAlpha = (1f - expandProgress).coerceIn(0f, 1f)
+                    val isCurrentlyExpanded = isRibbonExpanded || scrollState.value > 8
+
+                    // Overscroll-right at scrollState.value == 0 collapses the expanded ribbon smoothly
+                    val collapseOverscrollThresholdPx = with(density) { 42.dp.toPx() }
+                    val ribbonNestedScrollConnection = remember(collapseOverscrollThresholdPx) {
+                        var accumulatedRightOverscroll = 0f
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource
+                            ): Offset {
+                                if (isRibbonExpanded && scrollState.value == 0 && available.x > 0f) {
+                                    accumulatedRightOverscroll += available.x
+                                    if (accumulatedRightOverscroll >= collapseOverscrollThresholdPx) {
+                                        accumulatedRightOverscroll = 0f
+                                        isRibbonExpanded = false
+                                    }
+                                } else {
+                                    accumulatedRightOverscroll = 0f
+                                }
+                                return Offset.Zero
+                            }
+                        }
+                    }
 
                     BoxWithConstraints(
                         modifier = Modifier
@@ -1682,22 +1701,25 @@ fun NocturnePlayerScreen(
                             }
                     ) {
                         val ribbonViewportWidthDp = maxWidth
+                        // Width occupied by the leading 5 icons (4dp start pad + 5*48dp + 4*8dp + 4dp right breathing)
+                        val primaryIconsClipWidthDp =
+                            4.dp + (collapsedVisibleCount * 48).dp + ((collapsedVisibleCount - 1).coerceAtLeast(0) * 8).dp + 4.dp
+                        val primaryIconsClipPx = with(density) { primaryIconsClipWidthDp.toPx() }
+                        val expandButtonStartDp = primaryIconsClipWidthDp + 4.dp
                         // 5 primary items (48dp each) + 5 gaps (8dp each) + 40dp `>` button + 8dp horizontal row padding
                         val collapsedClusterWidthDp =
-                            (primaryTools.size * 48).dp + (primaryTools.size * 8).dp + 40.dp + 8.dp
+                            (collapsedVisibleCount * 48).dp + (collapsedVisibleCount * 8).dp + 40.dp + 8.dp
                         val collapsedClusterWidthPx = with(density) { collapsedClusterWidthDp.toPx() }
                         LaunchedEffect(collapsedClusterWidthPx) {
                             collapsedRibbonMaxWidthPx = collapsedClusterWidthPx + with(density) { 16.dp.toPx() }
                         }
-                        // Spec 6: When collapsed, restrict the Row width to collapsedClusterWidthDp on the left side only
+                        // When collapsed, restrict touch width to collapsedClusterWidthDp on the left side only
                         // so swiping on the empty right side triggers normal player gestures instead of scrolling the ribbon
-                        val activeRowWidthDp = if (isCurrentlyExpanded) {
+                        val activeRowWidthDp = if (isCurrentlyExpanded || expandProgress > 0.01f) {
                             ribbonViewportWidthDp
                         } else {
                             collapsedClusterWidthDp.coerceAtMost(ribbonViewportWidthDp)
                         }
-                        val trailingSpacerWidthDp =
-                            (activeRowWidthDp - collapsedClusterWidthDp).coerceAtLeast(0.dp)
 
                         Row(
                             verticalAlignment = Alignment.Top,
@@ -1705,10 +1727,11 @@ fun NocturnePlayerScreen(
                             modifier = Modifier
                                 .width(activeRowWidthDp)
                                 .align(Alignment.CenterStart)
+                                .nestedScroll(ribbonNestedScrollConnection)
                                 .drawWithContent {
-                                    // Clip right edge right after the `>` button when collapsed so the right side of the video stays open
+                                    // Clip right edge cleanly after the 5th icon when collapsed so indices 5+ stay hidden until expanded
                                     val clipRight = if (expandProgress < 0.99f) {
-                                        collapsedClusterWidthPx + (size.width - collapsedClusterWidthPx) * expandProgress
+                                        primaryIconsClipPx + (size.width - primaryIconsClipPx) * expandProgress
                                     } else {
                                         size.width
                                     }
@@ -1731,61 +1754,90 @@ fun NocturnePlayerScreen(
                                     else "quick_ribbon_collapsed_row"
                                 )
                         ) {
-                            reverseIndexedRibbonTools.forEach { item ->
-                                val isActive = isQuickActionHighlighted(
-                                    item = item,
-                                    playbackSpeed = playbackSpeed,
-                                    isBackgroundPlay = isBackgroundPlay,
-                                    loopMode = loopMode,
-                                    isNightMode = isNightMode,
-                                    isShuffle = isShuffleEnabled,
-                                    isMuted = isMuted,
-                                    sleepActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
-                                    abActive = abPointAMs != null,
-                                    eqEnabled = eqEnabled,
-                                    audioDrawerOpen = activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK,
-                                    subtitleDrawerOpen = activeRightDrawer == ActiveRightDrawer.SUBTITLE || subtitlesEnabled
-                                )
-                                ContinuousRibbonToolItem(
-                                    item = item,
-                                    expandProgress = expandProgress,
-                                    isActive = isActive,
-                                    isAccentHighlighted = (item == QuickActionItem.BACKGROUND_PLAY && isBackgroundPlay) ||
-                                        (item == QuickActionItem.CUSTOMISE_ITEMS && isHudCustomizeMode),
-                                    controlsTheme = globalSettings.playerControlsTheme,
-                                    userAccentColor = parentOnyxTheme.accentColor,
-                                    playbackSpeed = playbackSpeed,
-                                    activeDecoderBadge = activeDecoder.badge,
-                                    loopMode = loopMode,
-                                    isMuted = isMuted,
-                                    onClick = {
-                                        if (item == QuickActionItem.CUSTOMISE_ITEMS) {
-                                            draftHudSlots = hudSlotAssignments
-                                            draftRibbonOrder = normalizeRibbonOrder(pinnedRibbonItems, hudSlotAssignments)
-                                            isHudCustomizeMode = true
-                                            isHudVisible = true
-                                        } else {
-                                            executeQuickOrHudAction(item)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .onGloballyPositioned { coords ->
-                                            ribbonItemBounds[item] = coords.boundsInRoot()
-                                        }
-                                        .testTag(
-                                            when {
-                                                item == QuickActionItem.CUSTOMISE_ITEMS -> "ribbon_expanded_customise"
-                                                isCurrentlyExpanded -> "ribbon_expanded_${item.id}"
-                                                else -> "ribbon_collapsed_${item.id}"
+                            orderedRibbonTools.forEach { item ->
+                                key(item) {
+                                    val isActive = isQuickActionHighlighted(
+                                        item = item,
+                                        playbackSpeed = playbackSpeed,
+                                        isBackgroundPlay = isBackgroundPlay,
+                                        loopMode = loopMode,
+                                        isNightMode = isNightMode,
+                                        isShuffle = isShuffleEnabled,
+                                        isMuted = isMuted,
+                                        sleepActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
+                                        abActive = abPointAMs != null,
+                                        eqEnabled = eqEnabled,
+                                        audioDrawerOpen = activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK,
+                                        subtitleDrawerOpen = activeRightDrawer == ActiveRightDrawer.SUBTITLE || subtitlesEnabled
+                                    )
+                                    ContinuousRibbonToolItem(
+                                        item = item,
+                                        expandProgress = expandProgress,
+                                        isActive = isActive,
+                                        isAccentHighlighted = (item == QuickActionItem.BACKGROUND_PLAY && isBackgroundPlay) ||
+                                            (item == QuickActionItem.CUSTOMISE_ITEMS && isHudCustomizeMode),
+                                        controlsTheme = globalSettings.playerControlsTheme,
+                                        userAccentColor = parentOnyxTheme.accentColor,
+                                        playbackSpeed = playbackSpeed,
+                                        activeDecoderBadge = activeDecoder.badge,
+                                        loopMode = loopMode,
+                                        isMuted = isMuted,
+                                        onClick = {
+                                            if (item == QuickActionItem.CUSTOMISE_ITEMS) {
+                                                draftHudSlots = hudSlotAssignments
+                                                draftRibbonOrder = normalizeRibbonOrder(pinnedRibbonItems, hudSlotAssignments)
+                                                isHudCustomizeMode = true
+                                                isHudVisible = true
+                                            } else {
+                                                executeQuickOrHudAction(item)
                                             }
-                                        )
-                                )
+                                        },
+                                        modifier = Modifier
+                                            .testTag(
+                                                when {
+                                                    item == QuickActionItem.CUSTOMISE_ITEMS -> "ribbon_expanded_customise"
+                                                    isCurrentlyExpanded -> "ribbon_expanded_${item.id}"
+                                                    else -> "ribbon_collapsed_${item.id}"
+                                                }
+                                            )
+                                    )
+                                }
                             }
 
-                            // `>` Expand circle button immediately following the 5 primary tools
+                            // Subtle `<` collapse circle button at the trailing end when expanded
+                            if (expandProgress > 0.15f && orderedRibbonTools.size > 5) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .graphicsLayer {
+                                            alpha = expandProgress
+                                        }
+                                        .clip(CircleShape)
+                                        .background(Color(0xCC16161B))
+                                        .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                        .clickable {
+                                            isRibbonExpanded = false
+                                        }
+                                        .testTag("ribbon_collapse_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronLeft,
+                                        contentDescription = "Collapse Quick Tools",
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // `>` Expand circle button overlaid immediately after the 5th icon when collapsed (never alters 0..N order)
+                        if (expandArrowAlpha > 0.02f && orderedRibbonTools.size > 5) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(start = expandButtonStartDp)
                                     .size(40.dp)
                                     .graphicsLayer {
                                         alpha = expandArrowAlpha
@@ -1794,16 +1846,7 @@ fun NocturnePlayerScreen(
                                     .background(Color(0xCC16161B))
                                     .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
                                     .clickable(enabled = expandArrowAlpha > 0.15f) {
-                                        uiScope.launch {
-                                            isRibbonExpanded = true
-                                            scrollState.animateScrollTo(
-                                                value = 0,
-                                                animationSpec = tween(
-                                                    durationMillis = 320,
-                                                    easing = FastOutSlowInEasing
-                                                )
-                                            )
-                                        }
+                                        isRibbonExpanded = true
                                     }
                                     .testTag("ribbon_expand_button")
                             ) {
@@ -1813,11 +1856,6 @@ fun NocturnePlayerScreen(
                                     tint = TextPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
-                            }
-
-                            // Trailing spacer so `scrollState.maxValue` anchors the 5 primary icons + `>` button at the left edge of the screen
-                            if (trailingSpacerWidthDp > 0.dp) {
-                                Spacer(modifier = Modifier.width(trailingSpacerWidthDp))
                             }
                         }
                     }
@@ -4617,6 +4655,8 @@ private fun CenteredCustomizeHudModalCard(
     onApply: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val modalScope = rememberCoroutineScope()
     val onScreenHudTools = remember(draftSlots) {
         HudSlotPosition.entries
             .mapNotNull { draftSlots[it] }
@@ -4624,10 +4664,8 @@ private fun CenteredCustomizeHudModalCard(
             .distinct()
     }
     val activeHudItems = remember(onScreenHudTools) { onScreenHudTools.toSet() }
-    val horizontalGridScrollState = rememberScrollState()
-    val cellBoundsInRootMap = remember { mutableStateMapOf<QuickActionItem, Rect>() }
     var modalBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
-    var gridBoxBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+    var modalGridRect by remember { mutableStateOf<Rect?>(null) }
     var activelyDraggedCellItem by remember { mutableStateOf<QuickActionItem?>(null) }
 
     // Single ordered source of truth: active ribbonOrder (strictly excluding HUD icons) + green onScreenHudTools locked at end
@@ -4637,7 +4675,15 @@ private fun CenteredCustomizeHudModalCard(
     val modalItems = remember(ribbonOrder, onScreenHudTools) {
         ribbonOrder + onScreenHudTools
     }
+    // Memoized 4x2 page-wise shelves (Page 1: 0..3 / 4..7, Page 2: 8..11 / 12..15, Page 3: 16+)
+    val pages = remember(modalItems) {
+        modalItems.chunked(8).ifEmpty { listOf(emptyList()) }
+    }
+    val pagerState = rememberPagerState(pageCount = { pages.size })
+
     val currentRibbonOrder by rememberUpdatedState(ribbonOrder)
+    val currentModalItems by rememberUpdatedState(modalItems)
+    val currentPageCount by rememberUpdatedState(pages.size)
     val hudSlotBoundsUpdated by rememberUpdatedState(hudSlotBounds)
     val selectedEmptySlotUpdated by rememberUpdatedState(selectedEmptySlot)
     val onReorderRibbonUpdated by rememberUpdatedState(onReorderRibbon)
@@ -4647,13 +4693,12 @@ private fun CenteredCustomizeHudModalCard(
     val onDragEndInRootUpdated by rememberUpdatedState(onDragEndInRoot)
     val onDropItemOnSlotUpdated by rememberUpdatedState(onDropItemOnSlot)
 
-    // Strict left-to-right, row-by-row 2-row pages (Page 1 Row 1: 0..3, Page 1 Row 2: 4..7, Page 2 Row 1: 8..11, etc.)
-    val modalPages = remember(modalItems) { modalItems.chunked(8) }
     val staticInteractionSource = remember { MutableInteractionSource() }
+    val edgeAutoScrollZonePx = remember(density) { with(density) { 28.dp.toPx() } }
 
     Box(
         modifier = Modifier
-            .width(340.dp)
+            .width(356.dp)
             .onGloballyPositioned { coords ->
                 modalBoundsInRoot = coords.boundsInRoot()
             }
@@ -4665,7 +4710,7 @@ private fun CenteredCustomizeHudModalCard(
                 indication = null,
                 onClick = {} // Consume taps without any ripple, glow, or brightness shift
             )
-            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .padding(horizontal = 10.dp, vertical = 14.dp)
             .testTag("centered_customize_hud_modal")
     ) {
         Column(
@@ -4689,196 +4734,299 @@ private fun CenteredCustomizeHudModalCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Spec 7: Unified parent-level pointer tracking on the 2-row grid Box so reordering or dragging across cells NEVER freezes
-            Box(
+            // 4x2 Page-Wise Shelf Row with `<` and `>` Page Chevrons + GPU-Cached HorizontalPager
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
-                    .onGloballyPositioned { coords ->
-                        gridBoxBoundsInRoot = coords.boundsInRoot()
+                    .height(152.dp)
+            ) {
+                // Left `<` page chevron button
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(22.dp)
+                        .fillMaxHeight()
+                        .then(
+                            if (pagerState.currentPage > 0) {
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        modalScope.launch {
+                                            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                                        }
+                                    }
+                                    .testTag("customize_hud_prev_chevron")
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    if (pagerState.currentPage > 0) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronLeft,
+                            contentDescription = "Previous icons page",
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val startLocalPos = down.position
-                            val baseGridRect = gridBoxBoundsInRoot ?: return@awaitEachGesture
-                            val startRootPos = Offset(
-                                x = baseGridRect.left + startLocalPos.x,
-                                y = baseGridRect.top + startLocalPos.y
-                            )
-                            val pressedItem = cellBoundsInRootMap.entries.firstOrNull { (_, rect) ->
-                                rect.inflate(4f).contains(startRootPos)
-                            }?.key ?: return@awaitEachGesture
+                }
 
-                            val touchSlopPx = viewConfiguration.touchSlop.coerceAtLeast(14f)
-                            var movedBeforeHold = false
-
-                            // Spec 7.1: 0.5-second (500ms) hold threshold
-                            val releasedBeforeHold = withTimeoutOrNull(500L) {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                    if (change == null || !change.pressed) {
-                                        return@withTimeoutOrNull true
-                                    }
-                                    if ((change.position - startLocalPos).getDistance() > touchSlopPx) {
-                                        movedBeforeHold = true
-                                        return@withTimeoutOrNull true
-                                    }
-                                }
+                // Single static container rect captured ONCE — ZERO per-tile onGloballyPositioned callbacks
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .onGloballyPositioned { coords ->
+                            modalGridRect = coords.boundsInRoot()
+                        }
+                        .pointerInput(Unit) {
+                            fun computeGlobalIndexAt(rootPos: Offset, gridRect: Rect): Int? {
+                                if (gridRect.width <= 0f || gridRect.height <= 0f) return null
+                                if (!gridRect.contains(rootPos)) return null
+                                val col = (((rootPos.x - gridRect.left) / gridRect.width) * 4f).toInt().coerceIn(0, 3)
+                                val row = (((rootPos.y - gridRect.top) / gridRect.height) * 2f).toInt().coerceIn(0, 1)
+                                return pagerState.currentPage * 8 + (row * 4 + col)
                             }
 
-                            if (releasedBeforeHold == true && !movedBeforeHold) {
-                                onToggleItemOnHudUpdated(pressedItem)
-                            } else if (releasedBeforeHold == null && !movedBeforeHold) {
-                                // 500ms hold triggered drag -> parent container owns the pointer until finger lifts
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                activelyDraggedCellItem = pressedItem
-                                var currentRootPos = startRootPos
-                                onDragStartInRootUpdated(pressedItem, currentRootPos)
-                                try {
-                                    while (true) {
-                                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) {
-                                            change.consume()
-                                            break
-                                        }
-                                        val delta = change.positionChange()
-                                        change.consume()
-                                        if (delta != Offset.Zero) {
-                                            val latestGridRect = gridBoxBoundsInRoot ?: baseGridRect
-                                            currentRootPos = Offset(
-                                                x = latestGridRect.left + change.position.x,
-                                                y = latestGridRect.top + change.position.y
-                                            )
-                                            onDragMoveInRootUpdated(currentRootPos)
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val startLocalPos = down.position
+                                val baseGridRect = modalGridRect ?: return@awaitEachGesture
+                                val startRootPos = Offset(
+                                    x = baseGridRect.left + startLocalPos.x,
+                                    y = baseGridRect.top + startLocalPos.y
+                                )
+                                val pressedGlobalIdx = computeGlobalIndexAt(startRootPos, baseGridRect)
+                                    ?: return@awaitEachGesture
+                                val pressedItem = currentModalItems.getOrNull(pressedGlobalIdx)
+                                    ?: return@awaitEachGesture
 
-                                            val insideModal = modalBoundsInRoot?.contains(currentRootPos) == true
-                                            if (insideModal) {
-                                                val hoveredTargetItem = cellBoundsInRootMap.entries.firstOrNull { (otherItem, rect) ->
-                                                    otherItem != pressedItem && rect.inflate(6f).contains(currentRootPos)
-                                                }?.key
-                                                if (hoveredTargetItem != null) {
-                                                    // Strictly constrain modal reordering to indices 0..ribbonOrder.lastIndex:
-                                                    // green on-screen HUD icons stay locked at the trailing end.
+                                val touchSlopPx = viewConfiguration.touchSlop.coerceAtLeast(14f)
+                                var movedBeforeHold = false
+
+                                // 0.5-second (500ms) hold threshold without interfering with HorizontalPager swipes
+                                val releasedBeforeHold = withTimeoutOrNull(500L) {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null || !change.pressed) {
+                                            return@withTimeoutOrNull true
+                                        }
+                                        if ((change.position - startLocalPos).getDistance() > touchSlopPx) {
+                                            movedBeforeHold = true
+                                            return@withTimeoutOrNull true
+                                        }
+                                    }
+                                }
+
+                                if (releasedBeforeHold == true && !movedBeforeHold) {
+                                    onToggleItemOnHudUpdated(pressedItem)
+                                } else if (releasedBeforeHold == null && !movedBeforeHold) {
+                                    // 500ms hold triggered drag -> parent container owns the pointer until finger lifts
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    activelyDraggedCellItem = pressedItem
+                                    var currentRootPos = startRootPos
+                                    var edgeHoldDir = 0
+                                    var edgeHoldStartMs = 0L
+                                    onDragStartInRootUpdated(pressedItem, currentRootPos)
+                                    try {
+                                        while (true) {
+                                            val event = withTimeoutOrNull(80L) {
+                                                awaitPointerEvent(PointerEventPass.Initial)
+                                            }
+                                            val latestGridRect = modalGridRect ?: baseGridRect
+                                            if (event != null) {
+                                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                if (!change.pressed) {
+                                                    change.consume()
+                                                    break
+                                                }
+                                                val delta = change.positionChange()
+                                                change.consume()
+                                                if (delta != Offset.Zero) {
+                                                    currentRootPos = Offset(
+                                                        x = latestGridRect.left + change.position.x,
+                                                        y = latestGridRect.top + change.position.y
+                                                    )
+                                                    onDragMoveInRootUpdated(currentRootPos)
+                                                }
+                                            }
+
+                                            // Auto-page scroll while dragging near left/right edge for ~350ms
+                                            val inVerticalBand = currentRootPos.y in latestGridRect.top..latestGridRect.bottom
+                                            val desiredEdgeDir = when {
+                                                inVerticalBand &&
+                                                    currentRootPos.x in (latestGridRect.left - edgeAutoScrollZonePx)..(latestGridRect.left + edgeAutoScrollZonePx) &&
+                                                    pagerState.currentPage > 0 -> -1
+                                                inVerticalBand &&
+                                                    currentRootPos.x in (latestGridRect.right - edgeAutoScrollZonePx)..(latestGridRect.right + edgeAutoScrollZonePx) &&
+                                                    pagerState.currentPage < currentPageCount - 1 -> 1
+                                                else -> 0
+                                            }
+                                            val nowMs = android.os.SystemClock.elapsedRealtime()
+                                            if (desiredEdgeDir == 0) {
+                                                edgeHoldDir = 0
+                                                edgeHoldStartMs = 0L
+                                            } else if (desiredEdgeDir != edgeHoldDir) {
+                                                edgeHoldDir = desiredEdgeDir
+                                                edgeHoldStartMs = nowMs
+                                            } else if (nowMs - edgeHoldStartMs >= 350L && !pagerState.isScrollInProgress) {
+                                                val nextPage = (pagerState.currentPage + desiredEdgeDir)
+                                                    .coerceIn(0, (currentPageCount - 1).coerceAtLeast(0))
+                                                if (nextPage != pagerState.currentPage) {
+                                                    edgeHoldStartMs = nowMs + 420L
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    modalScope.launch {
+                                                        pagerState.animateScrollToPage(nextPage)
+                                                    }
+                                                }
+                                            }
+
+                                            // O(1) pure arithmetic slot hit-testing strictly within 0..ribbonOrder.lastIndex
+                                            if (!pagerState.isScrollInProgress && modalBoundsInRoot?.contains(currentRootPos) == true) {
+                                                val targetGlobalIndex = computeGlobalIndexAt(currentRootPos, latestGridRect)
+                                                if (targetGlobalIndex != null) {
                                                     val mutableRibbon = currentRibbonOrder.toMutableList()
                                                     val fromIdx = mutableRibbon.indexOf(pressedItem)
-                                                    val toIdx = mutableRibbon.indexOf(hoveredTargetItem)
                                                     if (fromIdx in 0..mutableRibbon.lastIndex &&
-                                                        toIdx in 0..mutableRibbon.lastIndex &&
-                                                        fromIdx != toIdx
+                                                        targetGlobalIndex in 0..mutableRibbon.lastIndex &&
+                                                        fromIdx != targetGlobalIndex
                                                     ) {
                                                         mutableRibbon.removeAt(fromIdx)
-                                                        mutableRibbon.add(toIdx, pressedItem)
+                                                        mutableRibbon.add(targetGlobalIndex, pressedItem)
                                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         onReorderRibbonUpdated(mutableRibbon)
                                                     }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // Finger lifted -> evaluate drop target
-                                    onDragEndInRootUpdated()
-                                    val targetSlot = hudSlotBoundsUpdated.entries.firstOrNull { (_, rect) ->
-                                        rect.inflate(28f).contains(currentRootPos)
-                                    }?.key
-                                    val droppedInsideModal = modalBoundsInRoot?.contains(currentRootPos) == true
-                                    val emptySlot = selectedEmptySlotUpdated
-                                    when {
-                                        targetSlot != null -> {
-                                            onDropItemOnSlotUpdated(pressedItem, targetSlot)
+                                        // Finger lifted -> evaluate drop target
+                                        onDragEndInRootUpdated()
+                                        val targetSlot = hudSlotBoundsUpdated.entries.firstOrNull { (_, rect) ->
+                                            rect.inflate(28f).contains(currentRootPos)
+                                        }?.key
+                                        val droppedInsideModal = modalBoundsInRoot?.contains(currentRootPos) == true
+                                        val emptySlot = selectedEmptySlotUpdated
+                                        when {
+                                            targetSlot != null -> {
+                                                onDropItemOnSlotUpdated(pressedItem, targetSlot)
+                                            }
+                                            !droppedInsideModal && emptySlot != null -> {
+                                                onDropItemOnSlotUpdated(pressedItem, emptySlot)
+                                            }
                                         }
-                                        !droppedInsideModal && emptySlot != null -> {
-                                            onDropItemOnSlotUpdated(pressedItem, emptySlot)
-                                        }
+                                    } finally {
+                                        activelyDraggedCellItem = null
+                                        onDragEndInRootUpdated()
                                     }
-                                } finally {
-                                    activelyDraggedCellItem = null
-                                    onDragEndInRootUpdated()
                                 }
                             }
                         }
-                    }
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .horizontalScroll(
-                            state = horizontalGridScrollState,
-                            enabled = activelyDraggedCellItem == null
-                        )
-                        .padding(end = 18.dp)
-                        .testTag("customize_hud_two_row_scroller")
                 ) {
-                    modalPages.forEach { pageItems ->
-                        val topRowItems = pageItems.take(4)
-                        val bottomRowItems = pageItems.drop(4)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalAlignment = Alignment.Start
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                topRowItems.forEach { item ->
-                                    val isPlacedOnHud = activeHudItems.contains(item)
-                                    CustomizeHudGridCell(
-                                        item = item,
-                                        isPlacedOnHud = isPlacedOnHud,
-                                        isBeingDragged = activelyDraggedCellItem == item,
-                                        activeDecoderBadge = activeDecoderBadge,
-                                        playbackSpeed = playbackSpeed,
-                                        loopMode = loopMode,
-                                        isMuted = isMuted,
-                                        onCellBoundsChanged = { rect ->
-                                            cellBoundsInRootMap[item] = rect
-                                        }
-                                    )
-                                }
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = activelyDraggedCellItem == null,
+                        key = { pageIdx -> pageIdx },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.Offscreen
                             }
-                            if (bottomRowItems.isNotEmpty()) {
+                            .testTag("customize_hud_two_row_scroller")
+                    ) { pageIndex ->
+                        val pageItems = pages.getOrElse(pageIndex) { emptyList() }
+                        Column(
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            for (row in 0 until 2) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
                                 ) {
-                                    bottomRowItems.forEach { item ->
-                                        val isPlacedOnHud = activeHudItems.contains(item)
-                                        CustomizeHudGridCell(
-                                            item = item,
-                                            isPlacedOnHud = isPlacedOnHud,
-                                            isBeingDragged = activelyDraggedCellItem == item,
-                                            activeDecoderBadge = activeDecoderBadge,
-                                            playbackSpeed = playbackSpeed,
-                                            loopMode = loopMode,
-                                            isMuted = isMuted,
-                                            onCellBoundsChanged = { rect ->
-                                                cellBoundsInRootMap[item] = rect
+                                    for (col in 0 until 4) {
+                                        val item = pageItems.getOrNull(row * 4 + col)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        ) {
+                                            if (item != null) {
+                                                key(item) {
+                                                    CustomizeHudGridCell(
+                                                        item = item,
+                                                        isPlacedOnHud = activeHudItems.contains(item),
+                                                        isBeingDragged = activelyDraggedCellItem == item,
+                                                        activeDecoderBadge = activeDecoderBadge,
+                                                        playbackSpeed = playbackSpeed,
+                                                        loopMode = loopMode,
+                                                        isMuted = isMuted
+                                                    )
+                                                }
                                             }
-                                        )
+                                        }
                                     }
                                 }
-                            } else {
-                                Spacer(modifier = Modifier.height(68.dp))
                             }
                         }
                     }
                 }
 
-                // Tiny Right-Center Arrow (`›`, 16.dp, Color.White.copy(alpha = 0.65f)) vertically centered on the middle dividing line between Row 1 and Row 2
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = "Swipe horizontally for more icons",
-                    tint = Color.White.copy(alpha = 0.65f),
+                // Right `>` page chevron button
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(16.dp)
-                        .testTag("customize_hud_swipe_chevron")
-                )
+                        .width(22.dp)
+                        .fillMaxHeight()
+                        .then(
+                            if (pagerState.currentPage < pages.lastIndex) {
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        modalScope.launch {
+                                            pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(pages.lastIndex))
+                                        }
+                                    }
+                                    .testTag("customize_hud_swipe_chevron")
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    if (pagerState.currentPage < pages.lastIndex) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Next icons page",
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // Compact page indicator dots
+            if (pages.size > 1) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(pages.size) { pageIdx ->
+                        Box(
+                            modifier = Modifier
+                                .size(if (pagerState.currentPage == pageIdx) 5.dp else 4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (pagerState.currentPage == pageIdx) Color.White.copy(alpha = 0.85f)
+                                    else Color.White.copy(alpha = 0.25f)
+                                )
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -4887,7 +5035,9 @@ private fun CenteredCustomizeHudModalCard(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
             ) {
                 OutlinedButton(
                     onClick = onCancel,
@@ -4942,16 +5092,12 @@ private fun CustomizeHudGridCell(
     activeDecoderBadge: String,
     playbackSpeed: Float,
     loopMode: LoopMode,
-    isMuted: Boolean,
-    onCellBoundsChanged: (Rect) -> Unit = {}
+    isMuted: Boolean
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(66.dp)
-            .onGloballyPositioned { coords ->
-                onCellBoundsChanged(coords.boundsInRoot())
-            }
             .graphicsLayer {
                 alpha = if (isBeingDragged) 0.38f else 1f
             }
