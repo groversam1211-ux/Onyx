@@ -684,9 +684,17 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun clearVaultMediaIfLoaded() {
+        val activeUri = playerEngine.currentVideo.value?.uri?.toString().orEmpty()
+        if (activeUri.contains("/.onyx_vault/") || activeUri in _lockedVaultUris.value) {
+            playerEngine.stopAndClearCurrentVideo()
+        }
+    }
+
     fun openSubScreen(subScreen: LibrarySubScreen) {
         // Spec 7.3: Exiting Private Vault to any other subScreen locks the Vault immediately
         if (_activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT && subScreen != LibrarySubScreen.PRIVATE_VAULT) {
+            clearVaultMediaIfLoaded()
             _isVaultUnlocked.value = false
             _isPlayingFromVault.value = false
         }
@@ -697,6 +705,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onExitVaultScreen() {
+        clearVaultMediaIfLoaded()
         _isVaultUnlocked.value = false
         _isPlayingFromVault.value = false
         _activeSubScreen.value = LibrarySubScreen.NONE
@@ -732,6 +741,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             playerEngine.pause()
         } else {
             _isVaultUnlocked.value = false
+            // Release warm-standby decoder only when the user actually backgrounds/leaves Onyx
+            if (!_isBackgroundPlayEnabled.value &&
+                !playerEngine.isMusicOnlyMode.value &&
+                !_isInAppPipActive.value &&
+                !_isPlayerFullScreenOpen.value
+            ) {
+                playerEngine.stopAndClearAfterExit()
+            }
         }
     }
 
@@ -879,13 +896,29 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         }
 
         playerEngine.setMusicOnlyMode(musicOnly)
-        playerEngine.loadAndPlayVideo(
-            video = video,
-            queue = queue,
-            overrideDecoder = overrideDecoder,
-            startFromBeginning = startFromBeginning,
-            streamQuality = streamQuality
-        )
+
+        // Point 3A: Instant <100ms Warm-Standby Resume if the exact same video is already loaded & paused in ExoPlayer
+        val canWarmResume = !startFromBeginning &&
+            overrideDecoder == null &&
+            streamQuality == null &&
+            !musicOnly &&
+            playerEngine.isWarmReadyFor(video.uri)
+
+        val resumedWarm = if (canWarmResume) {
+            playerEngine.resumeFromWarmStandby(queue)
+        } else {
+            false
+        }
+
+        if (!resumedWarm) {
+            playerEngine.loadAndPlayVideo(
+                video = video,
+                queue = queue,
+                overrideDecoder = overrideDecoder,
+                startFromBeginning = startFromBeginning,
+                streamQuality = streamQuality
+            )
+        }
         _currentVideoBookmarks.value = prefs.getBookmarks(video.uri.toString())
         _isInAppPipActive.value = false
         if (musicOnly) {
@@ -928,8 +961,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+        // Point 3A: Keep ExoPlayer in Warm Paused Standby (do NOT stop() or clearMediaItems() on Back exit)
+        // so tapping the Floating Play Button resumes 4K 60fps in <100ms without re-parsing the MP4/MKV index.
         if (shouldStopPlayback) {
-            playerEngine.silenceImmediate()
+            playerEngine.pauseForWarmStandby()
         }
 
         // Frame 0: Immediately exit player UI and restore Vault state without blocking
@@ -939,17 +974,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             _isPlayingFromVault.value = false
         }
 
-        // Perform teardown AFTER the UI has transitioned, strictly guarded by closingSessionId
+        // Refresh library progress badges asynchronously without tearing down the warm hardware decoder
         viewModelScope.launch {
             kotlinx.coroutines.yield()
-            if (shouldStopPlayback &&
-                _playbackSessionId.value == closingSessionId &&
-                !_isPlayerFullScreenOpen.value &&
-                !_isInAppPipActive.value
-            ) {
-                playerEngine.stopAndClearAfterExit()
+            if (_playbackSessionId.value == closingSessionId) {
+                refreshSavedMetadataOnItems()
             }
-            refreshSavedMetadataOnItems()
         }
     }
 
@@ -999,28 +1029,28 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // Only skip reload if ExoPlayer ALREADY has this exact media item loaded & prepared (e.g. BG Play / Music Mode / PiP)
-        val canSeamlessReattach = playerEngine.hasLoadedMediaItem() &&
-            playerEngine.currentVideo.value?.uri == refreshed.uri &&
-            (_isBackgroundPlayEnabled.value || playerEngine.isMusicOnlyMode.value || _isInAppPipActive.value)
+        // Point 3A: Instant <100ms Warm-Standby Resume (covers Back-to-Home warm standby as well as BG Play / Music / PiP)
+        val canSeamlessReattach = playerEngine.isWarmReadyFor(refreshed.uri) ||
+            (playerEngine.hasLoadedMediaItem() &&
+                playerEngine.currentVideo.value?.uri == refreshed.uri &&
+                (_isBackgroundPlayEnabled.value || playerEngine.isMusicOnlyMode.value || _isInAppPipActive.value))
 
         if (canSeamlessReattach) {
             _playbackSessionId.value = _playbackSessionId.value + 1
             playerEngine.setMusicOnlyMode(false)
             _isInAppPipActive.value = false
             _currentVideoBookmarks.value = prefs.getBookmarks(candidateUriStr)
-            playerEngine.exoPlayerFlow.value?.let { player ->
-                player.playWhenReady = true
-                player.play()
+            if (playerEngine.resumeFromWarmStandby(_allVideos.value)) {
+                _isPlayerFullScreenOpen.value = true
+                return
             }
-            _isPlayerFullScreenOpen.value = true
-        } else {
-            // Point 4: Always re-load & prepare MediaItem with saved resume position so we never open a dead black screen at 00:00
-            launchVideo(
-                video = refreshed,
-                queue = _allVideos.value
-            )
         }
+
+        // Point 3B: Keyframe-First Cold Start (CLOSEST_SYNC seek after prepare)
+        launchVideo(
+            video = refreshed,
+            queue = _allVideos.value
+        )
     }
 
     fun handlePickedVideoUri(uri: Uri) {

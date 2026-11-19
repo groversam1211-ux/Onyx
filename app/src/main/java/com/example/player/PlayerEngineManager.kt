@@ -221,6 +221,9 @@ class PlayerEngineManager(
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
+    private val _isEffectivelyPlaying = MutableStateFlow(false)
+    val isEffectivelyPlaying: StateFlow<Boolean> = _isEffectivelyPlaying.asStateFlow()
+
     private val _currentPositionMs = MutableStateFlow(0L)
     val currentPositionMs: StateFlow<Long> = _currentPositionMs.asStateFlow()
 
@@ -338,13 +341,24 @@ class PlayerEngineManager(
 
     private var activeStreamQuality: StreamQualityOption? = null
     private var fallbackStreamQualities: List<StreamQualityOption> = emptyList()
+    private var warmLoadedVideoUri: Uri? = null
     private var isUserScrubbing: Boolean = false
     private var lastContinuousSeekRealtimeMs: Long = 0L
     private var lastAppliedVolumeStepInt: Int = -1
 
+    private fun updateEffectivePlayingState(player: ExoPlayer?) {
+        if (player == null) {
+            _isEffectivelyPlaying.value = false
+            return
+        }
+        _isEffectivelyPlaying.value = player.isPlaying ||
+            (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            updateEffectivePlayingState(_exoPlayerFlow.value)
             if (isPlaying) {
                 startPositionPolling()
                 syncExternalAudioPlayState(play = true)
@@ -355,8 +369,13 @@ class PlayerEngineManager(
             }
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            updateEffectivePlayingState(_exoPlayerFlow.value)
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             val player = _exoPlayerFlow.value ?: return
+            updateEffectivePlayingState(player)
             if (playbackState == Player.STATE_READY) {
                 val dur = player.duration
                 if (dur != C.TIME_UNSET && dur > 0L) {
@@ -556,7 +575,7 @@ class PlayerEngineManager(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 30_000,
                 /* bufferForPlaybackMs = */ 50,
-                /* bufferForPlaybackAfterRebufferMs = */ 150
+                /* bufferForPlaybackAfterRebufferMs = */ 100
             )
             .setPrioritizeTimeOverSizeThresholds(false)
             .setBackBuffer(15_000, true)
@@ -682,16 +701,22 @@ class PlayerEngineManager(
             return
         }
 
+        // Point 3B: Keyframe-First Cold Start for 4K 60fps:
+        // Set SeekParameters.CLOSEST_SYNC BEFORE loading, load WITHOUT passing startPosMs to setMediaItem/setMediaSource,
+        // then prepare() and immediately seekTo(startPosMs) so Media3 snaps directly to the nearest IDR keyframe (~80ms)
+        // instead of frame-accurately decoding up to 300 4K frames.
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         val mediaSource = buildMediaSourceForVideo(video, streamQuality)
         if (mediaSource != null) {
-            player.setMediaSource(mediaSource, startPosMs)
+            player.setMediaSource(mediaSource)
         } else {
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
                 .build()
-            player.setMediaItem(mediaItem, startPosMs)
+            player.setMediaItem(mediaItem)
         }
+        warmLoadedVideoUri = video.uri
 
         // Spec 4: Bind repeatMode and pauseAtEndOfMediaItems = false
         player.pauseAtEndOfMediaItems = false
@@ -705,8 +730,56 @@ class PlayerEngineManager(
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
         player.prepare()
+        if (startPosMs > 0L) {
+            player.seekTo(startPosMs)
+        }
         player.playWhenReady = true
         player.play()
+        _isEffectivelyPlaying.value = true
+    }
+
+    fun isWarmReadyFor(uri: Uri): Boolean {
+        val player = _exoPlayerFlow.value ?: return false
+        return warmLoadedVideoUri == uri &&
+            player.mediaItemCount > 0 &&
+            (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+    }
+
+    fun pauseForWarmStandby() {
+        stopPositionPolling()
+        _exoPlayerFlow.value?.let { player ->
+            player.playWhenReady = false
+            player.pause()
+        }
+        syncExternalAudioPlayState(play = false)
+        _isPlaying.value = false
+        _isEffectivelyPlaying.value = false
+    }
+
+    fun resumeFromWarmStandby(queue: List<VideoItem> = emptyList()): Boolean {
+        val player = _exoPlayerFlow.value ?: return false
+        if (player.mediaItemCount <= 0 ||
+            player.playbackState == Player.STATE_IDLE ||
+            player.playbackState == Player.STATE_ENDED
+        ) {
+            return false
+        }
+        if (queue.isNotEmpty()) {
+            _playlistQueue.value = queue
+        }
+        _aspectRatioMode.value = prefs.getOrientationAspectRatio(lastKnownIsLandscape)
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        _currentPositionMs.value = pos
+        val dur = player.duration
+        if (dur != C.TIME_UNSET && dur > 0L) {
+            _durationMs.value = dur
+        }
+        player.playWhenReady = true
+        player.play()
+        _isEffectivelyPlaying.value = true
+        syncExternalAudioPlayState(play = true)
+        startPositionPolling()
+        return true
     }
 
     fun hasLoadedMediaItem(): Boolean {
@@ -726,7 +799,9 @@ class PlayerEngineManager(
             player.stop()
             player.clearMediaItems()
         }
+        warmLoadedVideoUri = null
         _isPlaying.value = false
+        _isEffectivelyPlaying.value = false
         _currentVideo.value = null
         activeStreamQuality = null
         fallbackStreamQualities = emptyList()
@@ -926,7 +1001,9 @@ class PlayerEngineManager(
             player.stop()
             player.clearMediaItems()
         }
+        warmLoadedVideoUri = null
         _isPlaying.value = false
+        _isEffectivelyPlaying.value = false
     }
 
     fun beginScrubbing() {
@@ -1950,6 +2027,9 @@ class PlayerEngineManager(
         _exoPlayerFlow.value?.removeListener(playerListener)
         _exoPlayerFlow.value?.release()
         _exoPlayerFlow.value = null
+        warmLoadedVideoUri = null
+        _isPlaying.value = false
+        _isEffectivelyPlaying.value = false
     }
 
     fun release() {

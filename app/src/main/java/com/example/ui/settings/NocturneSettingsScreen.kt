@@ -2152,143 +2152,33 @@ private fun SubtitleSettingsSubScreen(
             .fillMaxSize()
             .testTag("subtitle_settings_sub_screen")
     ) {
-        // Point 5: Live Interactive Cinema Preview Box
-        item {
-            SettingsSectionCard(title = "LIVE CINEMA PREVIEW") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(144.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF151923),
-                                    Color(0xFF0C0F16),
-                                    Color(0xFF050609)
-                                )
-                            )
-                        )
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(16.dp))
-                        .testTag("subtitle_live_preview_box")
-                ) {
-                    // Subtle cinematic radial lighting highlight inside frame
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0x2299AABB),
-                                        Color(0x0A445566),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(220f, 90f),
-                                    radius = 360f
-                                )
-                            )
-                    )
-
-                    // Top-left active style label badge
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x88000000))
-                            .border(0.7.dp, Color(0x33FFFFFF), CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = subtitleCustomization.style.label,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.sp,
-                            color = Color(0xFFDDE2EB)
-                        )
-                    }
-
-                    // Live rendered subtitle cue at lower third
-                    Box(
-                        contentAlignment = Alignment.BottomCenter,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 18.dp)
-                    ) {
-                        OnyxStyledSubtitleCue(
-                            text = "What about you?!",
-                            customization = subtitleCustomization,
-                            fontSizeOverrideSp = subtitleCustomization.fontSizeSp.coerceIn(14f, 26f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Point 5: 7 Distinct Onyx Subtitle Styles
+        // Point 2: 2-Column Visual Preview Grid for 7 Distinct Architectural Onyx Subtitle Themes
         item {
             SettingsSectionCard(title = "SUBTITLE STYLE PRESETS (7 STYLES)") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OnyxSubtitleStyle.entries.forEach { style ->
-                        val selected = subtitleCustomization.style == style
+                val styles = OnyxSubtitleStyle.entries
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    styles.chunked(2).forEach { rowItems ->
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
-                                .border(
-                                    width = if (selected) 1.3.dp else 0.8.dp,
-                                    color = if (selected) accentColor else NocturneBorder,
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .clickable {
-                                    onUpdateSub { it.copy(style = style) }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                                .testTag("subtitle_style_${style.name.lowercase()}")
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = style.label,
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = style.subtitle,
-                                    fontSize = 11.sp,
-                                    color = TextSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                            rowItems.forEach { style ->
+                                val selected = subtitleCustomization.style == style
+                                SubtitleStylePreviewCard(
+                                    style = style,
+                                    subtitleCustomization = subtitleCustomization,
+                                    selected = selected,
+                                    onClick = { onUpdateSub { it.copy(style = style) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("subtitle_style_${style.name.lowercase()}")
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            if (selected) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(accentColor)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = OledBlack,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .border(1.2.dp, NocturneBorder, CircleShape)
-                                )
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -2406,6 +2296,86 @@ private fun SubtitleSettingsSubScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SubtitleStylePreviewCard(
+    style: OnyxSubtitleStyle,
+    subtitleCustomization: com.example.model.SubtitleCustomization,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cardShape = RoundedCornerShape(16.dp)
+    val previewShape = RoundedCornerShape(12.dp)
+    val previewCustomization = remember(style, subtitleCustomization.textColorHex) {
+        subtitleCustomization.copy(style = style)
+    }
+
+    Column(
+        modifier = modifier
+            .clip(cardShape)
+            .background(Color(0xFF13151B))
+            .border(
+                width = if (selected) 1.6.dp else 1.dp,
+                color = if (selected) Color.White else Color(0x1FFFFFFF),
+                shape = cardShape
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(previewShape)
+                .background(Color(0xFF07080B))
+                .border(0.7.dp, Color(0x14FFFFFF), previewShape)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        ) {
+            OnyxStyledSubtitleCue(
+                text = "What about you?!",
+                customization = previewCustomization,
+                fontSizeOverrideSp = 10.5f,
+                isMiniPreview = true
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = style.label,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (selected) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Selected",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = style.subtitle,
+            fontSize = 10.sp,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

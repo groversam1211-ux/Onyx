@@ -214,31 +214,31 @@ enum class OnyxSubtitleStyle(
 ) {
     ONYX_PILL(
         label = "Onyx Pill (Default)",
-        subtitle = "Crisp white sans-serif inside a dark translucent smoked rounded pill"
-    ),
-    CINEMA_PURE(
-        label = "Cinema Pure (Outline)",
-        subtitle = "Borderless pure-white theatrical text with crisp outline & drop shadow"
+        subtitle = "Smoked translucent rounded pill"
     ),
     OBSIDIAN_GLASS(
         label = "Obsidian Glass",
-        subtitle = "Smoked glass capsule framed by a 1dp platinum hairline border"
-    ),
-    CINEMA_GOLD(
-        label = "Cinema Gold",
-        subtitle = "Borderless warm champagne gold text with dark outline & soft shadow"
-    ),
-    EDITORIAL_SERIF(
-        label = "Editorial Serif",
-        subtitle = "Arthouse ivory serif typography over a subtle feathered vignette"
+        subtitle = "Glass capsule with platinum rim"
     ),
     MINIMALIST_BAR(
         label = "Minimalist Bar",
-        subtitle = "Architectural lower-third dark strip with 2.5dp platinum left bar"
+        subtitle = "Lower-third strip with accent bar"
     ),
-    HIGH_CONTRAST_HUD(
-        label = "High-Contrast HUD",
-        subtitle = "Matte obsidian plate with silver border & bold high-legibility tracking"
+    CINEMA_BRACKETS(
+        label = "Cinema Brackets",
+        subtitle = "Viewfinder platinum corner brackets"
+    ),
+    SOFT_CINEMA_RIBBON(
+        label = "Soft Cinema Ribbon",
+        subtitle = "Feathered band & hairline rules"
+    ),
+    CHAMFERED_PLATE(
+        label = "Chamfered Plate",
+        subtitle = "45° angled obsidian tech plate"
+    ),
+    PURE_FLOATING(
+        label = "Pure Floating",
+        subtitle = "Borderless outlined cinema text"
     )
 }
 

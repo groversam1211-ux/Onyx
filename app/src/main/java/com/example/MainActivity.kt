@@ -93,7 +93,9 @@ class MainActivity : ComponentActivity() {
                     systemSplashCenterYOffsetPx = iconCenterY - rootCenterY
                 }
                 hasSystemSplashHandedOff = true
-                splashScreenView.remove()
+                splashScreenView.postOnAnimation {
+                    splashScreenView.remove()
+                }
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)

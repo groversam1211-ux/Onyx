@@ -237,6 +237,7 @@ fun NocturnePlayerScreen(
     val playlistQueue by playerEngine.playlistQueue.collectAsState()
     val activeDecoder by playerEngine.activeDecoder.collectAsState()
     val isPlaying by playerEngine.isPlaying.collectAsState()
+    val isEffectivelyPlaying by playerEngine.isEffectivelyPlaying.collectAsState()
     val durationMs by playerEngine.durationMs.collectAsState()
     val videoWidth by playerEngine.videoWidth.collectAsState()
     val videoHeight by playerEngine.videoHeight.collectAsState()
@@ -1962,7 +1963,7 @@ fun NocturnePlayerScreen(
                     ) {
                         ThemedTransportCluster(
                             theme = globalSettings.playerControlsTheme,
-                            isPlaying = isPlaying,
+                            isPlaying = isEffectivelyPlaying,
                             isPortrait = true,
                             accentColor = parentOnyxTheme.accentColor,
                             onPrevious = { playerEngine.playPrevious() },
@@ -2273,7 +2274,7 @@ fun NocturnePlayerScreen(
                         ) {
                             ThemedTransportCluster(
                                 theme = globalSettings.playerControlsTheme,
-                                isPlaying = isPlaying,
+                                isPlaying = isEffectivelyPlaying,
                                 isPortrait = false,
                                 accentColor = parentOnyxTheme.accentColor,
                                 onPrevious = { playerEngine.playPrevious() },
