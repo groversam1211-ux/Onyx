@@ -505,6 +505,63 @@ class ExampleRobolectricTest {
             com.example.ui.theme.contrastContentColor(androidx.compose.ui.graphics.Color(0xFFF4F6FA))
         )
     }
+
+    @Test
+    fun `verify HUD-aware vertical meter corridor math preserves full ergonomic height and 5dp clearance`() {
+        val density = 3.0f
+        val rootHeightPx = 393f * density // typical modern landscape height
+        val ribbonDiscBottomYPx = 120f * density
+        val sliderCenterFromBottomPx = 96f * density
+        val originalHeightDp = com.example.ui.player.defaultVerticalMeterHeightDp(
+            com.example.model.PlayerControlsTheme.DEFAULT_ONYX_CLASSIC
+        )
+        assertEquals(156f, originalHeightDp.value, 0.01f)
+
+        // Expected safe lane: safeTop = 125dp, safeBottom = 393 - 96 - 8 - 5 = 284dp => corridor = 159dp (>156dp)
+        val roomyGeom = com.example.ui.player.computeHudFittedMeterGeometry(
+            rootHeightPx = rootHeightPx,
+            cachedRibbonDiscBottomYPx = ribbonDiscBottomYPx,
+            cachedSliderCenterFromBottomPx = sliderCenterFromBottomPx,
+            originalPillHeightDp = originalHeightDp,
+            densityPxPerDp = density
+        )
+        assertEquals(156f, roomyGeom.heightDp.value, 0.01f)
+        // Midpoint = (125 + 284) / 2 = 204.5dp; rootMid = 196.5dp => shift = +8.0dp * 3 = +24px
+        assertEquals(8.0f * density, roomyGeom.shiftYPx, 0.05f)
+
+        // Tighter landscape height (360dp): safeTop = 125dp, safeBottom = 360 - 96 - 8 - 5 = 251dp => corridor = 126dp
+        val tighterGeom = com.example.ui.player.computeHudFittedMeterGeometry(
+            rootHeightPx = 360f * density,
+            cachedRibbonDiscBottomYPx = ribbonDiscBottomYPx,
+            cachedSliderCenterFromBottomPx = sliderCenterFromBottomPx,
+            originalPillHeightDp = originalHeightDp,
+            densityPxPerDp = density
+        )
+        assertEquals(126f, tighterGeom.heightDp.value, 0.01f)
+        // Midpoint = (125 + 251) / 2 = 188dp; rootMid = 180dp => shift = +8.0dp
+        assertEquals(8.0f * density, tighterGeom.shiftYPx, 0.05f)
+
+        // Mid-sized landscape height (382dp): safeTop = 125dp, safeBottom = 273dp => corridor = 148dp (NO 126dp cap!)
+        val midGeom = com.example.ui.player.computeHudFittedMeterGeometry(
+            rootHeightPx = 382f * density,
+            cachedRibbonDiscBottomYPx = ribbonDiscBottomYPx,
+            cachedSliderCenterFromBottomPx = sliderCenterFromBottomPx,
+            originalPillHeightDp = originalHeightDp,
+            densityPxPerDp = density
+        )
+        assertEquals(148f, midGeom.heightDp.value, 0.01f)
+
+        // Unmeasured fallback preserves original height and zero vertical shift
+        val fallbackGeom = com.example.ui.player.computeHudFittedMeterGeometry(
+            rootHeightPx = 0f,
+            cachedRibbonDiscBottomYPx = 0f,
+            cachedSliderCenterFromBottomPx = 0f,
+            originalPillHeightDp = originalHeightDp,
+            densityPxPerDp = density
+        )
+        assertEquals(originalHeightDp, fallbackGeom.heightDp)
+        assertEquals(0f, fallbackGeom.shiftYPx, 0.001f)
+    }
 }
 
 

@@ -22,6 +22,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -176,6 +177,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -478,16 +480,25 @@ fun NocturnePlayerScreen(
     // Points 1 & 2: Exact root height and timeline track center from bottom for tight above-slider subtitle & notification alignment
     var rootHeightPx by remember { mutableIntStateOf(0) }
     var topHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var cachedRibbonBottomYPx by remember(isLandscape, displaySettings.showQuickShortcutsRibbon) {
-        mutableFloatStateOf(0f)
-    }
+    var ribbonDiscRowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var cachedRibbonDiscBottomYPx by remember(
+        isLandscape,
+        globalSettings.playerControlsTheme,
+        displaySettings.showQuickShortcutsRibbon
+    ) { mutableFloatStateOf(0f) }
     var bottomHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var sliderTrackCenterFromBottomPx by remember { mutableFloatStateOf(0f) }
-    val verticalMeterOverlayState = remember {
-        VerticalMeterOverlayState(
-            initialVolume = virtualVolume,
-            initialBrightness = virtualBrightness
-        )
+
+    val updateCachedRibbonDiscBottom: () -> Unit = {
+        val topCoords = topHudColumnCoords?.takeIf { it.isAttached }
+        val discCoords = ribbonDiscRowCoords?.takeIf { it.isAttached }
+        if (topCoords != null && discCoords != null && discCoords.size.height > 0) {
+            val settledBottomY =
+                (discCoords.positionInRoot().y + discCoords.size.height.toFloat()) - topCoords.positionInRoot().y
+            if (settledBottomY > 0f && kotlin.math.abs(settledBottomY - cachedRibbonDiscBottomYPx) > 0.5f) {
+                cachedRibbonDiscBottomYPx = settledBottomY
+            }
+        }
     }
 
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
@@ -1304,6 +1315,47 @@ fun NocturnePlayerScreen(
             )
         }
 
+        // HUD-Aware Smooth Dynamic Sizing for Vertical Volume (left) & Brightness (right) Slider Pills
+        // Hoisted outside meter visibility blocks so pills appear pre-sized on Frame 1 with zero pop-in
+        val originalPillHeightDp = defaultVerticalMeterHeightDp(globalSettings.playerControlsTheme)
+        val hasMeasuredCorridor = rootHeightPx > 0 &&
+            cachedRibbonDiscBottomYPx > 0f &&
+            sliderTrackCenterFromBottomPx > 0f
+
+        val hudFittedMeterGeometry = remember(
+            rootHeightPx,
+            cachedRibbonDiscBottomYPx,
+            sliderTrackCenterFromBottomPx,
+            originalPillHeightDp,
+            layoutDensity.density
+        ) {
+            computeHudFittedMeterGeometry(
+                rootHeightPx = rootHeightPx.toFloat(),
+                cachedRibbonDiscBottomYPx = cachedRibbonDiscBottomYPx,
+                cachedSliderCenterFromBottomPx = sliderTrackCenterFromBottomPx,
+                originalPillHeightDp = originalPillHeightDp,
+                densityPxPerDp = layoutDensity.density
+            )
+        }
+
+        val shouldCompactMeters = showFullHud && isLandscape && hasMeasuredCorridor
+        val targetMeterHeightDp = if (shouldCompactMeters) hudFittedMeterGeometry.heightDp else originalPillHeightDp
+        val targetMeterShiftYPx = if (shouldCompactMeters) hudFittedMeterGeometry.shiftYPx else 0f
+
+        val meterAnimSpecFloat = remember { tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing) }
+        val meterAnimSpecDp = remember { tween<Dp>(durationMillis = 240, easing = FastOutSlowInEasing) }
+
+        val animatedMeterHeightDp by animateDpAsState(
+            targetValue = targetMeterHeightDp,
+            animationSpec = meterAnimSpecDp,
+            label = "meterHeight"
+        )
+        val animatedMeterShiftYPx by animateFloatAsState(
+            targetValue = targetMeterShiftYPx,
+            animationSpec = meterAnimSpecFloat,
+            label = "meterShiftY"
+        )
+
         // 4. UNIFIED ZERO-BUG CROSS-SCREEN GESTURE ENGINE LAYER
         CrossScreenGestureLayer(
             isLocked = isLocked,
@@ -1414,29 +1466,10 @@ fun NocturnePlayerScreen(
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright -> viewModel.setVirtualBrightness(bright) },
             onSpeedHoldChange = { active, mult -> playerEngine.setSpeedHold(active, mult) },
-            meterOverlayState = verticalMeterOverlayState,
-            renderVerticalMetersExternally = true,
+            verticalMeterHeightDp = animatedMeterHeightDp,
+            verticalMeterShiftYPx = animatedMeterShiftYPx,
             modifier = Modifier.fillMaxSize()
         )
-
-        // 4B. CORRIDOR-FITTED VERTICAL VOLUME & BRIGHTNESS SLIDER OVERLAY PILLS
-        // Z-Order: zIndex(12f) stays cleanly ABOVE Top/Bottom dark HUD scrims (0f/5f) & subtitles (10f),
-        // and strictly BELOW notification pills (15f), right-side drawers (19f/20f), and Ribbon Customization modal (25f).
-        if (!isSystemPipMode) {
-            VerticalGestureMetersOverlay(
-                meterOverlayState = verticalMeterOverlayState,
-                isBoostEnabled = isBoostEnabled,
-                gestureConfig = gestureConfig,
-                playerControlsTheme = globalSettings.playerControlsTheme,
-                accentColor = onyxTheme.cinemaSafeAccent,
-                rootHeightPx = rootHeightPx,
-                cachedRibbonBottomYPx = cachedRibbonBottomYPx,
-                cachedSliderCenterFromBottomPx = sliderTrackCenterFromBottomPx,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(12f)
-            )
-        }
 
         // 5. Point 3: REPOSITIONED & REDESIGNED ONYX SMOKED-OBSIDIAN & PLATINUM SCREEN LOCK MEDALLION
         AnimatedVisibility(
@@ -1645,6 +1678,7 @@ fun NocturnePlayerScreen(
                     .fillMaxWidth()
                     .onGloballyPositioned { colCoords ->
                         topHudColumnCoords = colCoords
+                        updateCachedRibbonDiscBottom()
                     }
                     .background(
                         Brush.verticalGradient(
@@ -1661,7 +1695,18 @@ fun NocturnePlayerScreen(
                 // Top Row: Locked Back Button (←) + Video Title + 3 Swappable Top HUD Slots + Locked Three Dots (⋮)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (!displaySettings.showQuickShortcutsRibbon) {
+                                Modifier.onGloballyPositioned { rowCoords ->
+                                    ribbonDiscRowCoords = rowCoords
+                                    updateCachedRibbonDiscBottom()
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     // Permanently locked Back button (NO (-) badge in Customize Mode)
                     IconButton(
@@ -1851,21 +1896,6 @@ fun NocturnePlayerScreen(
                             }
                             .onGloballyPositioned { coords ->
                                 ribbonContainerBounds = coords.boundsInRoot()
-                                if (coords.size.height > 0) {
-                                    val topCol = topHudColumnCoords?.takeIf { it.isAttached }
-                                    val restingRibbonTopY = if (topCol != null) {
-                                        (coords.positionInRoot().y - topCol.positionInRoot().y).coerceAtLeast(0f)
-                                    } else {
-                                        coords.positionInRoot().y
-                                    }
-                                    // Strictly measure bottom Y of the 40dp icon discs row (excluding expanded text labels below)
-                                    if (restingRibbonTopY >= 0f) {
-                                        val iconDiscsBottomY = restingRibbonTopY + with(density) { 40.dp.toPx() }
-                                        if (iconDiscsBottomY > 0f) {
-                                            cachedRibbonBottomYPx = iconDiscsBottomY
-                                        }
-                                    }
-                                }
                             }
                     ) {
                         val ribbonViewportWidthDp = maxWidth
@@ -1918,7 +1948,7 @@ fun NocturnePlayerScreen(
                                     else "quick_ribbon_collapsed_row"
                                 )
                         ) {
-                            reverseIndexedRibbonTools.forEach { item ->
+                            reverseIndexedRibbonTools.forEachIndexed { ribbonIdx, item ->
                                 val isActive = isQuickActionHighlighted(
                                     item = item,
                                     playbackSpeed = playbackSpeed,
@@ -1954,6 +1984,14 @@ fun NocturnePlayerScreen(
                                         } else {
                                             executeQuickOrHudAction(item)
                                         }
+                                    },
+                                    onDiscPositioned = if (ribbonIdx == reverseIndexedRibbonTools.lastIndex) {
+                                        { discCoords ->
+                                            ribbonDiscRowCoords = discCoords
+                                            updateCachedRibbonDiscBottom()
+                                        }
+                                    } else {
+                                        null
                                     },
                                     modifier = Modifier
                                         .onGloballyPositioned { coords ->
@@ -4217,6 +4255,7 @@ private fun ContinuousRibbonToolItem(
     loopMode: LoopMode,
     isMuted: Boolean,
     onClick: () -> Unit,
+    onDiscPositioned: ((LayoutCoordinates) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isLit = isActive || isAccentHighlighted
@@ -4328,6 +4367,13 @@ private fun ContinuousRibbonToolItem(
             modifier = Modifier
                 .width(btnWidth)
                 .height(btnHeight)
+                .then(
+                    if (onDiscPositioned != null) {
+                        Modifier.onGloballyPositioned(onDiscPositioned)
+                    } else {
+                        Modifier
+                    }
+                )
                 .drawBehind {
                     val rimPx = rimWidthDp.toPx()
                     val halfRimPx = rimPx * 0.5f

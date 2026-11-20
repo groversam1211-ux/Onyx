@@ -49,7 +49,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -115,16 +114,6 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-@Stable
-class VerticalMeterOverlayState(
-    initialVolume: Float = 0.8f,
-    initialBrightness: Float = 0.5f
-) {
-    val activeGestureState = mutableStateOf(GestureState.IDLE)
-    val continuousVolumeState = mutableFloatStateOf(initialVolume)
-    val continuousBrightnessState = mutableFloatStateOf(initialBrightness)
-}
-
 @Composable
 fun CrossScreenGestureLayer(
     isLocked: Boolean,
@@ -162,8 +151,8 @@ fun CrossScreenGestureLayer(
     onVolumeChange: (Float) -> Unit,
     onBrightnessChange: (Float) -> Unit,
     onSpeedHoldChange: (Boolean, Float) -> Unit,
-    meterOverlayState: VerticalMeterOverlayState? = null,
-    renderVerticalMetersExternally: Boolean = false,
+    verticalMeterHeightDp: Dp = defaultVerticalMeterHeightDp(playerControlsTheme),
+    verticalMeterShiftYPx: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -188,19 +177,13 @@ fun CrossScreenGestureLayer(
     val lastOverlayDismissExternalState by rememberUpdatedState(lastOverlayDismissRealtimeMsExternal)
     val onDismissOverlayMenuState by rememberUpdatedState(onDismissOverlayMenu)
 
-    val resolvedMeterState = meterOverlayState ?: remember {
-        VerticalMeterOverlayState(
-            initialVolume = virtualVolume,
-            initialBrightness = virtualBrightness
-        )
-    }
-    var activeGesture by resolvedMeterState.activeGestureState
+    var activeGesture by remember { mutableStateOf(GestureState.IDLE) }
     var seekStartPosMs by remember { mutableLongStateOf(0L) }
     var seekTargetPosMs by remember { mutableLongStateOf(0L) }
     var seekDeltaMs by remember { mutableLongStateOf(0L) }
     // Point 6: Continuous unquantized 144Hz volume & brightness floats driven directly by drag deltas
-    var continuousVolumeFloat by resolvedMeterState.continuousVolumeState
-    var continuousBrightnessFloat by resolvedMeterState.continuousBrightnessState
+    var continuousVolumeFloat by remember { mutableFloatStateOf(virtualVolume) }
+    var continuousBrightnessFloat by remember { mutableFloatStateOf(virtualBrightness) }
 
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
     var lastTapSide by remember { mutableIntStateOf(0) } // -1 Left, 0 Center, 1 Right
@@ -751,17 +734,88 @@ fun CrossScreenGestureLayer(
                 }
             }
     ) {
-        if (!renderVerticalMetersExternally) {
-            VerticalGestureMetersOverlay(
-                meterOverlayState = resolvedMeterState,
-                isBoostEnabled = isBoostEnabled,
-                gestureConfig = gestureConfig,
-                playerControlsTheme = playerControlsTheme,
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val meterEdgePadding = if (isLandscape) 46.dp else 12.dp
+        val isCrossHanded = gestureConfig.indicatorSideLayout == IndicatorSideLayout.CROSS_HANDED
+        val volumeAlignment = if (isCrossHanded) Alignment.CenterStart else Alignment.CenterEnd
+        val brightnessAlignment = if (isCrossHanded) Alignment.CenterEnd else Alignment.CenterStart
+
+        // 1. VOLUME INDICATOR CAPSULE (Point 6: Butter-Smooth 144Hz Continuous Float Fill + HUD-Aware Corridor Fit)
+        AnimatedVisibility(
+            visible = activeGesture == GestureState.VERTICAL_VOLUME,
+            enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
+            exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
+            modifier = Modifier
+                .align(volumeAlignment)
+                .graphicsLayer {
+                    translationY = verticalMeterShiftYPx
+                }
+                .then(
+                    if (volumeAlignment == Alignment.CenterStart) {
+                        Modifier.padding(start = meterEdgePadding)
+                    } else {
+                        Modifier.padding(end = meterEdgePadding)
+                    }
+                )
+        ) {
+            val liveVolume = continuousVolumeFloat
+            val volPercent = (liveVolume * 100f).roundToInt().coerceIn(0, 200)
+            val isBoostActive = volPercent > 100
+            val fillFraction = if (isBoostEnabled) {
+                (liveVolume / 2.0f).coerceIn(0f, 1f)
+            } else {
+                liveVolume.coerceIn(0f, 1f)
+            }
+            val volIcon = when {
+                volPercent == 0 -> Icons.AutoMirrored.Filled.VolumeOff
+                volPercent > 100 -> Icons.Default.Bolt
+                volPercent < 50 -> Icons.AutoMirrored.Filled.VolumeDown
+                else -> Icons.AutoMirrored.Filled.VolumeUp
+            }
+
+            ThemedVerticalGestureMeter(
+                theme = playerControlsTheme,
+                readoutText = "$volPercent",
+                fillFraction = fillFraction,
+                icon = volIcon,
                 accentColor = accentColor,
-                rootHeightPx = 0,
-                cachedRibbonBottomYPx = 0f,
-                cachedSliderCenterFromBottomPx = 0f,
-                modifier = Modifier.fillMaxSize()
+                isOverdrive = isBoostActive,
+                isBrightness = false,
+                meterHeightDp = verticalMeterHeightDp
+            )
+        }
+
+        // 2. BRIGHTNESS INDICATOR CAPSULE (Butter-Smooth 144Hz Continuous Float Fill + HUD-Aware Corridor Fit)
+        AnimatedVisibility(
+            visible = activeGesture == GestureState.VERTICAL_BRIGHTNESS,
+            enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
+            exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
+            modifier = Modifier
+                .align(brightnessAlignment)
+                .graphicsLayer {
+                    translationY = verticalMeterShiftYPx
+                }
+                .then(
+                    if (brightnessAlignment == Alignment.CenterEnd) {
+                        Modifier.padding(end = meterEdgePadding)
+                    } else {
+                        Modifier.padding(start = meterEdgePadding)
+                    }
+                )
+        ) {
+            val liveBright = continuousBrightnessFloat
+            val brightnessPercent = (liveBright * 100f).roundToInt().coerceIn(0, 100)
+            val normalizedFill = liveBright.coerceIn(0f, 1f)
+
+            ThemedVerticalGestureMeter(
+                theme = playerControlsTheme,
+                readoutText = "$brightnessPercent",
+                fillFraction = normalizedFill,
+                icon = Icons.Default.LightMode,
+                accentColor = accentColor,
+                isOverdrive = false,
+                isBrightness = true,
+                meterHeightDp = verticalMeterHeightDp
             )
         }
 
@@ -1205,133 +1259,50 @@ private fun ThemedCenterPlayPauseOverlay(
     }
 }
 
-@Composable
-fun VerticalGestureMetersOverlay(
-    meterOverlayState: VerticalMeterOverlayState,
-    isBoostEnabled: Boolean,
-    gestureConfig: GestureCustomizationConfig,
-    playerControlsTheme: PlayerControlsTheme,
-    accentColor: Color,
-    rootHeightPx: Int,
-    cachedRibbonBottomYPx: Float,
+internal data class HudFittedMeterGeometry(
+    val heightDp: Dp,
+    val shiftYPx: Float
+)
+
+internal fun defaultVerticalMeterHeightDp(theme: PlayerControlsTheme): Dp = when (theme) {
+    PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> 156.dp
+    PlayerControlsTheme.FROSTED_SQUIRCLE -> 160.dp
+    PlayerControlsTheme.MINIMAL_WIREFRAME -> 156.dp
+    PlayerControlsTheme.CINEMA_DOCK -> 162.dp
+    PlayerControlsTheme.SEGMENTED_PILL -> 164.dp
+    PlayerControlsTheme.TACTILE_MATTE -> 162.dp
+    PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> 158.dp
+}
+
+internal fun computeHudFittedMeterGeometry(
+    rootHeightPx: Float,
+    cachedRibbonDiscBottomYPx: Float,
     cachedSliderCenterFromBottomPx: Float,
-    modifier: Modifier = Modifier
-) {
-    val activeGesture = meterOverlayState.activeGestureState.value
-    val density = LocalDensity.current
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val meterEdgePadding = if (isLandscape) 46.dp else 12.dp
-    val isCrossHanded = gestureConfig.indicatorSideLayout == IndicatorSideLayout.CROSS_HANDED
-    val volumeAlignment = if (isCrossHanded) Alignment.CenterStart else Alignment.CenterEnd
-    val brightnessAlignment = if (isCrossHanded) Alignment.CenterEnd else Alignment.CenterStart
-
-    // Corridor calculation strictly between Quick Ribbon icon discs bottom and Timeline Slider track top
-    val sliderTopY = if (rootHeightPx > 0 && cachedSliderCenterFromBottomPx > 0f) {
-        rootHeightPx.toFloat() - cachedSliderCenterFromBottomPx - with(density) { 14.dp.toPx() }
-    } else {
-        0f
+    originalPillHeightDp: Dp,
+    densityPxPerDp: Float
+): HudFittedMeterGeometry {
+    if (
+        rootHeightPx <= 0f ||
+        cachedRibbonDiscBottomYPx <= 0f ||
+        cachedSliderCenterFromBottomPx <= 0f ||
+        densityPxPerDp <= 0f
+    ) {
+        return HudFittedMeterGeometry(heightDp = originalPillHeightDp, shiftYPx = 0f)
     }
-    val hasMeasuredCorridor = rootHeightPx > 0 &&
-        cachedRibbonBottomYPx > 0f &&
-        cachedSliderCenterFromBottomPx > 0f &&
-        sliderTopY > cachedRibbonBottomYPx
-    val corridorHeightPx = if (hasMeasuredCorridor) (sliderTopY - cachedRibbonBottomYPx) else 0f
-    val corridorCenterY = if (hasMeasuredCorridor) {
-        (cachedRibbonBottomYPx + sliderTopY) / 2f
-    } else {
-        (rootHeightPx / 2f) + with(density) { 12.dp.toPx() }
-    }
-    val fittedPillHeightDp = if (isLandscape) {
-        if (hasMeasuredCorridor) {
-            with(density) { (corridorHeightPx - 20.dp.toPx()).toDp() }.coerceIn(96.dp, 126.dp)
-        } else {
-            118.dp
-        }
-    } else {
-        144.dp
-    }
-    val verticalCenterShiftPx = if (isLandscape && rootHeightPx > 0) {
-        corridorCenterY - (rootHeightPx / 2f)
-    } else {
-        0f
-    }
-
-    Box(modifier = modifier) {
-        // 1. VOLUME INDICATOR CAPSULE (144Hz Continuous Float Fill, Corridor-Fitted & GPU-Centered)
-        AnimatedVisibility(
-            visible = activeGesture == GestureState.VERTICAL_VOLUME,
-            enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
-            exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
-            modifier = Modifier
-                .align(volumeAlignment)
-                .graphicsLayer { translationY = verticalCenterShiftPx }
-                .then(
-                    if (volumeAlignment == Alignment.CenterStart) {
-                        Modifier.padding(start = meterEdgePadding)
-                    } else {
-                        Modifier.padding(end = meterEdgePadding)
-                    }
-                )
-        ) {
-            val liveVolume = meterOverlayState.continuousVolumeState.floatValue
-            val volPercent = (liveVolume * 100f).roundToInt().coerceIn(0, 200)
-            val isBoostActive = volPercent > 100
-            val fillFraction = if (isBoostEnabled) {
-                (liveVolume / 2.0f).coerceIn(0f, 1f)
-            } else {
-                liveVolume.coerceIn(0f, 1f)
-            }
-            val volIcon = when {
-                volPercent == 0 -> Icons.AutoMirrored.Filled.VolumeOff
-                volPercent > 100 -> Icons.Default.Bolt
-                volPercent < 50 -> Icons.AutoMirrored.Filled.VolumeDown
-                else -> Icons.AutoMirrored.Filled.VolumeUp
-            }
-
-            ThemedVerticalGestureMeter(
-                theme = playerControlsTheme,
-                readoutText = "$volPercent",
-                fillFraction = fillFraction,
-                icon = volIcon,
-                accentColor = accentColor,
-                isOverdrive = isBoostActive,
-                isBrightness = false,
-                pillHeight = fittedPillHeightDp
-            )
-        }
-
-        // 2. BRIGHTNESS INDICATOR CAPSULE (144Hz Continuous Float Fill, Corridor-Fitted & GPU-Centered)
-        AnimatedVisibility(
-            visible = activeGesture == GestureState.VERTICAL_BRIGHTNESS,
-            enter = fadeIn(spring(stiffness = 400f)) + scaleIn(initialScale = 0.92f),
-            exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 0.92f),
-            modifier = Modifier
-                .align(brightnessAlignment)
-                .graphicsLayer { translationY = verticalCenterShiftPx }
-                .then(
-                    if (brightnessAlignment == Alignment.CenterEnd) {
-                        Modifier.padding(end = meterEdgePadding)
-                    } else {
-                        Modifier.padding(start = meterEdgePadding)
-                    }
-                )
-        ) {
-            val liveBright = meterOverlayState.continuousBrightnessState.floatValue
-            val brightnessPercent = (liveBright * 100f).roundToInt().coerceIn(0, 100)
-            val normalizedFill = liveBright.coerceIn(0f, 1f)
-
-            ThemedVerticalGestureMeter(
-                theme = playerControlsTheme,
-                readoutText = "$brightnessPercent",
-                fillFraction = normalizedFill,
-                icon = Icons.Default.LightMode,
-                accentColor = accentColor,
-                isOverdrive = false,
-                isBrightness = true,
-                pillHeight = fittedPillHeightDp
-            )
-        }
-    }
+    val clearancePx = 5f * densityPxPerDp
+    val sliderHalfVisualPx = 8f * densityPxPerDp
+    val safeTopYPx = cachedRibbonDiscBottomYPx + clearancePx
+    val safeBottomYPx = ((rootHeightPx - cachedSliderCenterFromBottomPx - sliderHalfVisualPx) - clearancePx)
+        .coerceAtLeast(safeTopYPx)
+    val minCorridorPx = 116f * densityPxPerDp
+    val openCorridorHeightPx = (safeBottomYPx - safeTopYPx).coerceAtLeast(minCorridorPx)
+    val hudFittedHeightDp = (openCorridorHeightPx / densityPxPerDp).dp.coerceAtMost(originalPillHeightDp)
+    val corridorMidYPx = (safeTopYPx + safeBottomYPx) / 2f
+    val hudFittedShiftYPx = corridorMidYPx - (rootHeightPx / 2f)
+    return HudFittedMeterGeometry(
+        heightDp = hudFittedHeightDp,
+        shiftYPx = hudFittedShiftYPx
+    )
 }
 
 @Composable
@@ -1343,13 +1314,15 @@ private fun ThemedVerticalGestureMeter(
     accentColor: Color,
     isOverdrive: Boolean,
     isBrightness: Boolean,
-    pillHeight: Dp = 144.dp
+    meterHeightDp: Dp = defaultVerticalMeterHeightDp(theme)
 ) {
     val activeFillColor = when {
         isOverdrive -> NocturneAmber
         isBrightness && theme == PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> NocturneAmber
         else -> accentColor
     }
+    val isCompacted = meterHeightDp < defaultVerticalMeterHeightDp(theme) - 0.5.dp
+    val verticalPadDp = if (isCompacted) 8.dp else 10.dp
 
     when (theme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
@@ -1357,7 +1330,7 @@ private fun ThemedVerticalGestureMeter(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(38.dp)
-                    .height(pillHeight)
+                    .height(meterHeightDp)
                     .clip(RoundedCornerShape(19.dp))
                     .background(NocturneGlassStrong)
                     .border(
@@ -1365,7 +1338,7 @@ private fun ThemedVerticalGestureMeter(
                         color = if (isOverdrive) NocturneAmber.copy(alpha = 0.7f) else NocturneBorderHighlight,
                         shape = RoundedCornerShape(19.dp)
                     )
-                    .padding(vertical = 10.dp, horizontal = 4.dp)
+                    .padding(vertical = verticalPadDp, horizontal = 4.dp)
             ) {
                 Text(
                     text = readoutText,
@@ -1415,7 +1388,7 @@ private fun ThemedVerticalGestureMeter(
             Box(
                 modifier = Modifier
                     .width(42.dp)
-                    .height(pillHeight)
+                    .height(meterHeightDp)
                     .clip(chamberShape)
                     .background(Color(0xDD15171F))
                     .border(
@@ -1445,7 +1418,7 @@ private fun ThemedVerticalGestureMeter(
                     verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(vertical = 10.dp)
+                        .padding(vertical = verticalPadDp)
                 ) {
                     Text(
                         text = readoutText,
@@ -1469,7 +1442,7 @@ private fun ThemedVerticalGestureMeter(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.height(pillHeight)
+                modifier = Modifier.height(meterHeightDp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -1524,11 +1497,11 @@ private fun ThemedVerticalGestureMeter(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(42.dp)
-                    .height(pillHeight)
+                    .height(meterHeightDp)
                     .clip(RoundedCornerShape(21.dp))
                     .background(Color(0xEE14151C))
                     .border(1.dp, activeFillColor.copy(alpha = 0.45f), RoundedCornerShape(21.dp))
-                    .padding(vertical = 10.dp, horizontal = 6.dp)
+                    .padding(vertical = verticalPadDp, horizontal = 6.dp)
             ) {
                 Text(
                     text = readoutText,
@@ -1572,16 +1545,15 @@ private fun ThemedVerticalGestureMeter(
 
         PlayerControlsTheme.SEGMENTED_PILL -> {
             // Split into a detached top number circle + bottom vertical pill track
-            val badgeSize = if (pillHeight < 110.dp) 32.dp else 36.dp
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.height(pillHeight)
+                modifier = Modifier.height(meterHeightDp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(badgeSize)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(Color(0xEE181A22))
                         .border(1.dp, activeFillColor.copy(alpha = 0.7f), CircleShape)
@@ -1637,7 +1609,7 @@ private fun ThemedVerticalGestureMeter(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(42.dp)
-                    .height(pillHeight)
+                    .height(meterHeightDp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFF0B0B0E))
                     .border(1.5.dp, Color(0xFF282A34), RoundedCornerShape(12.dp))
@@ -1712,7 +1684,7 @@ private fun ThemedVerticalGestureMeter(
                         spotColor = activeFillColor
                     )
                     .width(40.dp)
-                    .height(pillHeight)
+                    .height(meterHeightDp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         Brush.verticalGradient(
@@ -1723,7 +1695,7 @@ private fun ThemedVerticalGestureMeter(
                         )
                     )
                     .border(1.3.dp, activeFillColor.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
-                    .padding(vertical = 10.dp, horizontal = 4.dp)
+                    .padding(vertical = verticalPadDp, horizontal = 4.dp)
             ) {
                 Text(
                     text = readoutText,
