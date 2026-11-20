@@ -477,8 +477,18 @@ fun NocturnePlayerScreen(
 
     // Points 1 & 2: Exact root height and timeline track center from bottom for tight above-slider subtitle & notification alignment
     var rootHeightPx by remember { mutableIntStateOf(0) }
+    var topHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var cachedRibbonBottomYPx by remember(isLandscape, displaySettings.showQuickShortcutsRibbon) {
+        mutableFloatStateOf(0f)
+    }
     var bottomHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var sliderTrackCenterFromBottomPx by remember { mutableFloatStateOf(0f) }
+    val verticalMeterOverlayState = remember {
+        VerticalMeterOverlayState(
+            initialVolume = virtualVolume,
+            initialBrightness = virtualBrightness
+        )
+    }
 
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
     var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
@@ -1404,8 +1414,29 @@ fun NocturnePlayerScreen(
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright -> viewModel.setVirtualBrightness(bright) },
             onSpeedHoldChange = { active, mult -> playerEngine.setSpeedHold(active, mult) },
+            meterOverlayState = verticalMeterOverlayState,
+            renderVerticalMetersExternally = true,
             modifier = Modifier.fillMaxSize()
         )
+
+        // 4B. CORRIDOR-FITTED VERTICAL VOLUME & BRIGHTNESS SLIDER OVERLAY PILLS
+        // Z-Order: zIndex(12f) stays cleanly ABOVE Top/Bottom dark HUD scrims (0f/5f) & subtitles (10f),
+        // and strictly BELOW notification pills (15f), right-side drawers (19f/20f), and Ribbon Customization modal (25f).
+        if (!isSystemPipMode) {
+            VerticalGestureMetersOverlay(
+                meterOverlayState = verticalMeterOverlayState,
+                isBoostEnabled = isBoostEnabled,
+                gestureConfig = gestureConfig,
+                playerControlsTheme = globalSettings.playerControlsTheme,
+                accentColor = onyxTheme.cinemaSafeAccent,
+                rootHeightPx = rootHeightPx,
+                cachedRibbonBottomYPx = cachedRibbonBottomYPx,
+                cachedSliderCenterFromBottomPx = sliderTrackCenterFromBottomPx,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(12f)
+            )
+        }
 
         // 5. Point 3: REPOSITIONED & REDESIGNED ONYX SMOKED-OBSIDIAN & PLATINUM SCREEN LOCK MEDALLION
         AnimatedVisibility(
@@ -1612,6 +1643,9 @@ fun NocturnePlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { colCoords ->
+                        topHudColumnCoords = colCoords
+                    }
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -1817,6 +1851,21 @@ fun NocturnePlayerScreen(
                             }
                             .onGloballyPositioned { coords ->
                                 ribbonContainerBounds = coords.boundsInRoot()
+                                if (coords.size.height > 0) {
+                                    val topCol = topHudColumnCoords?.takeIf { it.isAttached }
+                                    val restingRibbonTopY = if (topCol != null) {
+                                        (coords.positionInRoot().y - topCol.positionInRoot().y).coerceAtLeast(0f)
+                                    } else {
+                                        coords.positionInRoot().y
+                                    }
+                                    // Strictly measure bottom Y of the 40dp icon discs row (excluding expanded text labels below)
+                                    if (restingRibbonTopY >= 0f) {
+                                        val iconDiscsBottomY = restingRibbonTopY + with(density) { 40.dp.toPx() }
+                                        if (iconDiscsBottomY > 0f) {
+                                            cachedRibbonBottomYPx = iconDiscsBottomY
+                                        }
+                                    }
+                                }
                             }
                     ) {
                         val ribbonViewportWidthDp = maxWidth
