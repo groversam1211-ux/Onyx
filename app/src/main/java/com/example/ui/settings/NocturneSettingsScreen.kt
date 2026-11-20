@@ -650,7 +650,7 @@ private fun UiAndThemesSettingsSubScreen(
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { onUpdate { it.copy(baseThemeMode = mode) } }
-                                .padding(vertical = 10.dp, horizontal = 6.dp)
+                                .padding(vertical = 11.dp, horizontal = 6.dp)
                                 .testTag("base_theme_mode_${mode.name.lowercase()}")
                         ) {
                             Row(
@@ -679,13 +679,6 @@ private fun UiAndThemesSettingsSubScreen(
                                     color = if (selected) TextPrimary else TextSecondary
                                 )
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = mode.subtitle,
-                                fontSize = 10.sp,
-                                color = TextSecondary,
-                                maxLines = 1
-                            )
                         }
                     }
                 }
@@ -977,7 +970,7 @@ private fun UiAndThemesSettingsSubScreen(
             SettingsSectionCard(title = "ATMOSPHERIC DEPTH & FLOATING CONTROLS") {
                 SettingsCheckboxRow(
                     title = "Top Atmospheric Header Glow",
-                    subtitle = "Render a subtle #18181F radial/vertical vignette behind the Onyx header on #000000 black",
+                    subtitle = "",
                     checked = settings.topAtmosphericHeaderGlow,
                     accentColor = accentColor,
                     onCheckedChange = { checked ->
@@ -987,7 +980,7 @@ private fun UiAndThemesSettingsSubScreen(
                 )
                 SettingsCheckboxRow(
                     title = "Show Floating Resume Play Button",
-                    subtitle = "Display the circular smoked-glass resume button above the bottom navigation capsule",
+                    subtitle = "",
                     checked = settings.showFloatingResumeMiniBar,
                     accentColor = accentColor,
                     onCheckedChange = { checked ->
@@ -1184,13 +1177,6 @@ private fun AppUiThemePreviewCard(
                 )
             }
         }
-        Text(
-            text = theme.subtitle,
-            fontSize = 10.sp,
-            color = TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -1425,13 +1411,6 @@ private fun PlayerControlsThemePreviewCard(
                 )
             }
         }
-        Text(
-            text = style.subtitle,
-            fontSize = 10.sp,
-            color = TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -2349,7 +2328,7 @@ private fun AudioSettingsSubScreen(
             SettingsSectionCard(title = "VOLUME BOOST & DECODING") {
                 SettingsCheckboxRow(
                     title = "Default Volume Boost Limit (200% Overdrive)",
-                    subtitle = if (volumeBoostEnabled) "200% Loudness Enhancer Overdrive enabled" else "Capped at 100% standard system volume",
+                    subtitle = "",
                     checked = volumeBoostEnabled,
                     accentColor = NocturneAmber,
                     onCheckedChange = onToggleBoostLimit,
@@ -2649,14 +2628,6 @@ private fun SubtitleStylePreviewCard(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = style.subtitle,
-            fontSize = 10.sp,
-            color = TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -2917,12 +2888,14 @@ private fun SettingsCheckboxRow(
                 fontSize = 14.sp,
                 color = TextPrimary
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                fontSize = 11.sp,
-                color = TextSecondary
-            )
+            if (subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = TextSecondary
+                )
+            }
         }
         OnyxSwitch(
             checked = checked,

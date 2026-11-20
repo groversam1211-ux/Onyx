@@ -717,22 +717,11 @@ fun NocturneLibraryScreen(
         }
 
         // 3. BOTTOM AREA: FLOATING RESUME BUTTON (FAB) + MULTI-SELECT BATCH BAR + 4-TAB BITCHORD BOTTOM NAVIGATION PILL
-        // Section 1: 16dp horizontal margin so left and right outer edges align symmetrically with folder thumbnails and chevrons
+        // Outer wrapper is transparent so showing/hiding the FAB never stretches or shifts the bottom dock scrim gradient
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
-                            onyxTheme.appThemePalette.canvasGradientBottom
-                        )
-                    )
-                )
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             // Point 5: Bottom-Right Floating Resume Button (FAB) — Strictly on Home & History Tabs Only
             val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
@@ -755,25 +744,20 @@ fun NocturneLibraryScreen(
                 !isVaultScreenOpen &&
                 (activeTab == BottomTab.HOME || activeTab == BottomTab.HISTORY)
 
-            AnimatedVisibility(
-                visible = showResumeFab,
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = tween(180)),
-                exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.88f, animationSpec = tween(150))
-            ) {
-                val safeTarget = resumeTarget ?: return@AnimatedVisibility
+            if (showResumeFab && resumeTarget != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp)
+                        .padding(horizontal = 16.dp)
                 ) {
                     val liveProgress = run {
-                        val pos = if (localCurrentEngineVideo?.uri == safeTarget.uri) {
+                        val pos = if (localCurrentEngineVideo?.uri == resumeTarget.uri) {
                             currentEnginePosMs
                         } else {
-                            safeTarget.lastPositionMs
+                            resumeTarget.lastPositionMs
                         }
-                        if (safeTarget.durationMs > 0L) {
-                            (pos.toFloat() / safeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
+                        if (resumeTarget.durationMs > 0L) {
+                            (pos.toFloat() / resumeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
                         } else 0f
                     }
 
@@ -788,6 +772,22 @@ fun NocturneLibraryScreen(
                 }
             }
 
+            // Fixed-height bottom navigation dock scrim (16dp horizontal margin aligns with thumbnails and chevrons)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
+                                onyxTheme.appThemePalette.canvasGradientBottom
+                            )
+                        )
+                    )
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
             // Multi-select batch action bar (when active)
             AnimatedVisibility(
                 visible = isMultiSelectActive,
@@ -839,6 +839,7 @@ fun NocturneLibraryScreen(
                     viewModel.onBottomTabClicked(tab)
                 }
             )
+            }
         }
 
         // 4. MONOCHROME SMOKED-GLASS TOAST
@@ -1284,7 +1285,6 @@ private fun OnyxFloatingResumeFab(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(56.dp)
-            .shadow(elevation = 8.dp, shape = CircleShape, clip = false)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, radius = 28.dp, color = Color.White),
@@ -1295,7 +1295,7 @@ private fun OnyxFloatingResumeFab(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
 
-            // 1. Smooth Obsidian Disc Base (subtle vertical obsidian gradient, zero competing outer border)
+            // 1. Smooth Obsidian Disc Base (subtle vertical obsidian gradient + delicate dark outer rim, zero elevation shadow halo)
             drawCircle(
                 brush = Brush.verticalGradient(
                     colors = listOf(Color(0xFF1A1D24), Color(0xFF101218)),
@@ -1304,6 +1304,12 @@ private fun OnyxFloatingResumeFab(
                 ),
                 radius = baseRadius,
                 center = center
+            )
+            drawCircle(
+                color = Color(0x66000000),
+                radius = baseRadius,
+                center = center,
+                style = Stroke(width = 0.75.dp.toPx())
             )
 
             // 2. Properly Inset Ring Geometry (zero edge clipping or pixelation)
