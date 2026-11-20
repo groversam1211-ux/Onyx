@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -169,6 +170,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -335,6 +337,8 @@ fun NocturnePlayerScreen(
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
     val playbackSessionId by viewModel.playbackSessionId.collectAsState()
+    val deviceRefreshRateHz by viewModel.deviceRefreshRateHz.collectAsState()
+    val latestRefreshRateHz by rememberUpdatedState(deviceRefreshRateHz)
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -443,6 +447,21 @@ fun NocturnePlayerScreen(
         !isSpeedSheetOpen &&
         activeRightDrawer == ActiveRightDrawer.NONE
 
+    // Instant one-shot timeline sync whenever HUD wakes up (covers paused/idle HUD-hidden transitions)
+    LaunchedEffect(isHudVisible, exoPlayer) {
+        val player = exoPlayer
+        if (isHudVisible && player != null && !isUserScrubbing) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (timelineClock.pendingSeekTargetMs < 0L || now >= timelineClock.seekLockUntilRealtimeMs) {
+                timelineClock.positionMs = player.currentPosition.coerceAtLeast(0L)
+            }
+            val liveDur = player.duration
+            if (liveDur > 0L) {
+                timelineClock.durationMs = liveDur.coerceAtLeast(1L)
+            }
+        }
+    }
+
     LaunchedEffect(exoPlayer, shouldPollTimeline) {
         val player = exoPlayer
         if (!shouldPollTimeline || player == null) return@LaunchedEffect
@@ -465,7 +484,7 @@ fun NocturnePlayerScreen(
             if (liveDur > 0L) {
                 timelineClock.durationMs = liveDur.coerceAtLeast(1L)
             }
-            delay(33L)
+            delay(adaptiveTimelinePollIntervalMs(latestRefreshRateHz))
         }
     }
 
@@ -816,7 +835,11 @@ fun NocturnePlayerScreen(
             val window = activity.window ?: return@LaunchedEffect
             val lp = window.attributes
             lp.layoutInDisplayCutoutMode = when (globalSettings.cutoutMode) {
-                CutoutMode.EXTEND_INTO_CUTOUT -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                CutoutMode.EXTEND_INTO_CUTOUT -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
                 CutoutMode.LETTERBOX_CUTOUT -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
             }
             window.attributes = lp
@@ -2134,6 +2157,12 @@ fun NocturnePlayerScreen(
                 .align(Alignment.BottomCenter)
                 .zIndex(5f)
         ) {
+            val bottomCutoutInsets = WindowInsets.displayCutout
+            val layoutDirection = LocalLayoutDirection.current
+            val cutoutLeftDp = with(layoutDensity) { bottomCutoutInsets.getLeft(layoutDensity, layoutDirection).toDp() }
+            val cutoutRightDp = with(layoutDensity) { bottomCutoutInsets.getRight(layoutDensity, layoutDirection).toDp() }
+            val bottomHudHorizontalPadDp = maxOf(24.dp, maxOf(cutoutLeftDp, cutoutRightDp) + 8.dp)
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2149,7 +2178,7 @@ fun NocturnePlayerScreen(
                             )
                         )
                     )
-                    .padding(horizontal = 24.dp, vertical = 18.dp)
+                    .padding(horizontal = bottomHudHorizontalPadDp, vertical = 18.dp)
             ) {
                 // Point 1A: Standalone leaf composable IsolatedBottomTimelineBar so ONLY the bottom slider bar
                 // reads timelineClock.positionMs and recomposes during playback!
@@ -2239,6 +2268,7 @@ fun NocturnePlayerScreen(
                     }
 
                     // PORTRAIT MODE BOTTOM ROW: 4 SYMMETRICAL ICONS INCLUDING PiP MODE
+                    val portraitSlotButtonSize = if (containerW < 360.dp) 38.dp else 42.dp
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2260,7 +2290,7 @@ fun NocturnePlayerScreen(
                                 loopMode = loopMode,
                                 isMuted = isMuted,
                                 isHighlighted = false,
-                                buttonSize = 42.dp,
+                                buttonSize = portraitSlotButtonSize,
                                 iconSize = 22.dp,
                                 onBoundsChanged = { rect ->
                                     hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
@@ -2299,7 +2329,7 @@ fun NocturnePlayerScreen(
                                 }
                             )
                         } else {
-                            Spacer(modifier = Modifier.size(42.dp))
+                            Spacer(modifier = Modifier.size(portraitSlotButtonSize))
                         }
 
                         // Slot 2 (Middle-Left): Popup Window / PiP Mode
@@ -2315,7 +2345,7 @@ fun NocturnePlayerScreen(
                             loopMode = loopMode,
                             isMuted = isMuted,
                             isHighlighted = false,
-                            buttonSize = 42.dp,
+                            buttonSize = portraitSlotButtonSize,
                             iconSize = 22.dp,
                             onBoundsChanged = { rect ->
                                 hudSlotBounds[HudSlotPosition.BOTTOM_RIGHT_SLOT_1] = rect
@@ -2367,7 +2397,7 @@ fun NocturnePlayerScreen(
                             loopMode = loopMode,
                             isMuted = isMuted,
                             isHighlighted = false,
-                            buttonSize = 42.dp,
+                            buttonSize = portraitSlotButtonSize,
                             iconSize = 22.dp,
                             onBoundsChanged = { rect ->
                                 hudSlotBounds[HudSlotPosition.BOTTOM_RIGHT_SLOT_2] = rect
@@ -2419,7 +2449,7 @@ fun NocturnePlayerScreen(
                             loopMode = loopMode,
                             isMuted = isMuted,
                             isHighlighted = false,
-                            buttonSize = 42.dp,
+                            buttonSize = portraitSlotButtonSize,
                             iconSize = 22.dp,
                             onBoundsChanged = { rect ->
                                 hudSlotBounds[HudSlotPosition.BOTTOM_RIGHT_SLOT_3] = rect
@@ -2460,6 +2490,9 @@ fun NocturnePlayerScreen(
                     }
                 } else {
                     // LANDSCAPE MODE (90° & 270° 180-Degree Symmetric Full-Bleed Container):
+                    val isCompactLandscape = containerW < 560.dp
+                    val landscapeSlotButtonSize = if (isCompactLandscape) 38.dp else 42.dp
+                    val landscapeRightSlotSpacing = if (isCompactLandscape) 6.dp else 14.dp
                     Box(
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -2481,7 +2514,7 @@ fun NocturnePlayerScreen(
                                     loopMode = loopMode,
                                     isMuted = isMuted,
                                     isHighlighted = false,
-                                    buttonSize = 42.dp,
+                                    buttonSize = landscapeSlotButtonSize,
                                     iconSize = 22.dp,
                                     onBoundsChanged = { rect ->
                                         hudSlotBounds[HudSlotPosition.BOTTOM_LEFT_SLOT] = rect
@@ -2528,7 +2561,7 @@ fun NocturnePlayerScreen(
                                     }
                                 )
                             } else {
-                                Spacer(modifier = Modifier.size(42.dp))
+                                Spacer(modifier = Modifier.size(landscapeSlotButtonSize))
                             }
                         }
 
@@ -2551,7 +2584,7 @@ fun NocturnePlayerScreen(
                         // Spec 8: Right Slot (Alignment.CenterEnd): 3 Symmetrical Icons (PiP Mode, Screen Rotation, Aspect Ratio / Zoom)
                         Row(
                             modifier = Modifier.align(Alignment.CenterEnd),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(landscapeRightSlotSpacing),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val bottomRightSlots = listOf(
@@ -2572,7 +2605,7 @@ fun NocturnePlayerScreen(
                                     loopMode = loopMode,
                                     isMuted = isMuted,
                                     isHighlighted = false,
-                                    buttonSize = 42.dp,
+                                    buttonSize = landscapeSlotButtonSize,
                                     iconSize = 22.dp,
                                     onBoundsChanged = { rect -> hudSlotBounds[slotPos] = rect },
                                     onExecuteItem = { item -> executeQuickOrHudAction(item) },
@@ -3827,6 +3860,10 @@ private fun ThemedTransportCluster(
     }
 }
 
+internal fun adaptiveTimelinePollIntervalMs(refreshRateHz: Float): Long {
+    return if (refreshRateHz >= 120f) 32L else 50L
+}
+
 // ============================================================================
 // SECTION 4: ZERO-JITTER SINGLE-AXIS CANVAS TIMELINE SCRUBBER (7 STYLES)
 // ============================================================================
@@ -3879,6 +3916,8 @@ private fun OnyxCapsuleTimelineScrubber(
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
         label = "slimThickness"
     )
+
+    val reusableWavePath = remember { Path() }
 
     Box(
         contentAlignment = Alignment.CenterStart,
@@ -3998,18 +4037,17 @@ private fun OnyxCapsuleTimelineScrubber(
                     // Played wave clipped cleanly between 0f and thumbX
                     if (thumbX > 1f) {
                         clipRect(left = 0f, top = 0f, right = thumbX, bottom = size.height) {
-                            val wavePath = Path().apply {
-                                val startY = centerY + amp * sin(wavePhase)
-                                moveTo(0f, startY)
-                                var x = 2f
-                                while (x <= thumbX + 2f) {
-                                    val y = centerY + amp * sin((2f * PI.toFloat() * x) / waveLen + wavePhase)
-                                    lineTo(x, y)
-                                    x += 2f
-                                }
+                            reusableWavePath.reset()
+                            val startY = centerY + amp * sin(wavePhase)
+                            reusableWavePath.moveTo(0f, startY)
+                            var x = 2f
+                            while (x <= thumbX + 2f) {
+                                val y = centerY + amp * sin((2f * PI.toFloat() * x) / waveLen + wavePhase)
+                                reusableWavePath.lineTo(x, y)
+                                x += 2f
                             }
                             drawPath(
-                                path = wavePath,
+                                path = reusableWavePath,
                                 color = playedTrackColor,
                                 style = Stroke(width = strokeW, cap = StrokeCap.Round)
                             )
@@ -4062,18 +4100,17 @@ private fun OnyxCapsuleTimelineScrubber(
 
                     if (thumbX > 1f) {
                         clipRect(left = 0f, top = 0f, right = thumbX, bottom = size.height) {
-                            val squigglePath = Path().apply {
-                                val startY = centerY + amp * sin(wavePhase)
-                                moveTo(0f, startY)
-                                var x = 1.5f
-                                while (x <= thumbX + 1.5f) {
-                                    val y = centerY + amp * sin((2f * PI.toFloat() * x) / waveLen + wavePhase)
-                                    lineTo(x, y)
-                                    x += 1.5f
-                                }
+                            reusableWavePath.reset()
+                            val startY = centerY + amp * sin(wavePhase)
+                            reusableWavePath.moveTo(0f, startY)
+                            var x = 1.5f
+                            while (x <= thumbX + 1.5f) {
+                                val y = centerY + amp * sin((2f * PI.toFloat() * x) / waveLen + wavePhase)
+                                reusableWavePath.lineTo(x, y)
+                                x += 1.5f
                             }
                             drawPath(
-                                path = squigglePath,
+                                path = reusableWavePath,
                                 color = playedTrackColor,
                                 style = Stroke(width = strokeW, cap = StrokeCap.Round)
                             )

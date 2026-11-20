@@ -562,6 +562,57 @@ class ExampleRobolectricTest {
         assertEquals(originalHeightDp, fallbackGeom.heightDp)
         assertEquals(0f, fallbackGeom.shiftYPx, 0.001f)
     }
+
+    @Test
+    fun `verify adaptive peak refresh rate selection, thumbnail cache sizing, and timeline poll cadence`() {
+        // 1. Native-resolution lock: QHD+ 120Hz must NOT downgrade to FHD+ 144Hz
+        val qhd60 = DisplayModeCandidate(modeId = 1, physicalWidth = 1440, physicalHeight = 3168, refreshRate = 60f)
+        val qhd120 = DisplayModeCandidate(modeId = 2, physicalWidth = 1440, physicalHeight = 3168, refreshRate = 120f)
+        val fhd144 = DisplayModeCandidate(modeId = 3, physicalWidth = 1080, physicalHeight = 2376, refreshRate = 144f)
+
+        val qhdSelection = selectAdaptivePeakDisplayMode(
+            currentMode = qhd60,
+            supportedModes = listOf(qhd60, qhd120, fhd144),
+            isPowerSaveMode = false
+        )
+        assertEquals(2, qhdSelection.preferredDisplayModeId)
+        assertEquals(120f, qhdSelection.preferredRefreshRate, 0.01f)
+        assertEquals(120f, qhdSelection.detectedRefreshRateHz, 0.01f)
+
+        // 2. 165Hz gaming phone picks peak 165Hz at matching resolution
+        val fhd165 = DisplayModeCandidate(modeId = 4, physicalWidth = 1080, physicalHeight = 2376, refreshRate = 165f)
+        val gamingSelection = selectAdaptivePeakDisplayMode(
+            currentMode = fhd144,
+            supportedModes = listOf(qhd120, fhd144, fhd165),
+            isPowerSaveMode = false
+        )
+        assertEquals(4, gamingSelection.preferredDisplayModeId)
+        assertEquals(165f, gamingSelection.preferredRefreshRate, 0.01f)
+        assertEquals(165f, gamingSelection.detectedRefreshRateHz, 0.01f)
+
+        // 3. Battery Saver yields to OS default (0, 0f)
+        val batterySaverSelection = selectAdaptivePeakDisplayMode(
+            currentMode = qhd60,
+            supportedModes = listOf(qhd60, qhd120),
+            isPowerSaveMode = true
+        )
+        assertEquals(0, batterySaverSelection.preferredDisplayModeId)
+        assertEquals(0f, batterySaverSelection.preferredRefreshRate, 0.01f)
+        assertEquals(60f, batterySaverSelection.detectedRefreshRateHz, 0.01f)
+
+        // 4. RAM-proportional thumbnail cache sizing (1/10th heap clamped to 8MB..64MB)
+        assertEquals(8 * 1024, com.example.data.computeThumbnailCacheSizeKb(32L * 1024L * 1024L))
+        assertEquals(26_214, com.example.data.computeThumbnailCacheSizeKb(256L * 1024L * 1024L))
+        assertEquals(64 * 1024, com.example.data.computeThumbnailCacheSizeKb(1024L * 1024L * 1024L))
+
+        // 5. Adaptive timeline poll cadence: 32ms on 120Hz–165Hz, 50ms on 60Hz–90Hz
+        assertEquals(50L, com.example.ui.player.adaptiveTimelinePollIntervalMs(60f))
+        assertEquals(50L, com.example.ui.player.adaptiveTimelinePollIntervalMs(90f))
+        assertEquals(32L, com.example.ui.player.adaptiveTimelinePollIntervalMs(120f))
+        assertEquals(32L, com.example.ui.player.adaptiveTimelinePollIntervalMs(144f))
+        assertEquals(32L, com.example.ui.player.adaptiveTimelinePollIntervalMs(165f))
+    }
 }
+
 
 

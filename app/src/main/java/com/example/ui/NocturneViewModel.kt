@@ -85,6 +85,16 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _hasStoragePermission = MutableStateFlow(checkVideoPermission(application))
     val hasStoragePermission: StateFlow<Boolean> = _hasStoragePermission.asStateFlow()
 
+    private val _deviceRefreshRateHz = MutableStateFlow(60f)
+    val deviceRefreshRateHz: StateFlow<Float> = _deviceRefreshRateHz.asStateFlow()
+
+    fun updateDeviceRefreshRateHz(refreshRateHz: Float) {
+        val clamped = refreshRateHz.coerceIn(60f, 165f)
+        if (_deviceRefreshRateHz.value != clamped) {
+            _deviceRefreshRateHz.value = clamped
+        }
+    }
+
     var hasCheckedPermissions by mutableStateOf(true)
         private set
     var isInitialScanComplete by mutableStateOf(false)

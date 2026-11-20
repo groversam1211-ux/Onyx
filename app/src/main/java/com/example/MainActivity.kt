@@ -1,8 +1,14 @@
 package com.example
 
+import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -45,6 +51,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.graphics.Bitmap
+import com.example.data.VideoThumbnailCache
 import com.example.model.LibrarySubScreen
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
@@ -53,12 +60,108 @@ import com.example.ui.splash.CapturedSplashIconMetrics
 import com.example.ui.splash.OnyxKineticSplashOverlay
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal data class DisplayModeCandidate(
+    val modeId: Int,
+    val physicalWidth: Int,
+    val physicalHeight: Int,
+    val refreshRate: Float
+)
+
+internal data class AdaptiveDisplaySelection(
+    val preferredDisplayModeId: Int,
+    val preferredRefreshRate: Float,
+    val detectedRefreshRateHz: Float
+)
+
+internal fun selectAdaptivePeakDisplayMode(
+    currentMode: DisplayModeCandidate,
+    supportedModes: List<DisplayModeCandidate>,
+    isPowerSaveMode: Boolean
+): AdaptiveDisplaySelection {
+    if (isPowerSaveMode) {
+        return AdaptiveDisplaySelection(
+            preferredDisplayModeId = 0,
+            preferredRefreshRate = 0f,
+            detectedRefreshRateHz = currentMode.refreshRate.coerceIn(60f, 165f)
+        )
+    }
+    val sameResolutionModes = supportedModes.filter { mode ->
+        mode.physicalWidth == currentMode.physicalWidth &&
+            mode.physicalHeight == currentMode.physicalHeight
+    }
+    val bestMode = sameResolutionModes.maxByOrNull { it.refreshRate } ?: currentMode
+    return AdaptiveDisplaySelection(
+        preferredDisplayModeId = bestMode.modeId,
+        preferredRefreshRate = bestMode.refreshRate,
+        detectedRefreshRateHz = bestMode.refreshRate.coerceIn(60f, 165f)
+    )
+}
 
 class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
+    private val _deviceRefreshRateHz = MutableStateFlow(60f)
+    val deviceRefreshRateHz: StateFlow<Float> = _deviceRefreshRateHz.asStateFlow()
+    private var displayManager: DisplayManager? = null
+    private var displayListener: DisplayManager.DisplayListener? = null
     private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
     private var pendingSystemSplashRemover: (() -> Unit)? = null
+
+    private fun getActiveDisplayCompat(): android.view.Display? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        }
+    }
+
+    private fun applyAdaptivePeakRefreshRate() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val activeDisplay = getActiveDisplayCompat() ?: return
+        val currentMode = activeDisplay.mode ?: return
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val isPowerSave = powerManager?.isPowerSaveMode == true
+
+        val currentCandidate = DisplayModeCandidate(
+            modeId = currentMode.modeId,
+            physicalWidth = currentMode.physicalWidth,
+            physicalHeight = currentMode.physicalHeight,
+            refreshRate = currentMode.refreshRate
+        )
+        val supportedCandidates = activeDisplay.supportedModes.map { mode ->
+            DisplayModeCandidate(
+                modeId = mode.modeId,
+                physicalWidth = mode.physicalWidth,
+                physicalHeight = mode.physicalHeight,
+                refreshRate = mode.refreshRate
+            )
+        }
+        val selection = selectAdaptivePeakDisplayMode(
+            currentMode = currentCandidate,
+            supportedModes = supportedCandidates,
+            isPowerSaveMode = isPowerSave
+        )
+
+        if (_deviceRefreshRateHz.value != selection.detectedRefreshRateHz) {
+            _deviceRefreshRateHz.value = selection.detectedRefreshRateHz
+        }
+        viewModel.updateDeviceRefreshRateHz(selection.detectedRefreshRateHz)
+
+        val attrs = window.attributes
+        if (
+            attrs.preferredDisplayModeId != selection.preferredDisplayModeId ||
+            attrs.preferredRefreshRate != selection.preferredRefreshRate
+        ) {
+            attrs.preferredDisplayModeId = selection.preferredDisplayModeId
+            attrs.preferredRefreshRate = selection.preferredRefreshRate
+            window.attributes = attrs
+        }
+    }
 
     private fun removePendingSystemSplash() {
         val remover = pendingSystemSplashRemover ?: return
@@ -210,17 +313,23 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
-        // Point 2.1: Lock the window to the device's highest refresh-rate display mode (144Hz / 120Hz)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            @Suppress("DEPRECATION")
-            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
-            val maxMode = activeDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
-            if (maxMode != null) {
-                window.attributes = window.attributes.apply {
-                    preferredDisplayModeId = maxMode.modeId
-                    preferredRefreshRate = maxMode.refreshRate
+        // Universal Native-Resolution Peak Refresh Rate Controller (60Hz - 165Hz + LTPO & Battery Saver safe)
+        applyAdaptivePeakRefreshRate()
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        if (dm != null) {
+            displayManager = dm
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {}
+                override fun onDisplayRemoved(displayId: Int) {}
+                override fun onDisplayChanged(displayId: Int) {
+                    val currentDisplayId = getActiveDisplayCompat()?.displayId
+                    if (currentDisplayId != null && displayId == currentDisplayId) {
+                        applyAdaptivePeakRefreshRate()
+                    }
                 }
             }
+            displayListener = listener
+            dm.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
         }
 
         if (bypassSplashAnimation) {
@@ -482,7 +591,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        applyAdaptivePeakRefreshRate()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            VideoThumbnailCache.trimHalf()
+        }
+    }
+
     override fun onDestroy() {
+        displayListener?.let { listener ->
+            try {
+                displayManager?.unregisterDisplayListener(listener)
+            } catch (_: Exception) {
+            }
+        }
+        displayListener = null
+        displayManager = null
         removePendingSystemSplash()
         super.onDestroy()
     }

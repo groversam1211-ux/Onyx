@@ -656,12 +656,18 @@ class PlayerEngineManager(
         val dataSourceFactory = DefaultDataSource.Factory(context)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
 
+        val frameRateStrategy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+        } else {
+            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+        }
+
         val player = ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
-            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
+            .setVideoChangeFrameRateStrategy(frameRateStrategy)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -2817,19 +2823,34 @@ class PlayerEngineManager(
     private fun startPositionPolling() {
         positionPollerJob?.cancel()
         positionPollerJob = scope.launch {
-            var tickCount = 0
+            var lastSnapshotSaveRealtimeMs = android.os.SystemClock.elapsedRealtime()
             while (true) {
-                if (_exoPlayerFlow.value?.isPlaying == true && !isUserScrubbing && !isOverlayMenuOpen) {
-                    syncFramePositionFromUi()
-                }
-                tickCount++
-                if (tickCount % 150 == 0 && !isOverlayMenuOpen) {
-                    saveCurrentProgressSnapshot()
-                    if (prefs.globalSettings.liveDecoderDebugOverlay) {
-                        _exoPlayerFlow.value?.let { updateTelemetrySnapshot(it) }
+                val player = _exoPlayerFlow.value
+                val playing = player?.isPlaying == true
+                val hasExternalSubtitles = parsedExternalSubtitles.isNotEmpty() && _subtitlesEnabled.value
+                val hasAbLoop = _abPointAMs.value != null && _abPointBMs.value != null
+
+                if (playing && !isUserScrubbing && !isOverlayMenuOpen) {
+                    if (hasExternalSubtitles || hasAbLoop || exoNativeCueText != null) {
+                        syncFramePositionFromUi()
+                    }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastSnapshotSaveRealtimeMs >= 5_000L) {
+                        lastSnapshotSaveRealtimeMs = now
+                        saveCurrentProgressSnapshot()
+                        if (prefs.globalSettings.liveDecoderDebugOverlay) {
+                            updateTelemetrySnapshot(player)
+                        }
                     }
                 }
-                delay(33L)
+
+                val nextDelayMs = when {
+                    !playing || isUserScrubbing || isOverlayMenuOpen -> 250L
+                    hasExternalSubtitles -> 66L
+                    hasAbLoop -> 100L
+                    else -> 1_000L
+                }
+                delay(nextDelayMs)
             }
         }
     }

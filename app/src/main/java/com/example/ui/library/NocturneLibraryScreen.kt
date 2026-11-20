@@ -1832,7 +1832,7 @@ private fun OnyxHomeTabContent(
                         .fillMaxSize()
                         .testTag("folders_grid")
                 ) {
-                    items(folders, key = { it.bucketId }) { folder ->
+                    items(folders, key = { it.bucketId }, contentType = { "folder_grid_card" }) { folder ->
                         OnyxCinemaFolderGridCard(
                             folder = folder,
                             globalSettings = globalSettings,
@@ -1849,10 +1849,10 @@ private fun OnyxHomeTabContent(
                         .fillMaxSize()
                         .testTag("folders_list")
                 ) {
-                    item {
+                    item(contentType = "section_header") {
                         OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
                     }
-                    items(folders, key = { it.bucketId }) { folder ->
+                    items(folders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
                         OnyxBorderlessFolderRow(
                             folder = folder,
                             compact = compactFolder,
@@ -2461,7 +2461,7 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_grid")
         ) {
-            items(videos, key = { it.uri.toString() }) { video ->
+            items(videos, key = { it.uri.toString() }, contentType = { "video_grid_card" }) { video ->
                 val uriStr = video.uri.toString()
                 OnyxCinemaGridCard(
                     video = video,
@@ -2495,10 +2495,10 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_list")
         ) {
-            item {
+            item(contentType = "section_header") {
                 OnyxSectionOverlineHeader(title = "ALL LOCAL VIDEOS")
             }
-            items(videos, key = { it.uri.toString() }) { video ->
+            items(videos, key = { it.uri.toString() }, contentType = { "video_list_row" }) { video ->
                 val uriStr = video.uri.toString()
                 OnyxBorderlessVideoRow(
                     video = video,
@@ -3101,8 +3101,8 @@ private fun OnyxHistoryTabContent(
                 .testTag("history_list")
         ) {
             if (todayVideos.isNotEmpty()) {
-                item { HistorySectionHeader("Today") }
-                items(todayVideos, key = { "today_${it.uri}" }) { video ->
+                item(contentType = "history_section_header") { HistorySectionHeader("Today") }
+                items(todayVideos, key = { "today_${it.uri}" }, contentType = { "history_video_row" }) { video ->
                     OnyxHistoryVideoRow(
                         video = video,
                         onClick = { onPlayVideo(video, videos) },
@@ -3118,8 +3118,8 @@ private fun OnyxHistoryTabContent(
                 }
             }
             if (yesterdayVideos.isNotEmpty()) {
-                item { HistorySectionHeader("Yesterday") }
-                items(yesterdayVideos, key = { "yesterday_${it.uri}" }) { video ->
+                item(contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
+                items(yesterdayVideos, key = { "yesterday_${it.uri}" }, contentType = { "history_video_row" }) { video ->
                     OnyxHistoryVideoRow(
                         video = video,
                         onClick = { onPlayVideo(video, videos) },
@@ -3135,8 +3135,8 @@ private fun OnyxHistoryTabContent(
                 }
             }
             if (earlierVideos.isNotEmpty()) {
-                item { HistorySectionHeader("Earlier") }
-                items(earlierVideos, key = { "earlier_${it.uri}" }) { video ->
+                item(contentType = "history_section_header") { HistorySectionHeader("Earlier") }
+                items(earlierVideos, key = { "earlier_${it.uri}" }, contentType = { "history_video_row" }) { video ->
                     OnyxHistoryVideoRow(
                         video = video,
                         onClick = { onPlayVideo(video, videos) },
@@ -3462,10 +3462,10 @@ private fun OnyxSearchTabContent(
             modifier = Modifier.fillMaxSize()
         ) {
             if (filteredFolders.isNotEmpty()) {
-                item {
+                item(contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "MATCHING FOLDERS")
                 }
-                items(filteredFolders, key = { "search_folder_${it.bucketId}" }) { folder ->
+                items(filteredFolders, key = { "search_folder_${it.bucketId}" }, contentType = { "search_folder_row" }) { folder ->
                     OnyxBorderlessFolderRow(
                         folder = folder,
                         globalSettings = globalSettings,
@@ -3480,12 +3480,12 @@ private fun OnyxSearchTabContent(
             }
 
             if (filteredVideos.isNotEmpty()) {
-                item {
+                item(contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "MATCHING LOCAL VIDEOS")
                 }
             }
 
-            items(filteredVideos, key = { "search_video_${it.uri}" }) { video ->
+            items(filteredVideos, key = { "search_video_${it.uri}" }, contentType = { "search_video_row" }) { video ->
                 val uriStr = video.uri.toString()
                 OnyxBorderlessVideoRow(
                     video = video,

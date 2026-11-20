@@ -487,7 +487,7 @@ private fun SettingsRootOverview(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        item {
+        item(contentType = "settings_header") {
             Text(
                 text = "SETTINGS CATEGORIES",
                 fontFamily = JetBrainsMonoFontFamily,
@@ -499,7 +499,11 @@ private fun SettingsRootOverview(
             )
         }
 
-        items(categories) { (category, icon, tint) ->
+        items(
+            items = categories,
+            key = { it.first.name },
+            contentType = { "settings_category_card" }
+        ) { (category, icon, tint) ->
             SettingsCategoryCard(
                 category = category,
                 icon = icon,

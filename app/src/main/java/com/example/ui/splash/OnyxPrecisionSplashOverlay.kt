@@ -147,7 +147,7 @@ fun OnyxKineticSplashOverlay(
                 } else {
                     val rawDeltaMs = (frameNanos - lastFrameNanos) / 1_000_000f
                     lastFrameNanos = frameNanos
-                    val clampedDeltaMs = rawDeltaMs.coerceIn(0f, 16.7f)
+                    val clampedDeltaMs = rawDeltaMs.coerceIn(0f, 50f)
                     currentMs = (currentMs + clampedDeltaMs).coerceAtMost(totalDurationMs)
                     elapsedMs = currentMs
                 }
@@ -336,6 +336,9 @@ fun OnyxKineticSplashOverlay(
             }
 
             // LAYER 2 (FOREGROUND ABOVE ICON): Isolated White Play-Triangle Press-In & Localized Touch Ripple
+            val playTrianglePath = remember { Path() }
+            val playBevelPath = remember { Path() }
+            val recessedBedPath = remember { Path() }
             if (isPlayScaleActive || isRippleActive) {
                 Canvas(
                     modifier = Modifier
@@ -369,14 +372,16 @@ fun OnyxKineticSplashOverlay(
                     fun mapY(vecY: Float): Float = sqTop + ((vecY - 20f) / 68f) * sqHeight
 
                     // Exact Play triangle path from ic_launcher_foreground.xml: M54.0,39.6 L78.8,54.0 L54.0,68.4 Z
-                    val playTrianglePath = Path().apply {
+                    playTrianglePath.reset()
+                    playTrianglePath.apply {
                         moveTo(mapX(54.0f), mapY(39.6f))
                         lineTo(mapX(78.8f), mapY(54.0f))
                         lineTo(mapX(54.0f), mapY(68.4f))
                         close()
                     }
                     // Exact bottom-right bevel highlight from ic_launcher_foreground.xml
-                    val playBevelPath = Path().apply {
+                    playBevelPath.reset()
+                    playBevelPath.apply {
                         moveTo(mapX(54.0f), mapY(66.8f))
                         lineTo(mapX(76.2f), mapY(53.8f))
                         lineTo(mapX(78.8f), mapY(54.0f))
@@ -385,7 +390,8 @@ fun OnyxKineticSplashOverlay(
                     }
                     // Tightly padded recessed bed path (strictly >= x=53.85 / 0.498f so left 'O' is never touched)
                     // covers anti-aliased edge pixels of the static white Play triangle when playScale < 0.998f
-                    val recessedBedPath = Path().apply {
+                    recessedBedPath.reset()
+                    recessedBedPath.apply {
                         moveTo(mapX(53.85f), mapY(39.1f))
                         lineTo(mapX(79.35f), mapY(54.0f))
                         lineTo(mapX(53.85f), mapY(68.9f))

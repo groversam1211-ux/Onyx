@@ -37,89 +37,156 @@ import com.example.model.SortOrder
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+internal fun computeThumbnailCacheSizeKb(maxMemoryBytes: Long): Int {
+    val maxMemoryKb = (maxMemoryBytes / 1024L).toInt().coerceAtLeast(1)
+    return (maxMemoryKb / 10).coerceIn(8 * 1024, 64 * 1024)
+}
 
 object VideoThumbnailCache {
-    private val idCache = object : LruCache<Long, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: Long, value: Bitmap): Int = value.byteCount
+    private const val MAX_THUMB_WIDTH = 320
+    private const val MAX_THUMB_HEIGHT = 180
+
+    private val cacheSizeKb: Int = computeThumbnailCacheSizeKb(Runtime.getRuntime().maxMemory())
+
+    private val bitmapCache = object : LruCache<String, Bitmap>(cacheSizeKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
 
-    private val uriCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    private val idToUriKey = ConcurrentHashMap<Long, String>()
+
+    // Cap concurrent video frame decodes on Dispatchers.IO so fast flings never thrash low-RAM devices
+    private val decodeSemaphore = Semaphore(permits = 3)
+
+    fun getCached(uriString: String): Bitmap? = bitmapCache.get(uriString)
+
+    fun getCachedById(id: Long): Bitmap? {
+        if (id <= 0L) return null
+        val uriKey = idToUriKey[id] ?: return null
+        return bitmapCache.get(uriKey)
     }
 
-    fun getCached(uriString: String): Bitmap? = uriCache.get(uriString)
+    fun trimHalf() {
+        val currentKb = bitmapCache.size()
+        if (currentKb > 0) {
+            bitmapCache.trimToSize(currentKb / 2)
+        }
+    }
 
-    fun getCachedById(id: Long): Bitmap? = idCache.get(id)
+    private fun downscaleIfNeeded(source: Bitmap): Bitmap {
+        val w = source.width
+        val h = source.height
+        if (w <= MAX_THUMB_WIDTH && h <= MAX_THUMB_HEIGHT) return source
+        val scale = minOf(MAX_THUMB_WIDTH.toFloat() / w.toFloat(), MAX_THUMB_HEIGHT.toFloat() / h.toFloat())
+        val targetW = (w * scale).toInt().coerceAtLeast(1)
+        val targetH = (h * scale).toInt().coerceAtLeast(1)
+        return try {
+            val scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true)
+            if (scaled !== source) {
+                source.recycle()
+            }
+            scaled
+        } catch (_: Exception) {
+            source
+        }
+    }
 
     suspend fun loadThumbnail(context: Context, video: VideoItem): Bitmap = withContext(Dispatchers.IO) {
         val key = video.uri.toString()
-        idCache.get(video.id)?.let { return@withContext it }
-        uriCache.get(key)?.let { return@withContext it }
+        getCachedById(video.id)?.let { return@withContext it }
+        bitmapCache.get(key)?.let { return@withContext it }
 
-        val extracted: Bitmap? = try {
-            var bmp: Bitmap? = null
-            // 1. Prefer Android 10+ ContentResolver.loadThumbnail for fast MediaStore frame extraction
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && key.startsWith("content://")) {
-                try {
-                    bmp = context.contentResolver.loadThumbnail(video.uri, Size(384, 216), null)
-                } catch (_: Exception) {
-                }
-            }
-            // 2. Fallback to MediaStore.Video.Thumbnails for local MediaStore IDs
-            if (bmp == null && video.id > 0L && key.startsWith("content://media")) {
-                @Suppress("DEPRECATION")
-                try {
-                    bmp = MediaStore.Video.Thumbnails.getThumbnail(
-                        context.contentResolver,
-                        video.id,
-                        MediaStore.Video.Thumbnails.MINI_KIND,
-                        null
-                    )
-                } catch (_: Exception) {
-                }
-            }
-            // 3. Fallback to MediaMetadataRetriever for direct file:// or content:// URIs
-            if (bmp == null && (key.startsWith("file://") || key.startsWith("content://"))) {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    if (key.startsWith("file://")) {
-                        retriever.setDataSource(video.uri.path)
-                    } else {
-                        retriever.setDataSource(context, video.uri)
-                    }
-                    val frameTimeUs = if (video.lastPositionMs > 1000L) {
-                        video.lastPositionMs * 1000L
-                    } else {
-                        1_000_000L
-                    }
-                    bmp = retriever.getFrameAtTime(frameTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                        ?: retriever.getFrameAtTime(0L)
-                } catch (_: Exception) {
-                } finally {
+        val extracted: Bitmap? = decodeSemaphore.withPermit {
+            // Re-check cache after acquiring semaphore permit in case another coroutine already decoded it
+            getCachedById(video.id)?.let { return@withPermit it }
+            bitmapCache.get(key)?.let { return@withPermit it }
+
+            try {
+                var bmp: Bitmap? = null
+                // 1. Prefer Android 10+ ContentResolver.loadThumbnail at compact 320x180 dimensions
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && key.startsWith("content://")) {
                     try {
-                        retriever.release()
+                        bmp = context.contentResolver.loadThumbnail(
+                            video.uri,
+                            Size(MAX_THUMB_WIDTH, MAX_THUMB_HEIGHT),
+                            null
+                        )
                     } catch (_: Exception) {
                     }
                 }
+                // 2. Fallback to MediaStore.Video.Thumbnails for local MediaStore IDs
+                if (bmp == null && video.id > 0L && key.startsWith("content://media")) {
+                    @Suppress("DEPRECATION")
+                    try {
+                        bmp = MediaStore.Video.Thumbnails.getThumbnail(
+                            context.contentResolver,
+                            video.id,
+                            MediaStore.Video.Thumbnails.MINI_KIND,
+                            null
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+                // 3. Fallback to MediaMetadataRetriever with scaled frame decoding to prevent full-4K bitmap OOMs
+                if (bmp == null && (key.startsWith("file://") || key.startsWith("content://"))) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        if (key.startsWith("file://")) {
+                            retriever.setDataSource(video.uri.path)
+                        } else {
+                            retriever.setDataSource(context, video.uri)
+                        }
+                        val frameTimeUs = if (video.lastPositionMs > 1000L) {
+                            video.lastPositionMs * 1000L
+                        } else {
+                            1_000_000L
+                        }
+                        bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            retriever.getScaledFrameAtTime(
+                                frameTimeUs,
+                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                MAX_THUMB_WIDTH,
+                                MAX_THUMB_HEIGHT
+                            ) ?: retriever.getScaledFrameAtTime(
+                                0L,
+                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                MAX_THUMB_WIDTH,
+                                MAX_THUMB_HEIGHT
+                            )
+                        } else {
+                            retriever.getFrameAtTime(frameTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                ?: retriever.getFrameAtTime(0L)
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        try {
+                            retriever.release()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                bmp?.let { downscaleIfNeeded(it) }
+            } catch (_: Exception) {
+                null
             }
-            bmp
-        } catch (_: Exception) {
-            null
         }
 
         val finalBitmap = extracted ?: generateMonochromeOnyxPlaceholder(video)
         if (video.id > 0L) {
-            idCache.put(video.id, finalBitmap)
+            idToUriKey[video.id] = key
         }
-        uriCache.put(key, finalBitmap)
+        bitmapCache.put(key, finalBitmap)
         finalBitmap
     }
 
     private fun generateMonochromeOnyxPlaceholder(video: VideoItem): Bitmap {
-        val w = 384
-        val h = 216
+        val w = MAX_THUMB_WIDTH
+        val h = MAX_THUMB_HEIGHT
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -146,7 +213,7 @@ object VideoThumbnailCache {
         }
         val cx = w / 2f
         val cy = h / 2f
-        canvas.drawCircle(cx, cy, 24f, circlePaint)
+        canvas.drawCircle(cx, cy, 20f, circlePaint)
         return bmp
     }
 }
