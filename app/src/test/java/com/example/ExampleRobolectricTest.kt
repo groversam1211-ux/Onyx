@@ -33,6 +33,7 @@ import com.example.model.ViewMode
 import com.example.player.SubtitleParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -300,13 +301,16 @@ class ExampleRobolectricTest {
         assertEquals(com.example.model.AppBaseThemeMode.DARK, prefs.globalSettings.baseThemeMode)
         val darkTheme = com.example.ui.theme.computeOnyxThemeState(prefs.globalSettings)
         assertFalse(darkTheme.isLightTheme)
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF0F1116), darkTheme.backgroundCanvasColor)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF101217), darkTheme.backgroundCanvasColor)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF1C1F28), darkTheme.appThemePalette.surfaceCard)
 
         prefs.globalSettings = prefs.globalSettings.copy(baseThemeMode = com.example.model.AppBaseThemeMode.LIGHT)
         assertEquals(com.example.model.AppBaseThemeMode.LIGHT, prefs.globalSettings.baseThemeMode)
         val lightTheme = com.example.ui.theme.computeOnyxThemeState(prefs.globalSettings)
         assertTrue(lightTheme.isLightTheme)
-        assertEquals(androidx.compose.ui.graphics.Color(0xFFF4F5F7), lightTheme.backgroundCanvasColor)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFF4F5F8), lightTheme.backgroundCanvasColor)
+        assertEquals(androidx.compose.ui.graphics.Color.White, lightTheme.cinemaSafeAccent)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF111318), lightTheme.accentColor)
     }
 
     @Test
@@ -407,35 +411,75 @@ class ExampleRobolectricTest {
         prefs.dynamicCinemaLastColor = sampleDarkColor
         assertEquals(sampleDarkColor, prefs.dynamicCinemaLastColor)
 
-        // Verify all 7 themes persist immediately and cinema player ALWAYS locks to pure #000000 OLED black
-        com.example.model.AppUiTheme.entries.forEach { theme ->
-            prefs.globalSettings = prefs.globalSettings.copy(
-                appUiTheme = theme,
-                baseThemeMode = com.example.model.AppBaseThemeMode.AMOLED
-            )
-            assertEquals(theme, prefs.globalSettings.appUiTheme)
-            val palette = com.example.ui.theme.buildAppThemePalette(
-                theme = theme,
-                dynamicCinemaTopColor = androidx.compose.ui.graphics.Color(sampleDarkColor)
-            )
-            val state = com.example.ui.theme.computeOnyxThemeState(
-                settings = prefs.globalSettings,
-                palette = palette
-            )
-            val cinema = state.asCinemaPlayerTheme()
-            assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), cinema.backgroundCanvasColor)
-            assertFalse(cinema.isLightTheme)
+        // Verify full 3 Modes x 7 Styles matrix (21 combinations) and cinema player OLED black + white accent lock
+        com.example.model.AppBaseThemeMode.entries.forEach { mode ->
+            com.example.model.AppUiTheme.entries.forEach { theme ->
+                prefs.globalSettings = prefs.globalSettings.copy(
+                    appUiTheme = theme,
+                    baseThemeMode = mode
+                )
+                assertEquals(theme, prefs.globalSettings.appUiTheme)
+                assertEquals(mode, prefs.globalSettings.baseThemeMode)
+                val palette = com.example.ui.theme.resolveAppThemePalette(
+                    mode = mode,
+                    theme = theme,
+                    dynamicCinemaTopColor = androidx.compose.ui.graphics.Color(sampleDarkColor)
+                )
+                when (mode) {
+                    com.example.model.AppBaseThemeMode.AMOLED -> {
+                        assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), palette.canvasGradientBottom)
+                        assertFalse(palette.isLightPalette)
+                    }
+                    com.example.model.AppBaseThemeMode.DARK -> {
+                        assertNotEquals(androidx.compose.ui.graphics.Color(0xFF000000), palette.canvasGradientBottom)
+                        assertFalse(palette.isLightPalette)
+                    }
+                    com.example.model.AppBaseThemeMode.LIGHT -> {
+                        assertTrue(palette.isLightPalette)
+                        assertEquals(androidx.compose.ui.graphics.Color(0xFF111318), palette.primaryText)
+                    }
+                }
+                val state = com.example.ui.theme.computeOnyxThemeState(
+                    settings = prefs.globalSettings,
+                    palette = palette
+                )
+                val cinema = state.asCinemaPlayerTheme()
+                assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), cinema.backgroundCanvasColor)
+                assertFalse(cinema.isLightTheme)
+                assertEquals(androidx.compose.ui.graphics.Color.White, cinema.accentColor)
+            }
         }
 
-        // Verify specific signature palettes
-        val smoked = com.example.ui.theme.buildAppThemePalette(com.example.model.AppUiTheme.SMOKED_HORIZON)
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF232526), smoked.canvasGradientTop)
-        assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), smoked.canvasGradientBottom)
+        // Verify specific signature palettes across AMOLED, DARK, and LIGHT
+        val smokedAmoled = com.example.ui.theme.resolveAppThemePalette(
+            com.example.model.AppBaseThemeMode.AMOLED,
+            com.example.model.AppUiTheme.SMOKED_HORIZON
+        )
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF232526), smokedAmoled.canvasGradientTop)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), smokedAmoled.canvasGradientBottom)
 
-        val wireframe = com.example.ui.theme.buildAppThemePalette(com.example.model.AppUiTheme.OBSIDIAN_WIREFRAME)
-        assertTrue(wireframe.isWireframe)
-        assertEquals(androidx.compose.ui.graphics.Color(0x05FFFFFF), wireframe.surfaceCard)
-        assertEquals(androidx.compose.ui.graphics.Color(0xB3FFFFFF), wireframe.dockActivePillBorder)
+        val smokedDark = com.example.ui.theme.resolveAppThemePalette(
+            com.example.model.AppBaseThemeMode.DARK,
+            com.example.model.AppUiTheme.SMOKED_HORIZON
+        )
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF2D3136), smokedDark.canvasGradientTop)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF15171B), smokedDark.canvasGradientBottom)
+
+        val wireframeAmoled = com.example.ui.theme.resolveAppThemePalette(
+            com.example.model.AppBaseThemeMode.AMOLED,
+            com.example.model.AppUiTheme.OBSIDIAN_WIREFRAME
+        )
+        assertTrue(wireframeAmoled.isWireframe)
+        assertEquals(androidx.compose.ui.graphics.Color(0x05FFFFFF), wireframeAmoled.surfaceCard)
+        assertEquals(androidx.compose.ui.graphics.Color(0xB3FFFFFF), wireframeAmoled.dockActivePillBorder)
+
+        val wireframeLight = com.example.ui.theme.resolveAppThemePalette(
+            com.example.model.AppBaseThemeMode.LIGHT,
+            com.example.model.AppUiTheme.OBSIDIAN_WIREFRAME
+        )
+        assertTrue(wireframeLight.isWireframe)
+        assertEquals(androidx.compose.ui.graphics.Color.Transparent, wireframeLight.surfaceCard)
+        assertEquals(androidx.compose.ui.graphics.Color(0x55111318), wireframeLight.surfaceBorder)
     }
 }
 

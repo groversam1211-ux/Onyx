@@ -211,6 +211,7 @@ import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.library.UrlStreamDialog
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalNocturneAccent
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneCoral
@@ -1033,7 +1034,10 @@ fun NocturnePlayerScreen(
     // Section 2.1 & Section 9: Auto-hide main player HUD whenever a right-side overlay is open, or in System/In-App PiP
     val showFullHud = isHudVisible && !isLocked && !isSystemPipMode && !isInAppPipActive && activeRightDrawer == ActiveRightDrawer.NONE
 
-    CompositionLocalProvider(LocalOnyxThemeState provides onyxTheme) {
+    CompositionLocalProvider(
+        LocalOnyxThemeState provides onyxTheme,
+        LocalNocturneAccent provides onyxTheme.cinemaSafeAccent
+    ) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -1290,7 +1294,7 @@ fun NocturnePlayerScreen(
             virtualBrightness = virtualBrightness,
             gestureConfig = gestureConfig,
             playerControlsTheme = globalSettings.playerControlsTheme,
-            accentColor = parentOnyxTheme.accentColor,
+            accentColor = onyxTheme.cinemaSafeAccent,
             quickZoomEnabled = globalSettings.quickZoomEnabled,
             zoomScale = zoomScale,
             zoomOffsetX = zoomOffsetX,
@@ -1857,7 +1861,7 @@ fun NocturnePlayerScreen(
                                     isAccentHighlighted = (item == QuickActionItem.BACKGROUND_PLAY && isBackgroundPlay) ||
                                         (item == QuickActionItem.CUSTOMISE_ITEMS && isHudCustomizeMode),
                                     controlsTheme = globalSettings.playerControlsTheme,
-                                    userAccentColor = parentOnyxTheme.accentColor,
+                                    userAccentColor = onyxTheme.cinemaSafeAccent,
                                     playbackSpeed = playbackSpeed,
                                     activeDecoderBadge = activeDecoder.badge,
                                     loopMode = loopMode,
@@ -2041,11 +2045,11 @@ fun NocturnePlayerScreen(
                     sliderTheme = globalSettings.playerSliderTheme,
                     isPlaying = isPlaying,
                     playedTrackColor = if (globalSettings.playerControlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) {
-                        parentOnyxTheme.accentColor
+                        onyxTheme.cinemaSafeAccent
                     } else {
                         Color.White.copy(alpha = 0.92f)
                     },
-                    accentColor = parentOnyxTheme.accentColor,
+                    accentColor = onyxTheme.cinemaSafeAccent,
                     showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
                     onToggleRemainingTime = {
                         viewModel.updateVideoDisplaySettings {
@@ -2109,7 +2113,7 @@ fun NocturnePlayerScreen(
                             theme = globalSettings.playerControlsTheme,
                             isPlaying = isEffectivelyPlaying,
                             isPortrait = true,
-                            accentColor = parentOnyxTheme.accentColor,
+                            accentColor = onyxTheme.cinemaSafeAccent,
                             onPrevious = { playerEngine.playPrevious() },
                             onPlayPause = { playerEngine.togglePlayPause() },
                             onNext = { playerEngine.playNext() },
@@ -2420,7 +2424,7 @@ fun NocturnePlayerScreen(
                                 theme = globalSettings.playerControlsTheme,
                                 isPlaying = isEffectivelyPlaying,
                                 isPortrait = false,
-                                accentColor = parentOnyxTheme.accentColor,
+                                accentColor = onyxTheme.cinemaSafeAccent,
                                 onPrevious = { playerEngine.playPrevious() },
                                 onPlayPause = { playerEngine.togglePlayPause() },
                                 onNext = { playerEngine.playNext() }

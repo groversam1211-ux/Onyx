@@ -121,7 +121,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.buildAppThemePalette
+import com.example.ui.theme.resolveAppThemePalette
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -584,46 +584,7 @@ private fun UiAndThemesSettingsSubScreen(
             .fillMaxSize()
             .testTag("ui_themes_sub_screen")
     ) {
-        item {
-            SettingsSectionCard(title = "APP THEME (7 STYLES)") {
-                val appThemes = AppUiTheme.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    appThemes.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { theme ->
-                                val selected = !onyxTheme.isLightTheme && settings.appUiTheme == theme
-                                AppUiThemePreviewCard(
-                                    theme = theme,
-                                    selected = selected,
-                                    dynamicCinemaAmbientColor = onyxTheme.dynamicCinemaAmbientColor,
-                                    onClick = {
-                                        onUpdate {
-                                            it.copy(
-                                                appUiTheme = theme,
-                                                baseThemeMode = AppBaseThemeMode.AMOLED
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("app_ui_theme_${theme.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        // 1. APP THEME MODE (AMOLED / DARK / LIGHT)
         item {
             SettingsSectionCard(title = "APP THEME MODE (AMOLED / DARK / LIGHT)") {
                 Row(
@@ -685,6 +646,45 @@ private fun UiAndThemesSettingsSubScreen(
             }
         }
 
+        // 2. APP THEME (7 STYLES)
+        item {
+            SettingsSectionCard(title = "APP THEME (7 STYLES)") {
+                val appThemes = AppUiTheme.entries
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    appThemes.chunked(2).forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowItems.forEach { theme ->
+                                val selected = settings.appUiTheme == theme
+                                AppUiThemePreviewCard(
+                                    theme = theme,
+                                    baseThemeMode = settings.baseThemeMode,
+                                    selected = selected,
+                                    dynamicCinemaAmbientColor = onyxTheme.dynamicCinemaAmbientColor,
+                                    onClick = {
+                                        // Never override baseThemeMode — keep active AMOLED / Dark / Light mode intact
+                                        onUpdate { it.copy(appUiTheme = theme) }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("app_ui_theme_${theme.name.lowercase()}")
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. CURATED ACCENT PALETTE (10 SWATCHES)
         item {
             SettingsSectionCard(title = "CURATED ACCENT PALETTE (10 SWATCHES)") {
                 FlowRow(
@@ -742,6 +742,7 @@ private fun UiAndThemesSettingsSubScreen(
             }
         }
 
+        // 4. GLASS SURFACE STYLE & BORDER GLOW
         item {
             SettingsSectionCard(title = "GLASS SURFACE STYLE & BORDER GLOW") {
                 Text(
@@ -818,6 +819,101 @@ private fun UiAndThemesSettingsSubScreen(
             }
         }
 
+        // 5. PLAYER CONTROLS THEME (7 STYLES)
+        item {
+            SettingsSectionCard(title = "PLAYER CONTROLS THEME (7 STYLES)") {
+                val styles = PlayerControlsTheme.entries
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    styles.chunked(2).forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowItems.forEach { style ->
+                                val selected = settings.playerControlsTheme == style
+                                PlayerControlsThemePreviewCard(
+                                    style = style,
+                                    selected = selected,
+                                    accentColor = accentColor,
+                                    onClick = { onUpdate { it.copy(playerControlsTheme = style) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("player_controls_theme_${style.name.lowercase()}")
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. PLAYER TIMELINE SLIDER (7 STYLES)
+        item {
+            SettingsSectionCard(title = "PLAYER TIMELINE SLIDER (7 STYLES)") {
+                val sliderStyles = PlayerSliderTheme.entries
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    sliderStyles.chunked(2).forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowItems.forEach { sliderStyle ->
+                                val selected = settings.playerSliderTheme == sliderStyle
+                                PlayerSliderThemePreviewCard(
+                                    style = sliderStyle,
+                                    selected = selected,
+                                    accentColor = accentColor,
+                                    onClick = { onUpdate { it.copy(playerSliderTheme = sliderStyle) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("player_slider_theme_${sliderStyle.name.lowercase()}")
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 7. ATMOSPHERIC DEPTH & FLOATING CONTROLS
+        item {
+            SettingsSectionCard(title = "ATMOSPHERIC DEPTH & FLOATING CONTROLS") {
+                SettingsCheckboxRow(
+                    title = "Top Atmospheric Header Glow",
+                    subtitle = "",
+                    checked = settings.topAtmosphericHeaderGlow,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(topAtmosphericHeaderGlow = checked) }
+                    },
+                    testTag = "setting_top_atmospheric_glow"
+                )
+                SettingsCheckboxRow(
+                    title = "Show Floating Resume Play Button",
+                    subtitle = "",
+                    checked = settings.showFloatingResumeMiniBar,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
+                    },
+                    testTag = "setting_show_floating_resume_fab"
+                )
+            }
+        }
+
+        // 8. THUMBNAIL FRAMING & LIST DENSITY
         item {
             SettingsSectionCard(title = "THUMBNAIL FRAMING & LIST DENSITY") {
                 Text(
@@ -899,111 +995,22 @@ private fun UiAndThemesSettingsSubScreen(
                 }
             }
         }
-
-        item {
-            SettingsSectionCard(title = "PLAYER CONTROLS THEME (7 STYLES)") {
-                val styles = PlayerControlsTheme.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    styles.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { style ->
-                                val selected = settings.playerControlsTheme == style
-                                PlayerControlsThemePreviewCard(
-                                    style = style,
-                                    selected = selected,
-                                    accentColor = accentColor,
-                                    onClick = { onUpdate { it.copy(playerControlsTheme = style) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("player_controls_theme_${style.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            SettingsSectionCard(title = "PLAYER TIMELINE SLIDER (7 STYLES)") {
-                val sliderStyles = PlayerSliderTheme.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    sliderStyles.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { sliderStyle ->
-                                val selected = settings.playerSliderTheme == sliderStyle
-                                PlayerSliderThemePreviewCard(
-                                    style = sliderStyle,
-                                    selected = selected,
-                                    accentColor = accentColor,
-                                    onClick = { onUpdate { it.copy(playerSliderTheme = sliderStyle) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("player_slider_theme_${sliderStyle.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            SettingsSectionCard(title = "ATMOSPHERIC DEPTH & FLOATING CONTROLS") {
-                SettingsCheckboxRow(
-                    title = "Top Atmospheric Header Glow",
-                    subtitle = "",
-                    checked = settings.topAtmosphericHeaderGlow,
-                    accentColor = accentColor,
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(topAtmosphericHeaderGlow = checked) }
-                    },
-                    testTag = "setting_top_atmospheric_glow"
-                )
-                SettingsCheckboxRow(
-                    title = "Show Floating Resume Play Button",
-                    subtitle = "",
-                    checked = settings.showFloatingResumeMiniBar,
-                    accentColor = accentColor,
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
-                    },
-                    testTag = "setting_show_floating_resume_fab"
-                )
-            }
-        }
     }
 }
 
 @Composable
 private fun AppUiThemePreviewCard(
     theme: AppUiTheme,
+    baseThemeMode: AppBaseThemeMode,
     selected: Boolean,
     dynamicCinemaAmbientColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val previewPalette = remember(theme, dynamicCinemaAmbientColor) {
-        buildAppThemePalette(
+    val previewPalette = remember(baseThemeMode, theme, dynamicCinemaAmbientColor) {
+        resolveAppThemePalette(
+            mode = baseThemeMode,
             theme = theme,
             dynamicCinemaTopColor = dynamicCinemaAmbientColor
         )
@@ -1011,13 +1018,24 @@ private fun AppUiThemePreviewCard(
     val previewBrush = remember(previewPalette) {
         Brush.verticalGradient(*previewPalette.canvasStops.toTypedArray())
     }
+    val isPreviewLight = previewPalette.isLightPalette
+    val previewInk = if (isPreviewLight) Color(0xFF111318) else Color.White
+
     val cardBackground = when {
-        selected && onyxTheme.appThemePalette.isWireframe -> Color(0x0DFFFFFF)
+        selected && onyxTheme.appThemePalette.isWireframe ->
+            if (onyxTheme.isLightTheme) Color(0x0D111318) else Color(0x0DFFFFFF)
         selected -> OnyxActivePill
-        onyxTheme.appThemePalette.isWireframe -> Color(0x05FFFFFF)
+        onyxTheme.appThemePalette.isWireframe ->
+            if (onyxTheme.isLightTheme) Color.Transparent else Color(0x05FFFFFF)
         else -> onyxTheme.glassElevatedColor
     }
     val selectedBorderColor = if (onyxTheme.isLightTheme) onyxTheme.accentColor else Color.White
+    val previewBoxBorderColor = when {
+        isPreviewLight && previewPalette.isWireframe -> Color(0x55111318)
+        isPreviewLight -> previewPalette.surfaceBorder
+        previewPalette.isWireframe -> Color(0x45FFFFFF)
+        else -> Color.White.copy(alpha = 0.12f)
+    }
 
     Column(
         modifier = modifier
@@ -1031,7 +1049,7 @@ private fun AppUiThemePreviewCard(
             .clickable(onClick = onClick)
             .padding(10.dp)
     ) {
-        // Miniature live UI preview box showing exact canvas gradient, 2 miniature list rows, and floating dock
+        // Miniature live mode-aware UI preview box showing exact canvas gradient, 2 miniature list rows, and floating dock
         Column(
             verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
@@ -1041,7 +1059,7 @@ private fun AppUiThemePreviewCard(
                 .background(previewBrush)
                 .border(
                     width = 0.7.dp,
-                    color = if (previewPalette.isWireframe) Color(0x45FFFFFF) else Color.White.copy(alpha = 0.12f),
+                    color = previewBoxBorderColor,
                     shape = RoundedCornerShape(10.dp)
                 )
                 .padding(horizontal = 7.dp, vertical = 6.dp)
@@ -1057,7 +1075,7 @@ private fun AppUiThemePreviewCard(
                         .width(22.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.88f))
+                        .background(previewInk.copy(alpha = if (isPreviewLight) 0.80f else 0.88f))
                 )
                 Box(
                     modifier = Modifier
@@ -1095,7 +1113,16 @@ private fun AppUiThemePreviewCard(
                                 .width(11.dp)
                                 .height(6.5.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(Color.White.copy(alpha = if (rowIdx == 0) 0.22f else 0.15f))
+                                .background(
+                                    previewInk.copy(
+                                        alpha = when {
+                                            isPreviewLight && rowIdx == 0 -> 0.16f
+                                            isPreviewLight -> 0.11f
+                                            rowIdx == 0 -> 0.22f
+                                            else -> 0.15f
+                                        }
+                                    )
+                                )
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Box(
@@ -1103,7 +1130,7 @@ private fun AppUiThemePreviewCard(
                                 .width(if (rowIdx == 0) 34.dp else 26.dp)
                                 .height(3.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.72f))
+                                .background(previewInk.copy(alpha = if (isPreviewLight) 0.62f else 0.72f))
                         )
                     }
                 }
@@ -1189,6 +1216,8 @@ private fun PlayerControlsThemePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    // Dark cinema preview box MUST always use cinemaSafeAccent (never Light Mode dark ink #111318)
+    val previewAccent = onyxTheme.cinemaSafeAccent
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1264,7 +1293,7 @@ private fun PlayerControlsThemePreviewCard(
                             cornerRadius = CornerRadius(4.dp.toPx())
                         )
                         drawRoundRect(
-                            color = accentColor.copy(alpha = 0.85f),
+                            color = previewAccent.copy(alpha = 0.85f),
                             topLeft = Offset(meterX - 5.dp.toPx(), cy - 2.dp.toPx()),
                             size = Size(10.dp.toPx(), 13.dp.toPx()),
                             cornerRadius = CornerRadius(4.dp.toPx())
@@ -1273,7 +1302,7 @@ private fun PlayerControlsThemePreviewCard(
                     PlayerControlsTheme.MINIMAL_WIREFRAME -> {
                         val stroke = Stroke(width = 1.3.dp.toPx())
                         drawCircle(Color.White.copy(alpha = 0.65f), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy), style = stroke)
-                        drawCircle(accentColor, radius = 11.dp.toPx(), center = Offset(cx, cy), style = stroke)
+                        drawCircle(previewAccent, radius = 11.dp.toPx(), center = Offset(cx, cy), style = stroke)
                         drawCircle(Color.White.copy(alpha = 0.65f), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy), style = stroke)
                         drawLine(
                             color = Color.White.copy(alpha = 0.25f),
@@ -1283,7 +1312,7 @@ private fun PlayerControlsThemePreviewCard(
                             cap = StrokeCap.Round
                         )
                         drawLine(
-                            color = accentColor,
+                            color = previewAccent,
                             start = Offset(meterX, cy - 1.dp.toPx()),
                             end = Offset(meterX, cy + 11.dp.toPx()),
                             strokeWidth = 2.dp.toPx(),
@@ -1298,7 +1327,7 @@ private fun PlayerControlsThemePreviewCard(
                             cornerRadius = CornerRadius(12.dp.toPx())
                         )
                         drawRoundRect(
-                            color = accentColor.copy(alpha = 0.45f),
+                            color = previewAccent.copy(alpha = 0.45f),
                             topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
                             size = Size(68.dp.toPx(), 24.dp.toPx()),
                             cornerRadius = CornerRadius(12.dp.toPx()),
@@ -1310,7 +1339,7 @@ private fun PlayerControlsThemePreviewCard(
                         for (i in 0..4) {
                             val ty = cy - 9.dp.toPx() + i * 4.5.dp.toPx()
                             drawLine(
-                                color = if (i >= 2) accentColor else Color.White.copy(alpha = 0.3f),
+                                color = if (i >= 2) previewAccent else Color.White.copy(alpha = 0.3f),
                                 start = Offset(meterX - 4.dp.toPx(), ty),
                                 end = Offset(meterX + 4.dp.toPx(), ty),
                                 strokeWidth = 1.5.dp.toPx()
@@ -1336,7 +1365,7 @@ private fun PlayerControlsThemePreviewCard(
                             size = Size(13.dp.toPx(), 14.dp.toPx()),
                             cornerRadius = CornerRadius(7.dp.toPx())
                         )
-                        drawCircle(accentColor, radius = 3.5.dp.toPx(), center = Offset(meterX, cy - 8.dp.toPx()))
+                        drawCircle(previewAccent, radius = 3.5.dp.toPx(), center = Offset(meterX, cy - 8.dp.toPx()))
                         drawRoundRect(
                             color = Color.White.copy(alpha = 0.85f),
                             topLeft = Offset(meterX - 2.5.dp.toPx(), cy - 2.dp.toPx()),
@@ -1347,7 +1376,7 @@ private fun PlayerControlsThemePreviewCard(
                     PlayerControlsTheme.TACTILE_MATTE -> {
                         drawCircle(Color(0xFF0B0B0E), radius = 12.dp.toPx(), center = Offset(cx, cy))
                         drawCircle(Color(0xFF2C2E38), radius = 12.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.5.dp.toPx()))
-                        drawCircle(accentColor.copy(alpha = 0.85f), radius = 9.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 0.9.dp.toPx()))
+                        drawCircle(previewAccent.copy(alpha = 0.85f), radius = 9.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 0.9.dp.toPx()))
                         drawCircle(Color(0xFF0B0B0E), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
                         drawCircle(Color(0xFF2C2E38), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy), style = Stroke(width = 1.dp.toPx()))
                         drawCircle(Color(0xFF0B0B0E), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
@@ -1359,25 +1388,25 @@ private fun PlayerControlsThemePreviewCard(
                             strokeWidth = 3.dp.toPx()
                         )
                         drawRoundRect(
-                            color = accentColor,
+                            color = previewAccent,
                             topLeft = Offset(meterX - 5.dp.toPx(), cy - 2.dp.toPx()),
                             size = Size(10.dp.toPx(), 4.dp.toPx()),
                             cornerRadius = CornerRadius(1.5.dp.toPx())
                         )
                     }
                     PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
-                        drawCircle(accentColor.copy(alpha = 0.25f), radius = 15.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(accentColor, radius = 11.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(accentColor.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
-                        drawCircle(accentColor.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
+                        drawCircle(previewAccent.copy(alpha = 0.25f), radius = 15.dp.toPx(), center = Offset(cx, cy))
+                        drawCircle(previewAccent, radius = 11.dp.toPx(), center = Offset(cx, cy))
+                        drawCircle(previewAccent.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
+                        drawCircle(previewAccent.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
                         drawRoundRect(
-                            color = accentColor.copy(alpha = 0.25f),
+                            color = previewAccent.copy(alpha = 0.25f),
                             topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
                             size = Size(6.dp.toPx(), 22.dp.toPx()),
                             cornerRadius = CornerRadius(3.dp.toPx())
                         )
                         drawRoundRect(
-                            color = accentColor,
+                            color = previewAccent,
                             topLeft = Offset(meterX - 3.dp.toPx(), cy - 2.dp.toPx()),
                             size = Size(6.dp.toPx(), 13.dp.toPx()),
                             cornerRadius = CornerRadius(3.dp.toPx())
@@ -1423,6 +1452,8 @@ private fun PlayerSliderThemePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    // Dark cinema preview box MUST always use cinemaSafeAccent (never Light Mode dark ink #111318)
+    val previewAccent = onyxTheme.cinemaSafeAccent
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1465,7 +1496,7 @@ private fun PlayerSliderThemePreviewCard(
                             cap = StrokeCap.Round
                         )
                         drawLine(
-                            color = accentColor,
+                            color = previewAccent,
                             start = Offset(0f, centerY),
                             end = Offset(thumbX, centerY),
                             strokeWidth = trackH,
@@ -1500,7 +1531,7 @@ private fun PlayerSliderThemePreviewCard(
                         }
                         drawPath(
                             path = path,
-                            color = accentColor,
+                            color = previewAccent,
                             style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
                         )
                         drawLine(
@@ -1527,7 +1558,7 @@ private fun PlayerSliderThemePreviewCard(
                             cap = StrokeCap.Round
                         )
                         drawLine(
-                            color = accentColor,
+                            color = previewAccent,
                             start = Offset(0f, centerY),
                             end = Offset(thumbX, centerY),
                             strokeWidth = trackH,
@@ -1549,7 +1580,7 @@ private fun PlayerSliderThemePreviewCard(
                         }
                         drawPath(
                             path = path,
-                            color = accentColor,
+                            color = previewAccent,
                             style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
                         )
                         drawLine(
@@ -1572,7 +1603,7 @@ private fun PlayerSliderThemePreviewCard(
                     PlayerSliderTheme.PRECISION_RING -> {
                         val ringRadius = 5.5.dp.toPx()
                         drawLine(
-                            color = accentColor,
+                            color = previewAccent,
                             start = Offset(0f, centerY),
                             end = Offset((thumbX - ringRadius).coerceAtLeast(0f), centerY),
                             strokeWidth = 3.5.dp.toPx(),
@@ -1604,7 +1635,7 @@ private fun PlayerSliderThemePreviewCard(
                         var x = 0f
                         while (x < size.width) {
                             val endX = (x + segW).coerceAtMost(size.width)
-                            val segColor = if (endX <= thumbX) accentColor else unplayedColor
+                            val segColor = if (endX <= thumbX) previewAccent else unplayedColor
                             drawLine(
                                 color = segColor,
                                 start = Offset(x, centerY),
@@ -1625,7 +1656,7 @@ private fun PlayerSliderThemePreviewCard(
 
                     PlayerSliderTheme.LASER_FILAMENT -> {
                         drawLine(
-                            color = accentColor.copy(alpha = 0.28f),
+                            color = previewAccent.copy(alpha = 0.28f),
                             start = Offset(0f, centerY),
                             end = Offset(thumbX, centerY),
                             strokeWidth = 7.dp.toPx(),
@@ -1639,7 +1670,7 @@ private fun PlayerSliderThemePreviewCard(
                             cap = StrokeCap.Round
                         )
                         drawLine(
-                            color = accentColor,
+                            color = previewAccent,
                             start = Offset(0f, centerY),
                             end = Offset(thumbX, centerY),
                             strokeWidth = 2.2.dp.toPx(),
@@ -2567,32 +2598,50 @@ private fun SubtitleStylePreviewCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = RoundedCornerShape(16.dp)
-    val previewShape = RoundedCornerShape(12.dp)
+    val onyxTheme = LocalOnyxThemeState.current
+    val palette = onyxTheme.appThemePalette
+    val cardShape = RoundedCornerShape(14.dp)
+    val previewShape = RoundedCornerShape(10.dp)
     val previewCustomization = remember(style, subtitleCustomization.textColorHex) {
         subtitleCustomization.copy(style = style)
     }
+    val cardBackground = when {
+        selected && palette.isWireframe ->
+            if (onyxTheme.isLightTheme) Color(0x0D111318) else Color(0x0DFFFFFF)
+        selected -> OnyxActivePill
+        palette.isWireframe ->
+            if (onyxTheme.isLightTheme) Color.Transparent else Color(0x05FFFFFF)
+        onyxTheme.isLightTheme -> palette.surfaceCard
+        else -> onyxTheme.glassElevatedColor
+    }
+    val selectedBorderColor = if (onyxTheme.isLightTheme) onyxTheme.accentColor else Color.White
+    val cardBorderColor = if (selected) selectedBorderColor else palette.surfaceBorder
 
     Column(
         modifier = modifier
             .clip(cardShape)
-            .background(Color(0xFF13151B))
+            .background(cardBackground)
             .border(
-                width = if (selected) 1.6.dp else 1.dp,
-                color = if (selected) Color.White else Color(0x1FFFFFFF),
+                width = if (selected) 1.5.dp else palette.borderWidthDp.dp,
+                color = cardBorderColor,
                 shape = cardShape
             )
             .clickable(onClick = onClick)
             .padding(10.dp)
     ) {
+        // Keep ONLY the small inner cinema film-frame viewport dark so white subtitles preview accurately in all modes
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(previewShape)
-                .background(Color(0xFF07080B))
-                .border(0.7.dp, Color(0x14FFFFFF), previewShape)
+                .background(Color(0xFF101218))
+                .border(
+                    width = 0.7.dp,
+                    color = if (onyxTheme.isLightTheme) Color(0x24111318) else Color(0x14FFFFFF),
+                    shape = previewShape
+                )
                 .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             OnyxStyledSubtitleCue(
@@ -2611,9 +2660,9 @@ private fun SubtitleStylePreviewCard(
             Text(
                 text = style.label,
                 fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 fontSize = 12.sp,
-                color = Color.White,
+                color = if (selected) TextPrimary else TextPrimary.copy(alpha = 0.88f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -2623,7 +2672,7 @@ private fun SubtitleStylePreviewCard(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = "Selected",
-                    tint = Color.White,
+                    tint = selectedBorderColor,
                     modifier = Modifier.size(14.dp)
                 )
             }

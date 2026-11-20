@@ -26,19 +26,18 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.model.AccentThemeOption
 import com.example.ui.theme.LocalOnyxThemeState
 
 /**
- * Unified High-Contrast OnyxSwitch Toggle:
+ * Unified High-Contrast OnyxSwitch Toggle (AMOLED, Dark, and Light Mode aware):
  * - Track size: width = 46.dp, height = 26.dp, RoundedCornerShape(13.dp)
- * - Track color:
- *   - checked == true -> Pure White (#FFFFFF) (or active Curated Accent Color if not Obsidian White)
- *   - checked == false -> Deep Smoked Charcoal (#1C1D23) with a 1.dp border in #3A3C46
- * - Thumb circle:
- *   - 20.dp circle inside the track, horizontal offset animated via animateDpAsState between 3.dp (OFF) and 23.dp (ON) (tween(180, FastOutSlowInEasing))
- * - Thumb color:
- *   - checked == true -> Deep Obsidian Black (#0D0E12)
- *   - checked == false -> Muted Metallic Silver (#8E929E)
+ * - Light Mode:
+ *   - ON: Track = #14161C (when Obsidian White) or active accent, Thumb = pure crisp #FFFFFF
+ *   - OFF: Track = soft cool grey #D0D5DF, Thumb = pure crisp #FFFFFF with subtle hairline
+ * - Dark / AMOLED Mode:
+ *   - ON: Track = Pure White #FFFFFF (or active Curated Accent), Thumb = #0D0E12
+ *   - OFF: Track = #1C1D23 with 1.dp #3A3C46 border, Thumb = #8E929E
  */
 @Composable
 fun OnyxSwitch(
@@ -48,20 +47,39 @@ fun OnyxSwitch(
     enabled: Boolean = true
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val activeTrackTarget = if (onyxTheme.accentColor == Color(0xFFFFFFFF)) {
-        Color(0xFFFFFFFF)
+    val isLight = onyxTheme.isLightTheme
+
+    val activeTrackTarget = if (isLight) {
+        if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+            Color(0xFF14161C)
+        } else {
+            onyxTheme.accentColor
+        }
     } else {
-        onyxTheme.accentColor
+        if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+            Color(0xFFFFFFFF)
+        } else {
+            onyxTheme.accentColor
+        }
     }
 
+    val offTrackTarget = if (isLight) Color(0xFFD0D5DF) else Color(0xFF1C1D23)
+    val offBorderTarget = if (isLight) Color(0xFFBEC5D2) else Color(0xFF3A3C46)
+    val thumbTarget = if (isLight) {
+        Color.White
+    } else {
+        if (checked) Color(0xFF0D0E12) else Color(0xFF8E929E)
+    }
+    val thumbBorderTarget = if (isLight && !checked) Color(0x1F000000) else Color.Transparent
+
     val trackColor by animateColorAsState(
-        targetValue = if (checked) activeTrackTarget else Color(0xFF1C1D23),
+        targetValue = if (checked) activeTrackTarget else offTrackTarget,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "onyx_switch_track_color"
     )
 
     val borderColor by animateColorAsState(
-        targetValue = if (checked) activeTrackTarget else Color(0xFF3A3C46),
+        targetValue = if (checked) activeTrackTarget else offBorderTarget,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "onyx_switch_border_color"
     )
@@ -73,9 +91,15 @@ fun OnyxSwitch(
     )
 
     val thumbColor by animateColorAsState(
-        targetValue = if (checked) Color(0xFF0D0E12) else Color(0xFF8E929E),
+        targetValue = thumbTarget,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "onyx_switch_thumb_color"
+    )
+
+    val thumbBorderColor by animateColorAsState(
+        targetValue = thumbBorderTarget,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "onyx_switch_thumb_border_color"
     )
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -109,6 +133,13 @@ fun OnyxSwitch(
                 .size(20.dp)
                 .clip(CircleShape)
                 .background(thumbColor)
+                .then(
+                    if (thumbBorderColor.alpha > 0f) {
+                        Modifier.border(0.75.dp, thumbBorderColor, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
         )
     }
 }

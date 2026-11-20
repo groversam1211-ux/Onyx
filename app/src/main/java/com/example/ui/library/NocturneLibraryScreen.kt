@@ -332,12 +332,12 @@ fun NocturneLibraryScreen(
             .background(onyxTheme.canvasBackgroundBrush)
             .testTag("nocturne_library_root")
     ) {
-        // Subtle Top Atmospheric Vignette (only on Pure Onyx or Light mode so multi-stop dark themes stay pure)
+        // Subtle Top Atmospheric Vignette (only on Pure Onyx so multi-stop Light/Dark/AMOLED themes stay pure)
         if (globalSettings.topAtmosphericHeaderGlow &&
-            (onyxTheme.isLightTheme || globalSettings.appUiTheme == com.example.model.AppUiTheme.PURE_ONYX)
+            globalSettings.appUiTheme == com.example.model.AppUiTheme.PURE_ONYX
         ) {
             val glowColor = if (onyxTheme.isLightTheme) {
-                onyxTheme.accentColor.copy(alpha = 0.08f)
+                onyxTheme.accentColor.copy(alpha = 0.06f)
             } else {
                 Color(0x7318181F)
             }
@@ -1279,15 +1279,65 @@ private fun OnyxFloatingResumeFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val palette = onyxTheme.appThemePalette
+    val isLight = onyxTheme.isLightTheme
+    val isDarkMode = onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.DARK
+    val ambientTint = palette.themeAmbientTint
+
     val clampedProgress = progressFraction.coerceIn(0f, 1f)
     val interactionSource = remember { MutableInteractionSource() }
+
+    val discTopColor = if (isLight) {
+        Color.White
+    } else {
+        val baseTop = if (isDarkMode) Color(0xFF232732) else Color(0xFF1A1D24)
+        androidx.compose.ui.graphics.lerp(baseTop, ambientTint, 0.22f)
+    }
+    val discBottomColor = if (isLight) {
+        androidx.compose.ui.graphics.lerp(Color(0xFFEEF1F6), ambientTint, 0.18f)
+    } else {
+        val baseBottom = if (isDarkMode) Color(0xFF151820) else Color(0xFF0E1016)
+        androidx.compose.ui.graphics.lerp(baseBottom, ambientTint, 0.12f)
+    }
+    val rimColor = if (isLight) {
+        androidx.compose.ui.graphics.lerp(Color(0x28111318), ambientTint, 0.25f)
+    } else {
+        androidx.compose.ui.graphics.lerp(Color(0x30FFFFFF), ambientTint, 0.35f)
+    }
+    val rimWidthDp = if (isLight) 1.0.dp else 0.85.dp
+    val trackColor = if (isLight) {
+        Color(0x20111318)
+    } else {
+        androidx.compose.ui.graphics.lerp(Color(0x22FFFFFF), ambientTint.copy(alpha = 0.34f), 0.15f)
+    }
+    val progressArcColor = if (isLight) {
+        if (onyxTheme.accentOption == com.example.model.AccentThemeOption.OBSIDIAN_MONOCHROME) {
+            Color(0xFF14161C)
+        } else {
+            onyxTheme.accentColor
+        }
+    } else {
+        Color(0xFFF4F6FA)
+    }
+    val progressSheenColor = if (isLight) {
+        progressArcColor.copy(alpha = 0.14f)
+    } else {
+        Color(0x28FFFFFF)
+    }
+    val playIconTint = if (isLight) Color(0xFF111318) else Color.White
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(56.dp)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, radius = 28.dp, color = Color.White),
+                indication = ripple(
+                    bounded = true,
+                    radius = 28.dp,
+                    color = if (isLight) Color(0xFF111318) else Color.White
+                ),
                 onClick = onClick
             )
             .testTag("floating_resume_fab")
@@ -1295,10 +1345,10 @@ private fun OnyxFloatingResumeFab(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
 
-            // 1. Smooth Obsidian Disc Base (subtle vertical obsidian gradient + delicate dark outer rim, zero elevation shadow halo)
+            // 1. Theme-Tinted Obsidian / Light Disc Base + Crisp Outer Rim (zero elevation shadow halo)
             drawCircle(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1A1D24), Color(0xFF101218)),
+                    colors = listOf(discTopColor, discBottomColor),
                     startY = 0f,
                     endY = size.height
                 ),
@@ -1306,10 +1356,10 @@ private fun OnyxFloatingResumeFab(
                 center = center
             )
             drawCircle(
-                color = Color(0x66000000),
+                color = rimColor,
                 radius = baseRadius,
                 center = center,
-                style = Stroke(width = 0.75.dp.toPx())
+                style = Stroke(width = rimWidthDp.toPx())
             )
 
             // 2. Properly Inset Ring Geometry (zero edge clipping or pixelation)
@@ -1323,7 +1373,7 @@ private fun OnyxFloatingResumeFab(
 
             // 3. Unified Recessed 360° Background Track
             drawArc(
-                color = Color(0x22FFFFFF),
+                color = trackColor,
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -1336,7 +1386,7 @@ private fun OnyxFloatingResumeFab(
             if (clampedProgress > 0.005f) {
                 val sweep = 360f * clampedProgress
                 drawArc(
-                    color = Color(0x28FFFFFF),
+                    color = progressSheenColor,
                     startAngle = -90f,
                     sweepAngle = sweep,
                     useCenter = false,
@@ -1348,7 +1398,7 @@ private fun OnyxFloatingResumeFab(
                     )
                 )
                 drawArc(
-                    color = Color(0xFFF2F5FA),
+                    color = progressArcColor,
                     startAngle = -90f,
                     sweepAngle = sweep,
                     useCenter = false,
@@ -1366,7 +1416,7 @@ private fun OnyxFloatingResumeFab(
         Icon(
             imageVector = Icons.Rounded.PlayArrow,
             contentDescription = "Resume Last Played Video",
-            tint = Color.White,
+            tint = playIconTint,
             modifier = Modifier
                 .size(24.dp)
                 .offset(x = 1.dp)

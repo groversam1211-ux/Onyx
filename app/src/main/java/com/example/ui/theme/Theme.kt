@@ -45,25 +45,97 @@ data class AppThemePalette(
         0.66f to Color(0xFF000000),
         1.00f to Color(0xFF000000)
     ),
-    val surfaceCard: Color = Color(0xFF111318),
-    val surfaceElevated: Color = Color(0xFF16181F),
-    val modalSurface: Color = Color(0xFF16181F),
+    val surfaceCard: Color = Color(0xFF0E1015),
+    val surfaceElevated: Color = Color(0xFF13161D),
+    val modalSurface: Color = Color(0xFF13161D),
     val surfaceBorder: Color = Color(0x1EFFFFFF),
     val borderWidthDp: Float = 1.0f,
     val dockBorderColor: Color = Color(0x1EFFFFFF),
     val dockBorderWidthDp: Float = 1.0f,
-    val badgeFill: Color = Color(0xFF1D2028),
+    val badgeFill: Color = Color(0xFF1B1E26),
     val badgeBorder: Color = Color(0x2EFFFFFF),
     val badgeBorderWidthDp: Float = 0.8f,
-    val dockActivePill: Color = Color(0xFF262A34),
+    val dockActivePill: Color = Color(0xFF222630),
     val dockActivePillBorder: Color = Color.Transparent,
+    val primaryText: Color = Color(0xFFFFFFFF),
     val secondaryText: Color = Color(0xFF9AA0AE),
-    val isWireframe: Boolean = false
+    val themeAmbientTint: Color = Color(0xFF1A1D24),
+    val isWireframe: Boolean = false,
+    val isLightPalette: Boolean = false
 )
+
+/**
+ * Pure Kotlin RGB <-> HSV transform for Dynamic Cinema mode adaptation (AMOLED / Dark / Light)
+ * without requiring Android framework Color dependencies in unit tests.
+ */
+private fun clampColorHsv(
+    color: Color,
+    minSat: Float,
+    maxSat: Float,
+    minVal: Float,
+    maxVal: Float
+): Color {
+    val r = color.red.coerceIn(0f, 1f)
+    val g = color.green.coerceIn(0f, 1f)
+    val b = color.blue.coerceIn(0f, 1f)
+    val maxC = maxOf(r, g, b)
+    val minC = minOf(r, g, b)
+    val delta = maxC - minC
+
+    val hue = when {
+        delta < 0.0001f -> 215f // Neutral cinema slate-blue fallback for grayscale thumbnails
+        maxC == r -> 60f * (((g - b) / delta) % 6f)
+        maxC == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+
+    val rawSat = if (maxC < 0.0001f) 0f else delta / maxC
+    val s = rawSat.coerceIn(minSat, maxSat)
+    val v = maxC.coerceIn(minVal, maxVal)
+
+    val c = v * s
+    val x = c * (1f - kotlin.math.abs((hue / 60f) % 2f - 1f))
+    val m = v - c
+    val (r1, g1, b1) = when {
+        hue < 60f -> Triple(c, x, 0f)
+        hue < 120f -> Triple(x, c, 0f)
+        hue < 180f -> Triple(0f, c, x)
+        hue < 240f -> Triple(0f, x, c)
+        hue < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(
+        red = (r1 + m).coerceIn(0f, 1f),
+        green = (g1 + m).coerceIn(0f, 1f),
+        blue = (b1 + m).coerceIn(0f, 1f),
+        alpha = 1f
+    )
+}
 
 fun buildAppThemePalette(
     theme: AppUiTheme,
     dynamicCinemaTopColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB)
+): AppThemePalette = resolveAppThemePalette(
+    mode = AppBaseThemeMode.AMOLED,
+    theme = theme,
+    dynamicCinemaTopColor = dynamicCinemaTopColor
+)
+
+fun resolveAppThemePalette(
+    mode: AppBaseThemeMode,
+    theme: AppUiTheme,
+    dynamicCinemaTopColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB)
+): AppThemePalette {
+    return when (mode) {
+        AppBaseThemeMode.AMOLED -> buildAmoledPalette(theme, dynamicCinemaTopColor)
+        AppBaseThemeMode.DARK -> buildDarkPalette(theme, dynamicCinemaTopColor)
+        AppBaseThemeMode.LIGHT -> buildLightPalette(theme, dynamicCinemaTopColor)
+    }
+}
+
+private fun buildAmoledPalette(
+    theme: AppUiTheme,
+    dynamicCinemaTopColor: Color
 ): AppThemePalette {
     return when (theme) {
         AppUiTheme.PURE_ONYX -> AppThemePalette(
@@ -77,20 +149,23 @@ fun buildAppThemePalette(
                 0.70f to Color(0xFF000000),
                 1.00f to Color(0xFF000000)
             ),
-            surfaceCard = Color(0xFF111318),
-            surfaceElevated = Color(0xFF16181F),
-            modalSurface = Color(0xFF16181F),
+            surfaceCard = Color(0xFF0E1015),
+            surfaceElevated = Color(0xFF13161D),
+            modalSurface = Color(0xFF13161D),
             surfaceBorder = Color(0x1EFFFFFF),
             borderWidthDp = 1.0f,
             dockBorderColor = Color(0x1EFFFFFF),
             dockBorderWidthDp = 1.0f,
-            badgeFill = Color(0xFF1D2028),
+            badgeFill = Color(0xFF1B1E26),
             badgeBorder = Color(0x2EFFFFFF),
             badgeBorderWidthDp = 0.8f,
-            dockActivePill = Color(0xFF262A34),
+            dockActivePill = Color(0xFF222630),
             dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
             secondaryText = Color(0xFF9AA0AE),
-            isWireframe = false
+            themeAmbientTint = Color(0xFF1A1D24),
+            isWireframe = false,
+            isLightPalette = false
         )
 
         AppUiTheme.SMOKED_HORIZON -> AppThemePalette(
@@ -105,29 +180,33 @@ fun buildAppThemePalette(
                 0.82f to Color(0xFF000000),
                 1.00f to Color(0xFF000000)
             ),
-            surfaceCard = Color(0xCC151719),
-            surfaceElevated = Color(0xE817191C),
-            modalSurface = Color(0xF517191C),
+            surfaceCard = Color(0xCC111316),
+            surfaceElevated = Color(0xE815171B),
+            modalSurface = Color(0xF515171B),
             surfaceBorder = Color(0x26FFFFFF),
             borderWidthDp = 1.0f,
             dockBorderColor = Color(0x26FFFFFF),
             dockBorderWidthDp = 1.0f,
-            badgeFill = Color(0xCC22252A),
+            badgeFill = Color(0xCC202328),
             badgeBorder = Color(0x2EFFFFFF),
             badgeBorderWidthDp = 0.8f,
-            dockActivePill = Color(0xFF2B2E33),
+            dockActivePill = Color(0xFF292C32),
             dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
             secondaryText = Color(0xFFA0A5AE),
-            isWireframe = false
+            themeAmbientTint = Color(0xFF25282D),
+            isWireframe = false,
+            isLightPalette = false
         )
 
         AppUiTheme.DYNAMIC_CINEMA -> {
             val safeTop = dynamicCinemaTopColor.copy(alpha = 1f)
             val darkenedMid = lerp(safeTop, Color(0xFF050506), 0.52f)
-            val cardTint = lerp(Color(0xFF111318), safeTop, 0.14f)
-            val dockBase = lerp(Color(0xFF13161C), safeTop, 0.16f)
-            val dockPill = lerp(Color(0xFF252A34), safeTop, 0.22f)
-            val badgeTint = lerp(Color(0xFF1D2028), safeTop, 0.16f)
+            val cardTint = lerp(Color(0xFF0E1015), safeTop, 0.16f)
+            val dockBase = lerp(Color(0xFF13161D), safeTop, 0.18f)
+            val dockPill = lerp(Color(0xFF222731), safeTop, 0.24f)
+            val badgeTint = lerp(Color(0xFF1A1D26), safeTop, 0.18f)
+            val ambientTint = clampColorHsv(safeTop, minSat = 0.22f, maxSat = 0.45f, minVal = 0.22f, maxVal = 0.34f)
             AppThemePalette(
                 canvasGradientTop = safeTop,
                 canvasGradientMid = darkenedMid,
@@ -152,36 +231,43 @@ fun buildAppThemePalette(
                 badgeBorderWidthDp = 0.8f,
                 dockActivePill = dockPill,
                 dockActivePillBorder = Color.Transparent,
+                primaryText = Color(0xFFFFFFFF),
                 secondaryText = Color(0xFFA2A8B5),
-                isWireframe = false
+                themeAmbientTint = ambientTint,
+                isWireframe = false,
+                isLightPalette = false
             )
         }
 
         AppUiTheme.CARBON_SLATE -> AppThemePalette(
-            canvasGradientTop = Color(0xFF161920),
-            canvasGradientMid = Color(0xFF0F1116),
-            canvasGradientLower = Color(0xFF0D0F14),
-            canvasGradientBottom = Color(0xFF0C0E13),
+            canvasGradientTop = Color(0xFF181C24),
+            canvasGradientMid = Color(0xFF0E1117),
+            canvasGradientLower = Color(0xFF050609),
+            canvasGradientBottom = Color(0xFF000000),
             canvasStops = listOf(
-                0.00f to Color(0xFF161920),
-                0.45f to Color(0xFF0F1116),
-                0.78f to Color(0xFF0D0F14),
-                1.00f to Color(0xFF0C0E13)
+                0.00f to Color(0xFF181C24),
+                0.34f to Color(0xFF0E1117),
+                0.66f to Color(0xFF050609),
+                0.86f to Color(0xFF000000),
+                1.00f to Color(0xFF000000)
             ),
-            surfaceCard = Color(0xFF181C24),
-            surfaceElevated = Color(0xFF1D222C),
-            modalSurface = Color(0xFF1D222C),
+            surfaceCard = Color(0xFF10131A),
+            surfaceElevated = Color(0xFF151922),
+            modalSurface = Color(0xFF151922),
             surfaceBorder = Color(0x26FFFFFF),
             borderWidthDp = 1.0f,
             dockBorderColor = Color(0x26FFFFFF),
             dockBorderWidthDp = 1.0f,
-            badgeFill = Color(0xFF232936),
+            badgeFill = Color(0xFF1C212D),
             badgeBorder = Color(0x30FFFFFF),
             badgeBorderWidthDp = 0.8f,
-            dockActivePill = Color(0xFF2C3342),
+            dockActivePill = Color(0xFF252B39),
             dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
             secondaryText = Color(0xFFA2AAB8),
-            isWireframe = false
+            themeAmbientTint = Color(0xFF252E3F),
+            isWireframe = false,
+            isLightPalette = false
         )
 
         AppUiTheme.MIDNIGHT_OBSIDIAN -> AppThemePalette(
@@ -196,20 +282,23 @@ fun buildAppThemePalette(
                 0.85f to Color(0xFF000000),
                 1.00f to Color(0xFF000000)
             ),
-            surfaceCard = Color(0xD90E1420),
+            surfaceCard = Color(0xD90D131F),
             surfaceElevated = Color(0xEB101826),
             modalSurface = Color(0xF7101826),
             surfaceBorder = Color(0x299BB8EB),
             borderWidthDp = 1.0f,
             dockBorderColor = Color(0x299BB8EB),
             dockBorderWidthDp = 1.0f,
-            badgeFill = Color(0xD9162238),
+            badgeFill = Color(0xD9152136),
             badgeBorder = Color(0x389BB8EB),
             badgeBorderWidthDp = 0.8f,
-            dockActivePill = Color(0xFF1D2A42),
+            dockActivePill = Color(0xFF1C2940),
             dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
             secondaryText = Color(0xFF9EB0CC),
-            isWireframe = false
+            themeAmbientTint = Color(0xFF1B3C72),
+            isWireframe = false,
+            isLightPalette = false
         )
 
         AppUiTheme.TUNGSTEN_NOIR -> AppThemePalette(
@@ -224,20 +313,23 @@ fun buildAppThemePalette(
                 0.85f to Color(0xFF000000),
                 1.00f to Color(0xFF000000)
             ),
-            surfaceCard = Color(0xD916120F),
-            surfaceElevated = Color(0xEB1A1511),
-            modalSurface = Color(0xF71A1511),
+            surfaceCard = Color(0xD914100D),
+            surfaceElevated = Color(0xEB181410),
+            modalSurface = Color(0xF7181410),
             surfaceBorder = Color(0x2AE6CEAE),
             borderWidthDp = 1.0f,
             dockBorderColor = Color(0x2AE6CEAE),
             dockBorderWidthDp = 1.0f,
-            badgeFill = Color(0xD9241C15),
+            badgeFill = Color(0xD9221A14),
             badgeBorder = Color(0x38E6CEAE),
             badgeBorderWidthDp = 0.8f,
-            dockActivePill = Color(0xFF2D241C),
+            dockActivePill = Color(0xFF2C231B),
             dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
             secondaryText = Color(0xFFB5A99B),
-            isWireframe = false
+            themeAmbientTint = Color(0xFF4F341E),
+            isWireframe = false,
+            isLightPalette = false
         )
 
         AppUiTheme.OBSIDIAN_WIREFRAME -> AppThemePalette(
@@ -263,8 +355,485 @@ fun buildAppThemePalette(
             badgeBorderWidthDp = 1.1f,
             dockActivePill = Color.Transparent,
             dockActivePillBorder = Color(0xB3FFFFFF),
+            primaryText = Color(0xFFFFFFFF),
             secondaryText = Color(0xFFA8ADB8),
-            isWireframe = true
+            themeAmbientTint = Color(0xFF1A1D24),
+            isWireframe = true,
+            isLightPalette = false
+        )
+    }
+}
+
+private fun buildDarkPalette(
+    theme: AppUiTheme,
+    dynamicCinemaTopColor: Color
+): AppThemePalette {
+    return when (theme) {
+        AppUiTheme.PURE_ONYX -> AppThemePalette(
+            canvasGradientTop = Color(0xFF13151B),
+            canvasGradientMid = Color(0xFF12141A),
+            canvasGradientLower = Color(0xFF111318),
+            canvasGradientBottom = Color(0xFF101217),
+            canvasStops = listOf(
+                0.00f to Color(0xFF13151B),
+                0.45f to Color(0xFF12141A),
+                1.00f to Color(0xFF101217)
+            ),
+            surfaceCard = Color(0xFF1C1F28),
+            surfaceElevated = Color(0xFF222631),
+            modalSurface = Color(0xFF222631),
+            surfaceBorder = Color(0x28FFFFFF),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0x2BFFFFFF),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFF282D3A),
+            badgeBorder = Color(0x33FFFFFF),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFF2E3444),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFA5ACB9),
+            themeAmbientTint = Color(0xFF232732),
+            isWireframe = false,
+            isLightPalette = false
+        )
+
+        AppUiTheme.SMOKED_HORIZON -> AppThemePalette(
+            canvasGradientTop = Color(0xFF2D3136),
+            canvasGradientMid = Color(0xFF212429),
+            canvasGradientLower = Color(0xFF191B20),
+            canvasGradientBottom = Color(0xFF15171B),
+            canvasStops = listOf(
+                0.00f to Color(0xFF2D3136),
+                0.34f to Color(0xFF212429),
+                0.68f to Color(0xFF191B20),
+                1.00f to Color(0xFF15171B)
+            ),
+            surfaceCard = Color(0xFF1F2227),
+            surfaceElevated = Color(0xFF252930),
+            modalSurface = Color(0xFF252930),
+            surfaceBorder = Color(0x2BFFFFFF),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0x2EFFFFFF),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFF2B2F37),
+            badgeBorder = Color(0x33FFFFFF),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFF333842),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFA8ADB7),
+            themeAmbientTint = Color(0xFF363B44),
+            isWireframe = false,
+            isLightPalette = false
+        )
+
+        AppUiTheme.DYNAMIC_CINEMA -> {
+            val darkTop = clampColorHsv(
+                color = dynamicCinemaTopColor,
+                minSat = 0.20f,
+                maxSat = 0.42f,
+                minVal = 0.22f,
+                maxVal = 0.28f
+            )
+            val darkBottom = lerp(Color(0xFF14161C), darkTop, 0.10f)
+            val darkMid = lerp(darkTop, darkBottom, 0.48f)
+            val darkLower = lerp(darkTop, darkBottom, 0.80f)
+            val cardTint = lerp(Color(0xFF1C2029), darkTop, 0.18f)
+            val dockTint = lerp(Color(0xFF222733), darkTop, 0.20f)
+            val dockPill = lerp(Color(0xFF2E3443), darkTop, 0.25f)
+            val badgeTint = lerp(Color(0xFF272C38), darkTop, 0.20f)
+            AppThemePalette(
+                canvasGradientTop = darkTop,
+                canvasGradientMid = darkMid,
+                canvasGradientLower = darkLower,
+                canvasGradientBottom = darkBottom,
+                canvasStops = listOf(
+                    0.00f to darkTop,
+                    0.36f to darkMid,
+                    0.70f to darkLower,
+                    1.00f to darkBottom
+                ),
+                surfaceCard = cardTint,
+                surfaceElevated = dockTint,
+                modalSurface = dockTint,
+                surfaceBorder = Color(0x2CFFFFFF),
+                borderWidthDp = 1.0f,
+                dockBorderColor = Color(0x30FFFFFF),
+                dockBorderWidthDp = 1.0f,
+                badgeFill = badgeTint,
+                badgeBorder = Color(0x34FFFFFF),
+                badgeBorderWidthDp = 0.8f,
+                dockActivePill = dockPill,
+                dockActivePillBorder = Color.Transparent,
+                primaryText = Color(0xFFFFFFFF),
+                secondaryText = Color(0xFFA7AEBC),
+                themeAmbientTint = darkTop,
+                isWireframe = false,
+                isLightPalette = false
+            )
+        }
+
+        AppUiTheme.CARBON_SLATE -> AppThemePalette(
+            canvasGradientTop = Color(0xFF202530),
+            canvasGradientMid = Color(0xFF1C202B),
+            canvasGradientLower = Color(0xFF191D27),
+            canvasGradientBottom = Color(0xFF171B24),
+            canvasStops = listOf(
+                0.00f to Color(0xFF202530),
+                0.42f to Color(0xFF1C202B),
+                0.76f to Color(0xFF191D27),
+                1.00f to Color(0xFF171B24)
+            ),
+            surfaceCard = Color(0xFF242A36),
+            surfaceElevated = Color(0xFF2A3140),
+            modalSurface = Color(0xFF2A3140),
+            surfaceBorder = Color(0x2EFFFFFF),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0x30FFFFFF),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFF303849),
+            badgeBorder = Color(0x36FFFFFF),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFF374054),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFA9B2C2),
+            themeAmbientTint = Color(0xFF313D52),
+            isWireframe = false,
+            isLightPalette = false
+        )
+
+        AppUiTheme.MIDNIGHT_OBSIDIAN -> AppThemePalette(
+            canvasGradientTop = Color(0xFF142544),
+            canvasGradientMid = Color(0xFF111E37),
+            canvasGradientLower = Color(0xFF0F192E),
+            canvasGradientBottom = Color(0xFF0E1626),
+            canvasStops = listOf(
+                0.00f to Color(0xFF142544),
+                0.38f to Color(0xFF111E37),
+                0.72f to Color(0xFF0F192E),
+                1.00f to Color(0xFF0E1626)
+            ),
+            surfaceCard = Color(0xFF172236),
+            surfaceElevated = Color(0xFF1C2942),
+            modalSurface = Color(0xFF1C2942),
+            surfaceBorder = Color(0x339BB8EB),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0x389BB8EB),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFF21314F),
+            badgeBorder = Color(0x409BB8EB),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFF27395C),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFA4B6D3),
+            themeAmbientTint = Color(0xFF244D8F),
+            isWireframe = false,
+            isLightPalette = false
+        )
+
+        AppUiTheme.TUNGSTEN_NOIR -> AppThemePalette(
+            canvasGradientTop = Color(0xFF2E2116),
+            canvasGradientMid = Color(0xFF241A12),
+            canvasGradientLower = Color(0xFF1C1610),
+            canvasGradientBottom = Color(0xFF18130F),
+            canvasStops = listOf(
+                0.00f to Color(0xFF2E2116),
+                0.38f to Color(0xFF241A12),
+                0.72f to Color(0xFF1C1610),
+                1.00f to Color(0xFF18130F)
+            ),
+            surfaceCard = Color(0xFF241D18),
+            surfaceElevated = Color(0xFF2B231D),
+            modalSurface = Color(0xFF2B231D),
+            surfaceBorder = Color(0x33E6CEAE),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0x38E6CEAE),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFF332922),
+            badgeBorder = Color(0x40E6CEAE),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFF3B2F26),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFBCB0A3),
+            themeAmbientTint = Color(0xFF5D3E25),
+            isWireframe = false,
+            isLightPalette = false
+        )
+
+        AppUiTheme.OBSIDIAN_WIREFRAME -> AppThemePalette(
+            canvasGradientTop = Color(0xFF14161C),
+            canvasGradientMid = Color(0xFF14161C),
+            canvasGradientLower = Color(0xFF14161C),
+            canvasGradientBottom = Color(0xFF14161C),
+            canvasStops = listOf(
+                0.00f to Color(0xFF14161C),
+                0.50f to Color(0xFF14161C),
+                1.00f to Color(0xFF14161C)
+            ),
+            surfaceCard = Color.Transparent,
+            surfaceElevated = Color(0xEB1A1D25),
+            modalSurface = Color(0xF71A1D25),
+            surfaceBorder = Color(0x55FFFFFF),
+            borderWidthDp = 1.1f,
+            dockBorderColor = Color(0x6EFFFFFF),
+            dockBorderWidthDp = 1.2f,
+            badgeFill = Color.Transparent,
+            badgeBorder = Color(0xB3FFFFFF),
+            badgeBorderWidthDp = 1.1f,
+            dockActivePill = Color.Transparent,
+            dockActivePillBorder = Color(0xB3FFFFFF),
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFB0B6C2),
+            themeAmbientTint = Color(0xFF242833),
+            isWireframe = true,
+            isLightPalette = false
+        )
+    }
+}
+
+private fun buildLightPalette(
+    theme: AppUiTheme,
+    dynamicCinemaTopColor: Color
+): AppThemePalette {
+    val lightPrimaryInk = Color(0xFF111318)
+    val lightSecondaryInk = Color(0xFF555C6B)
+    return when (theme) {
+        AppUiTheme.PURE_ONYX -> AppThemePalette(
+            canvasGradientTop = Color(0xFFF4F5F8),
+            canvasGradientMid = Color(0xFFF4F5F8),
+            canvasGradientLower = Color(0xFFF4F5F8),
+            canvasGradientBottom = Color(0xFFF4F5F8),
+            canvasStops = listOf(
+                0.00f to Color(0xFFF4F5F8),
+                0.50f to Color(0xFFF4F5F8),
+                1.00f to Color(0xFFF4F5F8)
+            ),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceElevated = Color(0xFFF8F9FC),
+            modalSurface = Color(0xFFFFFFFF),
+            surfaceBorder = Color(0xFFE2E5EC),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0xFFDCE0E8),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFFECEDF2),
+            badgeBorder = Color(0xFFDCE0E8),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFFECEDF2),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = lightPrimaryInk,
+            secondaryText = lightSecondaryInk,
+            themeAmbientTint = Color(0xFFDCE0EA),
+            isWireframe = false,
+            isLightPalette = true
+        )
+
+        AppUiTheme.SMOKED_HORIZON -> AppThemePalette(
+            canvasGradientTop = Color(0xFFD8DDE6),
+            canvasGradientMid = Color(0xFFEBEEF3),
+            canvasGradientLower = Color(0xFFF2F4F8),
+            canvasGradientBottom = Color(0xFFF5F6F9),
+            canvasStops = listOf(
+                0.00f to Color(0xFFD8DDE6),
+                0.35f to Color(0xFFEBEEF3),
+                0.70f to Color(0xFFF2F4F8),
+                1.00f to Color(0xFFF5F6F9)
+            ),
+            surfaceCard = Color(0xEBFFFFFF),
+            surfaceElevated = Color(0xF5F6F7FA),
+            modalSurface = Color(0xFFFFFFFF),
+            surfaceBorder = Color(0xFFD3D9E3),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0xFFCBD2DE),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFFE8ECF2),
+            badgeBorder = Color(0xFFCFD6E2),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFFE5E9F0),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = lightPrimaryInk,
+            secondaryText = lightSecondaryInk,
+            themeAmbientTint = Color(0xFFBEC6D4),
+            isWireframe = false,
+            isLightPalette = true
+        )
+
+        AppUiTheme.DYNAMIC_CINEMA -> {
+            val pastelTop = clampColorHsv(
+                color = dynamicCinemaTopColor,
+                minSat = 0.12f,
+                maxSat = 0.24f,
+                minVal = 0.89f,
+                maxVal = 0.95f
+            )
+            val pastelBorderHue = clampColorHsv(
+                color = dynamicCinemaTopColor,
+                minSat = 0.18f,
+                maxSat = 0.30f,
+                minVal = 0.78f,
+                maxVal = 0.86f
+            )
+            val pastelAmbient = clampColorHsv(
+                color = dynamicCinemaTopColor,
+                minSat = 0.24f,
+                maxSat = 0.38f,
+                minVal = 0.76f,
+                maxVal = 0.88f
+            )
+            val lightBottom = Color(0xFFF5F6FA)
+            val lightMid = lerp(pastelTop, lightBottom, 0.50f)
+            val lightLower = lerp(pastelTop, lightBottom, 0.82f)
+            val tintedBorder = lerp(Color(0xFFDDE1EA), pastelBorderHue, 0.48f)
+            AppThemePalette(
+                canvasGradientTop = pastelTop,
+                canvasGradientMid = lightMid,
+                canvasGradientLower = lightLower,
+                canvasGradientBottom = lightBottom,
+                canvasStops = listOf(
+                    0.00f to pastelTop,
+                    0.36f to lightMid,
+                    0.70f to lightLower,
+                    1.00f to lightBottom
+                ),
+                surfaceCard = Color(0xFFFFFFFF),
+                surfaceElevated = lerp(Color(0xFFF6F7FB), pastelTop, 0.36f),
+                modalSurface = Color(0xFFFFFFFF),
+                surfaceBorder = tintedBorder,
+                borderWidthDp = 1.0f,
+                dockBorderColor = lerp(Color(0xFFD2D8E4), pastelBorderHue, 0.54f),
+                dockBorderWidthDp = 1.0f,
+                badgeFill = lerp(Color(0xFFECEFF5), pastelTop, 0.45f),
+                badgeBorder = tintedBorder,
+                badgeBorderWidthDp = 0.8f,
+                dockActivePill = lerp(Color(0xFFE7EAF2), pastelTop, 0.55f),
+                dockActivePillBorder = Color.Transparent,
+                primaryText = lightPrimaryInk,
+                secondaryText = lightSecondaryInk,
+                themeAmbientTint = pastelAmbient,
+                isWireframe = false,
+                isLightPalette = true
+            )
+        }
+
+        AppUiTheme.CARBON_SLATE -> AppThemePalette(
+            canvasGradientTop = Color(0xFFE2E6EE),
+            canvasGradientMid = Color(0xFFE7EBF2),
+            canvasGradientLower = Color(0xFFEAEEF4),
+            canvasGradientBottom = Color(0xFFECEFF5),
+            canvasStops = listOf(
+                0.00f to Color(0xFFE2E6EE),
+                0.45f to Color(0xFFE7EBF2),
+                1.00f to Color(0xFFECEFF5)
+            ),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceElevated = Color(0xFFE6EAF2),
+            modalSurface = Color(0xFFFFFFFF),
+            surfaceBorder = Color(0xFFCFD6E3),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0xFFC2CBD9),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFFE1E6F0),
+            badgeBorder = Color(0xFFC6CFE0),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFFDCE2ED),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = lightPrimaryInk,
+            secondaryText = lightSecondaryInk,
+            themeAmbientTint = Color(0xFFB3BFD4),
+            isWireframe = false,
+            isLightPalette = true
+        )
+
+        AppUiTheme.MIDNIGHT_OBSIDIAN -> AppThemePalette(
+            canvasGradientTop = Color(0xFFD6E4F8),
+            canvasGradientMid = Color(0xFFEBF2FC),
+            canvasGradientLower = Color(0xFFF2F6FC),
+            canvasGradientBottom = Color(0xFFF5F8FC),
+            canvasStops = listOf(
+                0.00f to Color(0xFFD6E4F8),
+                0.38f to Color(0xFFEBF2FC),
+                0.72f to Color(0xFFF2F6FC),
+                1.00f to Color(0xFFF5F8FC)
+            ),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceElevated = Color(0xFFEAF1FB),
+            modalSurface = Color(0xFFFFFFFF),
+            surfaceBorder = Color(0xFFC8D9F2),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0xFFB8CFEA),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFFE4EEFA),
+            badgeBorder = Color(0xFFBDD3F0),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFFDCE8F8),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = lightPrimaryInk,
+            secondaryText = lightSecondaryInk,
+            themeAmbientTint = Color(0xFF8DB5EB),
+            isWireframe = false,
+            isLightPalette = true
+        )
+
+        AppUiTheme.TUNGSTEN_NOIR -> AppThemePalette(
+            canvasGradientTop = Color(0xFFEFE4D6),
+            canvasGradientMid = Color(0xFFF7F1E9),
+            canvasGradientLower = Color(0xFFF9F5EF),
+            canvasGradientBottom = Color(0xFFFAF8F4),
+            canvasStops = listOf(
+                0.00f to Color(0xFFEFE4D6),
+                0.38f to Color(0xFFF7F1E9),
+                0.72f to Color(0xFFF9F5EF),
+                1.00f to Color(0xFFFAF8F4)
+            ),
+            surfaceCard = Color(0xFFFFFDF9),
+            surfaceElevated = Color(0xFFF4ECE2),
+            modalSurface = Color(0xFFFFFDF9),
+            surfaceBorder = Color(0xFFE4D8C8),
+            borderWidthDp = 1.0f,
+            dockBorderColor = Color(0xFFDACAB6),
+            dockBorderWidthDp = 1.0f,
+            badgeFill = Color(0xFFF2E8DC),
+            badgeBorder = Color(0xFFDFD0BE),
+            badgeBorderWidthDp = 0.8f,
+            dockActivePill = Color(0xFFECE1D3),
+            dockActivePillBorder = Color.Transparent,
+            primaryText = lightPrimaryInk,
+            secondaryText = lightSecondaryInk,
+            themeAmbientTint = Color(0xFFD7B58F),
+            isWireframe = false,
+            isLightPalette = true
+        )
+
+        AppUiTheme.OBSIDIAN_WIREFRAME -> AppThemePalette(
+            canvasGradientTop = Color(0xFFFFFFFF),
+            canvasGradientMid = Color(0xFFFFFFFF),
+            canvasGradientLower = Color(0xFFFFFFFF),
+            canvasGradientBottom = Color(0xFFFFFFFF),
+            canvasStops = listOf(
+                0.00f to Color(0xFFFFFFFF),
+                0.50f to Color(0xFFFFFFFF),
+                1.00f to Color(0xFFFFFFFF)
+            ),
+            surfaceCard = Color.Transparent,
+            surfaceElevated = Color(0xFFFFFFFF),
+            modalSurface = Color(0xFFFFFFFF),
+            surfaceBorder = Color(0x55111318),
+            borderWidthDp = 1.1f,
+            dockBorderColor = Color(0x66111318),
+            dockBorderWidthDp = 1.2f,
+            badgeFill = Color.Transparent,
+            badgeBorder = Color(0x88111318),
+            badgeBorderWidthDp = 1.1f,
+            dockActivePill = Color.Transparent,
+            dockActivePillBorder = Color(0x99111318),
+            primaryText = lightPrimaryInk,
+            secondaryText = lightSecondaryInk,
+            themeAmbientTint = Color(0xFFD6DBE4),
+            isWireframe = true,
+            isLightPalette = true
         )
     }
 }
@@ -277,7 +846,7 @@ private val DefaultPureOnyxBrush: Brush = Brush.verticalGradient(
 @Immutable
 data class OnyxThemeState(
     val appUiTheme: AppUiTheme = AppUiTheme.PURE_ONYX,
-    val appThemePalette: AppThemePalette = buildAppThemePalette(AppUiTheme.PURE_ONYX),
+    val appThemePalette: AppThemePalette = resolveAppThemePalette(AppBaseThemeMode.AMOLED, AppUiTheme.PURE_ONYX),
     val canvasBackgroundBrush: Brush = DefaultPureOnyxBrush,
     val baseThemeMode: AppBaseThemeMode = AppBaseThemeMode.AMOLED,
     val isLightTheme: Boolean = false,
@@ -286,19 +855,20 @@ data class OnyxThemeState(
     val playerControlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
     val playerSliderTheme: PlayerSliderTheme = PlayerSliderTheme.DEFAULT,
     val accentColor: Color = Color(AccentThemeOption.OBSIDIAN_MONOCHROME.hexColor),
+    val cinemaSafeAccent: Color = Color.White,
     val onAccentColor: Color = Color(0xFF000000),
     val glassStyle: HudGlassStyle = HudGlassStyle.DEEP_OBSIDIAN,
-    val glassSurfaceColor: Color = Color(0xFF111318),
-    val glassElevatedColor: Color = Color(0xFF16181F),
-    val modalSurfaceColor: Color = Color(0xFF16181F),
+    val glassSurfaceColor: Color = Color(0xFF0E1015),
+    val glassElevatedColor: Color = Color(0xFF13161D),
+    val modalSurfaceColor: Color = Color(0xFF13161D),
     val borderGlowIntensity: Float = 0.35f,
     val glassBorderWidth: Dp = 1.0.dp,
     val glassBorderColor: Color = Color(0x1EFFFFFF),
     val dockBorderWidth: Dp = 1.0.dp,
     val dockBorderColor: Color = Color(0x1EFFFFFF),
-    val activeTabPillColor: Color = Color(0xFF262A34),
+    val activeTabPillColor: Color = Color(0xFF222630),
     val activeTabPillBorderColor: Color = Color.Transparent,
-    val badgeFillColor: Color = Color(0xFF1D2028),
+    val badgeFillColor: Color = Color(0xFF1B1E26),
     val badgeBorderColor: Color = Color(0x2EFFFFFF),
     val badgeBorderWidth: Dp = 0.8.dp,
     val primaryTextColor: Color = Color(0xFFFFFFFF),
@@ -318,15 +888,15 @@ data class OnyxThemeState(
 ) {
     /**
      * Used inside the fullscreen video player so the cinema backdrop is ALWAYS strictly
-     * #000000 pure OLED black with crisp white text/icons over dark cinema glass across all 7 App Themes.
+     * #000000 pure OLED black with crisp white/cinema-safe accent controls across all 3 Modes x 7 App Themes.
      */
     fun asCinemaPlayerTheme(): OnyxThemeState {
-        val cinemaAccent = Color(accentOption.hexColor)
         return copy(
             isLightTheme = false,
             backgroundCanvasColor = Color(0xFF000000),
             canvasBackgroundBrush = DefaultPureOnyxBrush,
-            accentColor = cinemaAccent,
+            accentColor = cinemaSafeAccent,
+            cinemaSafeAccent = cinemaSafeAccent,
             onAccentColor = Color(0xFF000000),
             glassSurfaceColor = Color(0xF0141418),
             glassElevatedColor = Color(0xF51C1C22),
@@ -347,13 +917,18 @@ data class OnyxThemeState(
 
 fun computeOnyxThemeState(
     settings: NocturneGlobalSettings,
-    palette: AppThemePalette = buildAppThemePalette(settings.appUiTheme),
-    canvasBrush: Brush = Brush.verticalGradient(*palette.canvasStops.toTypedArray()),
+    palette: AppThemePalette? = null,
+    canvasBrush: Brush? = null,
     dynamicCinemaAmbientColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB)
 ): OnyxThemeState {
     val baseMode = settings.baseThemeMode
     val isLight = baseMode == AppBaseThemeMode.LIGHT
     val rawAccent = Color(settings.accentTheme.hexColor)
+    val cinemaSafeAccent = if (settings.accentTheme == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+        Color.White
+    } else {
+        rawAccent
+    }
 
     val accent = if (isLight) {
         when (settings.accentTheme) {
@@ -371,112 +946,33 @@ fun computeOnyxThemeState(
         Color(0xFF000000)
     }
 
+    val effectivePalette = palette ?: resolveAppThemePalette(
+        mode = baseMode,
+        theme = settings.appUiTheme,
+        dynamicCinemaTopColor = dynamicCinemaAmbientColor
+    )
+    val effectiveCanvasBrush = canvasBrush ?: Brush.verticalGradient(*effectivePalette.canvasStops.toTypedArray())
     val glow = settings.glassBorderGlowIntensity.coerceIn(0f, 1f)
-
-    if (isLight) {
-        val lightCanvas = Color(0xFFF4F5F7)
-        val lightSurface = Color(0xF0FFFFFF)
-        val lightElevated = Color(0xFFF0F2F6)
-        val lightBorder = Color(0xFFDFE2E8)
-        val lightPill = Color(0xFFE6E8EE)
-        val lightBrush = Brush.verticalGradient(0.0f to lightCanvas, 1.0f to lightCanvas)
-        val lightPalette = AppThemePalette(
-            canvasGradientTop = lightCanvas,
-            canvasGradientMid = lightCanvas,
-            canvasGradientLower = lightCanvas,
-            canvasGradientBottom = lightCanvas,
-            canvasStops = listOf(0.0f to lightCanvas, 1.0f to lightCanvas),
-            surfaceCard = lightSurface,
-            surfaceElevated = lightElevated,
-            modalSurface = Color(0xFFFFFFFF),
-            surfaceBorder = lightBorder,
-            borderWidthDp = 1.0f,
-            dockBorderColor = lightBorder,
-            dockBorderWidthDp = 1.0f,
-            badgeFill = lightPill,
-            badgeBorder = lightBorder,
-            badgeBorderWidthDp = 0.8f,
-            dockActivePill = lightPill,
-            dockActivePillBorder = Color.Transparent,
-            secondaryText = Color(0xFF5E636E),
-            isWireframe = false
-        )
-        return OnyxThemeState(
-            appUiTheme = settings.appUiTheme,
-            appThemePalette = lightPalette,
-            canvasBackgroundBrush = lightBrush,
-            baseThemeMode = baseMode,
-            isLightTheme = true,
-            backgroundCanvasColor = lightCanvas,
-            accentOption = settings.accentTheme,
-            playerControlsTheme = settings.playerControlsTheme,
-            playerSliderTheme = settings.playerSliderTheme,
-            accentColor = accent,
-            onAccentColor = onAccent,
-            glassStyle = settings.hudGlassStyle,
-            glassSurfaceColor = lightSurface,
-            glassElevatedColor = lightElevated,
-            modalSurfaceColor = Color(0xFFFFFFFF),
-            borderGlowIntensity = glow,
-            glassBorderWidth = maxOf(0.8.dp, (0.5f + glow * 1.1f).dp),
-            glassBorderColor = lerp(lightBorder, accent, (glow * 0.45f).coerceIn(0f, 0.45f)),
-            dockBorderWidth = 1.0.dp,
-            dockBorderColor = lightBorder,
-            activeTabPillColor = lightPill,
-            activeTabPillBorderColor = Color.Transparent,
-            badgeFillColor = lightPill,
-            badgeBorderColor = lightBorder,
-            badgeBorderWidth = 0.8.dp,
-            primaryTextColor = Color(0xFF111318),
-            secondaryTextColor = Color(0xFF5E636E),
-            mutedTextColor = Color(0xFF8A909E),
-            hairlineDividerColor = Color(0xFFE5E7EB),
-            thumbnailCornerStyle = settings.thumbnailCornerStyle,
-            thumbnailCornerRadius = settings.thumbnailCornerStyle.cornerDp.dp,
-            listRowDensity = settings.listRowDensity,
-            rowVerticalPadding = settings.listRowDensity.verticalPaddingDp.dp,
-            rowThumbnailHeight = settings.listRowDensity.thumbHeightDp.dp,
-            rowVideoThumbWidth = settings.listRowDensity.videoThumbWidthDp.dp,
-            rowFolderThumbWidth = settings.listRowDensity.folderThumbWidthDp.dp,
-            topAtmosphericHeaderGlow = settings.topAtmosphericHeaderGlow,
-            showFloatingResumeMiniBar = settings.showFloatingResumeMiniBar,
-            dynamicCinemaAmbientColor = dynamicCinemaAmbientColor
-        )
-    }
-
-    // Curated 7-Style Dark Whole-UI App Themes (preserving AppBaseThemeMode.DARK #0F1116 compatibility)
-    val isLegacyDarkMode = baseMode == AppBaseThemeMode.DARK && settings.appUiTheme == AppUiTheme.PURE_ONYX
-    val effectivePalette = if (isLegacyDarkMode) {
-        buildAppThemePalette(AppUiTheme.CARBON_SLATE, dynamicCinemaAmbientColor)
-    } else {
-        palette
-    }
-    val effectiveCanvasBrush = if (isLegacyDarkMode) {
-        Brush.verticalGradient(*effectivePalette.canvasStops.toTypedArray())
-    } else {
-        canvasBrush
-    }
+    val extraGlowFactor = ((glow - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
     val surfaceColor = when {
         effectivePalette.isWireframe -> effectivePalette.surfaceCard
         settings.hudGlassStyle == HudGlassStyle.LIGHT_BLUR ->
-            lerp(effectivePalette.surfaceCard, accent.copy(alpha = effectivePalette.surfaceCard.alpha), 0.06f)
+            lerp(effectivePalette.surfaceCard, accent.copy(alpha = effectivePalette.surfaceCard.alpha), if (isLight) 0.04f else 0.06f)
         settings.hudGlassStyle == HudGlassStyle.ULTRA_TRANSPARENT ->
-            effectivePalette.surfaceCard.copy(alpha = (effectivePalette.surfaceCard.alpha * 0.72f).coerceAtLeast(0.45f))
+            effectivePalette.surfaceCard.copy(alpha = (effectivePalette.surfaceCard.alpha * if (isLight) 0.84f else 0.72f).coerceAtLeast(0.45f))
         else -> effectivePalette.surfaceCard
     }
 
     val elevatedColor = when {
         effectivePalette.isWireframe -> effectivePalette.surfaceElevated
         settings.hudGlassStyle == HudGlassStyle.LIGHT_BLUR ->
-            lerp(effectivePalette.surfaceElevated, accent.copy(alpha = effectivePalette.surfaceElevated.alpha), 0.08f)
+            lerp(effectivePalette.surfaceElevated, accent.copy(alpha = effectivePalette.surfaceElevated.alpha), if (isLight) 0.05f else 0.08f)
         settings.hudGlassStyle == HudGlassStyle.ULTRA_TRANSPARENT ->
-            effectivePalette.surfaceElevated.copy(alpha = (effectivePalette.surfaceElevated.alpha * 0.82f).coerceAtLeast(0.60f))
+            effectivePalette.surfaceElevated.copy(alpha = (effectivePalette.surfaceElevated.alpha * if (isLight) 0.90f else 0.82f).coerceAtLeast(0.60f))
         else -> effectivePalette.surfaceElevated
     }
 
-    // Blend additional Glass Border Glow smoothly on top of palette.surfaceBorder without erasing theme identity
-    val extraGlowFactor = ((glow - 0.35f) / 0.65f).coerceIn(0f, 1f)
     val baseBorderWidth = effectivePalette.borderWidthDp.dp
     val borderWidth = when (settings.hudGlassStyle) {
         HudGlassStyle.ULTRA_TRANSPARENT -> if (effectivePalette.isWireframe) baseBorderWidth else maxOf(0.5.dp, (effectivePalette.borderWidthDp * (0.4f + glow * 0.6f)).dp)
@@ -493,17 +989,17 @@ fun computeOnyxThemeState(
             }
         }
         settings.hudGlassStyle == HudGlassStyle.HIGH_CONTRAST_BORDERED -> {
-            lerp(effectivePalette.surfaceBorder, accent.copy(alpha = 0.75f), maxOf(0.45f, glow * 0.75f))
+            lerp(effectivePalette.surfaceBorder, accent.copy(alpha = if (isLight) 0.65f else 0.75f), maxOf(0.45f, glow * 0.75f))
         }
         settings.hudGlassStyle == HudGlassStyle.LIGHT_BLUR -> {
-            lerp(effectivePalette.surfaceBorder, accent.copy(alpha = 0.60f), (glow * 0.5f).coerceIn(0f, 0.5f))
+            lerp(effectivePalette.surfaceBorder, accent.copy(alpha = if (isLight) 0.45f else 0.60f), (glow * 0.5f).coerceIn(0f, 0.5f))
         }
         else -> {
             if (glow < 0.08f) {
-                effectivePalette.surfaceBorder.copy(alpha = (effectivePalette.surfaceBorder.alpha * 0.55f).coerceAtLeast(0.08f))
+                effectivePalette.surfaceBorder.copy(alpha = (effectivePalette.surfaceBorder.alpha * if (isLight) 0.70f else 0.55f).coerceAtLeast(0.08f))
             } else if (extraGlowFactor > 0.01f) {
-                val brightenedAlpha = (effectivePalette.surfaceBorder.alpha + extraGlowFactor * 0.42f).coerceAtMost(0.75f)
-                lerp(effectivePalette.surfaceBorder, accent, extraGlowFactor * 0.60f).copy(alpha = brightenedAlpha)
+                val brightenedAlpha = (effectivePalette.surfaceBorder.alpha + extraGlowFactor * 0.42f).coerceAtMost(if (isLight) 0.85f else 0.75f)
+                lerp(effectivePalette.surfaceBorder, accent, extraGlowFactor * if (isLight) 0.45f else 0.60f).copy(alpha = brightenedAlpha)
             } else {
                 effectivePalette.surfaceBorder
             }
@@ -511,22 +1007,17 @@ fun computeOnyxThemeState(
     }
 
     val dockBorderColor = if (extraGlowFactor > 0.01f && !effectivePalette.isWireframe) {
-        val brightenedAlpha = (effectivePalette.dockBorderColor.alpha + extraGlowFactor * 0.36f).coerceAtMost(0.75f)
-        lerp(effectivePalette.dockBorderColor, accent, extraGlowFactor * 0.50f).copy(alpha = brightenedAlpha)
+        val brightenedAlpha = (effectivePalette.dockBorderColor.alpha + extraGlowFactor * 0.36f).coerceAtMost(if (isLight) 0.85f else 0.75f)
+        lerp(effectivePalette.dockBorderColor, accent, extraGlowFactor * if (isLight) 0.40f else 0.50f).copy(alpha = brightenedAlpha)
     } else {
         effectivePalette.dockBorderColor
     }
 
-    val dividerColor = if (effectivePalette.isWireframe) {
-        Color(0x28FFFFFF)
-    } else {
-        effectivePalette.surfaceBorder.copy(alpha = (effectivePalette.surfaceBorder.alpha * 0.58f).coerceIn(0.08f, 0.22f))
-    }
-
-    val canvasScalarColor = if (isLegacyDarkMode) {
-        Color(0xFF0F1116)
-    } else {
-        effectivePalette.canvasGradientBottom
+    val dividerColor = when {
+        effectivePalette.isWireframe && isLight -> Color(0x28111318)
+        effectivePalette.isWireframe -> Color(0x28FFFFFF)
+        isLight -> effectivePalette.surfaceBorder.copy(alpha = 0.75f)
+        else -> effectivePalette.surfaceBorder.copy(alpha = (effectivePalette.surfaceBorder.alpha * 0.58f).coerceIn(0.08f, 0.22f))
     }
 
     return OnyxThemeState(
@@ -534,12 +1025,13 @@ fun computeOnyxThemeState(
         appThemePalette = effectivePalette,
         canvasBackgroundBrush = effectiveCanvasBrush,
         baseThemeMode = baseMode,
-        isLightTheme = false,
-        backgroundCanvasColor = canvasScalarColor,
+        isLightTheme = isLight,
+        backgroundCanvasColor = effectivePalette.canvasGradientBottom,
         accentOption = settings.accentTheme,
         playerControlsTheme = settings.playerControlsTheme,
         playerSliderTheme = settings.playerSliderTheme,
         accentColor = accent,
+        cinemaSafeAccent = cinemaSafeAccent,
         onAccentColor = onAccent,
         glassStyle = settings.hudGlassStyle,
         glassSurfaceColor = surfaceColor,
@@ -555,9 +1047,9 @@ fun computeOnyxThemeState(
         badgeFillColor = effectivePalette.badgeFill,
         badgeBorderColor = effectivePalette.badgeBorder,
         badgeBorderWidth = effectivePalette.badgeBorderWidthDp.dp,
-        primaryTextColor = Color(0xFFFFFFFF),
+        primaryTextColor = effectivePalette.primaryText,
         secondaryTextColor = effectivePalette.secondaryText,
-        mutedTextColor = effectivePalette.secondaryText.copy(alpha = 0.72f),
+        mutedTextColor = if (isLight) Color(0xFF7B8291) else effectivePalette.secondaryText.copy(alpha = 0.72f),
         hairlineDividerColor = dividerColor,
         thumbnailCornerStyle = settings.thumbnailCornerStyle,
         thumbnailCornerRadius = settings.thumbnailCornerStyle.cornerDp.dp,
@@ -589,24 +1081,21 @@ fun MyApplicationTheme(
         label = "dynamicCinemaTopColor"
     )
 
-    val activePalette = remember(globalSettings.appUiTheme, animatedDynamicTopColor) {
-        buildAppThemePalette(
+    val activePalette = remember(
+        globalSettings.baseThemeMode,
+        globalSettings.appUiTheme,
+        animatedDynamicTopColor
+    ) {
+        resolveAppThemePalette(
+            mode = globalSettings.baseThemeMode,
             theme = globalSettings.appUiTheme,
             dynamicCinemaTopColor = animatedDynamicTopColor
         )
     }
 
     // Zero-Jank 144Hz: Strictly memoized vertical gradient brush at root level
-    val memoizedCanvasBrush = remember(
-        globalSettings.appUiTheme,
-        globalSettings.baseThemeMode,
-        animatedDynamicTopColor
-    ) {
-        if (globalSettings.baseThemeMode == AppBaseThemeMode.LIGHT) {
-            Brush.verticalGradient(0.0f to Color(0xFFF4F5F7), 1.0f to Color(0xFFF4F5F7))
-        } else {
-            Brush.verticalGradient(*activePalette.canvasStops.toTypedArray())
-        }
+    val memoizedCanvasBrush = remember(activePalette) {
+        Brush.verticalGradient(*activePalette.canvasStops.toTypedArray())
     }
 
     val onyxThemeState = remember(globalSettings, activePalette, memoizedCanvasBrush, animatedDynamicTopColor) {
