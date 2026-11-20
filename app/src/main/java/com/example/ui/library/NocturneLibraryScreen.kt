@@ -1584,7 +1584,7 @@ private fun OnyxInAppPipFloatingWindow(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close PiP",
-                        tint = TextPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -1603,7 +1603,7 @@ private fun OnyxInAppPipFloatingWindow(
                     Icon(
                         imageVector = Icons.Rounded.OpenInFull,
                         contentDescription = "Expand to Full Screen",
-                        tint = TextPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -1627,7 +1627,7 @@ private fun OnyxInAppPipFloatingWindow(
                         Icon(
                             imageVector = Icons.Default.SkipPrevious,
                             contentDescription = "Previous",
-                            tint = TextPrimary,
+                            tint = Color.White,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -1643,7 +1643,7 @@ private fun OnyxInAppPipFloatingWindow(
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = "Play/Pause",
-                            tint = TextPrimary,
+                            tint = Color.White,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -1659,7 +1659,7 @@ private fun OnyxInAppPipFloatingWindow(
                         Icon(
                             imageVector = Icons.Default.SkipNext,
                             contentDescription = "Next",
-                            tint = TextPrimary,
+                            tint = Color.White,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -2905,7 +2905,7 @@ private fun VideoRowActionsDropdown(
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier
-            .background(onyxTheme.glassSurfaceColor)
+            .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else onyxTheme.glassSurfaceColor)
             .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
     ) {
         DropdownMenuItem(

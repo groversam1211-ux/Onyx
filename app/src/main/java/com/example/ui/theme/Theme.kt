@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -17,6 +18,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1067,11 +1069,19 @@ fun computeOnyxThemeState(
 val LocalNocturneAccent = staticCompositionLocalOf { Color(AccentThemeOption.OBSIDIAN_MONOCHROME.hexColor) }
 val LocalOnyxThemeState = compositionLocalOf { OnyxThemeState() }
 
+/**
+ * Luminance-safe text/icon color for any filled pill, button, or swatch.
+ * Guarantees high contrast on dark obsidian/accent fills (White) and light fills (#111318).
+ */
+fun contrastContentColor(bg: Color): Color =
+    if (bg.luminance() > 0.45f) Color(0xFF111318) else Color.White
+
 @Composable
 fun MyApplicationTheme(
     accentOption: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME,
     globalSettings: NocturneGlobalSettings = NocturneGlobalSettings(accentTheme = accentOption),
     dynamicCinemaColorArgb: Int = DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB,
+    isPlayerOpen: Boolean = false,
     content: @Composable () -> Unit
 ) {
     // Smooth 450ms cross-fade when Dynamic Cinema dominant thumbnail color updates
@@ -1109,12 +1119,21 @@ fun MyApplicationTheme(
 
     val activeAccent = onyxThemeState.accentColor
     val view = LocalView.current
+    // Point 2: Inside the full-screen Video Player (pure #000000 cinema backdrop), system status/nav bar
+    // icons MUST ALWAYS be crisp white across ALL app theme modes (Light, Dark, AMOLED).
+    val useDarkStatusBarIcons = !isPlayerOpen && onyxThemeState.isLightTheme
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = onyxThemeState.isLightTheme
-            insetsController.isAppearanceLightNavigationBars = onyxThemeState.isLightTheme
+            insetsController.isAppearanceLightStatusBars = useDarkStatusBarIcons
+            insetsController.isAppearanceLightNavigationBars = useDarkStatusBarIcons
+        }
+        LaunchedEffect(isPlayerOpen, globalSettings.baseThemeMode, view) {
+            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = useDarkStatusBarIcons
+            insetsController.isAppearanceLightNavigationBars = useDarkStatusBarIcons
         }
     }
 

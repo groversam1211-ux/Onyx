@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -121,6 +122,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.resolveAppThemePalette
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -723,7 +725,7 @@ private fun UiAndThemesSettingsSubScreen(
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = option.label,
-                                        tint = OledBlack,
+                                        tint = if (onyxTheme.isLightTheme) contrastContentColor(swatchColor) else OledBlack,
                                         modifier = Modifier.size(11.dp)
                                     )
                                 }
@@ -1216,8 +1218,16 @@ private fun PlayerControlsThemePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    // Dark cinema preview box MUST always use cinemaSafeAccent (never Light Mode dark ink #111318)
+    val isLight = onyxTheme.isLightTheme
+    // Dark/AMOLED cinema preview box uses cinemaSafeAccent; Light Mode uses frosted light preview surface + dark obsidian/accent glyphs
     val previewAccent = onyxTheme.cinemaSafeAccent
+    val lightPreviewBg = lerp(Color(0xFFE6EAF2), onyxTheme.appThemePalette.themeAmbientTint, 0.25f)
+    val lightPreviewFg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+        Color(0xFF14171F)
+    } else {
+        onyxTheme.accentColor
+    }
+
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1236,8 +1246,12 @@ private fun PlayerControlsThemePreviewCard(
                 .fillMaxWidth()
                 .height(42.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF0A0A0D))
-                .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                .background(if (isLight) lightPreviewBg else Color(0xFF0A0A0D))
+                .border(
+                    width = if (isLight) 1.dp else 0.6.dp,
+                    color = if (isLight) Color(0x1C111318) else Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(10.dp)
+                )
         ) {
             Canvas(
                 modifier = Modifier
@@ -1248,169 +1262,349 @@ private fun PlayerControlsThemePreviewCard(
                 val cx = size.width * 0.42f
                 val cy = size.height / 2f
                 val meterX = size.width * 0.86f
-                when (style) {
-                    PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
-                        drawCircle(Color(0xFF1E1E24), radius = 8.dp.toPx(), center = Offset(cx - 24.dp.toPx(), cy))
-                        drawCircle(Color.White, radius = 12.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(Color(0xFF1E1E24), radius = 8.dp.toPx(), center = Offset(cx + 24.dp.toPx(), cy))
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.22f),
-                            topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
-                            size = Size(6.dp.toPx(), 22.dp.toPx()),
-                            cornerRadius = CornerRadius(3.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = Color.White,
-                            topLeft = Offset(meterX - 3.dp.toPx(), cy - 1.dp.toPx()),
-                            size = Size(6.dp.toPx(), 12.dp.toPx()),
-                            cornerRadius = CornerRadius(3.dp.toPx())
-                        )
-                    }
-                    PlayerControlsTheme.FROSTED_SQUIRCLE -> {
-                        val r = 5.dp.toPx()
-                        drawRoundRect(
-                            color = Color(0xFF23252E),
-                            topLeft = Offset(cx - 31.dp.toPx(), cy - 7.dp.toPx()),
-                            size = Size(14.dp.toPx(), 14.dp.toPx()),
-                            cornerRadius = CornerRadius(4.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.9f),
-                            topLeft = Offset(cx - 11.dp.toPx(), cy - 11.dp.toPx()),
-                            size = Size(22.dp.toPx(), 22.dp.toPx()),
-                            cornerRadius = CornerRadius(r)
-                        )
-                        drawRoundRect(
-                            color = Color(0xFF23252E),
-                            topLeft = Offset(cx + 17.dp.toPx(), cy - 7.dp.toPx()),
-                            size = Size(14.dp.toPx(), 14.dp.toPx()),
-                            cornerRadius = CornerRadius(4.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = Color(0xFF23252E),
-                            topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.dp.toPx()),
-                            size = Size(10.dp.toPx(), 22.dp.toPx()),
-                            cornerRadius = CornerRadius(4.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = previewAccent.copy(alpha = 0.85f),
-                            topLeft = Offset(meterX - 5.dp.toPx(), cy - 2.dp.toPx()),
-                            size = Size(10.dp.toPx(), 13.dp.toPx()),
-                            cornerRadius = CornerRadius(4.dp.toPx())
-                        )
-                    }
-                    PlayerControlsTheme.MINIMAL_WIREFRAME -> {
-                        val stroke = Stroke(width = 1.3.dp.toPx())
-                        drawCircle(Color.White.copy(alpha = 0.65f), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy), style = stroke)
-                        drawCircle(previewAccent, radius = 11.dp.toPx(), center = Offset(cx, cy), style = stroke)
-                        drawCircle(Color.White.copy(alpha = 0.65f), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy), style = stroke)
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.25f),
-                            start = Offset(meterX, cy - 11.dp.toPx()),
-                            end = Offset(meterX, cy + 11.dp.toPx()),
-                            strokeWidth = 2.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            color = previewAccent,
-                            start = Offset(meterX, cy - 1.dp.toPx()),
-                            end = Offset(meterX, cy + 11.dp.toPx()),
-                            strokeWidth = 2.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-                    PlayerControlsTheme.CINEMA_DOCK -> {
-                        drawRoundRect(
-                            color = Color(0xFF1A1B22),
-                            topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
-                            size = Size(68.dp.toPx(), 24.dp.toPx()),
-                            cornerRadius = CornerRadius(12.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = previewAccent.copy(alpha = 0.45f),
-                            topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
-                            size = Size(68.dp.toPx(), 24.dp.toPx()),
-                            cornerRadius = CornerRadius(12.dp.toPx()),
-                            style = Stroke(width = 1.dp.toPx())
-                        )
-                        drawCircle(Color.White.copy(alpha = 0.7f), radius = 4.dp.toPx(), center = Offset(cx - 18.dp.toPx(), cy))
-                        drawCircle(Color.White, radius = 7.5.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(Color.White.copy(alpha = 0.7f), radius = 4.dp.toPx(), center = Offset(cx + 18.dp.toPx(), cy))
-                        for (i in 0..4) {
-                            val ty = cy - 9.dp.toPx() + i * 4.5.dp.toPx()
+                if (isLight) {
+                    val obsidian = Color(0xFF14171F)
+                    val softSlate = Color(0xFFC4CBD8)
+                    val mutedSlate = Color(0xFFAAB2C2)
+                    when (style) {
+                        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+                            drawCircle(softSlate, radius = 8.dp.toPx(), center = Offset(cx - 24.dp.toPx(), cy))
+                            drawCircle(obsidian, radius = 12.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(softSlate, radius = 8.dp.toPx(), center = Offset(cx + 24.dp.toPx(), cy))
+                            drawRoundRect(
+                                color = softSlate,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(6.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = obsidian,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 1.dp.toPx()),
+                                size = Size(6.dp.toPx(), 12.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+                            val r = 5.dp.toPx()
+                            drawRoundRect(
+                                color = Color(0xFFCFD6E3),
+                                topLeft = Offset(cx - 31.dp.toPx(), cy - 7.dp.toPx()),
+                                size = Size(14.dp.toPx(), 14.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color.White,
+                                topLeft = Offset(cx - 11.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(22.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(r)
+                            )
+                            drawRoundRect(
+                                color = obsidian,
+                                topLeft = Offset(cx - 11.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(22.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(r),
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color(0xFFCFD6E3),
+                                topLeft = Offset(cx + 17.dp.toPx(), cy - 7.dp.toPx()),
+                                size = Size(14.dp.toPx(), 14.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color(0xFFCFD6E3),
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(10.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = lightPreviewFg,
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 2.dp.toPx()),
+                                size = Size(10.dp.toPx(), 13.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+                            val stroke = Stroke(width = 1.3.dp.toPx())
+                            drawCircle(obsidian.copy(alpha = 0.75f), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy), style = stroke)
+                            drawCircle(lightPreviewFg, radius = 11.dp.toPx(), center = Offset(cx, cy), style = stroke)
+                            drawCircle(obsidian.copy(alpha = 0.75f), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy), style = stroke)
                             drawLine(
-                                color = if (i >= 2) previewAccent else Color.White.copy(alpha = 0.3f),
-                                start = Offset(meterX - 4.dp.toPx(), ty),
-                                end = Offset(meterX + 4.dp.toPx(), ty),
-                                strokeWidth = 1.5.dp.toPx()
+                                color = mutedSlate,
+                                start = Offset(meterX, cy - 11.dp.toPx()),
+                                end = Offset(meterX, cy + 11.dp.toPx()),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = lightPreviewFg,
+                                start = Offset(meterX, cy - 1.dp.toPx()),
+                                end = Offset(meterX, cy + 11.dp.toPx()),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        PlayerControlsTheme.CINEMA_DOCK -> {
+                            drawRoundRect(
+                                color = Color.White,
+                                topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
+                                size = Size(68.dp.toPx(), 24.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color(0x1F111318),
+                                topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
+                                size = Size(68.dp.toPx(), 24.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                            drawCircle(mutedSlate, radius = 4.dp.toPx(), center = Offset(cx - 18.dp.toPx(), cy))
+                            drawCircle(obsidian, radius = 7.5.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(mutedSlate, radius = 4.dp.toPx(), center = Offset(cx + 18.dp.toPx(), cy))
+                            for (i in 0..4) {
+                                val ty = cy - 9.dp.toPx() + i * 4.5.dp.toPx()
+                                drawLine(
+                                    color = if (i >= 2) lightPreviewFg else mutedSlate,
+                                    start = Offset(meterX - 4.dp.toPx(), ty),
+                                    end = Offset(meterX + 4.dp.toPx(), ty),
+                                    strokeWidth = 1.5.dp.toPx()
+                                )
+                            }
+                        }
+                        PlayerControlsTheme.SEGMENTED_PILL -> {
+                            drawRoundRect(
+                                color = softSlate,
+                                topLeft = Offset(cx - 33.dp.toPx(), cy - 7.dp.toPx()),
+                                size = Size(13.dp.toPx(), 14.dp.toPx()),
+                                cornerRadius = CornerRadius(7.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = obsidian,
+                                topLeft = Offset(cx - 16.dp.toPx(), cy - 9.dp.toPx()),
+                                size = Size(32.dp.toPx(), 18.dp.toPx()),
+                                cornerRadius = CornerRadius(9.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = softSlate,
+                                topLeft = Offset(cx + 20.dp.toPx(), cy - 7.dp.toPx()),
+                                size = Size(13.dp.toPx(), 14.dp.toPx()),
+                                cornerRadius = CornerRadius(7.dp.toPx())
+                            )
+                            drawCircle(lightPreviewFg, radius = 3.5.dp.toPx(), center = Offset(meterX, cy - 8.dp.toPx()))
+                            drawRoundRect(
+                                color = obsidian,
+                                topLeft = Offset(meterX - 2.5.dp.toPx(), cy - 2.dp.toPx()),
+                                size = Size(5.dp.toPx(), 13.dp.toPx()),
+                                cornerRadius = CornerRadius(2.5.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.TACTILE_MATTE -> {
+                            val matteFill = Color(0xFFDDE3EE)
+                            val graphite = Color(0xFF3A4050)
+                            drawCircle(matteFill, radius = 12.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(graphite, radius = 12.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.5.dp.toPx()))
+                            drawCircle(obsidian, radius = 9.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
+                            drawCircle(matteFill, radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
+                            drawCircle(graphite, radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy), style = Stroke(width = 1.1.dp.toPx()))
+                            drawCircle(matteFill, radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
+                            drawCircle(graphite, radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy), style = Stroke(width = 1.1.dp.toPx()))
+                            drawLine(
+                                color = graphite,
+                                start = Offset(meterX, cy - 11.dp.toPx()),
+                                end = Offset(meterX, cy + 11.dp.toPx()),
+                                strokeWidth = 3.dp.toPx()
+                            )
+                            drawRoundRect(
+                                color = lightPreviewFg,
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 2.dp.toPx()),
+                                size = Size(10.dp.toPx(), 4.dp.toPx()),
+                                cornerRadius = CornerRadius(1.5.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+                            drawCircle(lightPreviewFg.copy(alpha = 0.22f), radius = 15.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(lightPreviewFg, radius = 11.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(lightPreviewFg.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
+                            drawCircle(lightPreviewFg.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
+                            drawRoundRect(
+                                color = lightPreviewFg.copy(alpha = 0.24f),
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(6.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = lightPreviewFg,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 2.dp.toPx()),
+                                size = Size(6.dp.toPx(), 13.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
                             )
                         }
                     }
-                    PlayerControlsTheme.SEGMENTED_PILL -> {
-                        drawRoundRect(
-                            color = Color(0xFF22242C),
-                            topLeft = Offset(cx - 33.dp.toPx(), cy - 7.dp.toPx()),
-                            size = Size(13.dp.toPx(), 14.dp.toPx()),
-                            cornerRadius = CornerRadius(7.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = Color.White,
-                            topLeft = Offset(cx - 16.dp.toPx(), cy - 9.dp.toPx()),
-                            size = Size(32.dp.toPx(), 18.dp.toPx()),
-                            cornerRadius = CornerRadius(9.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = Color(0xFF22242C),
-                            topLeft = Offset(cx + 20.dp.toPx(), cy - 7.dp.toPx()),
-                            size = Size(13.dp.toPx(), 14.dp.toPx()),
-                            cornerRadius = CornerRadius(7.dp.toPx())
-                        )
-                        drawCircle(previewAccent, radius = 3.5.dp.toPx(), center = Offset(meterX, cy - 8.dp.toPx()))
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.85f),
-                            topLeft = Offset(meterX - 2.5.dp.toPx(), cy - 2.dp.toPx()),
-                            size = Size(5.dp.toPx(), 13.dp.toPx()),
-                            cornerRadius = CornerRadius(2.5.dp.toPx())
-                        )
-                    }
-                    PlayerControlsTheme.TACTILE_MATTE -> {
-                        drawCircle(Color(0xFF0B0B0E), radius = 12.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(Color(0xFF2C2E38), radius = 12.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.5.dp.toPx()))
-                        drawCircle(previewAccent.copy(alpha = 0.85f), radius = 9.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 0.9.dp.toPx()))
-                        drawCircle(Color(0xFF0B0B0E), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
-                        drawCircle(Color(0xFF2C2E38), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy), style = Stroke(width = 1.dp.toPx()))
-                        drawCircle(Color(0xFF0B0B0E), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
-                        drawCircle(Color(0xFF2C2E38), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy), style = Stroke(width = 1.dp.toPx()))
-                        drawLine(
-                            color = Color(0xFF2C2E38),
-                            start = Offset(meterX, cy - 11.dp.toPx()),
-                            end = Offset(meterX, cy + 11.dp.toPx()),
-                            strokeWidth = 3.dp.toPx()
-                        )
-                        drawRoundRect(
-                            color = previewAccent,
-                            topLeft = Offset(meterX - 5.dp.toPx(), cy - 2.dp.toPx()),
-                            size = Size(10.dp.toPx(), 4.dp.toPx()),
-                            cornerRadius = CornerRadius(1.5.dp.toPx())
-                        )
-                    }
-                    PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
-                        drawCircle(previewAccent.copy(alpha = 0.25f), radius = 15.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(previewAccent, radius = 11.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(previewAccent.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
-                        drawCircle(previewAccent.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
-                        drawRoundRect(
-                            color = previewAccent.copy(alpha = 0.25f),
-                            topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
-                            size = Size(6.dp.toPx(), 22.dp.toPx()),
-                            cornerRadius = CornerRadius(3.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = previewAccent,
-                            topLeft = Offset(meterX - 3.dp.toPx(), cy - 2.dp.toPx()),
-                            size = Size(6.dp.toPx(), 13.dp.toPx()),
-                            cornerRadius = CornerRadius(3.dp.toPx())
-                        )
+                } else {
+                    when (style) {
+                        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+                            drawCircle(Color(0xFF1E1E24), radius = 8.dp.toPx(), center = Offset(cx - 24.dp.toPx(), cy))
+                            drawCircle(Color.White, radius = 12.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(Color(0xFF1E1E24), radius = 8.dp.toPx(), center = Offset(cx + 24.dp.toPx(), cy))
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.22f),
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(6.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color.White,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 1.dp.toPx()),
+                                size = Size(6.dp.toPx(), 12.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+                            val r = 5.dp.toPx()
+                            drawRoundRect(
+                                color = Color(0xFF23252E),
+                                topLeft = Offset(cx - 31.dp.toPx(), cy - 7.dp.toPx()),
+                                size = Size(14.dp.toPx(), 14.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.9f),
+                                topLeft = Offset(cx - 11.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(22.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(r)
+                            )
+                            drawRoundRect(
+                                color = Color(0xFF23252E),
+                                topLeft = Offset(cx + 17.dp.toPx(), cy - 7.dp.toPx()),
+                                size = Size(14.dp.toPx(), 14.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color(0xFF23252E),
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(10.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = previewAccent.copy(alpha = 0.85f),
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 2.dp.toPx()),
+                                size = Size(10.dp.toPx(), 13.dp.toPx()),
+                                cornerRadius = CornerRadius(4.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+                            val stroke = Stroke(width = 1.3.dp.toPx())
+                            drawCircle(Color.White.copy(alpha = 0.65f), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy), style = stroke)
+                            drawCircle(previewAccent, radius = 11.dp.toPx(), center = Offset(cx, cy), style = stroke)
+                            drawCircle(Color.White.copy(alpha = 0.65f), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy), style = stroke)
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.25f),
+                                start = Offset(meterX, cy - 11.dp.toPx()),
+                                end = Offset(meterX, cy + 11.dp.toPx()),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = previewAccent,
+                                start = Offset(meterX, cy - 1.dp.toPx()),
+                                end = Offset(meterX, cy + 11.dp.toPx()),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        PlayerControlsTheme.CINEMA_DOCK -> {
+                            drawRoundRect(
+                                color = Color(0xFF1A1B22),
+                                topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
+                                size = Size(68.dp.toPx(), 24.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = previewAccent.copy(alpha = 0.45f),
+                                topLeft = Offset(cx - 34.dp.toPx(), cy - 12.dp.toPx()),
+                                size = Size(68.dp.toPx(), 24.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                            drawCircle(Color.White.copy(alpha = 0.7f), radius = 4.dp.toPx(), center = Offset(cx - 18.dp.toPx(), cy))
+                            drawCircle(Color.White, radius = 7.5.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(Color.White.copy(alpha = 0.7f), radius = 4.dp.toPx(), center = Offset(cx + 18.dp.toPx(), cy))
+                            for (i in 0..4) {
+                                val ty = cy - 9.dp.toPx() + i * 4.5.dp.toPx()
+                                drawLine(
+                                    color = if (i >= 2) previewAccent else Color.White.copy(alpha = 0.3f),
+                                    start = Offset(meterX - 4.dp.toPx(), ty),
+                                    end = Offset(meterX + 4.dp.toPx(), ty),
+                                    strokeWidth = 1.5.dp.toPx()
+                                )
+                            }
+                        }
+                        PlayerControlsTheme.SEGMENTED_PILL -> {
+                            drawRoundRect(
+                                color = Color(0xFF22242C),
+                                topLeft = Offset(cx - 33.dp.toPx(), cy - 7.dp.toPx()),
+                                size = Size(13.dp.toPx(), 14.dp.toPx()),
+                                cornerRadius = CornerRadius(7.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color.White,
+                                topLeft = Offset(cx - 16.dp.toPx(), cy - 9.dp.toPx()),
+                                size = Size(32.dp.toPx(), 18.dp.toPx()),
+                                cornerRadius = CornerRadius(9.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = Color(0xFF22242C),
+                                topLeft = Offset(cx + 20.dp.toPx(), cy - 7.dp.toPx()),
+                                size = Size(13.dp.toPx(), 14.dp.toPx()),
+                                cornerRadius = CornerRadius(7.dp.toPx())
+                            )
+                            drawCircle(previewAccent, radius = 3.5.dp.toPx(), center = Offset(meterX, cy - 8.dp.toPx()))
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.85f),
+                                topLeft = Offset(meterX - 2.5.dp.toPx(), cy - 2.dp.toPx()),
+                                size = Size(5.dp.toPx(), 13.dp.toPx()),
+                                cornerRadius = CornerRadius(2.5.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.TACTILE_MATTE -> {
+                            drawCircle(Color(0xFF0B0B0E), radius = 12.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(Color(0xFF2C2E38), radius = 12.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.5.dp.toPx()))
+                            drawCircle(previewAccent.copy(alpha = 0.85f), radius = 9.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 0.9.dp.toPx()))
+                            drawCircle(Color(0xFF0B0B0E), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
+                            drawCircle(Color(0xFF2C2E38), radius = 7.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy), style = Stroke(width = 1.dp.toPx()))
+                            drawCircle(Color(0xFF0B0B0E), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
+                            drawCircle(Color(0xFF2C2E38), radius = 7.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy), style = Stroke(width = 1.dp.toPx()))
+                            drawLine(
+                                color = Color(0xFF2C2E38),
+                                start = Offset(meterX, cy - 11.dp.toPx()),
+                                end = Offset(meterX, cy + 11.dp.toPx()),
+                                strokeWidth = 3.dp.toPx()
+                            )
+                            drawRoundRect(
+                                color = previewAccent,
+                                topLeft = Offset(meterX - 5.dp.toPx(), cy - 2.dp.toPx()),
+                                size = Size(10.dp.toPx(), 4.dp.toPx()),
+                                cornerRadius = CornerRadius(1.5.dp.toPx())
+                            )
+                        }
+                        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+                            drawCircle(previewAccent.copy(alpha = 0.25f), radius = 15.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(previewAccent, radius = 11.dp.toPx(), center = Offset(cx, cy))
+                            drawCircle(previewAccent.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx - 23.dp.toPx(), cy))
+                            drawCircle(previewAccent.copy(alpha = 0.28f), radius = 7.5.dp.toPx(), center = Offset(cx + 23.dp.toPx(), cy))
+                            drawRoundRect(
+                                color = previewAccent.copy(alpha = 0.25f),
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 11.dp.toPx()),
+                                size = Size(6.dp.toPx(), 22.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = previewAccent,
+                                topLeft = Offset(meterX - 3.dp.toPx(), cy - 2.dp.toPx()),
+                                size = Size(6.dp.toPx(), 13.dp.toPx()),
+                                cornerRadius = CornerRadius(3.dp.toPx())
+                            )
+                        }
                     }
                 }
             }
@@ -1452,8 +1646,19 @@ private fun PlayerSliderThemePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    // Dark cinema preview box MUST always use cinemaSafeAccent (never Light Mode dark ink #111318)
-    val previewAccent = onyxTheme.cinemaSafeAccent
+    val isLight = onyxTheme.isLightTheme
+    // Dark/AMOLED uses cinemaSafeAccent on #0A0A0D; Light Mode uses frosted light preview + crisp dark/accent foreground
+    val lightPreviewBg = lerp(Color(0xFFE6EAF2), onyxTheme.appThemePalette.themeAmbientTint, 0.25f)
+    val lightPreviewFg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+        Color(0xFF14171F)
+    } else {
+        onyxTheme.accentColor
+    }
+    val previewAccent = if (isLight) lightPreviewFg else onyxTheme.cinemaSafeAccent
+    val thumbColor = if (isLight) lightPreviewFg else Color.White
+    val endDotColor = if (isLight) Color(0xFF8D96A8) else Color.White.copy(alpha = 0.5f)
+    val ringCutoutColor = if (isLight) lightPreviewBg else Color(0xFF0A0A0D)
+
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1472,8 +1677,12 @@ private fun PlayerSliderThemePreviewCard(
                 .fillMaxWidth()
                 .height(38.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF0A0A0D))
-                .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                .background(if (isLight) lightPreviewBg else Color(0xFF0A0A0D))
+                .border(
+                    width = if (isLight) 1.dp else 0.6.dp,
+                    color = if (isLight) Color(0x1C111318) else Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(10.dp)
+                )
                 .padding(horizontal = 10.dp)
         ) {
             Canvas(
@@ -1483,7 +1692,7 @@ private fun PlayerSliderThemePreviewCard(
             ) {
                 val centerY = size.height / 2f
                 val thumbX = size.width * 0.58f
-                val unplayedColor = Color.White.copy(alpha = 0.24f)
+                val unplayedColor = if (isLight) Color(0xFFC2C9D6) else Color.White.copy(alpha = 0.24f)
 
                 when (style) {
                     PlayerSliderTheme.DEFAULT -> {
@@ -1503,14 +1712,14 @@ private fun PlayerSliderThemePreviewCard(
                             cap = StrokeCap.Round
                         )
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.5f),
+                            color = endDotColor,
                             radius = 1.8.dp.toPx(),
                             center = Offset(size.width - 2.dp.toPx(), centerY)
                         )
                         val tw = 4.dp.toPx()
                         val th = 15.dp.toPx()
                         drawRoundRect(
-                            color = Color.White,
+                            color = thumbColor,
                             topLeft = Offset(thumbX - tw / 2f, centerY - th / 2f),
                             size = Size(tw, th),
                             cornerRadius = CornerRadius(tw / 2f)
@@ -1542,7 +1751,7 @@ private fun PlayerSliderThemePreviewCard(
                             cap = StrokeCap.Round
                         )
                         drawCircle(
-                            color = Color.White,
+                            color = thumbColor,
                             radius = 5.5.dp.toPx(),
                             center = Offset(thumbX, centerY)
                         )
@@ -1593,7 +1802,7 @@ private fun PlayerSliderThemePreviewCard(
                         val tw = 3.5.dp.toPx()
                         val th = 15.dp.toPx()
                         drawRoundRect(
-                            color = Color.White,
+                            color = thumbColor,
                             topLeft = Offset(thumbX - tw / 2f, centerY - th / 2f),
                             size = Size(tw, th),
                             cornerRadius = CornerRadius(tw / 2f)
@@ -1617,12 +1826,12 @@ private fun PlayerSliderThemePreviewCard(
                             cap = StrokeCap.Round
                         )
                         drawCircle(
-                            color = Color(0xFF0A0A0D),
+                            color = ringCutoutColor,
                             radius = ringRadius,
                             center = Offset(thumbX, centerY)
                         )
                         drawCircle(
-                            color = Color.White,
+                            color = thumbColor,
                             radius = ringRadius,
                             center = Offset(thumbX, centerY),
                             style = Stroke(width = 2.5.dp.toPx())
@@ -1647,7 +1856,7 @@ private fun PlayerSliderThemePreviewCard(
                         }
                         val sq = 10.dp.toPx()
                         drawRoundRect(
-                            color = Color.White,
+                            color = thumbColor,
                             topLeft = Offset(thumbX - sq / 2f, centerY - sq / 2f),
                             size = Size(sq, sq),
                             cornerRadius = CornerRadius(3.dp.toPx())
@@ -1656,7 +1865,7 @@ private fun PlayerSliderThemePreviewCard(
 
                     PlayerSliderTheme.LASER_FILAMENT -> {
                         drawLine(
-                            color = previewAccent.copy(alpha = 0.28f),
+                            color = previewAccent.copy(alpha = 0.24f),
                             start = Offset(0f, centerY),
                             end = Offset(thumbX, centerY),
                             strokeWidth = 7.dp.toPx(),
@@ -1679,7 +1888,7 @@ private fun PlayerSliderThemePreviewCard(
                         val gw = 13.dp.toPx()
                         val gh = 5.dp.toPx()
                         drawRoundRect(
-                            color = Color.White,
+                            color = thumbColor,
                             topLeft = Offset(thumbX - gw / 2f, centerY - gh / 2f),
                             size = Size(gw, gh),
                             cornerRadius = CornerRadius(gh / 2f)
@@ -1779,6 +1988,9 @@ private fun ListSettingsSubScreen(
         }
 
         item {
+            val onyxTheme = LocalOnyxThemeState.current
+            val isLight = onyxTheme.isLightTheme
+            val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) Color(0xFF14171F) else accentColor
             SettingsSectionCard(title = "PERIOD TAGGED AS 'NEW'") {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1789,8 +2001,22 @@ private fun ListSettingsSubScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated)
-                                .border(1.dp, if (selected) accentColor else NocturneBorder, CircleShape)
+                                .background(
+                                    if (isLight) {
+                                        if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                    } else {
+                                        if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isLight) {
+                                        if (selected) lightSelectedBg else Color(0x1A111318)
+                                    } else {
+                                        if (selected) accentColor else NocturneBorder
+                                    },
+                                    CircleShape
+                                )
                                 .clickable { onUpdate { it.copy(newTagPeriod = period) } }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                                 .testTag("setting_new_period_${period.name.lowercase()}")
@@ -1800,7 +2026,11 @@ private fun ListSettingsSubScreen(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
-                                color = if (selected) accentColor else TextSecondary
+                                color = if (isLight) {
+                                    if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
+                                } else {
+                                    if (selected) accentColor else TextSecondary
+                                }
                             )
                         }
                     }
@@ -1932,21 +2162,43 @@ private fun PlayerSettingsSubScreen(
                     color = TextSecondary,
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
+                val onyxTheme = LocalOnyxThemeState.current
+                val isLight = onyxTheme.isLightTheme
+                val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) Color(0xFF14171F) else accentColor
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CutoutMode.entries.forEach { mode ->
                         val selected = settings.cutoutMode == mode
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated)
-                                .border(1.dp, if (selected) accentColor else NocturneBorder, CircleShape)
+                                .background(
+                                    if (isLight) {
+                                        if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                    } else {
+                                        if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isLight) {
+                                        if (selected) lightSelectedBg else Color(0x1A111318)
+                                    } else {
+                                        if (selected) accentColor else NocturneBorder
+                                    },
+                                    CircleShape
+                                )
                                 .clickable { onUpdate { it.copy(cutoutMode = mode) } }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 text = mode.label,
                                 fontSize = 12.sp,
-                                color = if (selected) accentColor else TextSecondary
+                                fontWeight = if (isLight && selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isLight) {
+                                    if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
+                                } else {
+                                    if (selected) accentColor else TextSecondary
+                                }
                             )
                         }
                     }
@@ -2502,18 +2754,35 @@ private fun SubtitleSettingsSubScreen(
 
                 Text("Default Text Color Swatch", fontSize = 12.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
+                val subOnyxTheme = LocalOnyxThemeState.current
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     swatches.forEach { (hex, name) ->
                         val selected = subtitleCustomization.textColorHex == hex
+                        val swatchColor = Color(hex)
+                        val lightSelectedBg = if (subOnyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) Color(0xFF14171F) else accentColor
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (selected) accentColor.copy(alpha = 0.22f) else NocturneCardElevated)
-                                .border(1.dp, if (selected) Color(hex) else NocturneBorder, CircleShape)
+                                .background(
+                                    if (subOnyxTheme.isLightTheme) {
+                                        if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                    } else {
+                                        if (selected) accentColor.copy(alpha = 0.22f) else NocturneCardElevated
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    if (subOnyxTheme.isLightTheme) {
+                                        if (selected) lightSelectedBg else Color(0x1A111318)
+                                    } else {
+                                        if (selected) swatchColor else NocturneBorder
+                                    },
+                                    CircleShape
+                                )
                                 .clickable { onUpdateSub { it.copy(textColorHex = hex) } }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
@@ -2521,10 +2790,26 @@ private fun SubtitleSettingsSubScreen(
                                 modifier = Modifier
                                     .size(12.dp)
                                     .clip(CircleShape)
-                                    .background(Color(hex))
+                                    .background(swatchColor)
+                                    .then(
+                                        if (subOnyxTheme.isLightTheme) {
+                                            Modifier.border(0.8.dp, Color(0x40111318), CircleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(name, fontSize = 12.sp, color = TextPrimary)
+                            Text(
+                                text = name,
+                                fontSize = 12.sp,
+                                fontWeight = if (subOnyxTheme.isLightTheme && selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (subOnyxTheme.isLightTheme) {
+                                    if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
+                                } else {
+                                    TextPrimary
+                                }
+                            )
                         }
                     }
                 }
@@ -2629,17 +2914,19 @@ private fun SubtitleStylePreviewCard(
             .clickable(onClick = onClick)
             .padding(10.dp)
     ) {
-        // Keep ONLY the small inner cinema film-frame viewport dark so white subtitles preview accurately in all modes
+        val lightPreviewBg = lerp(Color(0xFFE6EAF2), palette.themeAmbientTint, 0.25f)
+        // Point 1A.3: Light Mode uses frosted light preview viewport with dark obsidian typography & framing;
+        // AMOLED & Dark modes retain exact dark cinema preview box. Live playback subtitles are never affected.
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(previewShape)
-                .background(Color(0xFF101218))
+                .background(if (onyxTheme.isLightTheme) lightPreviewBg else Color(0xFF101218))
                 .border(
-                    width = 0.7.dp,
-                    color = if (onyxTheme.isLightTheme) Color(0x24111318) else Color(0x14FFFFFF),
+                    width = if (onyxTheme.isLightTheme) 1.dp else 0.7.dp,
+                    color = if (onyxTheme.isLightTheme) Color(0x1C111318) else Color(0x14FFFFFF),
                     shape = previewShape
                 )
                 .padding(horizontal = 6.dp, vertical = 6.dp)
@@ -2648,7 +2935,8 @@ private fun SubtitleStylePreviewCard(
                 text = "What about you?!",
                 customization = previewCustomization,
                 fontSizeOverrideSp = 10.5f,
-                isMiniPreview = true
+                isMiniPreview = true,
+                isLightPreview = onyxTheme.isLightTheme
             )
         }
         Spacer(modifier = Modifier.height(8.dp))

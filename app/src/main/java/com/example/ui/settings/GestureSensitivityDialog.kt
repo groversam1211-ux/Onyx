@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.model.AccentThemeOption
 import com.example.model.GestureCustomizationConfig
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
@@ -54,6 +55,7 @@ import com.example.ui.theme.NocturneCardElevated
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -97,6 +99,8 @@ fun GestureSensitivityDialog(
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isLight = onyxTheme.isLightTheme
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -108,12 +112,16 @@ fun GestureSensitivityDialog(
                 .widthIn(max = 460.dp)
                 .heightIn(max = 680.dp)
                 .clip(sheetShape)
-                .background(Color(0xF50B0D12))
+                .background(if (isLight) onyxTheme.modalSurfaceColor else Color(0xF50B0D12))
                 .border(
                     width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0x4DFFFFFF), Color(0x14FFFFFF), Color(0x33FFFFFF))
-                    ),
+                    brush = if (isLight) {
+                        Brush.linearGradient(listOf(onyxTheme.glassBorderColor, onyxTheme.glassBorderColor))
+                    } else {
+                        Brush.linearGradient(
+                            colors = listOf(Color(0x4DFFFFFF), Color(0x14FFFFFF), Color(0x33FFFFFF))
+                        )
+                    },
                     shape = sheetShape
                 )
                 .padding(horizontal = 20.dp, vertical = 18.dp)
@@ -133,8 +141,8 @@ fun GestureSensitivityDialog(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF161922))
-                            .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                            .background(if (isLight) Color(0xFFEBF0F7) else Color(0xFF161922))
+                            .border(1.dp, if (isLight) Color(0x1A111318) else Color(0x33FFFFFF), CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
@@ -169,8 +177,8 @@ fun GestureSensitivityDialog(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color(0xFF171A23))
-                            .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                            .background(if (isLight) Color(0xFFEBF0F7) else Color(0xFF171A23))
+                            .border(1.dp, if (isLight) Color(0x1A111318) else Color(0x33FFFFFF), CircleShape)
                             .clickable {
                                 onUpdateConfig {
                                     it.copy(
@@ -220,7 +228,7 @@ fun GestureSensitivityDialog(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = Color(0x1EFFFFFF))
+            HorizontalDivider(color = if (isLight) onyxTheme.glassBorderColor else Color(0x1EFFFFFF))
             Spacer(modifier = Modifier.height(12.dp))
 
             Column(
@@ -246,6 +254,13 @@ private fun GestureSensitivityControlsBody(
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isLight = onyxTheme.isLightTheme
+    val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+        Color(0xFF14171F)
+    } else {
+        accentColor
+    }
+    val lightSelectedFg = contrastContentColor(lightSelectedBg)
 
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -357,10 +372,20 @@ private fun GestureSensitivityControlsBody(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated)
+                            .background(
+                                if (isLight) {
+                                    if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                } else {
+                                    if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated
+                                }
+                            )
                             .border(
                                 width = 1.dp,
-                                color = if (selected) accentColor else NocturneBorder,
+                                color = if (isLight) {
+                                    if (selected) lightSelectedBg else Color(0x1A111318)
+                                } else {
+                                    if (selected) accentColor else NocturneBorder
+                                },
                                 shape = CircleShape
                             )
                             .clickable {
@@ -374,7 +399,11 @@ private fun GestureSensitivityControlsBody(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = if (selected) accentColor else TextPrimary
+                            color = if (isLight) {
+                                if (selected) lightSelectedFg else Color(0xFF14171F)
+                            } else {
+                                if (selected) accentColor else TextPrimary
+                            }
                         )
                     }
                 }
@@ -429,10 +458,20 @@ private fun GestureSensitivityControlsBody(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated)
+                            .background(
+                                if (isLight) {
+                                    if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                } else {
+                                    if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated
+                                }
+                            )
                             .border(
                                 width = 1.dp,
-                                color = if (selected) accentColor else NocturneBorder,
+                                color = if (isLight) {
+                                    if (selected) lightSelectedBg else Color(0x1A111318)
+                                } else {
+                                    if (selected) accentColor else NocturneBorder
+                                },
                                 shape = CircleShape
                             )
                             .clickable {
@@ -446,7 +485,11 @@ private fun GestureSensitivityControlsBody(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = if (selected) accentColor else TextPrimary
+                            color = if (isLight) {
+                                if (selected) lightSelectedFg else Color(0xFF14171F)
+                            } else {
+                                if (selected) accentColor else TextPrimary
+                            }
                         )
                     }
                 }
@@ -541,10 +584,20 @@ private fun GestureSensitivityControlsBody(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated)
+                            .background(
+                                if (isLight) {
+                                    if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                } else {
+                                    if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated
+                                }
+                            )
                             .border(
                                 width = 1.dp,
-                                color = if (selected) accentColor else NocturneBorder,
+                                color = if (isLight) {
+                                    if (selected) lightSelectedBg else Color(0x1A111318)
+                                } else {
+                                    if (selected) accentColor else NocturneBorder
+                                },
                                 shape = CircleShape
                             )
                             .clickable {
@@ -558,7 +611,11 @@ private fun GestureSensitivityControlsBody(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = if (selected) accentColor else TextPrimary
+                            color = if (isLight) {
+                                if (selected) lightSelectedFg else Color(0xFF14171F)
+                            } else {
+                                if (selected) accentColor else TextPrimary
+                            }
                         )
                     }
                 }
@@ -633,7 +690,7 @@ private fun SensitivitySliderBlock(
             colors = SliderDefaults.colors(
                 thumbColor = accentColor,
                 activeTrackColor = accentColor,
-                inactiveTrackColor = Color(0x26FFFFFF)
+                inactiveTrackColor = if (onyxTheme.isLightTheme) Color(0xFFC2C9D6) else Color(0x26FFFFFF)
             ),
             modifier = Modifier
                 .fillMaxWidth()

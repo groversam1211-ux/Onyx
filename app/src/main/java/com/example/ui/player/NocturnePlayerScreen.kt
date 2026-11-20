@@ -189,6 +189,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.NetworkStreamResolver
 import com.example.model.AccentThemeOption
+import com.example.model.AppBaseThemeMode
 import com.example.model.AspectRatioMode
 import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
@@ -703,8 +704,29 @@ fun NocturnePlayerScreen(
     // (isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen) is open or during fullscreen video playback,
     // and when Vault locks after 5s in background, immediately pause playback and restore status bars!
     val isVaultLockedOverPlayer = isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked
+    val currentBaseThemeMode by rememberUpdatedState(globalSettings.baseThemeMode)
+    val playerLifecycleOwner = LocalLifecycleOwner.current
+
+    // Point 2.2: Re-assert crisp white status/nav bar icons on ON_RESUME (prevents OEM skins like
+    // OxygenOS / ColorOS / OneUI from resetting bar icon tint to black after Recents or notification shade)
+    DisposableEffect(playerLifecycleOwner, view) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && !view.isInEditMode) {
+                val window = (context as? Activity)?.window ?: return@LifecycleEventObserver
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+            }
+        }
+        playerLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            playerLifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     LaunchedEffect(
         isHudVisible,
+        isLocked,
         isAudioMenuOpen,
         isSubtitleMenuOpen,
         isToolsMenuOpen,
@@ -720,12 +742,17 @@ fun NocturnePlayerScreen(
         if (isVaultLockedOverPlayer) {
             playerEngine.pause()
             if (!view.isInEditMode) {
-                WindowInsetsControllerCompat(window, view).show(WindowInsetsCompat.Type.statusBars())
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+                controller.show(WindowInsetsCompat.Type.statusBars())
             }
             return@LaunchedEffect
         }
         if (!view.isInEditMode) {
             val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (isAudioMenuOpen || isSubtitleMenuOpen || isToolsMenuOpen || activeRightDrawer != ActiveRightDrawer.NONE || !isHudVisible) {
@@ -790,6 +817,9 @@ fun NocturnePlayerScreen(
             val window = activity?.window
             if (window != null && !view.isInEditMode) {
                 val insetsController = WindowCompat.getInsetsController(window, view)
+                val restoreLightBars = (currentBaseThemeMode == AppBaseThemeMode.LIGHT)
+                insetsController.isAppearanceLightStatusBars = restoreLightBars
+                insetsController.isAppearanceLightNavigationBars = restoreLightBars
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
             }
             // Defer orientation reset past Frame 0 so Back navigation renders Library instantaneously

@@ -33,11 +33,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.model.AccentThemeOption
 import com.example.model.CenterDoubleTapAction
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HorizontalScrubSensitivity
@@ -46,6 +48,7 @@ import com.example.model.IndicatorSideLayout
 import com.example.model.LongPressAction
 import com.example.model.SingleTapAction
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneBorderHighlight
@@ -58,6 +61,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 import kotlin.math.roundToInt
 
 @Composable
@@ -85,6 +89,7 @@ fun ControlsAndGesturesDialog(
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -92,8 +97,8 @@ fun ControlsAndGesturesDialog(
                 .widthIn(max = 460.dp)
                 .height(600.dp)
                 .clip(RoundedCornerShape(26.dp))
-                .background(NocturneGlassStrong)
-                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(26.dp))
+                .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
+                .border(1.dp, if (onyxTheme.isLightTheme) onyxTheme.glassBorderColor else NocturneBorderHighlight, RoundedCornerShape(26.dp))
                 .padding(20.dp)
                 .testTag("controls_gestures_dialog")
         ) {
@@ -143,6 +148,46 @@ fun GestureCustomizationContent(
     config: GestureCustomizationConfig,
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isLight = onyxTheme.isLightTheme
+    // Point 1B: Luminance-safe Light Mode pill tokens (strictly gated to Light Mode; Dark/AMOLED unchanged)
+    val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+        Color(0xFF14171F)
+    } else {
+        onyxTheme.accentColor
+    }
+    val lightSelectedFg = contrastContentColor(lightSelectedBg)
+    val lightUnselectedBg = Color(0xFFEBF0F7)
+    val lightUnselectedBorder = Color(0x1A111318)
+    val lightUnselectedFg = Color(0xFF14171F)
+
+    val darkUnselectedBg = NocturneCardElevated
+    val darkSelectedBorder = NocturneCyan
+    val darkUnselectedBorder = NocturneBorder
+    val darkPillText = TextPrimary
+
+    val pillBg: (Boolean) -> Color = { active ->
+        if (isLight) {
+            if (active) lightSelectedBg else lightUnselectedBg
+        } else {
+            if (active) NocturneViolet else darkUnselectedBg
+        }
+    }
+    val pillBorder: (Boolean) -> Color = { active ->
+        if (isLight) {
+            if (active) lightSelectedBg else lightUnselectedBorder
+        } else {
+            if (active) darkSelectedBorder else darkUnselectedBorder
+        }
+    }
+    val pillText: (Boolean) -> Color = { active ->
+        if (isLight) {
+            if (active) lightSelectedFg else lightUnselectedFg
+        } else {
+            darkPillText
+        }
+    }
+
     // 1. QUICK-TAP CUSTOMIZATION
     SectionTitle("1. QUICK-TAP CUSTOMIZATION")
     Column(
@@ -165,8 +210,8 @@ fun GestureCustomizationContent(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) NocturneViolet else NocturneCardElevated)
-                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .background(pillBg(active))
+                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                         .clickable { onUpdateConfig { it.copy(doubleTapSkipSec = sec) } }
                         .padding(vertical = 8.dp)
                         .testTag("skip_interval_${sec}s")
@@ -176,7 +221,7 @@ fun GestureCustomizationContent(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        color = TextPrimary
+                        color = pillText(active)
                     )
                 }
             }
@@ -194,12 +239,12 @@ fun GestureCustomizationContent(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) NocturneViolet else NocturneCardElevated)
-                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .background(pillBg(active))
+                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                         .clickable { onUpdateConfig { it.copy(centerDoubleTapAction = act) } }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
-                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = pillText(active))
                 }
             }
         }
@@ -225,12 +270,12 @@ fun GestureCustomizationContent(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) NocturneViolet else NocturneCardElevated)
-                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .background(pillBg(active))
+                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                         .clickable { onUpdateConfig { it.copy(singleTapAction = act) } }
                         .padding(vertical = 8.dp)
                 ) {
-                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = pillText(active))
                 }
             }
         }
@@ -256,12 +301,12 @@ fun GestureCustomizationContent(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) NocturneViolet else NocturneCardElevated)
-                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .background(pillBg(active))
+                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                         .clickable { onUpdateConfig { it.copy(longPressAction = act) } }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
-                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = pillText(active))
                 }
             }
         }
@@ -280,8 +325,16 @@ fun GestureCustomizationContent(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) NocturneAmber.copy(alpha = 0.25f) else NocturneCardElevated)
-                        .border(1.dp, if (active) NocturneAmber else NocturneBorder, RoundedCornerShape(10.dp))
+                        .background(
+                            if (isLight) pillBg(active)
+                            else if (active) NocturneAmber.copy(alpha = 0.25f) else NocturneCardElevated
+                        )
+                        .border(
+                            1.dp,
+                            if (isLight) pillBorder(active)
+                            else if (active) NocturneAmber else NocturneBorder,
+                            RoundedCornerShape(10.dp)
+                        )
                         .clickable { onUpdateConfig { it.copy(longPressSpeedMultiplier = mult) } }
                         .padding(vertical = 8.dp)
                 ) {
@@ -290,7 +343,7 @@ fun GestureCustomizationContent(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        color = if (active) NocturneAmber else TextPrimary
+                        color = if (isLight) pillText(active) else if (active) NocturneAmber else TextPrimary
                     )
                 }
             }
@@ -315,13 +368,25 @@ fun GestureCustomizationContent(
                     .fillMaxWidth()
                     .padding(vertical = 3.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (active) NocturneViolet.copy(alpha = 0.22f) else NocturneCardElevated)
-                    .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                    .background(
+                        if (isLight) pillBg(active)
+                        else if (active) NocturneViolet.copy(alpha = 0.22f) else NocturneCardElevated
+                    )
+                    .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                     .clickable { onUpdateConfig { it.copy(indicatorSideLayout = layout) } }
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                Text(layout.label, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TextPrimary)
-                Text(layout.subtitle, fontSize = 10.sp, color = TextSecondary)
+                Text(
+                    text = layout.label,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = pillText(active)
+                )
+                Text(
+                    text = layout.subtitle,
+                    fontSize = 10.sp,
+                    color = if (isLight && active) lightSelectedFg.copy(alpha = 0.80f) else TextSecondary
+                )
             }
         }
 
@@ -342,7 +407,15 @@ fun GestureCustomizationContent(
             value = config.swipeSensitivityPercent.toFloat(),
             onValueChange = { s -> onUpdateConfig { it.copy(swipeSensitivityPercent = s.roundToInt()) } },
             valueRange = 50f..200f,
-            colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = NocturneViolet)
+            colors = if (isLight) {
+                SliderDefaults.colors(
+                    thumbColor = lightSelectedBg,
+                    activeTrackColor = lightSelectedBg,
+                    inactiveTrackColor = Color(0xFFC2C9D6)
+                )
+            } else {
+                SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = NocturneViolet)
+            }
         )
 
         Text("Horizontal Scrubbing Sensitivity", fontSize = 12.sp, color = TextSecondary)
@@ -358,12 +431,12 @@ fun GestureCustomizationContent(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) NocturneViolet else NocturneCardElevated)
-                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .background(pillBg(active))
+                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                         .clickable { onUpdateConfig { it.copy(horizontalScrubSensitivity = scrub) } }
                         .padding(vertical = 8.dp)
                 ) {
-                    Text(scrub.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text(scrub.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = pillText(active))
                 }
             }
         }
@@ -413,8 +486,8 @@ fun GestureCustomizationContent(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) NocturneViolet else NocturneCardElevated)
-                        .border(1.dp, if (active) NocturneCyan else NocturneBorder, RoundedCornerShape(10.dp))
+                        .background(pillBg(active))
+                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                         .clickable { onUpdateConfig { it.copy(hudAutoHideDelay = delayOpt) } }
                         .padding(vertical = 8.dp)
                 ) {
@@ -423,7 +496,7 @@ fun GestureCustomizationContent(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        color = TextPrimary
+                        color = pillText(active)
                     )
                 }
             }

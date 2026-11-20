@@ -80,6 +80,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 
 @Composable
 fun PrivateVaultScreen(
@@ -570,7 +571,7 @@ fun VaultPinPadLockView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF090A0E))
+            .background(if (onyxTheme.isLightTheme) onyxTheme.backgroundCanvasColor else Color(0xFF090A0E))
             .let { mod ->
                 if (showTopBackArrow) {
                     mod.statusBarsPadding().navigationBarsPadding()
@@ -732,7 +733,7 @@ fun VaultPinPadLockView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(NocturneGlassStrong)
+                    .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
                     .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
                     .padding(22.dp)
             ) {
@@ -762,10 +763,12 @@ fun VaultPinPadLockView(
                     horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val unlockBg = NocturneCyan
+                    val unlockFg = if (onyxTheme.isLightTheme) contrastContentColor(unlockBg) else OledBlack
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(NocturneCyan)
+                            .background(unlockBg)
                             .clickable {
                                 if (onVerifyRecoveryPhrase(recoveryInput)) {
                                     showRecoveryDialog = false
@@ -776,7 +779,7 @@ fun VaultPinPadLockView(
                             }
                             .padding(horizontal = 18.dp, vertical = 9.dp)
                     ) {
-                        Text("Unlock Vault", fontWeight = FontWeight.Bold, color = OledBlack, fontSize = 13.sp)
+                        Text("Unlock Vault", fontWeight = FontWeight.Bold, color = unlockFg, fontSize = 13.sp)
                     }
                 }
             }
@@ -786,6 +789,7 @@ fun VaultPinPadLockView(
 
 @Composable
 private fun PinDotsRow(enteredLength: Int, hasError: Boolean) {
+    val onyxTheme = LocalOnyxThemeState.current
     val accent = LocalNocturneAccent.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -796,6 +800,7 @@ private fun PinDotsRow(enteredLength: Int, hasError: Boolean) {
             val dotColor = when {
                 hasError -> NocturneCoral
                 filled -> NocturneCyan
+                onyxTheme.isLightTheme -> Color(0x26111318)
                 else -> Color.White.copy(alpha = 0.14f)
             }
             Box(
@@ -891,6 +896,7 @@ private fun SelectVideosForVaultDialog(
     onConfirmLock: (List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     val accent = LocalNocturneAccent.current
     var selectedUris by remember { mutableStateOf(setOf<String>()) }
 
@@ -900,7 +906,7 @@ private fun SelectVideosForVaultDialog(
                 .fillMaxWidth()
                 .widthIn(max = 440.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
+                .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
                 .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
                 .padding(20.dp)
         ) {
@@ -978,6 +984,7 @@ private fun SelectVideosForVaultDialog(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val activeFg = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -991,7 +998,7 @@ private fun SelectVideosForVaultDialog(
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = null,
-                            tint = OledBlack,
+                            tint = if (selectedUris.isNotEmpty()) activeFg else TextMuted,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1000,7 +1007,7 @@ private fun SelectVideosForVaultDialog(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
-                            color = if (selectedUris.isNotEmpty()) OledBlack else TextMuted
+                            color = if (selectedUris.isNotEmpty()) activeFg else TextMuted
                         )
                     }
                 }

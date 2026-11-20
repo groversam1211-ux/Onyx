@@ -82,6 +82,7 @@ import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneBorderHighlight
@@ -95,6 +96,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 
 @Composable
 fun ToolkitHubScreen(
@@ -386,6 +388,8 @@ fun NetworkStreamHubScreen(
     onRemoveStream: (String) -> Unit
 ) {
     val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     val clipboardManager = LocalClipboardManager.current
     var urlInput by remember { mutableStateOf("") }
     var titleInput by remember { mutableStateOf("") }
@@ -519,7 +523,7 @@ fun NetworkStreamHubScreen(
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = OledBlack,
+                        tint = onAccentColor,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -528,7 +532,7 @@ fun NetworkStreamHubScreen(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = OledBlack
+                        color = onAccentColor
                     )
                 }
             }
@@ -654,6 +658,8 @@ fun MediaManagerScreen(
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit
 ) {
     val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     var activeFilter by remember { mutableStateOf(MediaManagerFilter.LARGE_VIDEOS) }
 
     val totalBytes = allVideos.sumOf { it.sizeBytes }.coerceAtLeast(1L)
@@ -733,7 +739,7 @@ fun MediaManagerScreen(
                     .fillMaxWidth()
                     .height(10.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.1f))
+                    .background(if (onyxTheme.isLightTheme) Color(0x22111318) else Color.White.copy(alpha = 0.1f))
             ) {
                 Box(
                     modifier = Modifier
@@ -806,7 +812,7 @@ fun MediaManagerScreen(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
-                        color = if (active) OledBlack else TextPrimary
+                        color = if (active) onAccentColor else TextPrimary
                     )
                 }
             }
@@ -904,6 +910,8 @@ fun BackgroundMusicModeScreen(
     onPlayAudioQueue: (List<VideoItem>) -> Unit
 ) {
     val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -921,7 +929,10 @@ fun BackgroundMusicModeScreen(
                     .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(NocturneCardElevated, Color(0xFF1A1428))
+                            listOf(
+                                NocturneCardElevated,
+                                if (onyxTheme.isLightTheme) onyxTheme.glassSurfaceColor else Color(0xFF1A1428)
+                            )
                         )
                     )
                     .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
@@ -1017,7 +1028,7 @@ fun BackgroundMusicModeScreen(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
-                        color = OledBlack
+                        color = onAccentColor
                     )
                 }
             }

@@ -64,6 +64,7 @@ import com.example.model.VideoPlaylist
 import com.example.model.formatDuration
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneBorderHighlight
@@ -77,6 +78,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 
 @Composable
 fun VideoPlaylistsScreen(
@@ -94,6 +96,8 @@ fun VideoPlaylistsScreen(
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit
 ) {
     val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var showCreateModal by remember { mutableStateOf(false) }
     var editingPlaylist by remember { mutableStateOf<VideoPlaylist?>(null) }
@@ -263,7 +267,7 @@ fun VideoPlaylistsScreen(
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = OledBlack,
+                        tint = onAccentColor,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -272,7 +276,7 @@ fun VideoPlaylistsScreen(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = OledBlack
+                        color = onAccentColor
                     )
                 }
 
@@ -471,7 +475,7 @@ fun VideoPlaylistsScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                             contentDescription = null,
-                            tint = OledBlack,
+                            tint = onAccentColor,
                             modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -480,7 +484,7 @@ fun VideoPlaylistsScreen(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = OledBlack
+                            color = onAccentColor
                         )
                     }
                 }
@@ -590,6 +594,8 @@ private fun PlaylistMosaicRowCard(
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit
 ) {
     val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     val resolvedVideos = remember(playlist, allVideos) {
         val map = allVideos.associateBy { it.uri.toString() }
         playlist.videoUris.mapNotNull { map[it] }
@@ -697,7 +703,7 @@ private fun PlaylistMosaicRowCard(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.06f))
+                    .background(if (onyxTheme.isLightTheme) Color(0xFFEBF0F7) else Color.White.copy(alpha = 0.06f))
             ) {
                 Icon(
                     imageVector = Icons.Default.Shuffle,
@@ -718,7 +724,7 @@ private fun PlaylistMosaicRowCard(
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = "Play All",
-                    tint = OledBlack,
+                    tint = onAccentColor,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -737,6 +743,8 @@ fun AddVideosToPlaylistDialog(
     onDismiss: () -> Unit
 ) {
     val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     var newPlaylistName by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -745,7 +753,7 @@ fun AddVideosToPlaylistDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
+                .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
                 .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
                 .padding(20.dp)
         ) {
@@ -878,7 +886,7 @@ fun AddVideosToPlaylistDialog(
                         }
                         .padding(horizontal = 14.dp, vertical = 14.dp)
                 ) {
-                    Text("Create", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = OledBlack)
+                    Text("Create", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = onAccentColor)
                 }
             }
         }
@@ -895,6 +903,8 @@ private fun CreateOrEditPlaylistDialog(
     onDismiss: () -> Unit
 ) {
     val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     var name by remember { mutableStateOf(initialName) }
     var description by remember { mutableStateOf(initialDescription) }
     var selectedUris by remember { mutableStateOf(setOf<String>()) }
@@ -905,7 +915,7 @@ private fun CreateOrEditPlaylistDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
+                .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
                 .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
                 .padding(20.dp)
         ) {
@@ -985,7 +995,14 @@ private fun CreateOrEditPlaylistDialog(
                                 onCheckedChange = {
                                     selectedUris = if (checked) selectedUris - uriStr else selectedUris + uriStr
                                 },
-                                colors = CheckboxDefaults.colors(checkedColor = accent)
+                                colors = if (onyxTheme.isLightTheme) {
+                                    CheckboxDefaults.colors(
+                                        checkedColor = accent,
+                                        checkmarkColor = onAccentColor
+                                    )
+                                } else {
+                                    CheckboxDefaults.colors(checkedColor = accent)
+                                }
                             )
                             Text(
                                 text = v.title,
@@ -1034,7 +1051,7 @@ private fun CreateOrEditPlaylistDialog(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
-                        color = OledBlack
+                        color = onAccentColor
                     )
                 }
             }
@@ -1049,6 +1066,8 @@ private fun AddTracksToSinglePlaylistDialog(
     onDismiss: () -> Unit
 ) {
     val accent = LocalNocturneAccent.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     var selected by remember { mutableStateOf(setOf<String>()) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1057,7 +1076,7 @@ private fun AddTracksToSinglePlaylistDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
+                .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
                 .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
                 .padding(20.dp)
         ) {
@@ -1094,7 +1113,14 @@ private fun AddTracksToSinglePlaylistDialog(
                             onCheckedChange = {
                                 selected = if (checked) selected - uriStr else selected + uriStr
                             },
-                            colors = CheckboxDefaults.colors(checkedColor = accent)
+                            colors = if (onyxTheme.isLightTheme) {
+                                CheckboxDefaults.colors(
+                                    checkedColor = accent,
+                                    checkmarkColor = onAccentColor
+                                )
+                            } else {
+                                CheckboxDefaults.colors(checkedColor = accent)
+                            }
                         )
                         Text(
                             text = v.title,
@@ -1122,7 +1148,7 @@ private fun AddTracksToSinglePlaylistDialog(
                         text = "Add (${selected.size})",
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
-                        color = OledBlack
+                        color = onAccentColor
                     )
                 }
             }

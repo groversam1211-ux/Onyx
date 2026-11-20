@@ -355,7 +355,8 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme(
                 accentOption = globalSettings.accentTheme,
                 globalSettings = globalSettings,
-                dynamicCinemaColorArgb = dynamicCinemaColorArgb
+                dynamicCinemaColorArgb = dynamicCinemaColorArgb,
+                isPlayerOpen = isPlayerOpen
             ) {
                 val rootOnyxTheme = LocalOnyxThemeState.current
                 // Root container background is pure #000000 from the very first composition frame

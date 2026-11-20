@@ -481,6 +481,30 @@ class ExampleRobolectricTest {
         assertEquals(androidx.compose.ui.graphics.Color.Transparent, wireframeLight.surfaceCard)
         assertEquals(androidx.compose.ui.graphics.Color(0x55111318), wireframeLight.surfaceBorder)
     }
+
+    @Test
+    fun `verify contrastContentColor ensures crisp readable foregrounds on dark and light surfaces`() {
+        assertEquals(
+            androidx.compose.ui.graphics.Color.White,
+            com.example.ui.theme.contrastContentColor(androidx.compose.ui.graphics.Color(0xFF111318))
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color.White,
+            com.example.ui.theme.contrastContentColor(androidx.compose.ui.graphics.Color(0xFF14171F))
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color.White,
+            com.example.ui.theme.contrastContentColor(androidx.compose.ui.graphics.Color(0xFF2563EB))
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFF111318),
+            com.example.ui.theme.contrastContentColor(androidx.compose.ui.graphics.Color.White)
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFF111318),
+            com.example.ui.theme.contrastContentColor(androidx.compose.ui.graphics.Color(0xFFF4F6FA))
+        )
+    }
 }
 
 

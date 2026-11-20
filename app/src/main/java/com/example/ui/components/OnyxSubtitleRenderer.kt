@@ -56,10 +56,12 @@ fun OnyxStyledSubtitleCue(
     customization: SubtitleCustomization,
     modifier: Modifier = Modifier,
     fontSizeOverrideSp: Float? = null,
-    isMiniPreview: Boolean = false
+    isMiniPreview: Boolean = false,
+    isLightPreview: Boolean = false
 ) {
+    val lightMini = isMiniPreview && isLightPreview
     val effectiveSizeSp = (fontSizeOverrideSp ?: customization.fontSizeSp).coerceIn(9.5f, 44f)
-    val textColor = Color(customization.textColorHex)
+    val textColor = if (lightMini) Color(0xFF14171F) else Color(customization.textColorHex)
     val bgOpacity = customization.backgroundOpacity.coerceIn(0f, 1.0f)
     val borderStyle = customization.borderStyle
     val isGlassPillBorder = !isMiniPreview && borderStyle == SubtitleBorderStyle.GLASS_PILL
@@ -77,7 +79,7 @@ fun OnyxStyledSubtitleCue(
 
     when (customization.style) {
         OnyxSubtitleStyle.ONYX_PILL -> {
-            // 1. Onyx Pill (Default): Rounded translucent smoked pill (supports Glass Pill Box hairline border + 0-100% opacity)
+            // 1. Onyx Pill (Default): Rounded translucent smoked pill (or crisp white/soft-slate pill in Light Preview)
             val cornerRadius = if (isMiniPreview) 11.dp else if (isGlassPillBorder) 14.dp else 16.dp
             val shape = RoundedCornerShape(cornerRadius)
             val fillAlpha = when {
@@ -85,7 +87,11 @@ fun OnyxStyledSubtitleCue(
                 isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
                 else -> bgOpacity
             }
-            val fillColor = if (isGlassPillBorder) Color(0xFF0E1016).copy(alpha = fillAlpha) else Color(0xFF14161A).copy(alpha = fillAlpha)
+            val fillColor = when {
+                lightMini -> Color(0xF2FFFFFF)
+                isGlassPillBorder -> Color(0xFF0E1016).copy(alpha = fillAlpha)
+                else -> Color(0xFF14161A).copy(alpha = fillAlpha)
+            }
             val hPad = if (isMiniPreview) 10.dp else 16.dp
             val vPad = if (isMiniPreview) 4.dp else 6.dp
 
@@ -95,10 +101,10 @@ fun OnyxStyledSubtitleCue(
                     .clip(shape)
                     .background(fillColor)
                     .then(
-                        if (isGlassPillBorder) {
-                            Modifier.border(1.dp, Color(0x55FFFFFF), shape)
-                        } else {
-                            Modifier
+                        when {
+                            lightMini -> Modifier.border(0.9.dp, Color(0x22111318), shape)
+                            isGlassPillBorder -> Modifier.border(1.dp, Color(0x55FFFFFF), shape)
+                            else -> Modifier
                         }
                     )
                     .padding(horizontal = hPad, vertical = vPad)
@@ -115,6 +121,7 @@ fun OnyxStyledSubtitleCue(
                     textColor = textColor,
                     borderStyle = borderStyle,
                     isMiniPreview = isMiniPreview,
+                    isLightPreview = lightMini,
                     maxLines = maxPreviewLines,
                     overflow = previewOverflow
                 )
@@ -122,7 +129,7 @@ fun OnyxStyledSubtitleCue(
         }
 
         OnyxSubtitleStyle.OBSIDIAN_GLASS -> {
-            // 2. Obsidian Glass: Smoked glass capsule with 1dp vertical specular platinum hairline border
+            // 2. Obsidian Glass: Smoked glass capsule with 1dp specular border (or frosted white capsule with crisp dark-grey border in Light Preview)
             val fillAlpha = when {
                 isMiniPreview -> 0.80f
                 isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
@@ -138,17 +145,25 @@ fun OnyxStyledSubtitleCue(
                 modifier = modifier
                     .clip(shape)
                     .background(
-                        Brush.verticalGradient(
-                            0.00f to Color(0xFF1A1E28).copy(alpha = fillAlpha),
-                            0.38f to Color(0xFF0C0E14).copy(alpha = fillAlpha),
-                            1.00f to Color(0xFF0A0C11).copy(alpha = fillAlpha)
-                        )
+                        if (lightMini) {
+                            Brush.verticalGradient(
+                                0.00f to Color(0xE0FFFFFF),
+                                0.50f to Color(0xCCEEF2F8),
+                                1.00f to Color(0xD9FFFFFF)
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0.00f to Color(0xFF1A1E28).copy(alpha = fillAlpha),
+                                0.38f to Color(0xFF0C0E14).copy(alpha = fillAlpha),
+                                1.00f to Color(0xFF0A0C11).copy(alpha = fillAlpha)
+                            )
+                        }
                     )
                     .then(
-                        if (isGlassPillBorder) {
-                            Modifier.border(1.dp, Color(0x55FFFFFF), shape)
-                        } else if (showGlassBorder) {
-                            Modifier.border(
+                        when {
+                            lightMini -> Modifier.border(1.dp, Color(0x5214171F), shape)
+                            isGlassPillBorder -> Modifier.border(1.dp, Color(0x55FFFFFF), shape)
+                            showGlassBorder -> Modifier.border(
                                 width = 1.dp,
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
@@ -159,8 +174,7 @@ fun OnyxStyledSubtitleCue(
                                 ),
                                 shape = shape
                             )
-                        } else {
-                            Modifier
+                            else -> Modifier
                         }
                     )
                     .padding(horizontal = hPad, vertical = vPad)
@@ -177,6 +191,7 @@ fun OnyxStyledSubtitleCue(
                     textColor = textColor,
                     borderStyle = borderStyle,
                     isMiniPreview = isMiniPreview,
+                    isLightPreview = lightMini,
                     maxLines = maxPreviewLines,
                     overflow = previewOverflow
                 )
@@ -184,7 +199,7 @@ fun OnyxStyledSubtitleCue(
         }
 
         OnyxSubtitleStyle.MINIMALIST_BAR -> {
-            // 3. Minimalist Bar: Lower-third dark strip with sharp 3dp pure-white vertical left accent bar
+            // 3. Minimalist Bar: Lower-third strip with sharp vertical left accent bar (dark obsidian bar in Light Preview)
             val fillAlpha = when {
                 isMiniPreview -> 0.85f
                 isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
@@ -205,7 +220,7 @@ fun OnyxStyledSubtitleCue(
                 modifier = modifier
                     .height(IntrinsicSize.Min)
                     .clip(stripShape)
-                    .background(Color(0xFF0A0C10).copy(alpha = fillAlpha))
+                    .background(if (lightMini) Color(0xB8FFFFFF) else Color(0xFF0A0C10).copy(alpha = fillAlpha))
                     .then(
                         if (isGlassPillBorder) {
                             Modifier.border(1.dp, Color(0x55FFFFFF), stripShape)
@@ -219,7 +234,13 @@ fun OnyxStyledSubtitleCue(
                     modifier = Modifier
                         .width(barWidth)
                         .fillMaxHeight()
-                        .background(if (isMiniPreview) Color.White else textColor)
+                        .background(
+                            when {
+                                lightMini -> Color(0xFF14171F)
+                                isMiniPreview -> Color.White
+                                else -> textColor
+                            }
+                        )
                 )
                 Spacer(modifier = Modifier.width(startGap))
                 StyledSubtitleTextContent(
@@ -233,6 +254,7 @@ fun OnyxStyledSubtitleCue(
                     textColor = textColor,
                     borderStyle = borderStyle,
                     isMiniPreview = isMiniPreview,
+                    isLightPreview = lightMini,
                     maxLines = maxPreviewLines,
                     overflow = previewOverflow,
                     modifier = Modifier.padding(end = endPad, top = vPad, bottom = vPad)
@@ -241,7 +263,7 @@ fun OnyxStyledSubtitleCue(
         }
 
         OnyxSubtitleStyle.CINEMA_BRACKETS -> {
-            // 4. Cinema Brackets: Subtle dark smoked backdrop with crisp 1.5dp platinum L-shaped corner brackets
+            // 4. Cinema Brackets: Subtle backdrop with crisp L-shaped corner brackets (dark obsidian in Light Preview)
             val fillAlpha = when {
                 isMiniPreview -> 0.60f
                 isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
@@ -256,13 +278,13 @@ fun OnyxStyledSubtitleCue(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
                     .then(
-                        if (isGlassPillBorder) {
-                            Modifier
+                        when {
+                            lightMini -> Modifier.background(Color(0x80FFFFFF))
+                            isGlassPillBorder -> Modifier
                                 .clip(glassShape)
                                 .background(Color(0xFF0E1016).copy(alpha = fillAlpha))
                                 .border(1.dp, Color(0x55FFFFFF), glassShape)
-                        } else {
-                            Modifier.background(Color(0xFF07090D).copy(alpha = fillAlpha))
+                            else -> Modifier.background(Color(0xFF07090D).copy(alpha = fillAlpha))
                         }
                     )
                     .drawBehind {
@@ -270,7 +292,7 @@ fun OnyxStyledSubtitleCue(
                             val arm = armDp.toPx()
                             val sw = strokeDp.toPx()
                             val inset = sw / 2f
-                            val bracketColor = Color(0xFFE6ECF5)
+                            val bracketColor = if (lightMini) Color(0xFF14171F) else Color(0xFFE6ECF5)
                             val w = size.width
                             val h = size.height
 
@@ -302,6 +324,7 @@ fun OnyxStyledSubtitleCue(
                     textColor = textColor,
                     borderStyle = borderStyle,
                     isMiniPreview = isMiniPreview,
+                    isLightPreview = lightMini,
                     maxLines = maxPreviewLines,
                     overflow = previewOverflow
                 )
@@ -309,7 +332,7 @@ fun OnyxStyledSubtitleCue(
         }
 
         OnyxSubtitleStyle.SOFT_CINEMA_RIBBON -> {
-            // 5. Soft Cinema Ribbon: Borderless horizontally feathered dark gradient band + delicate 0.7dp top/bottom hairlines
+            // 5. Soft Cinema Ribbon: Horizontally feathered band + delicate top/bottom hairlines (dark hairlines in Light Preview)
             val fillAlpha = when {
                 isMiniPreview -> 0.80f
                 isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
@@ -330,23 +353,42 @@ fun OnyxStyledSubtitleCue(
                         } else {
                             Modifier
                                 .background(
-                                    Brush.horizontalGradient(
-                                        0.00f to Color.Transparent,
-                                        0.14f to Color(0xFF06070A).copy(alpha = fillAlpha),
-                                        0.86f to Color(0xFF06070A).copy(alpha = fillAlpha),
-                                        1.00f to Color.Transparent
-                                    )
+                                    if (lightMini) {
+                                        Brush.horizontalGradient(
+                                            0.00f to Color.Transparent,
+                                            0.14f to Color(0xB8FFFFFF),
+                                            0.86f to Color(0xB8FFFFFF),
+                                            1.00f to Color.Transparent
+                                        )
+                                    } else {
+                                        Brush.horizontalGradient(
+                                            0.00f to Color.Transparent,
+                                            0.14f to Color(0xFF06070A).copy(alpha = fillAlpha),
+                                            0.86f to Color(0xFF06070A).copy(alpha = fillAlpha),
+                                            1.00f to Color.Transparent
+                                        )
+                                    }
                                 )
                                 .drawBehind {
                                     if (isMiniPreview || fillAlpha > 0.01f) {
-                                        val ruleWidth = 0.7.dp.toPx()
-                                        val ruleBrush = Brush.horizontalGradient(
-                                            0.00f to Color.Transparent,
-                                            0.18f to Color(0x52E2E8F0),
-                                            0.50f to Color(0x88FFFFFF),
-                                            0.82f to Color(0x52E2E8F0),
-                                            1.00f to Color.Transparent
-                                        )
+                                        val ruleWidth = 0.8.dp.toPx()
+                                        val ruleBrush = if (lightMini) {
+                                            Brush.horizontalGradient(
+                                                0.00f to Color.Transparent,
+                                                0.18f to Color(0x5514171F),
+                                                0.50f to Color(0x9914171F),
+                                                0.82f to Color(0x5514171F),
+                                                1.00f to Color.Transparent
+                                            )
+                                        } else {
+                                            Brush.horizontalGradient(
+                                                0.00f to Color.Transparent,
+                                                0.18f to Color(0x52E2E8F0),
+                                                0.50f to Color(0x88FFFFFF),
+                                                0.82f to Color(0x52E2E8F0),
+                                                1.00f to Color.Transparent
+                                            )
+                                        }
                                         drawLine(
                                             brush = ruleBrush,
                                             start = Offset(0f, ruleWidth / 2f),
@@ -377,6 +419,7 @@ fun OnyxStyledSubtitleCue(
                     textColor = textColor,
                     borderStyle = borderStyle,
                     isMiniPreview = isMiniPreview,
+                    isLightPreview = lightMini,
                     maxLines = maxPreviewLines,
                     overflow = previewOverflow
                 )
@@ -384,7 +427,7 @@ fun OnyxStyledSubtitleCue(
         }
 
         OnyxSubtitleStyle.CHAMFERED_PLATE -> {
-            // 6. Chamfered Plate: Matte deep obsidian plate clipped with 45° angled chamfered corners + 1dp silver-slate outline
+            // 6. Chamfered Plate: Angled chamfered plate (crisp dark-outlined light badge in Light Preview)
             val fillAlpha = when {
                 isMiniPreview -> 0.91f
                 isGlassPillBorder -> bgOpacity.coerceAtLeast(0.35f)
@@ -414,7 +457,7 @@ fun OnyxStyledSubtitleCue(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
                     .clip(chamferShape)
-                    .background(Color(0xFF080A0E).copy(alpha = fillAlpha))
+                    .background(if (lightMini) Color(0xECFFFFFF) else Color(0xFF080A0E).copy(alpha = fillAlpha))
                     .drawWithContent {
                         drawContent()
                         if (showPerimeterStroke) {
@@ -434,7 +477,11 @@ fun OnyxStyledSubtitleCue(
                             }
                             drawPath(
                                 path = outlinePath,
-                                color = if (isGlassPillBorder) Color(0x55FFFFFF) else Color(0x52D0D6E2),
+                                color = when {
+                                    lightMini -> Color(0x9914171F)
+                                    isGlassPillBorder -> Color(0x55FFFFFF)
+                                    else -> Color(0x52D0D6E2)
+                                },
                                 style = Stroke(width = sw, join = StrokeJoin.Miter)
                             )
                         }
@@ -454,6 +501,7 @@ fun OnyxStyledSubtitleCue(
                     textColor = textColor,
                     borderStyle = borderStyle,
                     isMiniPreview = isMiniPreview,
+                    isLightPreview = lightMini,
                     maxLines = maxPreviewLines,
                     overflow = previewOverflow
                 )
@@ -461,7 +509,7 @@ fun OnyxStyledSubtitleCue(
         }
 
         OnyxSubtitleStyle.PURE_FLOATING -> {
-            // 7. Pure Floating: Borderless theatrical subtitles; in live playback, honors bgOpacity > 0.01f or Glass Pill Box
+            // 7. Pure Floating: Borderless theatrical subtitles (clean borderless dark text in Light Preview)
             val showBackdrop = !isMiniPreview && (bgOpacity > 0.01f || isGlassPillBorder)
             val backdropAlpha = if (isGlassPillBorder) bgOpacity.coerceAtLeast(0.35f) else bgOpacity
             val pillShape = RoundedCornerShape(14.dp)
@@ -508,7 +556,8 @@ fun OnyxStyledSubtitleCue(
                     textColor = textColor,
                     borderStyle = borderStyle,
                     isMiniPreview = isMiniPreview,
-                    defaultFloatingOutline = true,
+                    isLightPreview = lightMini,
+                    defaultFloatingOutline = !lightMini,
                     maxLines = maxPreviewLines,
                     overflow = previewOverflow
                 )
@@ -524,23 +573,25 @@ private fun StyledSubtitleTextContent(
     textColor: Color,
     borderStyle: SubtitleBorderStyle,
     isMiniPreview: Boolean,
+    isLightPreview: Boolean = false,
     defaultFloatingOutline: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     modifier: Modifier = Modifier
 ) {
-    val showCrispOutline = if (isMiniPreview) {
-        defaultFloatingOutline
-    } else {
-        borderStyle == SubtitleBorderStyle.CRISP_OUTLINE
+    val showCrispOutline = when {
+        isLightPreview -> false
+        isMiniPreview -> defaultFloatingOutline
+        else -> borderStyle == SubtitleBorderStyle.CRISP_OUTLINE
     }
-    val showDropShadow = if (isMiniPreview) {
-        defaultFloatingOutline
-    } else {
-        borderStyle == SubtitleBorderStyle.DROP_SHADOW
+    val showDropShadow = when {
+        isLightPreview -> false
+        isMiniPreview -> defaultFloatingOutline
+        else -> borderStyle == SubtitleBorderStyle.DROP_SHADOW
     }
 
     val effectiveShadow = when {
+        isLightPreview -> null
         isMiniPreview && defaultFloatingOutline -> Shadow(
             color = Color(0xCC000000),
             offset = Offset(1f, 1.5f),

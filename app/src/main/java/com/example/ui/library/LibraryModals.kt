@@ -96,6 +96,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -611,7 +612,11 @@ fun OnyxAppThemeDialog(
                                 .size(18.dp)
                                 .clip(CircleShape)
                                 .background(Color(option.hexColor))
-                                .border(1.dp, Color(0x44FFFFFF), CircleShape)
+                                .border(
+                                    1.dp,
+                                    if (onyxTheme.isLightTheme) Color(0x33111318) else Color(0x44FFFFFF),
+                                    CircleShape
+                                )
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
@@ -842,13 +847,17 @@ fun DeleteVideosConfirmDialog(
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF4A1820),
-                        contentColor = NocturneCoral
+                        containerColor = if (onyxTheme.isLightTheme) Color(0xFFDC2626) else Color(0xFF4A1820),
+                        contentColor = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_delete_button")
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold, color = NocturneCoral)
+                    Text(
+                        text = "Delete",
+                        fontWeight = FontWeight.Bold,
+                        color = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                    )
                 }
             }
         }
@@ -881,6 +890,8 @@ fun UrlStreamDialog(
     onPlayStream: (url: String, title: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isLight = onyxTheme.isLightTheme
     val clipboardManager = LocalClipboardManager.current
     var streamUrl by remember { mutableStateOf("") }
     var streamTitle by remember { mutableStateOf("") }
@@ -891,8 +902,12 @@ fun UrlStreamDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xF5161618))
-                .border(0.8.dp, OnyxBorder, RoundedCornerShape(24.dp))
+                .background(if (isLight) onyxTheme.modalSurfaceColor else Color(0xF5161618))
+                .border(
+                    width = if (isLight) onyxTheme.glassBorderWidth else 0.8.dp,
+                    color = if (isLight) onyxTheme.glassBorderColor else OnyxBorder,
+                    shape = RoundedCornerShape(24.dp)
+                )
                 .padding(22.dp)
         ) {
             Row(
@@ -990,6 +1005,8 @@ fun UrlStreamDialog(
                     Text("Cancel", color = TextSecondary)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
+                val playBtnBg = if (isLight) onyxTheme.accentColor else OnyxActivePill
+                val playBtnFg = if (isLight) contrastContentColor(playBtnBg) else TextPrimary
                 Button(
                     onClick = {
                         if (streamUrl.isNotBlank()) {
@@ -997,11 +1014,14 @@ fun UrlStreamDialog(
                             onDismiss()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = OnyxActivePill),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = playBtnBg,
+                        contentColor = playBtnFg
+                    ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.testTag("play_url_stream_button")
                 ) {
-                    Text("Play Stream", fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text("Play Stream", fontWeight = FontWeight.Bold, color = playBtnFg)
                 }
             }
         }
