@@ -106,7 +106,6 @@ fun PrivateVaultScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(onyxTheme.backgroundCanvasColor)
             .testTag("private_vault_screen")
     ) {
         // Clean Top Header Bar (`← Vault` on left, minimal Key/PIN, Lock, and optional + icon buttons on right)
@@ -293,7 +292,6 @@ fun PrivateVaultScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(onyxTheme.backgroundCanvasColor)
                                     .clickable { onPlayVaultVideo(video, vaultVideos) }
                                     .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
                                     .testTag("vault_video_item_${video.id}")

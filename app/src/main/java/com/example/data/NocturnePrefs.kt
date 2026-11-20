@@ -968,8 +968,15 @@ class NocturnePrefs(context: Context) {
     // STAGE 3 & ONYX: COMPLETE GLOBAL SETTINGS SUITE
     // ========================================================================
 
+    var dynamicCinemaLastColor: Int
+        get() = prefs.getInt("dynamic_cinema_last_color", 0xFF1E2126.toInt())
+        set(value) {
+            prefs.edit().putInt("dynamic_cinema_last_color", value).apply()
+        }
+
     var globalSettings: NocturneGlobalSettings
         get() {
+            val appUiThemeRaw = prefs.getString("app_ui_theme", com.example.model.AppUiTheme.PURE_ONYX.name)
             val baseModeRaw = prefs.getString("onyx_base_theme_mode", com.example.model.AppBaseThemeMode.AMOLED.name)
             val accentRaw = prefs.getString("stage3_set_accent", AccentThemeOption.OBSIDIAN_MONOCHROME.name)
             val controlsThemeRaw = prefs.getString("onyx_player_controls_theme", com.example.model.PlayerControlsTheme.DEFAULT_ONYX_CLASSIC.name)
@@ -1006,6 +1013,8 @@ class NocturnePrefs(context: Context) {
             }
 
             return NocturneGlobalSettings(
+                appUiTheme = com.example.model.AppUiTheme.entries.find { it.name == appUiThemeRaw }
+                    ?: com.example.model.AppUiTheme.PURE_ONYX,
                 baseThemeMode = com.example.model.AppBaseThemeMode.entries.find { it.name == baseModeRaw }
                     ?: com.example.model.AppBaseThemeMode.AMOLED,
                 accentTheme = AccentThemeOption.entries.find { it.name == accentRaw }
@@ -1096,6 +1105,7 @@ class NocturnePrefs(context: Context) {
             val normalizedSpeedAll = rem.playbackSpeedAllVideos && !rem.playbackSpeedPerVideo
             val normalizedSpeedPer = rem.playbackSpeedPerVideo && !normalizedSpeedAll
             prefs.edit()
+                .putString("app_ui_theme", value.appUiTheme.name)
                 .putString("onyx_base_theme_mode", value.baseThemeMode.name)
                 .putString("stage3_set_accent", value.accentTheme.name)
                 .putString("onyx_player_controls_theme", value.playerControlsTheme.name)

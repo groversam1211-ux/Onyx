@@ -531,6 +531,16 @@ enum class AppBaseThemeMode(val label: String, val subtitle: String) {
     LIGHT("Light", "Clean Frosted Daylight (#F4F5F7)")
 }
 
+enum class AppUiTheme(val label: String, val subtitle: String) {
+    PURE_ONYX("Pure Onyx", "True #000000 OLED black"),
+    SMOKED_HORIZON("Smoked Horizon", "Velvety dark charcoal top fade"),
+    DYNAMIC_CINEMA("Dynamic Cinema", "Ambient wash from last video"),
+    CARBON_SLATE("Carbon Slate", "Matte architectural graphite"),
+    MIDNIGHT_OBSIDIAN("Midnight Obsidian", "Ultra-dark nocturnal navy haze"),
+    TUNGSTEN_NOIR("Tungsten Noir", "Warm dark cinema projection glow"),
+    OBSIDIAN_WIREFRAME("Obsidian Wireframe", "Zero-fill crisp silver outlines")
+}
+
 data class RememberStateConfig(
     // ONLY 3 ON BY DEFAULT:
     val loopMode: Boolean = true,
@@ -558,6 +568,7 @@ data class SavedVideoAudioPreference(
 
 data class NocturneGlobalSettings(
     // UI & Themes settings
+    val appUiTheme: AppUiTheme = AppUiTheme.PURE_ONYX,
     val baseThemeMode: AppBaseThemeMode = AppBaseThemeMode.AMOLED,
     val accentTheme: AccentThemeOption = AccentThemeOption.OBSIDIAN_MONOCHROME,
     val playerControlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
@@ -655,7 +666,7 @@ enum class MediaManagerFilter(val label: String) {
 
 enum class SettingsCategory(val title: String, val subtitle: String) {
     ROOT("Settings", "Global Onyx Configuration"),
-    UI_THEMES("UI & Themes", "Accent colors, 7x7 player controls & slider themes, thumbnail & density"),
+    UI_THEMES("UI & Themes", "7 app themes, accent colors, player controls & slider themes"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & scrubbing"),
     GESTURE_SENSITIVITY("Gesture Sensitivity", "Swipe seek, volume, brightness, double-tap & zoom"),

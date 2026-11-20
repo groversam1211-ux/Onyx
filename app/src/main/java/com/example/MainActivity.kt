@@ -241,6 +241,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val lifecycleOwner = LocalLifecycleOwner.current
             val globalSettings by viewModel.globalSettings.collectAsState()
+            val dynamicCinemaColorArgb by viewModel.dynamicCinemaColorArgb.collectAsState()
             val hasStoragePermission by viewModel.hasStoragePermission.collectAsState()
             val isInitialScanComplete by viewModel.isInitialScanCompleteFlow.collectAsState()
             val activeSubScreen by viewModel.activeSubScreen.collectAsState()
@@ -353,8 +354,10 @@ class MainActivity : ComponentActivity() {
 
             MyApplicationTheme(
                 accentOption = globalSettings.accentTheme,
-                globalSettings = globalSettings
+                globalSettings = globalSettings,
+                dynamicCinemaColorArgb = dynamicCinemaColorArgb
             ) {
+                val rootOnyxTheme = LocalOnyxThemeState.current
                 // Root container background is pure #000000 from the very first composition frame
                 Box(
                     modifier = Modifier
@@ -375,8 +378,12 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     mod
                                 }
-                            },
-                        color = LocalOnyxThemeState.current.backgroundCanvasColor
+                            }
+                            .then(
+                                if (isPlayerOpen) Modifier.background(Color(0xFF000000))
+                                else Modifier.background(rootOnyxTheme.canvasBackgroundBrush)
+                            ),
+                        color = Color.Transparent
                     ) {
                         AnimatedContent(
                             targetState = isPlayerOpen,

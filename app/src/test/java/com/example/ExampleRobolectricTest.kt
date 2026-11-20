@@ -392,5 +392,51 @@ class ExampleRobolectricTest {
         vm.applyHudSlotAssignments(vm.hudSlotAssignments.value, customOrder)
         assertEquals(com.example.model.QuickActionItem.EQUALIZER, vm.pinnedRibbonItems.value.first())
     }
+
+    @Test
+    fun `verify 7 curated AppUiTheme persistence palette tokens and cinema player OLED black lock`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = NocturnePrefs(context)
+
+        // Default theme must be Pure Onyx
+        assertEquals(com.example.model.AppUiTheme.PURE_ONYX, prefs.globalSettings.appUiTheme)
+        assertEquals(7, com.example.model.AppUiTheme.entries.size)
+
+        // Persist Dynamic Cinema ambient color
+        val sampleDarkColor = 0xFF1A222B.toInt()
+        prefs.dynamicCinemaLastColor = sampleDarkColor
+        assertEquals(sampleDarkColor, prefs.dynamicCinemaLastColor)
+
+        // Verify all 7 themes persist immediately and cinema player ALWAYS locks to pure #000000 OLED black
+        com.example.model.AppUiTheme.entries.forEach { theme ->
+            prefs.globalSettings = prefs.globalSettings.copy(
+                appUiTheme = theme,
+                baseThemeMode = com.example.model.AppBaseThemeMode.AMOLED
+            )
+            assertEquals(theme, prefs.globalSettings.appUiTheme)
+            val palette = com.example.ui.theme.buildAppThemePalette(
+                theme = theme,
+                dynamicCinemaTopColor = androidx.compose.ui.graphics.Color(sampleDarkColor)
+            )
+            val state = com.example.ui.theme.computeOnyxThemeState(
+                settings = prefs.globalSettings,
+                palette = palette
+            )
+            val cinema = state.asCinemaPlayerTheme()
+            assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), cinema.backgroundCanvasColor)
+            assertFalse(cinema.isLightTheme)
+        }
+
+        // Verify specific signature palettes
+        val smoked = com.example.ui.theme.buildAppThemePalette(com.example.model.AppUiTheme.SMOKED_HORIZON)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF232526), smoked.canvasGradientTop)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), smoked.canvasGradientBottom)
+
+        val wireframe = com.example.ui.theme.buildAppThemePalette(com.example.model.AppUiTheme.OBSIDIAN_WIREFRAME)
+        assertTrue(wireframe.isWireframe)
+        assertEquals(androidx.compose.ui.graphics.Color(0x05FFFFFF), wireframe.surfaceCard)
+        assertEquals(androidx.compose.ui.graphics.Color(0xB3FFFFFF), wireframe.dockActivePillBorder)
+    }
 }
+
 

@@ -125,7 +125,7 @@ fun OnyxSortAndViewBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = onyxTheme.glassSurfaceColor,
+        containerColor = onyxTheme.modalSurfaceColor,
         contentColor = TextPrimary,
         scrimColor = Color(0xAA000000),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
@@ -510,7 +510,7 @@ fun OnyxAppThemeDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(onyxTheme.glassSurfaceColor)
+                .background(onyxTheme.modalSurfaceColor)
                 .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(22.dp)
@@ -707,7 +707,7 @@ fun RenameVideoDialog(
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(onyxTheme.glassSurfaceColor)
+                .background(onyxTheme.modalSurfaceColor)
                 .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(22.dp))
                 .padding(20.dp)
                 .testTag("rename_video_dialog")
@@ -805,7 +805,7 @@ fun DeleteVideosConfirmDialog(
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(onyxTheme.glassSurfaceColor)
+                .background(onyxTheme.modalSurfaceColor)
                 .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(22.dp))
                 .padding(20.dp)
                 .testTag("delete_video_confirm_dialog")
@@ -1020,7 +1020,7 @@ fun VideoFileInfoDialog(
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(onyxTheme.glassSurfaceColor)
+                .background(onyxTheme.modalSurfaceColor)
                 .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
                 .padding(22.dp)
         ) {

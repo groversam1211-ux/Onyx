@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
+import com.example.model.AppUiTheme
 import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
 import com.example.model.CutoutMode
@@ -120,6 +121,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.buildAppThemePalette
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -161,7 +163,9 @@ fun NocturneSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(onyxTheme.backgroundCanvasColor)
+            .then(
+                if (isEmbeddedTab) Modifier else Modifier.background(onyxTheme.canvasBackgroundBrush)
+            )
             .testTag("settings_suite_screen")
     ) {
         // Dedicated Sub-Page Top Bar (`← Category Title`) when inside a sub-category or standalone
@@ -181,8 +185,8 @@ fun NocturneSettingsScreen(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(onyxTheme.glassSurfaceColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
                         .testTag("settings_back_button")
                 ) {
                     Icon(
@@ -390,7 +394,7 @@ fun NocturneSettingsScreen(
     if (showClearHistoryConfirm) {
         AlertDialog(
             onDismissRequest = { showClearHistoryConfirm = false },
-            containerColor = NocturneCardElevated,
+            containerColor = onyxTheme.modalSurfaceColor,
             title = {
                 Text(
                     text = "Clear Watch History & Positions?",
@@ -427,7 +431,7 @@ fun NocturneSettingsScreen(
     if (showFactoryResetConfirm) {
         AlertDialog(
             onDismissRequest = { showFactoryResetConfirm = false },
-            containerColor = NocturneCardElevated,
+            containerColor = onyxTheme.modalSurfaceColor,
             title = {
                 Text(
                     text = "Reset All Settings to Factory Defaults?",
@@ -580,6 +584,46 @@ private fun UiAndThemesSettingsSubScreen(
             .fillMaxSize()
             .testTag("ui_themes_sub_screen")
     ) {
+        item {
+            SettingsSectionCard(title = "APP THEME (7 STYLES)") {
+                val appThemes = AppUiTheme.entries
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    appThemes.chunked(2).forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowItems.forEach { theme ->
+                                val selected = !onyxTheme.isLightTheme && settings.appUiTheme == theme
+                                AppUiThemePreviewCard(
+                                    theme = theme,
+                                    selected = selected,
+                                    dynamicCinemaAmbientColor = onyxTheme.dynamicCinemaAmbientColor,
+                                    onClick = {
+                                        onUpdate {
+                                            it.copy(
+                                                appUiTheme = theme,
+                                                baseThemeMode = AppBaseThemeMode.AMOLED
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("app_ui_theme_${theme.name.lowercase()}")
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SettingsSectionCard(title = "APP THEME MODE (AMOLED / DARK / LIGHT)") {
                 Row(
@@ -953,6 +997,200 @@ private fun UiAndThemesSettingsSubScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AppUiThemePreviewCard(
+    theme: AppUiTheme,
+    selected: Boolean,
+    dynamicCinemaAmbientColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val previewPalette = remember(theme, dynamicCinemaAmbientColor) {
+        buildAppThemePalette(
+            theme = theme,
+            dynamicCinemaTopColor = dynamicCinemaAmbientColor
+        )
+    }
+    val previewBrush = remember(previewPalette) {
+        Brush.verticalGradient(*previewPalette.canvasStops.toTypedArray())
+    }
+    val cardBackground = when {
+        selected && onyxTheme.appThemePalette.isWireframe -> Color(0x0DFFFFFF)
+        selected -> OnyxActivePill
+        onyxTheme.appThemePalette.isWireframe -> Color(0x05FFFFFF)
+        else -> onyxTheme.glassElevatedColor
+    }
+    val selectedBorderColor = if (onyxTheme.isLightTheme) onyxTheme.accentColor else Color.White
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(cardBackground)
+            .border(
+                width = if (selected) 1.4.dp else 0.8.dp,
+                color = if (selected) selectedBorderColor else onyxTheme.glassBorderColor,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+    ) {
+        // Miniature live UI preview box showing exact canvas gradient, 2 miniature list rows, and floating dock
+        Column(
+            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(previewBrush)
+                .border(
+                    width = 0.7.dp,
+                    color = if (previewPalette.isWireframe) Color(0x45FFFFFF) else Color.White.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                .padding(horizontal = 7.dp, vertical = 6.dp)
+        ) {
+            // Miniature Header Row
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(22.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.88f))
+                )
+                Box(
+                    modifier = Modifier
+                        .width(16.dp)
+                        .height(7.dp)
+                        .clip(CircleShape)
+                        .background(previewPalette.surfaceElevated)
+                        .border(
+                            width = (previewPalette.dockBorderWidthDp * 0.65f).dp,
+                            color = previewPalette.dockBorderColor,
+                            shape = CircleShape
+                        )
+                )
+            }
+
+            // 2 Miniature List-Row Bars with exact theme card fill & border
+            Column(verticalArrangement = Arrangement.spacedBy(3.5.dp)) {
+                repeat(2) { rowIdx ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(12.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(previewPalette.surfaceCard)
+                            .border(
+                                width = (previewPalette.borderWidthDp * 0.65f).dp,
+                                color = previewPalette.surfaceBorder,
+                                shape = RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 3.5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(11.dp)
+                                .height(6.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color.White.copy(alpha = if (rowIdx == 0) 0.22f else 0.15f))
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(if (rowIdx == 0) 34.dp else 26.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.72f))
+                        )
+                    }
+                }
+            }
+
+            // Miniature Floating Bottom Navigation Dock Pill
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .height(10.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .clip(CircleShape)
+                    .background(previewPalette.surfaceElevated)
+                    .border(
+                        width = (previewPalette.dockBorderWidthDp * 0.65f).dp,
+                        color = previewPalette.dockBorderColor,
+                        shape = CircleShape
+                    )
+                    .padding(horizontal = 3.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(15.dp)
+                        .height(5.5.dp)
+                        .clip(CircleShape)
+                        .background(previewPalette.dockActivePill)
+                        .then(
+                            if (previewPalette.dockActivePillBorder.alpha > 0f) {
+                                Modifier.border(0.8.dp, previewPalette.dockActivePillBorder, CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .size(3.5.dp)
+                            .clip(CircleShape)
+                            .background(previewPalette.secondaryText.copy(alpha = 0.7f))
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(7.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = theme.label,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = 12.sp,
+                color = if (selected) TextPrimary else TextPrimary.copy(alpha = 0.90f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Selected",
+                    tint = selectedBorderColor,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        Text(
+            text = theme.subtitle,
+            fontSize = 10.sp,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -2700,9 +2938,10 @@ private fun FolderWhitelistDialog(
     onToggleFolder: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = NocturneCardElevated,
+        containerColor = onyxTheme.modalSurfaceColor,
         title = {
             Text(
                 text = "Scan → Folders Whitelist",
@@ -2770,10 +3009,11 @@ private fun FileExtensionsDialog(
     onToggleExtension: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     val allExts = NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS.sorted()
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = NocturneCardElevated,
+        containerColor = onyxTheme.modalSurfaceColor,
         title = {
             Text(
                 text = "Scan → File Extensions",
@@ -2841,9 +3081,10 @@ private fun AspectRatiosSelectionDialog(
         AspectRatioMode.RATIO_1_1 to "1:1 Square",
         AspectRatioMode.ORIGINAL_100 to "100% Original"
     )
+    val onyxTheme = LocalOnyxThemeState.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = NocturneCardElevated,
+        containerColor = onyxTheme.modalSurfaceColor,
         title = {
             Text(
                 text = "Player → Aspect Ratios",
@@ -2871,6 +3112,13 @@ private fun AspectRatiosSelectionDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(NocturneCard)
+                            .then(
+                                if (onyxTheme.appThemePalette.isWireframe) {
+                                    Modifier.border(0.9.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clickable { onToggleAspectRatio(mode) }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                             .testTag("setting_aspect_ratio_${mode.name.lowercase()}")
@@ -3002,9 +3250,10 @@ private fun RememberStateSelectionDialog(
         )
     )
 
+    val onyxTheme = LocalOnyxThemeState.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = NocturneCardElevated,
+        containerColor = onyxTheme.modalSurfaceColor,
         title = {
             Text(
                 text = "Player → Remember State",
@@ -3031,6 +3280,13 @@ private fun RememberStateSelectionDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(NocturneCard)
+                            .then(
+                                if (onyxTheme.appThemePalette.isWireframe) {
+                                    Modifier.border(0.9.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clickable {
                                 onUpdateConfig { current -> row.onToggle(current, !row.checked) }
                             }

@@ -329,11 +329,13 @@ fun NocturneLibraryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(onyxTheme.backgroundCanvasColor)
+            .background(onyxTheme.canvasBackgroundBrush)
             .testTag("nocturne_library_root")
     ) {
-        // Subtle Top Atmospheric Vignette
-        if (globalSettings.topAtmosphericHeaderGlow) {
+        // Subtle Top Atmospheric Vignette (only on Pure Onyx or Light mode so multi-stop dark themes stay pure)
+        if (globalSettings.topAtmosphericHeaderGlow &&
+            (onyxTheme.isLightTheme || globalSettings.appUiTheme == com.example.model.AppUiTheme.PURE_ONYX)
+        ) {
             val glowColor = if (onyxTheme.isLightTheme) {
                 onyxTheme.accentColor.copy(alpha = 0.08f)
             } else {
@@ -724,8 +726,8 @@ fun NocturneLibraryScreen(
                     Brush.verticalGradient(
                         listOf(
                             Color.Transparent,
-                            onyxTheme.backgroundCanvasColor.copy(alpha = 0.85f),
-                            onyxTheme.backgroundCanvasColor
+                            onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
+                            onyxTheme.appThemePalette.canvasGradientBottom
                         )
                     )
                 )
@@ -1110,8 +1112,8 @@ private fun OnyxCleanHeaderBar(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(onyxTheme.glassSurfaceColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
                         .testTag("library_back_button")
                 ) {
                     Icon(
@@ -1144,8 +1146,8 @@ private fun OnyxCleanHeaderBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(onyxTheme.glassSurfaceColor)
-                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                    .background(onyxTheme.glassElevatedColor)
+                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
                     .padding(horizontal = 6.dp, vertical = 4.dp)
                     .testTag("top_right_smoked_capsule")
             ) {
@@ -1193,8 +1195,8 @@ private fun OnyxCleanHeaderBar(
                 expanded = showOverflowMenu,
                 onDismissRequest = { showOverflowMenu = false },
                 modifier = Modifier
-                    .background(onyxTheme.glassSurfaceColor)
-                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                    .background(onyxTheme.modalSurfaceColor)
+                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, RoundedCornerShape(14.dp))
             ) {
                 DropdownMenuItem(
                     text = {
@@ -1383,8 +1385,8 @@ private fun OnyxBottomNavigationPill(
             .fillMaxWidth()
             .height(70.dp)
             .clip(RoundedCornerShape(35.dp))
-            .background(onyxTheme.glassSurfaceColor)
-            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(35.dp))
+            .background(onyxTheme.glassElevatedColor)
+            .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, RoundedCornerShape(35.dp))
             .padding(horizontal = 8.dp)
             .testTag("bottom_pill_nav_bar")
     ) {
@@ -1397,6 +1399,13 @@ private fun OnyxBottomNavigationPill(
                     .height(54.dp)
                     .clip(RoundedCornerShape(27.dp))
                     .background(if (selected) onyxTheme.activeTabPillColor else Color.Transparent)
+                    .then(
+                        if (selected && onyxTheme.activeTabPillBorderColor.alpha > 0f) {
+                            Modifier.border(1.1.dp, onyxTheme.activeTabPillBorderColor, RoundedCornerShape(27.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clickable { onSelectTab(tab) }
                     .padding(horizontal = 4.dp)
                     .testTag("bottom_tab_${tab.name.lowercase()}")
@@ -1660,7 +1669,7 @@ private fun OnyxHomeTabContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF000000))
+                .background(Color.Transparent)
         )
         return
     }
@@ -1681,7 +1690,7 @@ private fun OnyxHomeTabContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF000000))
+                .background(Color.Transparent)
         )
         return
     }
@@ -2092,7 +2101,6 @@ private fun OnyxBorderlessFolderRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(onyxTheme.backgroundCanvasColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = rowVerticalPadding)
             .testTag("folder_row_${folder.bucketId}")
@@ -2151,7 +2159,8 @@ private fun OnyxBorderlessFolderRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
-                            .background(OnyxActivePill)
+                            .background(onyxTheme.badgeFillColor)
+                            .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(5.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
@@ -2168,8 +2177,15 @@ private fun OnyxBorderlessFolderRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
-                            .background(onyxTheme.accentColor.copy(alpha = 0.2f))
-                            .border(0.6.dp, onyxTheme.accentColor, RoundedCornerShape(5.dp))
+                            .background(
+                                if (onyxTheme.appThemePalette.isWireframe) Color.Transparent
+                                else onyxTheme.accentColor.copy(alpha = 0.2f)
+                            )
+                            .border(
+                                width = if (onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.7.dp,
+                                color = if (onyxTheme.appThemePalette.isWireframe) onyxTheme.badgeBorderColor else onyxTheme.accentColor,
+                                shape = RoundedCornerShape(5.dp)
+                            )
                             .padding(horizontal = 5.dp, vertical = 1.5.dp)
                     ) {
                         Text(
@@ -2177,7 +2193,7 @@ private fun OnyxBorderlessFolderRow(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 8.sp,
-                            color = onyxTheme.accentColor
+                            color = if (onyxTheme.appThemePalette.isWireframe) TextPrimary else onyxTheme.accentColor
                         )
                     }
                 }
@@ -2282,7 +2298,8 @@ private fun OnyxCinemaFolderGridCard(
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(OnyxActivePill)
+                        .background(onyxTheme.badgeFillColor)
+                        .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(5.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -2506,7 +2523,7 @@ private fun OnyxBorderlessVideoRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isSelected) onyxTheme.activeTabPillColor else onyxTheme.backgroundCanvasColor)
+            .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -2610,7 +2627,8 @@ private fun OnyxBorderlessVideoRow(
                         modifier = Modifier
                             .padding(end = 6.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(OnyxActivePill)
+                            .background(onyxTheme.badgeFillColor)
+                            .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(4.dp))
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
@@ -3111,7 +3129,6 @@ private fun OnyxHistoryVideoRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(onyxTheme.backgroundCanvasColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
     ) {
@@ -3201,8 +3218,8 @@ private fun OnyxHistoryVideoRow(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
                 modifier = Modifier
-                    .background(onyxTheme.glassSurfaceColor)
-                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                    .background(onyxTheme.modalSurfaceColor)
+                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, RoundedCornerShape(14.dp))
             ) {
                 DropdownMenuItem(
                     text = { Text("Remove from History", color = TextPrimary, fontSize = 13.sp) },

@@ -154,7 +154,6 @@ fun VideoPlaylistsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(OledBlack)
                 .testTag("playlist_detail_view")
         ) {
             // Playlist Detail Header
@@ -444,7 +443,6 @@ fun VideoPlaylistsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .background(OledBlack)
                 .testTag("video_playlists_hub")
         ) {
             item {

@@ -114,7 +114,6 @@ fun ToolkitHubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
             .testTag("toolkit_hub_screen")
     ) {
         item {
@@ -399,7 +398,6 @@ fun NetworkStreamHubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
             .testTag("network_stream_hub_screen")
     ) {
         item {
@@ -686,7 +684,6 @@ fun MediaManagerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
             .testTag("media_manager_screen")
     ) {
         // Visual Storage Breakdown Card
@@ -913,7 +910,6 @@ fun BackgroundMusicModeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
-            .background(OledBlack)
             .testTag("music_mode_screen")
     ) {
         item {

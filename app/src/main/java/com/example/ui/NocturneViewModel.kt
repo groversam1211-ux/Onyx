@@ -224,6 +224,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _lastPlayedVideo = MutableStateFlow<VideoItem?>(null)
     val lastPlayedVideo: StateFlow<VideoItem?> = _lastPlayedVideo.asStateFlow()
 
+    private val _dynamicCinemaColorArgb = MutableStateFlow(prefs.dynamicCinemaLastColor)
+    val dynamicCinemaColorArgb: StateFlow<Int> = _dynamicCinemaColorArgb.asStateFlow()
+    private var lastExtractedDynamicUri: String? = null
+
     // Stage 2 StateFlows
     private val _subtitleCustomization = MutableStateFlow(prefs.subtitleCustomization)
     val subtitleCustomization: StateFlow<SubtitleCustomization> = _subtitleCustomization.asStateFlow()
@@ -335,11 +339,106 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             cleanupLegacyOnyxRestoreFolders(application)
         }
+        // Dynamic Cinema: strictly background Dispatchers.IO dominant ambient hue extractor
+        viewModelScope.launch(Dispatchers.IO) {
+            _lastPlayedVideo.collect { video ->
+                val uriStr = video?.uri?.toString()
+                if (video != null && uriStr != null && uriStr != lastExtractedDynamicUri) {
+                    lastExtractedDynamicUri = uriStr
+                    val extracted = extractDynamicCinemaColor(application, video)
+                    if (extracted != null) {
+                        prefs.dynamicCinemaLastColor = extracted
+                        _dynamicCinemaColorArgb.value = extracted
+                    }
+                }
+            }
+        }
         if (initialGranted) {
             _isScanning.value = true
             refreshLibrary()
         } else {
             _isScanning.value = false
+        }
+    }
+
+    /**
+     * Extracts a cinema-safe dark dominant ambient hue from a tiny 32x32 thumbnail strictly on Dispatchers.IO.
+     * Clamps HSV saturation to [0.18f, 0.42f] and value to [0.12f, 0.19f] so white text contrast is always preserved.
+     */
+    private suspend fun extractDynamicCinemaColor(app: Application, video: VideoItem): Int? {
+        return try {
+            val sourceBitmap = com.example.data.VideoThumbnailCache.getCachedById(video.id)
+                ?: com.example.data.VideoThumbnailCache.getCached(video.uri.toString())
+                ?: com.example.data.VideoThumbnailCache.loadThumbnail(app, video)
+            if (sourceBitmap.isRecycled || sourceBitmap.width <= 0 || sourceBitmap.height <= 0) {
+                return null
+            }
+            val tiny = android.graphics.Bitmap.createScaledBitmap(sourceBitmap, 32, 32, true)
+            try {
+                val pixelCount = tiny.width * tiny.height
+                val pixels = IntArray(pixelCount)
+                tiny.getPixels(pixels, 0, tiny.width, 0, 0, tiny.width, tiny.height)
+
+                var weightedR = 0.0
+                var weightedG = 0.0
+                var weightedB = 0.0
+                var totalWeight = 0.0
+
+                var fallbackR = 0L
+                var fallbackG = 0L
+                var fallbackB = 0L
+                var fallbackCount = 0
+
+                val hsv = FloatArray(3)
+                for (px in pixels) {
+                    val r = android.graphics.Color.red(px)
+                    val g = android.graphics.Color.green(px)
+                    val b = android.graphics.Color.blue(px)
+                    if (r + g + b > 24) {
+                        fallbackR += r
+                        fallbackG += g
+                        fallbackB += b
+                        fallbackCount++
+                    }
+                    android.graphics.Color.RGBToHSV(r, g, b, hsv)
+                    val sat = hsv[1]
+                    val value = hsv[2]
+                    // Prioritize non-greyscale, non-letterbox, non-blown-out pixels for dominant hue
+                    if (sat >= 0.14f && value in 0.10f..0.92f) {
+                        val weight = (sat * sat * (0.4f + value)).toDouble()
+                        weightedR += r * weight
+                        weightedG += g * weight
+                        weightedB += b * weight
+                        totalWeight += weight
+                    }
+                }
+
+                val dominantRgb = when {
+                    totalWeight > 0.001 -> android.graphics.Color.rgb(
+                        (weightedR / totalWeight).toInt().coerceIn(0, 255),
+                        (weightedG / totalWeight).toInt().coerceIn(0, 255),
+                        (weightedB / totalWeight).toInt().coerceIn(0, 255)
+                    )
+                    fallbackCount > 0 -> android.graphics.Color.rgb(
+                        (fallbackR / fallbackCount).toInt().coerceIn(0, 255),
+                        (fallbackG / fallbackCount).toInt().coerceIn(0, 255),
+                        (fallbackB / fallbackCount).toInt().coerceIn(0, 255)
+                    )
+                    else -> return 0xFF1E2126.toInt()
+                }
+
+                android.graphics.Color.colorToHSV(dominantRgb, hsv)
+                // Strictly clamp saturation & value so top wash stays dark, moody, and refined
+                hsv[1] = hsv[1].coerceIn(0.18f, 0.42f)
+                hsv[2] = hsv[2].coerceIn(0.12f, 0.19f)
+                android.graphics.Color.HSVToColor(0xFF, hsv)
+            } finally {
+                if (tiny !== sourceBitmap && !tiny.isRecycled) {
+                    tiny.recycle()
+                }
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
