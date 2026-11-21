@@ -922,19 +922,43 @@ class ExampleRobolectricTest {
         val mainVm = com.example.ui.NocturneViewModel(app, isExternalPlayerOnly = false)
         val extVm = com.example.ui.NocturneViewModel(app, isExternalPlayerOnly = true)
         try {
-            // 1. MainActivity's engine eagerly initialized an ExoPlayer and registered with OnyxPlayerCoordinator;
-            //    ExternalPlayerActivity's isolated ViewModel skips MediaStore scan and eager ExoPlayer init.
+            // 1. MainActivity's idle Home ExoPlayer does NOT register with OnyxPlayerCoordinator until
+            //    a video is actually loaded; ExternalPlayerActivity's isolated ViewModel skips scan & eager init.
             assertNotNull(mainVm.playerEngine.exoPlayerFlow.value)
             assertEquals(null, extVm.playerEngine.exoPlayerFlow.value)
             assertEquals(false, extVm.isScanning.value)
             assertEquals(true, extVm.isExternalPlayerOnly)
 
-            // 2. When ExternalPlayerActivity starts, OnyxPlayerCoordinator.releaseActivePlayer()
-            //    immediately releases MainActivity's backgrounded hardware MediaCodec handle.
+            com.example.player.OnyxPlayerCoordinator.releaseActivePlayer()
+            assertNotNull(mainVm.playerEngine.exoPlayerFlow.value)
+
+            // 2. Once MainActivity actually loads a video, OnyxPlayerCoordinator tracks it and releases
+            //    its hardware MediaCodec handle immediately when ExternalPlayerActivity starts.
+            val mainUri = Uri.parse("content://media/external/video/media/42")
+            mainVm.playerEngine.loadAndPlayVideo(
+                video = com.example.model.VideoItem(
+                    id = 42L,
+                    uri = mainUri,
+                    title = "MainMovie",
+                    displayName = "MainMovie.mp4",
+                    durationMs = 120_000L,
+                    sizeBytes = 50_000_000L,
+                    dateAddedSec = 1000L,
+                    dateModifiedSec = 1000L,
+                    width = 1920,
+                    height = 1080,
+                    frameRate = 30f,
+                    bucketId = "movies",
+                    bucketName = "Movies",
+                    path = "",
+                    mimeType = "video/mp4"
+                )
+            )
             com.example.player.OnyxPlayerCoordinator.releaseActivePlayer()
             assertEquals(null, mainVm.playerEngine.exoPlayerFlow.value)
 
-            // 3. ExternalPlayerActivity stages its external video with a brand-new ExoPlayer and zero Home/FAB mutation.
+            // 3. ExternalPlayerActivity prepares its external video synchronously (deferPrepareUntilStarted = false)
+            //    with a brand-new ExoPlayer and zero Home/FAB mutation.
             val extUri = Uri.parse("content://com.example.files.provider/Movies/DedicatedExternal.mkv")
             val request = com.example.model.ExternalLaunchRequest(
                 launchId = 123456789L,
@@ -944,11 +968,12 @@ class ExampleRobolectricTest {
                 sessionId = 1,
                 isWarmLaunch = false
             )
-            extVm.openExternalVideoIntent(request, deferPrepareUntilStarted = true)
+            extVm.openExternalVideoIntent(request, deferPrepareUntilStarted = false)
             assertNotNull(extVm.playerEngine.exoPlayerFlow.value)
-            assertEquals(true, extVm.playerEngine.hasStagedVideoLaunchFor(extUri))
-            assertEquals(false, extVm.playerEngine.hasLoadedMediaItem())
+            assertEquals(false, extVm.playerEngine.hasStagedVideoLaunchFor(extUri))
+            assertEquals(true, extVm.playerEngine.hasLoadedMediaItem())
             assertEquals(true, extVm.isExternalIntentSession.value)
+            assertEquals(null, extVm.playerEngine.playbackErrorMessage.value)
 
             // 4. Exiting ExternalPlayerActivity releases its ExoPlayer cleanly.
             extVm.closeExternalIntentSession()

@@ -1829,7 +1829,7 @@ class NocturneViewModel @JvmOverloads constructor(
      */
     fun openExternalVideoIntent(
         request: ExternalLaunchRequest,
-        deferPrepareUntilStarted: Boolean = true
+        deferPrepareUntilStarted: Boolean = false
     ) {
         val app = getApplication<Application>()
         val uri = request.uri

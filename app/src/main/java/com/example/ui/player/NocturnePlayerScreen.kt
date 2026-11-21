@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -91,6 +92,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -381,6 +383,7 @@ fun NocturnePlayerScreen(
     val hasVideoTrack by playerEngine.hasVideoTrack.collectAsState()
     val playbackState by playerEngine.playbackState.collectAsState()
     val playWhenReady by playerEngine.playWhenReady.collectAsState()
+    val playbackErrorMessage by playerEngine.playbackErrorMessage.collectAsState()
     val deviceRefreshRateHz by viewModel.deviceRefreshRateHz.collectAsState()
     val latestRefreshRateHz by rememberUpdatedState(deviceRefreshRateHz)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -462,8 +465,7 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Part 3: Gate ExoPlayer.prepare() on Lifecycle.State.RESUMED + 1-frame settle yield so the fresh
-    // AndroidView + PlayerView is attached to the active foreground Window before Frame 1 decodes.
+    // Immediately commit any staged video prepare or load media without blocking on Lifecycle.State.RESUMED
     LaunchedEffect(currentVideo?.uri, activeLaunchId, playerSessionId, playbackSessionId) {
         timelineClock.pendingSeekTargetMs = -1L
         timelineClock.seekLockUntilRealtimeMs = 0L
@@ -474,8 +476,6 @@ fun NocturnePlayerScreen(
             val needsDeferredPrepare = playerEngine.hasStagedVideoLaunchFor(activeVid.uri) ||
                 !playerEngine.hasLoadedMediaItem()
             if (needsDeferredPrepare) {
-                lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-                withFrameNanos { }
                 val committedStaged = playerEngine.commitStagedVideoPrepare(activeVid.uri)
                 if (!committedStaged && !playerEngine.hasLoadedMediaItem()) {
                     playerEngine.loadAndPlayVideo(
@@ -709,7 +709,7 @@ fun NocturnePlayerScreen(
                     // Let Media3 PlayerView exclusively manage surface attachment via player = exoPlayer & onResume()
                     val pv = playerViewRefState
                     val activeExo = exoPlayerState
-                    if (activeExo != null && event == Lifecycle.Event.ON_RESUME) {
+                    if (activeExo != null && playerEngine.hasLoadedMediaItem() && event == Lifecycle.Event.ON_RESUME) {
                         com.example.player.OnyxPlayerCoordinator.registerActivePlayer(owner = playerEngine) {
                             playerEngine.releaseForCoordinatorHandoff()
                         }
@@ -961,7 +961,7 @@ fun NocturnePlayerScreen(
         }
     }
 
-    LaunchedEffect(globalSettings.defaultOrientation, currentVideo?.uri) {
+    LaunchedEffect(globalSettings.defaultOrientation, currentVideo?.uri, videoWidth, videoHeight) {
         if (hasManualOrientationOverride) return@LaunchedEffect
         val activity = context as? Activity ?: return@LaunchedEffect
         when (globalSettings.defaultOrientation) {
@@ -1289,50 +1289,72 @@ fun NocturnePlayerScreen(
             16f / 9f
         }
 
-        val (aspectScaleX, aspectScaleY) = remember(aspectRatioMode, containerRatio, safeVideoRatio) {
-            when (aspectRatioMode) {
-                AspectRatioMode.FIT -> {
-                    if (containerRatio > safeVideoRatio) {
-                        (safeVideoRatio / containerRatio) to 1f
-                    } else {
-                        1f to (containerRatio / safeVideoRatio)
+        val (aspectScaleX, aspectScaleY) = remember(
+            aspectRatioMode,
+            containerRatio,
+            safeVideoRatio,
+            videoWidth,
+            videoHeight
+        ) {
+            if (videoWidth <= 0 || videoHeight <= 0 || !containerRatio.isFinite() || containerRatio <= 0.05f) {
+                1f to 1f
+            } else {
+                val (rawX, rawY) = when (aspectRatioMode) {
+                    AspectRatioMode.FIT -> {
+                        if (containerRatio > safeVideoRatio) {
+                            (safeVideoRatio / containerRatio) to 1f
+                        } else {
+                            1f to (containerRatio / safeVideoRatio)
+                        }
+                    }
+                    AspectRatioMode.FILL_CROP -> {
+                        if (containerRatio > safeVideoRatio) {
+                            1f to (containerRatio / safeVideoRatio)
+                        } else {
+                            (safeVideoRatio / containerRatio) to 1f
+                        }
+                    }
+                    AspectRatioMode.STRETCH -> 1f to 1f
+                    AspectRatioMode.RATIO_16_9 -> {
+                        val target = 16f / 9f
+                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
+                    }
+                    AspectRatioMode.RATIO_4_3 -> {
+                        val target = 4f / 3f
+                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
+                    }
+                    AspectRatioMode.RATIO_21_9 -> {
+                        val target = 21f / 9f
+                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
+                    }
+                    AspectRatioMode.RATIO_18_9 -> {
+                        val target = 18f / 9f
+                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
+                    }
+                    AspectRatioMode.RATIO_1_1 -> {
+                        val target = 1f
+                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
+                    }
+                    AspectRatioMode.ORIGINAL_100 -> {
+                        (safeVideoRatio / containerRatio).coerceIn(0.4f, 1f) to 0.85f
                     }
                 }
-                AspectRatioMode.FILL_CROP -> {
-                    if (containerRatio > safeVideoRatio) {
-                        1f to (containerRatio / safeVideoRatio)
-                    } else {
-                        (safeVideoRatio / containerRatio) to 1f
-                    }
-                }
-                AspectRatioMode.STRETCH -> 1f to 1f
-                AspectRatioMode.RATIO_16_9 -> {
-                    val target = 16f / 9f
-                    if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                }
-                AspectRatioMode.RATIO_4_3 -> {
-                    val target = 4f / 3f
-                    if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                }
-                AspectRatioMode.RATIO_21_9 -> {
-                    val target = 21f / 9f
-                    if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                }
-                AspectRatioMode.RATIO_18_9 -> {
-                    val target = 18f / 9f
-                    if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                }
-                AspectRatioMode.RATIO_1_1 -> {
-                    val target = 1f
-                    if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                }
-                AspectRatioMode.ORIGINAL_100 -> {
-                    (safeVideoRatio / containerRatio).coerceIn(0.4f, 1f) to 0.85f
+                if (!rawX.isFinite() || !rawY.isFinite() || rawX <= 0.05f || rawY <= 0.05f) {
+                    1f to 1f
+                } else {
+                    rawX to rawY
                 }
             }
         }
 
         val mirrorSign = if (displaySettings.mirrorHorizontally) -1f else 1f
+        val needsTransformLayer = (aspectScaleX != 1f) ||
+            (aspectScaleY != 1f) ||
+            (zoomScale != 1f) ||
+            (mirrorSign != 1f) ||
+            (zoomOffsetX != 0f) ||
+            (zoomOffsetY != 0f) ||
+            (displaySettings.canvasRotationDeg != 0)
 
         // 1. NATIVE MEDIA3 EXOPLAYER VIDEO SURFACE (Point 4.1: Hardware-Accelerated SurfaceView for Zero-Copy 4K 60fps HWC Rendering)
         Box(
@@ -1340,12 +1362,18 @@ fun NocturnePlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(0f)
-                .graphicsLayer {
-                    scaleX = aspectScaleX * zoomScale * mirrorSign
-                    scaleY = aspectScaleY * zoomScale
-                    translationX = zoomOffsetX
-                    translationY = zoomOffsetY
-                    rotationZ = displaySettings.canvasRotationDeg.toFloat()
+                .let { base ->
+                    if (needsTransformLayer) {
+                        base.graphicsLayer {
+                            scaleX = aspectScaleX * zoomScale * mirrorSign
+                            scaleY = aspectScaleY * zoomScale
+                            translationX = zoomOffsetX
+                            translationY = zoomOffsetY
+                            rotationZ = displaySettings.canvasRotationDeg.toFloat()
+                        }
+                    } else {
+                        base
+                    }
                 }
         ) {
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
@@ -3414,6 +3442,75 @@ fun NocturnePlayerScreen(
                     },
                     showTopBackArrow = true
                 )
+            }
+        }
+
+        // Visible Playback Error Diagnostic Card (zero mystery black screens)
+        val errorDiagMsg = playbackErrorMessage
+        if (errorDiagMsg != null && !isSystemPipMode) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .zIndex(95f)
+                    .padding(24.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .widthIn(max = 380.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xF5141418))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 24.dp, vertical = 22.dp)
+                        .testTag("playback_error_card")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = "Playback error",
+                        tint = Color(0xFFFF6B6B),
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Unable to Play Video",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = errorDiagMsg,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = Color.White.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Button(
+                        onClick = { onBackToLibrary() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = onyxTheme.cinemaSafeAccent,
+                            contentColor = Color.Black
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("playback_error_close_button")
+                    ) {
+                        Text(
+                            text = "Close",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
             }
         }
     }

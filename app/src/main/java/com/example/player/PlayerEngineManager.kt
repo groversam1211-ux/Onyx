@@ -255,6 +255,9 @@ class PlayerEngineManager(
     private val _isEffectivelyPlaying = MutableStateFlow(false)
     val isEffectivelyPlaying: StateFlow<Boolean> = _isEffectivelyPlaying.asStateFlow()
 
+    private val _playbackErrorMessage = MutableStateFlow<String?>(null)
+    val playbackErrorMessage: StateFlow<String?> = _playbackErrorMessage.asStateFlow()
+
     private val _currentPositionMs = MutableStateFlow(0L)
     val currentPositionMs: StateFlow<Long> = _currentPositionMs.asStateFlow()
 
@@ -525,6 +528,7 @@ class PlayerEngineManager(
         }
 
         override fun onRenderedFirstFrame() {
+            _playbackErrorMessage.value = null
             _hasRenderedFirstFrame.value = true
             _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
         }
@@ -552,7 +556,13 @@ class PlayerEngineManager(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val current = _currentVideo.value ?: return
+            val formattedError =
+                "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: "Unable to play video"}"
+            val current = _currentVideo.value
+            if (current == null) {
+                _playbackErrorMessage.value = formattedError
+                return
+            }
             val currentPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
 
             // Point 1D.3: If an adaptive MergingMediaSource throws onPlayerError, automatically fall back
@@ -583,8 +593,9 @@ class PlayerEngineManager(
                     DecoderMode.SW -> DecoderMode.HW_PLUS
                 }
                 _activeDecoder.value = nextMode
-                rebuildPlayerAndResume(current, currentPos, _isPlaying.value)
+                rebuildPlayerAndResume(current, currentPos, _playWhenReady.value || _isPlaying.value)
             } else {
+                _playbackErrorMessage.value = formattedError
                 showGlassToast(
                     "Stream Error [ExoPlayer.onPlayerError]: ${error.javaClass.simpleName}: ${error.message?.take(140)}",
                     isCritical = true
@@ -740,9 +751,6 @@ class PlayerEngineManager(
 
         player.addListener(playerListener)
         _exoPlayerFlow.value = player
-        OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
-            releaseForCoordinatorHandoff()
-        }
     }
 
     /**
@@ -882,6 +890,7 @@ class PlayerEngineManager(
         stagedVideoLaunch = null
         saveCurrentProgressSnapshot()
         releasePlayerInternal()
+        _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
@@ -944,6 +953,7 @@ class PlayerEngineManager(
         stagedVideoLaunch = null
         saveCurrentProgressSnapshot()
         releasePlayerInternal()
+        _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
@@ -1053,6 +1063,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
+        _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
 
@@ -1064,6 +1075,9 @@ class PlayerEngineManager(
         if (video.width > 0 && video.height > 0) {
             _videoWidth.value = video.width
             _videoHeight.value = video.height
+        } else {
+            _videoWidth.value = 0
+            _videoHeight.value = 0
         }
         if (video.durationMs > 0L) {
             _durationMs.value = video.durationMs
@@ -1206,6 +1220,9 @@ class PlayerEngineManager(
         warmLoadedVideoUri = video.uri
 
         // Single-pass prepare + immediate playWhenReady so Frame 1 & audio start together cleanly
+        OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
+            releaseForCoordinatorHandoff()
+        }
         _playWhenReady.value = true
         player.playWhenReady = true
         player.prepare()
@@ -1316,6 +1333,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
+        _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
 
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = true)
@@ -1435,6 +1453,9 @@ class PlayerEngineManager(
         }
         warmLoadedVideoUri = video.uri
 
+        OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
+            releaseForCoordinatorHandoff()
+        }
         player.playWhenReady = false
         player.prepare()
         _currentPositionMs.value = clampedPos
@@ -1658,6 +1679,9 @@ class PlayerEngineManager(
         }
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
+        OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
+            releaseForCoordinatorHandoff()
+        }
         _playWhenReady.value = playWhenReady
         player.playWhenReady = playWhenReady
         player.prepare()
@@ -1758,6 +1782,8 @@ class PlayerEngineManager(
             player.clearMediaItems()
         }
         warmLoadedVideoUri = null
+        OnyxPlayerCoordinator.unregisterActivePlayer(this)
+        _playbackErrorMessage.value = null
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
     }

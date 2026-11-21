@@ -30,7 +30,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.lifecycleScope
 import com.example.data.VideoThumbnailCache
 import com.example.diagnostics.OnyxCrashLogger
 import com.example.model.CutoutMode
@@ -39,11 +38,6 @@ import com.example.player.OnyxPlayerCoordinator
 import com.example.ui.NocturneViewModel
 import com.example.ui.player.NocturnePlayerScreen
 import com.example.ui.theme.MyApplicationTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Dedicated isolated cold-start Activity for external "Open With Onyx" (ACTION_VIEW) video launches.
@@ -63,7 +57,6 @@ class ExternalPlayerActivity : ComponentActivity() {
 
     private var displayManager: DisplayManager? = null
     private var displayListener: DisplayManager.DisplayListener? = null
-    private var metadataResolveJob: Job? = null
     private var hasCleanedUpSession: Boolean = false
 
     private fun getActiveDisplayCompat(): android.view.Display? {
@@ -145,8 +138,6 @@ class ExternalPlayerActivity : ComponentActivity() {
     private fun cleanupExternalSessionOnce() {
         if (hasCleanedUpSession) return
         hasCleanedUpSession = true
-        metadataResolveJob?.cancel()
-        metadataResolveJob = null
         viewModel.closeExternalIntentSession()
     }
 
@@ -207,30 +198,25 @@ class ExternalPlayerActivity : ComponentActivity() {
             dm.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
         }
 
-        val appCtx = applicationContext
-        metadataResolveJob = lifecycleScope.launch {
-            val (resolvedName, sizeBytes) = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(400L) {
-                    resolveExternalIntentMeta(appCtx, videoUri)
-                } ?: run {
-                    val seg = runCatching {
-                        videoUri.lastPathSegment
-                            ?.substringAfterLast('/')
-                            ?.let { Uri.decode(it).substringAfterLast('/') }
-                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
-                    seg to -1L
-                }
-            }
-            val request = ExternalLaunchRequest(
-                launchId = System.nanoTime(),
-                uri = videoUri,
-                title = resolvedName,
-                sizeBytes = sizeBytes,
-                sessionId = 1,
-                isWarmLaunch = false
-            )
-            viewModel.openExternalVideoIntent(request, deferPrepareUntilStarted = true)
+        val (resolvedName, sizeBytes) = try {
+            resolveExternalIntentMeta(applicationContext, videoUri)
+        } catch (_: Exception) {
+            val fallbackName = runCatching {
+                videoUri.lastPathSegment
+                    ?.substringAfterLast('/')
+                    ?.let { Uri.decode(it).substringAfterLast('/') }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
+            fallbackName to -1L
         }
+        val request = ExternalLaunchRequest(
+            launchId = System.nanoTime(),
+            uri = videoUri,
+            title = resolvedName,
+            sizeBytes = sizeBytes,
+            sessionId = 1,
+            isWarmLaunch = false
+        )
+        viewModel.openExternalVideoIntent(request, deferPrepareUntilStarted = false)
 
         setContent {
             val globalSettings by viewModel.globalSettings.collectAsState()
@@ -269,6 +255,8 @@ class ExternalPlayerActivity : ComponentActivity() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
