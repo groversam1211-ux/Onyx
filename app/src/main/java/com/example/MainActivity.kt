@@ -62,6 +62,7 @@ import com.example.ui.splash.CapturedSplashIconMetrics
 import com.example.ui.splash.OnyxKineticSplashOverlay
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -221,6 +222,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun forwardExternalVideoToPlayerActivity(
+        incoming: Intent,
+        finishSelfAfterForward: Boolean
+    ): Boolean {
+        if (!isActionableExternalVideoIntent(incoming)) return false
+        val uri = incoming.data ?: return false
+        val forwardIntent = Intent(this, ExternalPlayerActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            val resolvedType = incoming.type?.takeIf { it.isNotBlank() }
+                ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+                ?: "video/*"
+            setDataAndType(uri, resolvedType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = incoming.clipData ?: android.content.ClipData.newRawUri("video", uri)
+        }
+        startActivity(forwardIntent)
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+        if (finishSelfAfterForward) {
+            finish()
+        }
+        return true
+    }
+
     private fun measureVisibleSquircleBounds(
         bitmap: Bitmap,
         windowLeftPx: Int,
@@ -308,6 +333,17 @@ class MainActivity : ComponentActivity() {
         OnyxCrashLogger.install(applicationContext)
         window.setBackgroundDrawableResource(android.R.color.black)
 
+        if (isActionableExternalVideoIntent(intent)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                splashScreen.setOnExitAnimationListener { splashScreenView ->
+                    splashScreenView.remove()
+                }
+            }
+            super.onCreate(savedInstanceState)
+            forwardExternalVideoToPlayerActivity(intent, finishSelfAfterForward = true)
+            return
+        }
+
         // Point 5: Restore active player ONLY when Android preserves savedInstanceState (app stayed in Recents
         // and OS reclaimed the process). Swiping Onyx from Recents clears savedInstanceState (null),
         // guaranteeing a fresh cold-start splash animation straight into Home.
@@ -316,11 +352,12 @@ class MainActivity : ComponentActivity() {
         val restorePlayerTitle = savedInstanceState?.getString(STATE_PLAYER_TITLE).orEmpty()
         val restorePlayerPosMs = savedInstanceState?.getLong(STATE_PLAYER_POS_MS, 0L) ?: 0L
         val shouldRestoreActivePlayer = restorePlayerOpen && !restorePlayerUri.isNullOrBlank()
-        val bypassSplashAnimation = savedInstanceState != null
+        val bypassSplashAnimation = (savedInstanceState != null) || hasCompletedColdProcessSplash
+        hasCompletedColdProcessSplash = true
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (bypassSplashAnimation) {
-                // Returning from Recents after OS process death or config recreation ->
+                // Returning from Recents after OS process death or warm Activity recreation ->
                 // remove system splash immediately so Onyx never freezes on a landscape splash logo.
                 splashScreen.setOnExitAnimationListener { splashScreenView ->
                     splashScreenView.remove()
@@ -410,6 +447,13 @@ class MainActivity : ComponentActivity() {
             var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
             var isAppInBackground by remember { mutableStateOf(false) }
 
+            LaunchedEffect(Unit) {
+                if (!hasSystemSplashHandedOff) {
+                    delay(350L)
+                    hasSystemSplashHandedOff = true
+                }
+            }
+
             LaunchedEffect(isSplashFinished) {
                 viewModel.setSplashVisible(!isSplashFinished)
             }
@@ -439,9 +483,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // Point 3B: 5-second background timer for Vault & Recents privacy shield
-            // Also bump surfaceGeneration on ON_STOP -> ON_START while player is open to guarantee a fresh SurfaceView
             DisposableEffect(lifecycleOwner) {
-                var wasStoppedSinceLastStart = false
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_PAUSE -> {
@@ -452,7 +494,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Lifecycle.Event.ON_STOP -> {
-                            wasStoppedSinceLastStart = true
                             isAppInBackground = true
                             viewModel.onAppBackgroundedOrStopped()
                         }
@@ -460,9 +501,6 @@ class MainActivity : ComponentActivity() {
                             viewModel.onAppForegrounded()
                             isAppInBackground = false
                             if (viewModel.isPlayerFullScreenOpen.value) {
-                                if (wasStoppedSinceLastStart) {
-                                    viewModel.bumpSurfaceGeneration()
-                                }
                                 removePendingSystemSplash()
                                 isSplashFinished = true
                                 hasSplashDissolveStarted = true
@@ -473,7 +511,6 @@ class MainActivity : ComponentActivity() {
                                     hide(WindowInsetsCompat.Type.systemBars())
                                 }
                             }
-                            wasStoppedSinceLastStart = false
                         }
                         Lifecycle.Event.ON_RESUME -> {
                             isAppInBackground = false
@@ -619,6 +656,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isActionableExternalVideoIntent(intent)) {
+            forwardExternalVideoToPlayerActivity(intent, finishSelfAfterForward = false)
+            return
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         val isPlayerOpen = viewModel.isPlayerFullScreenOpen.value &&
@@ -678,6 +724,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        @Volatile
+        private var hasCompletedColdProcessSplash: Boolean = false
         private const val STATE_PLAYER_OPEN = "state_player_open"
         private const val STATE_PLAYER_URI = "state_player_uri"
         private const val STATE_PLAYER_TITLE = "state_player_title"

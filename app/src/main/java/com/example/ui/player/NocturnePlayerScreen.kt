@@ -272,7 +272,9 @@ private fun createConfiguredPlayerView(
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
         setShutterBackgroundColor(android.graphics.Color.BLACK)
         setKeepContentOnPlayerReset(false)
-        setEnableComposeSurfaceSyncWorkaround(true)
+        if (!useTextureViewFallback) {
+            setEnableComposeSurfaceSyncWorkaround(true)
+        }
         keepScreenOn = true
     }
 }
@@ -389,7 +391,13 @@ fun NocturnePlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val playerViewRefState by rememberUpdatedState(playerViewRef)
-    var useTextureViewFallback by remember(playerSessionId, currentVideo?.uri) { mutableStateOf(false) }
+    val isExternalIntentSession by viewModel.isExternalIntentSession.collectAsState()
+    val isExternalSession = viewModel.isExternalPlayerOnly ||
+        isExternalIntentSession ||
+        (currentVideo?.isExternalIntent == true)
+    var useTextureViewFallback by remember(playerSessionId, currentVideo?.uri, isExternalSession) {
+        mutableStateOf(isExternalSession)
+    }
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -547,7 +555,11 @@ fun NocturnePlayerScreen(
                 pv.player = liveExo
                 pv.onResume()
             }
-            if (liveExo != null && liveExo.playbackState == Player.STATE_READY) {
+            if (
+                liveExo != null &&
+                liveExo.playbackState == Player.STATE_READY &&
+                !playerEngine.hasRenderedFirstFrame.value
+            ) {
                 liveExo.seekTo(liveExo.currentPosition.coerceAtLeast(0L))
             }
         }
