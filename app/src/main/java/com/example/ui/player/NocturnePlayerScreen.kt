@@ -379,6 +379,7 @@ fun NocturnePlayerScreen(
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
     val playbackSessionId by viewModel.playbackSessionId.collectAsState()
     val playerSessionId by viewModel.playerSessionId.collectAsState()
+    var hasUserAdjustedBrightness by remember(playerSessionId) { mutableStateOf(false) }
     val activeLaunchId by viewModel.activeLaunchId.collectAsState()
     val surfaceGeneration by viewModel.surfaceGeneration.collectAsState()
     val hasRenderedFirstFrame by playerEngine.hasRenderedFirstFrame.collectAsState()
@@ -1470,24 +1471,36 @@ fun NocturnePlayerScreen(
             )
         }
 
-        // 2. DISPLAY COLOR CALIBRATION & WARMTH OVERLAY
-        val brightnessFilterAlpha = if (displaySettings.brightnessOffset < 0f) {
+        // 2. DISPLAY COLOR CALIBRATION & WARMTH OVERLAY (strictly bypassed when neutral and Night Mode is OFF)
+        val hasCustomColorCalibration =
+            displaySettings.brightnessOffset != 0f ||
+                displaySettings.contrastPercent != 100f ||
+                displaySettings.saturationPercent != 100f ||
+                displaySettings.warmthTint != 0f
+        val brightnessFilterAlpha = if (hasCustomColorCalibration && displaySettings.brightnessOffset < 0f) {
             (-displaySettings.brightnessOffset / 80f).coerceIn(0f, 0.6f)
-        } else 0f
+        } else {
+            0f
+        }
+        val warmthTintAlpha = if (hasCustomColorCalibration && displaySettings.warmthTint > 0f) {
+            (displaySettings.warmthTint / 220f).coerceIn(0f, 0.42f)
+        } else {
+            0f
+        }
+        val nightModeAlpha = if (isNightMode) 0.25f else 0f
+        val effectiveWarmthAlpha = warmthTintAlpha + nightModeAlpha
+        val effectiveCalibrationOverlayAlpha = (brightnessFilterAlpha + effectiveWarmthAlpha).coerceIn(0f, 0.85f)
 
-        val warmthAlpha = (displaySettings.warmthTint / 220f).coerceIn(0f, 0.42f) +
-            if (isNightMode) 0.25f else 0f
-
-        if (brightnessFilterAlpha > 0f || warmthAlpha > 0f) {
+        if ((hasCustomColorCalibration || isNightMode) && effectiveCalibrationOverlayAlpha > 0.005f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Color(
-                            red = if (warmthAlpha > 0f) 0.14f else 0f,
-                            green = if (warmthAlpha > 0f) 0.05f else 0f,
+                            red = if (effectiveWarmthAlpha > 0f) 0.14f else 0f,
+                            green = if (effectiveWarmthAlpha > 0f) 0.05f else 0f,
                             blue = 0f,
-                            alpha = (brightnessFilterAlpha + warmthAlpha).coerceIn(0f, 0.85f)
+                            alpha = effectiveCalibrationOverlayAlpha
                         )
                     )
             )
@@ -1613,6 +1626,7 @@ fun NocturnePlayerScreen(
             virtualVolume = virtualVolume,
             isBoostEnabled = isBoostEnabled,
             virtualBrightness = virtualBrightness,
+            applyWindowBrightnessOverride = globalSettings.rememberState.screenBrightness || hasUserAdjustedBrightness,
             gestureConfig = gestureConfig,
             playerControlsTheme = globalSettings.playerControlsTheme,
             accentColor = onyxTheme.cinemaSafeAccent,
@@ -1693,7 +1707,10 @@ fun NocturnePlayerScreen(
                 isUserScrubbing = false
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
-            onBrightnessChange = { bright -> viewModel.setVirtualBrightness(bright) },
+            onBrightnessChange = { bright ->
+                hasUserAdjustedBrightness = true
+                viewModel.setVirtualBrightness(bright)
+            },
             onSpeedHoldChange = { active, mult -> playerEngine.setSpeedHold(active, mult) },
             verticalMeterHeightDp = animatedMeterHeightDp,
             verticalMeterShiftYPx = animatedMeterShiftYPx,

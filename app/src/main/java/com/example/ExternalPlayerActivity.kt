@@ -133,6 +133,11 @@ class ExternalPlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
+        applyPlayerWindowColorMode(
+            window = window,
+            display = getActiveDisplayCompat(),
+            isPlayerOpen = true
+        )
     }
 
     private fun cleanupExternalSessionOnce() {
@@ -177,27 +182,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             return
         }
 
-        configureCinemaWindowChrome()
-
-        // Universal Native-Resolution Peak Refresh Rate Controller (60Hz - 165Hz + LTPO & Battery Saver safe)
-        applyAdaptivePeakRefreshRate()
-        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-        if (dm != null) {
-            displayManager = dm
-            val listener = object : DisplayManager.DisplayListener {
-                override fun onDisplayAdded(displayId: Int) {}
-                override fun onDisplayRemoved(displayId: Int) {}
-                override fun onDisplayChanged(displayId: Int) {
-                    val currentDisplayId = getActiveDisplayCompat()?.displayId
-                    if (currentDisplayId != null && displayId == currentDisplayId) {
-                        applyAdaptivePeakRefreshRate()
-                    }
-                }
-            }
-            displayListener = listener
-            dm.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
-        }
-
+        // Critical path FIRST: resolve metadata and trigger ExoPlayer.prepare() before display/listener setup
         val (resolvedName, sizeBytes) = try {
             resolveExternalIntentMeta(applicationContext, videoUri)
         } catch (_: Exception) {
@@ -217,6 +202,8 @@ class ExternalPlayerActivity : ComponentActivity() {
             isWarmLaunch = false
         )
         viewModel.openExternalVideoIntent(request, deferPrepareUntilStarted = false)
+
+        configureCinemaWindowChrome()
 
         setContent {
             val globalSettings by viewModel.globalSettings.collectAsState()
@@ -247,11 +234,40 @@ class ExternalPlayerActivity : ComponentActivity() {
                 }
             }
         }
+
+        // Defer non-critical refresh rate & DisplayManager listener registration past Frame 1 mount
+        window.decorView.post {
+            if (isFinishing || isDestroyed) return@post
+            applyAdaptivePeakRefreshRate()
+            if (displayListener == null) {
+                val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                if (dm != null) {
+                    displayManager = dm
+                    val listener = object : DisplayManager.DisplayListener {
+                        override fun onDisplayAdded(displayId: Int) {}
+                        override fun onDisplayRemoved(displayId: Int) {}
+                        override fun onDisplayChanged(displayId: Int) {
+                            val currentDisplayId = getActiveDisplayCompat()?.displayId
+                            if (currentDisplayId != null && displayId == currentDisplayId) {
+                                applyAdaptivePeakRefreshRate()
+                            }
+                        }
+                    }
+                    displayListener = listener
+                    dm.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+                }
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         applyAdaptivePeakRefreshRate()
+        applyPlayerWindowColorMode(
+            window = window,
+            display = getActiveDisplayCompat(),
+            isPlayerOpen = true
+        )
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false

@@ -56,6 +56,16 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="video/*" />
+                <data android:mimeType="video/mp4" />
+                <data android:mimeType="video/x-matroska" />
+                <data android:mimeType="video/webm" />
+                <data android:mimeType="video/avi" />
+                <data android:mimeType="video/x-msvideo" />
+                <data android:mimeType="video/quicktime" />
+                <data android:mimeType="video/3gpp" />
+                <data android:mimeType="video/mpeg" />
+                <data android:mimeType="video/mp2t" />
+                <data android:mimeType="application/x-matroska" />
             </intent-filter>
         </activity>
     </application>

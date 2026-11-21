@@ -1295,6 +1295,13 @@ class NocturnePrefs(context: Context) {
 
     private fun bookmarkKey(uriString: String): String = "video_bookmarks_${uriString.hashCode()}"
 
+    @Volatile
+    private var cachedAllSavedProgressEntries: List<SavedVideoProgress>? = null
+
+    private fun invalidateSavedProgressCache() {
+        cachedAllSavedProgressEntries = null
+    }
+
     fun saveVideoProgress(
         uri: Uri,
         title: String,
@@ -1345,6 +1352,7 @@ class NocturnePrefs(context: Context) {
                 .putString(KEY_LAST_PLAYED_FOLDER, folderName)
         }
         editor.apply()
+        invalidateSavedProgressCache()
         if (incrementPlayCount) {
             totalPlaysCount += 1
         }
@@ -1388,6 +1396,7 @@ class NocturnePrefs(context: Context) {
             }
         }
         prefs.edit().putString(progressKey(key), obj.toString()).apply()
+        invalidateSavedProgressCache()
     }
 
     fun externalFallbackPositionKey(displayName: String, sizeBytes: Long): String {
@@ -1493,6 +1502,7 @@ class NocturnePrefs(context: Context) {
     }
 
     fun getAllSavedVideoProgressEntries(): List<SavedVideoProgress> {
+        cachedAllSavedProgressEntries?.let { return it }
         val result = mutableListOf<SavedVideoProgress>()
         prefs.all.forEach { (key, value) ->
             if (key.startsWith("video_progress_") && value is String) {
@@ -1517,7 +1527,9 @@ class NocturnePrefs(context: Context) {
                 }
             }
         }
-        return result
+        val immutable = result.toList()
+        cachedAllSavedProgressEntries = immutable
+        return immutable
     }
 
     fun setExplicitWatched(uri: Uri, watched: Boolean) {
@@ -1541,6 +1553,7 @@ class NocturnePrefs(context: Context) {
             }
         }
         prefs.edit().putString(progressKey(key), obj.toString()).apply()
+        invalidateSavedProgressCache()
     }
 
     fun getVideoProgress(uriString: String): SavedVideoProgress? {
@@ -1574,6 +1587,7 @@ class NocturnePrefs(context: Context) {
         editor.remove(KEY_LAST_PLAYED_TITLE)
         editor.remove(KEY_LAST_PLAYED_FOLDER)
         editor.apply()
+        invalidateSavedProgressCache()
     }
 
     fun removeVideoFromHistory(uriString: String) {
@@ -1596,6 +1610,7 @@ class NocturnePrefs(context: Context) {
             editor.remove(KEY_LAST_PUBLIC_LOCAL_VIDEO_URI)
         }
         editor.apply()
+        invalidateSavedProgressCache()
     }
 
     fun setCustomVideoTitle(uriString: String, newTitle: String) {

@@ -130,6 +130,7 @@ fun CrossScreenGestureLayer(
     virtualVolume: Float,
     isBoostEnabled: Boolean,
     virtualBrightness: Float,
+    applyWindowBrightnessOverride: Boolean = true,
     gestureConfig: GestureCustomizationConfig,
     playerControlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
     accentColor: Color = Color.White,
@@ -206,11 +207,15 @@ fun CrossScreenGestureLayer(
     var showZoomPill by remember { mutableStateOf(false) }
     var zoomPillHideJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(virtualBrightness) {
+    LaunchedEffect(virtualBrightness, applyWindowBrightnessOverride) {
         val activity = context as? Activity ?: return@LaunchedEffect
         val lp = activity.window.attributes
-        val brightnessPercent = (virtualBrightness * 100f).coerceIn(0f, 100f)
-        lp.screenBrightness = (0.01f + (brightnessPercent / 100f) * 0.99f).coerceIn(0.01f, 1.0f)
+        if (!applyWindowBrightnessOverride) {
+            lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        } else {
+            val brightnessPercent = (virtualBrightness * 100f).coerceIn(0f, 100f)
+            lp.screenBrightness = (0.01f + (brightnessPercent / 100f) * 0.99f).coerceIn(0.01f, 1.0f)
+        }
         activity.window.attributes = lp
     }
 

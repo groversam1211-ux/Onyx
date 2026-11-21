@@ -983,6 +983,39 @@ class ExampleRobolectricTest {
             mainVm.playerEngine.release()
         }
     }
+
+    @Test
+    fun testMultiScaleSystemBrightnessAndCachedProgressEntries() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        // Standard 0..255 scale
+        assertEquals(0.5f, com.example.ui.normalizeSystemBrightnessFraction(128, 255), 0.02f)
+        // OEM 0..4095 scale (ColorOS / OxygenOS / MIUI / Samsung)
+        assertEquals(0.5f, com.example.ui.normalizeSystemBrightnessFraction(2048, 4095), 0.02f)
+        assertEquals(0.5f, com.example.ui.normalizeSystemBrightnessFraction(2048, 255), 0.02f)
+        // OEM 0..16383 scale
+        assertEquals(0.75f, com.example.ui.normalizeSystemBrightnessFraction(12288, 16383), 0.02f)
+
+        // Cached getAllSavedVideoProgressEntries updates cleanly after save & removal
+        val prefs = com.example.data.NocturnePrefs(app)
+        prefs.clearWatchHistory()
+        val uri = Uri.parse("content://media/external/video/media/9901")
+        assertEquals(0, prefs.getAllSavedVideoProgressEntries().size)
+        prefs.saveVideoProgress(
+            uri = uri,
+            title = "CacheTest",
+            folderName = "Movies",
+            positionMs = 45_000L,
+            durationMs = 180_000L,
+            displayName = "CacheTest.mkv",
+            sizeBytes = 12_345_678L
+        )
+        val firstRead = prefs.getAllSavedVideoProgressEntries()
+        val secondRead = prefs.getAllSavedVideoProgressEntries()
+        assertEquals(1, firstRead.size)
+        assertEquals(true, firstRead === secondRead)
+        prefs.removeVideoFromHistory(uri.toString())
+        assertEquals(0, prefs.getAllSavedVideoProgressEntries().size)
+    }
 }
 
 

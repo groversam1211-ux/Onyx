@@ -3,6 +3,7 @@ package com.example
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
@@ -11,6 +12,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.OpenableColumns
+import android.view.Display
+import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -110,6 +113,29 @@ internal fun isActionableExternalVideoIntent(intent: Intent?): Boolean {
     if (intent.data == null) return false
     val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
     return !launchedFromHistory
+}
+
+internal fun applyPlayerWindowColorMode(
+    window: Window,
+    display: Display?,
+    isPlayerOpen: Boolean
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val targetColorMode = if (!isPlayerOpen) {
+        ActivityInfo.COLOR_MODE_DEFAULT
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && display?.isHdr == true) {
+        ActivityInfo.COLOR_MODE_HDR
+    } else if (display?.isWideColorGamut == true) {
+        ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
+    } else {
+        ActivityInfo.COLOR_MODE_DEFAULT
+    }
+    if (window.colorMode != targetColorMode) {
+        try {
+            window.colorMode = targetColorMode
+        } catch (_: Exception) {
+        }
+    }
 }
 
 internal fun resolveExternalIntentMeta(context: Context, uri: Uri): Pair<String, Long> {
@@ -422,6 +448,7 @@ class MainActivity : ComponentActivity() {
         if (bypassSplashAnimation) {
             viewModel.setSplashVisible(false)
             if (shouldRestoreActivePlayer && !viewModel.isPlayerFullScreenOpen.value && restorePlayerUri != null) {
+                viewModel.deferInitialLibraryScanUntilFirstFrame()
                 viewModel.restoreActivePlayerFromInstanceState(
                     uriString = restorePlayerUri,
                     title = restorePlayerTitle,
@@ -468,6 +495,15 @@ class MainActivity : ComponentActivity() {
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
+            }
+
+            // Preserve HDR / Wide Color Gamut brightness & contrast while VideoPlayerScreen is open
+            LaunchedEffect(isPlayerOpen) {
+                applyPlayerWindowColorMode(
+                    window = window,
+                    display = getActiveDisplayCompat(),
+                    isPlayerOpen = isPlayerOpen
+                )
             }
 
             // Point 6.1: Whenever Vault locks (e.g., 5-second background timer triggers isVaultUnlocked = false)

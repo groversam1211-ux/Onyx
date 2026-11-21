@@ -86,9 +86,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Fast local UFS storage DefaultLoadControl (0.3s-0.8s sub-second start/resume):
+ * Fast local UFS storage DefaultLoadControl (sub-second start/resume):
  * - minBufferMs = 15_000, maxBufferMs = 30_000
- * - bufferForPlaybackMs = 250, bufferForPlaybackAfterRebufferMs = 500
+ * - bufferForPlaybackMs = 120, bufferForPlaybackAfterRebufferMs = 250
  * - prioritizeTimeOverSizeThresholds = true (prevents 4K HDR from waiting on massive byte thresholds)
  */
 @OptIn(UnstableApi::class)
@@ -98,8 +98,8 @@ internal fun buildFastLocalLoadControl(): DefaultLoadControl {
         .setBufferDurationsMs(
             /* minBufferMs = */ 15_000,
             /* maxBufferMs = */ 30_000,
-            /* bufferForPlaybackMs = */ 250,
-            /* bufferForPlaybackAfterRebufferMs = */ 500
+            /* bufferForPlaybackMs = */ 120,
+            /* bufferForPlaybackAfterRebufferMs = */ 250
         )
         .setBackBuffer(/* backBufferDurationMs = */ 20_000, /* retainBackBufferFromKeyframe = */ true)
         .setPrioritizeTimeOverSizeThresholds(true)
@@ -1388,24 +1388,17 @@ class PlayerEngineManager(
             }
             savedSubPref != null && savedSubPref.enabled && savedSubPref.mode == SavedSubtitleMode.EXTERNAL && !savedSubPref.externalUri.isNullOrBlank() -> {
                 val parsedUri = runCatching { Uri.parse(savedSubPref.externalUri) }.getOrNull()
-                if (parsedUri != null && canReadContentUri(parsedUri)) {
+                if (parsedUri != null) {
                     restoredExternalSubtitleUri = parsedUri
                     currentExternalSubtitleUriString = savedSubPref.externalUri
-                    _subtitlesEnabled.value = true
-                    player.trackSelectionParameters = player.trackSelectionParameters
-                        .buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                        .build()
-                } else {
-                    _subtitlesEnabled.value = true
-                    player.trackSelectionParameters = player.trackSelectionParameters
-                        .buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                        .build()
-                    hasRestoredSubtitlesForCurrentVideo = true
                 }
+                _subtitlesEnabled.value = true
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
             }
             savedSubPref != null && savedSubPref.enabled && savedSubPref.mode == SavedSubtitleMode.EMBEDDED -> {
                 _subtitlesEnabled.value = true
@@ -1430,8 +1423,8 @@ class PlayerEngineManager(
         player.stop()
         player.clearMediaItems()
         player.setScrubbingModeEnabled(false)
-        pendingRestorePreviousSyncAfterReady = true
-        player.setSeekParameters(SeekParameters.EXACT)
+        pendingRestorePreviousSyncAfterReady = false
+        player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         player.pauseAtEndOfMediaItems = false
         player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
             Player.REPEAT_MODE_ONE
@@ -1735,8 +1728,15 @@ class PlayerEngineManager(
             player.seekTo(0L)
             syncExternalAudioSeek(0L)
             player.playWhenReady = true
+            player.play()
         } else {
-            player.playWhenReady = !player.playWhenReady
+            val shouldPlay = !player.playWhenReady
+            player.playWhenReady = shouldPlay
+            if (shouldPlay) {
+                player.play()
+            } else {
+                player.pause()
+            }
         }
     }
 

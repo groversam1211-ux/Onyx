@@ -97,6 +97,21 @@ internal fun isResumePositionValid(positionMs: Long, durationMs: Long): Boolean 
     return true
 }
 
+internal fun normalizeSystemBrightnessFraction(rawBrightness: Int, configuredMax: Int = 255): Float {
+    val safeRaw = rawBrightness.coerceAtLeast(0)
+    val maxScale = when {
+        configuredMax > 255 && safeRaw <= configuredMax -> configuredMax.toFloat()
+        safeRaw <= 255 -> 255f
+        safeRaw <= 1023 -> 1023f
+        safeRaw <= 2047 -> 2047f
+        safeRaw <= 4095 -> 4095f
+        safeRaw <= 8191 -> 8191f
+        safeRaw <= 16383 -> 16383f
+        else -> 65535f
+    }
+    return (safeRaw.toFloat() / maxScale).coerceIn(0.1f, 1.0f)
+}
+
 internal fun findBestSavedPositionMatch(
     uriString: String,
     displayName: String,
@@ -530,6 +545,11 @@ class NocturneViewModel @JvmOverloads constructor(
     @Volatile
     private var deferInitialScanForExternalLaunch: Boolean = false
 
+    fun deferInitialLibraryScanUntilFirstFrame() {
+        suppressNextResumeLibraryScan = true
+        deferInitialScanForExternalLaunch = true
+    }
+
     fun markExternalLaunchStarting(isWarmLaunch: Boolean = true): Int {
         suppressNextResumeLibraryScan = true
         deferInitialScanForExternalLaunch = true
@@ -718,13 +738,14 @@ class NocturneViewModel @JvmOverloads constructor(
                 cleanupLegacyOnyxRestoreFolders(application)
             }
             // Dynamic Cinema: strictly low-priority background Dispatchers.IO dominant ambient hue extractor
-            // Deferred until AFTER Player.onRenderedFirstFrame whenever playback is actively starting so
-            // MediaMetadataRetriever never competes with Frame 1 hardware MediaCodec acquisition.
+            // Deferred until AFTER Player.onRenderedFirstFrame whenever playback is actively starting or restoring
+            // so MediaMetadataRetriever never competes with Frame 1 hardware MediaCodec acquisition.
             viewModelScope.launch(Dispatchers.IO) {
+                yield()
                 _lastPlayedVideo.collect { video ->
                     val uriStr = video?.uri?.toString()
                     if (video != null && uriStr != null && uriStr != lastExtractedDynamicUri) {
-                        if (_isPlayerFullScreenOpen.value) {
+                        if (deferInitialScanForExternalLaunch || _isPlayerFullScreenOpen.value) {
                             val baselineSignal = playerEngine.firstFrameRenderedSignal.value
                             withTimeoutOrNull(1_500L) {
                                 playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
@@ -744,12 +765,12 @@ class NocturneViewModel @JvmOverloads constructor(
                 _isScanning.value = true
                 viewModelScope.launch {
                     yield()
-                    if (deferInitialScanForExternalLaunch || _isExternalIntentSession.value) {
+                    if (deferInitialScanForExternalLaunch || _isExternalIntentSession.value || _isPlayerFullScreenOpen.value) {
                         val baselineSignal = playerEngine.firstFrameRenderedSignal.value
                         withTimeoutOrNull(1_500L) {
                             playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
                         }
-                        delay(200L)
+                        delay(250L)
                         deferInitialScanForExternalLaunch = false
                     }
                     refreshLibrary()
@@ -899,7 +920,15 @@ class NocturneViewModel @JvmOverloads constructor(
     private fun readSystemBrightnessFraction(app: Application = getApplication()): Float {
         return try {
             val sys = Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 140)
-            (sys / 255f).coerceIn(0.1f, 1.0f)
+            val configuredMax = runCatching {
+                val resId = app.resources.getIdentifier(
+                    "config_screenBrightnessSettingMaximum",
+                    "integer",
+                    "android"
+                )
+                if (resId != 0) app.resources.getInteger(resId) else 255
+            }.getOrDefault(255)
+            normalizeSystemBrightnessFraction(sys, configuredMax)
         } catch (_: Exception) {
             0.55f
         }
@@ -1809,15 +1838,63 @@ class NocturneViewModel @JvmOverloads constructor(
         displayName: String,
         sizeBytes: Long
     ): CrossUriResumeMatch {
-        return findBestSavedPositionMatch(
-            uriString = uri.toString(),
-            displayName = displayName,
+        val uriString = uri.toString()
+        val resumeMode = _globalSettings.value.resumeMode
+        val cleanName = displayName.trim()
+
+        // O(1) Fast Path (a): exact URI progress lookup before deserializing full progress history
+        val exactSaved = prefs.getVideoProgress(uriString)
+        if (exactSaved != null) {
+            val exactMatchedInternalUri = exactSaved.uriString.takeIf { it.isNotBlank() && it == uriString }
+            val validPos = if (resumeMode != ResumeMode.START_FROM_BEGINNING &&
+                isResumePositionValid(exactSaved.positionMs, exactSaved.durationMs)
+            ) {
+                exactSaved.positionMs
+            } else {
+                0L
+            }
+            return CrossUriResumeMatch(
+                positionMs = validPos,
+                durationMs = exactSaved.durationMs,
+                matchedInternalUriString = exactMatchedInternalUri
+            )
+        }
+
+        // O(1) Fast Path (b): direct external fallback lookup by displayName + sizeBytes
+        val externalFallback = if (cleanName.isNotEmpty()) {
+            prefs.getExternalFallbackPosition(cleanName, sizeBytes)
+        } else {
+            null
+        }
+        val allVideos = _allVideos.value
+
+        // Fast Path (c): if we have an in-memory library match, resolve without parsing prefs.all;
+        // otherwise use cached getAllSavedVideoProgressEntries() only when needed to match an internal URI.
+        val fastMatchWithoutAllEntries = findBestSavedPositionMatch(
+            uriString = uriString,
+            displayName = cleanName,
             sizeBytes = sizeBytes,
-            allVideos = _allVideos.value,
+            allVideos = allVideos,
+            savedProgressEntries = emptyList(),
+            progressByUri = { key -> prefs.getVideoProgress(key) },
+            externalFallback = externalFallback,
+            resumeMode = resumeMode
+        )
+        if (fastMatchWithoutAllEntries.matchedInternalUriString != null) {
+            return fastMatchWithoutAllEntries
+        }
+        if (cleanName.isEmpty()) {
+            return fastMatchWithoutAllEntries
+        }
+        return findBestSavedPositionMatch(
+            uriString = uriString,
+            displayName = cleanName,
+            sizeBytes = sizeBytes,
+            allVideos = allVideos,
             savedProgressEntries = prefs.getAllSavedVideoProgressEntries(),
             progressByUri = { key -> prefs.getVideoProgress(key) },
-            externalFallback = prefs.getExternalFallbackPosition(displayName, sizeBytes),
-            resumeMode = _globalSettings.value.resumeMode
+            externalFallback = externalFallback,
+            resumeMode = resumeMode
         )
     }
 
