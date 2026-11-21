@@ -852,6 +852,44 @@ class ExampleRobolectricTest {
         val loadControl = com.example.player.buildFastLocalLoadControl()
         assertNotNull(loadControl)
     }
+
+    @Test
+    fun testWarmOnNewIntentSurfaceGenerationAndDeferredPrepareStaging() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vm = com.example.ui.NocturneViewModel(app)
+        try {
+            val initialGen = vm.surfaceGeneration.value
+            vm.bumpSurfaceGeneration()
+            assertEquals(initialGen + 1, vm.surfaceGeneration.value)
+
+            // Warm onNewIntent start must bump surfaceGeneration and clear stale surface/media state
+            vm.markExternalLaunchStarting()
+            val afterMarkGen = vm.surfaceGeneration.value
+            assertEquals(initialGen + 2, afterMarkGen)
+            assertEquals(false, vm.playerEngine.hasRenderedFirstFrame.value)
+
+            // Staging an external launch while Activity is still STOPPED must bump surfaceGeneration,
+            // open the player screen, and defer ExoPlayer.prepare() until Lifecycle.State.STARTED.
+            val extUri = Uri.parse("content://com.example.files.provider/Movies/WarmTest.mkv")
+            val request = com.example.model.ExternalLaunchRequest(
+                launchId = 987654321L,
+                uri = extUri,
+                title = "WarmTest.mkv",
+                sizeBytes = 42_000_000L
+            )
+            vm.openExternalVideoIntent(request, deferPrepareUntilStarted = true)
+
+            assertEquals(afterMarkGen + 1, vm.surfaceGeneration.value)
+            assertEquals(true, vm.isPlayerFullScreenOpen.value)
+            assertEquals(true, vm.isExternalIntentSession.value)
+            assertEquals(true, vm.playerEngine.hasStagedVideoLaunchFor(extUri))
+            assertEquals(false, vm.playerEngine.hasLoadedMediaItem())
+            assertEquals(false, vm.playerEngine.hasRenderedFirstFrame.value)
+            assertEquals(extUri, vm.playerEngine.currentVideo.value?.uri)
+        } finally {
+            vm.playerEngine.release()
+        }
+    }
 }
 
 

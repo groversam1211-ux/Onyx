@@ -398,6 +398,27 @@ class PlayerEngineManager(
     private val _firstFrameRenderedSignal = MutableStateFlow(0L)
     val firstFrameRenderedSignal: StateFlow<Long> = _firstFrameRenderedSignal.asStateFlow()
 
+    private val _hasRenderedFirstFrame = MutableStateFlow(false)
+    val hasRenderedFirstFrame: StateFlow<Boolean> = _hasRenderedFirstFrame.asStateFlow()
+
+    private val _playbackState = MutableStateFlow(Player.STATE_IDLE)
+    val playbackState: StateFlow<Int> = _playbackState.asStateFlow()
+
+    private val _playWhenReady = MutableStateFlow(false)
+    val playWhenReady: StateFlow<Boolean> = _playWhenReady.asStateFlow()
+
+    private data class StagedVideoLaunch(
+        val video: VideoItem,
+        val queue: List<VideoItem>,
+        val overrideDecoder: DecoderMode?,
+        val startFromBeginning: Boolean,
+        val streamQuality: StreamQualityOption?,
+        val isNewPlayerSession: Boolean
+    )
+
+    @Volatile
+    private var stagedVideoLaunch: StagedVideoLaunch? = null
+
     private var activeStreamQuality: StreamQualityOption? = null
     private var fallbackStreamQualities: List<StreamQualityOption> = emptyList()
     private var warmLoadedVideoUri: Uri? = null
@@ -435,10 +456,12 @@ class PlayerEngineManager(
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _playWhenReady.value = playWhenReady
             updateEffectivePlayingState(_exoPlayerFlow.value)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            _playbackState.value = playbackState
             val player = _exoPlayerFlow.value ?: return
             updateEffectivePlayingState(player)
             if (playbackState == Player.STATE_READY) {
@@ -497,6 +520,7 @@ class PlayerEngineManager(
         }
 
         override fun onRenderedFirstFrame() {
+            _hasRenderedFirstFrame.value = true
             _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
         }
 
@@ -829,6 +853,87 @@ class PlayerEngineManager(
         }
     }
 
+    /**
+     * Stages a video launch (e.g. from Activity.onNewIntent while the Activity may still be STOPPED)
+     * without calling ExoPlayer.prepare() yet. NocturnePlayerScreen commits the prepare once the
+     * Activity reaches Lifecycle.State.STARTED and a valid Window Surface is available.
+     */
+    fun stageVideoForStartedPrepare(
+        video: VideoItem,
+        queue: List<VideoItem> = listOf(video),
+        overrideDecoder: DecoderMode? = null,
+        startFromBeginning: Boolean = false,
+        streamQuality: StreamQualityOption? = null,
+        isNewPlayerSession: Boolean = true
+    ) {
+        saveCurrentProgressSnapshot()
+        stopPositionPolling()
+        stopExternalAudioFallback()
+        isUserScrubbing = false
+        fallbackRetryCount = 0
+        parsedExternalSubtitles = emptyList()
+        exoNativeCueText = null
+        _externalSubtitleName.value = null
+        _externalAudioName.value = null
+        _activeSubtitleText.value = null
+        _pendingResumePromptPositionMs.value = null
+        _hasRenderedFirstFrame.value = false
+        _playbackState.value = Player.STATE_IDLE
+        _playWhenReady.value = false
+        _isPlaying.value = false
+        _isEffectivelyPlaying.value = false
+
+        _exoPlayerFlow.value?.let { player ->
+            player.setScrubbingModeEnabled(false)
+            player.playWhenReady = false
+            player.stop()
+            player.clearMediaItems()
+            player.clearVideoSurface()
+        }
+        warmLoadedVideoUri = null
+
+        _currentVideo.value = video
+        _playlistQueue.value = if (queue.isNotEmpty()) queue else listOf(video)
+        activeStreamQuality = streamQuality
+        if (video.width > 0 && video.height > 0) {
+            _videoWidth.value = video.width
+            _videoHeight.value = video.height
+        }
+        if (video.durationMs > 0L) {
+            _durationMs.value = video.durationMs
+        }
+        _currentPositionMs.value = video.lastPositionMs.coerceAtLeast(0L)
+
+        stagedVideoLaunch = StagedVideoLaunch(
+            video = video,
+            queue = if (queue.isNotEmpty()) queue else listOf(video),
+            overrideDecoder = overrideDecoder,
+            startFromBeginning = startFromBeginning,
+            streamQuality = streamQuality,
+            isNewPlayerSession = isNewPlayerSession
+        )
+    }
+
+    fun hasStagedVideoLaunchFor(uri: Uri? = null): Boolean {
+        val staged = stagedVideoLaunch ?: return false
+        return uri == null || staged.video.uri == uri
+    }
+
+    fun commitStagedVideoPrepare(expectedUri: Uri? = null): Boolean {
+        val staged = stagedVideoLaunch ?: return false
+        if (expectedUri != null && staged.video.uri != expectedUri) return false
+        stagedVideoLaunch = null
+        loadAndPlayVideo(
+            video = staged.video,
+            queue = staged.queue,
+            overrideDecoder = staged.overrideDecoder,
+            startFromBeginning = staged.startFromBeginning,
+            streamQuality = staged.streamQuality,
+            isNewPlayerSession = staged.isNewPlayerSession
+        )
+        return true
+    }
+
     fun loadAndPlayVideo(
         video: VideoItem,
         queue: List<VideoItem> = listOf(video),
@@ -837,6 +942,7 @@ class PlayerEngineManager(
         streamQuality: StreamQualityOption? = null,
         isNewPlayerSession: Boolean = false
     ) {
+        stagedVideoLaunch = null
         saveCurrentProgressSnapshot()
         stopExternalAudioFallback()
         fallbackRetryCount = 0
@@ -846,6 +952,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
+        _hasRenderedFirstFrame.value = false
 
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = isNewPlayerSession)
 
@@ -997,6 +1104,7 @@ class PlayerEngineManager(
         warmLoadedVideoUri = video.uri
 
         // Single-pass prepare + immediate playWhenReady so Frame 1 & audio start together cleanly
+        _playWhenReady.value = true
         player.playWhenReady = true
         player.prepare()
         _isEffectivelyPlaying.value = true
@@ -1095,6 +1203,7 @@ class PlayerEngineManager(
         exactPosMs: Long,
         queue: List<VideoItem> = emptyList()
     ) {
+        stagedVideoLaunch = null
         stopPositionPolling()
         stopExternalAudioFallback()
         isUserScrubbing = false
@@ -1105,6 +1214,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
+        _hasRenderedFirstFrame.value = false
 
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = true)
         _currentVideo.value = video
@@ -1254,6 +1364,7 @@ class PlayerEngineManager(
         savedExactPosMs: Long,
         surfaceView: android.view.SurfaceView?
     ) {
+        if (stagedVideoLaunch != null) return
         val player = _exoPlayerFlow.value
         val needsRePrepare = player == null ||
             player.mediaItemCount == 0 ||
@@ -1306,15 +1417,20 @@ class PlayerEngineManager(
     }
 
     fun prepareForImmediateMediaSwap() {
+        stagedVideoLaunch = null
         saveCurrentProgressSnapshot()
         stopPositionPolling()
         stopExternalAudioFallback()
         isUserScrubbing = false
+        _hasRenderedFirstFrame.value = false
+        _playbackState.value = Player.STATE_IDLE
+        _playWhenReady.value = false
         _exoPlayerFlow.value?.let { player ->
             player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
             player.stop()
             player.clearMediaItems()
+            player.clearVideoSurface()
         }
         warmLoadedVideoUri = null
         _isPlaying.value = false
@@ -1322,14 +1438,19 @@ class PlayerEngineManager(
     }
 
     fun stopAndClearCurrentVideo() {
+        stagedVideoLaunch = null
         stopPositionPolling()
         stopExternalAudioFallback()
         isUserScrubbing = false
+        _hasRenderedFirstFrame.value = false
+        _playbackState.value = Player.STATE_IDLE
+        _playWhenReady.value = false
         _exoPlayerFlow.value?.let { player ->
             player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
             player.stop()
             player.clearMediaItems()
+            player.clearVideoSurface()
         }
         warmLoadedVideoUri = null
         _isPlaying.value = false
@@ -1420,6 +1541,7 @@ class PlayerEngineManager(
     }
 
     private fun rebuildPlayerAndResume(video: VideoItem, positionMs: Long, playWhenReady: Boolean) {
+        _hasRenderedFirstFrame.value = false
         initializeExoPlayer(_activeDecoder.value)
         val player = _exoPlayerFlow.value ?: return
         val safePos = positionMs.coerceAtLeast(0L)
@@ -1436,6 +1558,7 @@ class PlayerEngineManager(
         }
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
+        _playWhenReady.value = playWhenReady
         player.playWhenReady = playWhenReady
         player.prepare()
     }

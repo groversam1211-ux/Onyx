@@ -472,7 +472,9 @@ class MainActivity : ComponentActivity() {
             }
 
             // Point 3B: 5-second background timer for Vault & Recents privacy shield
+            // Also bump surfaceGeneration on ON_STOP -> ON_START while player is open to guarantee a fresh SurfaceView
             DisposableEffect(lifecycleOwner) {
+                var wasStoppedSinceLastStart = false
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_PAUSE -> {
@@ -483,6 +485,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Lifecycle.Event.ON_STOP -> {
+                            wasStoppedSinceLastStart = true
                             isAppInBackground = true
                             viewModel.onAppBackgroundedOrStopped()
                         }
@@ -490,6 +493,9 @@ class MainActivity : ComponentActivity() {
                             viewModel.onAppForegrounded()
                             isAppInBackground = false
                             if (viewModel.isPlayerFullScreenOpen.value) {
+                                if (wasStoppedSinceLastStart) {
+                                    viewModel.bumpSurfaceGeneration()
+                                }
                                 removePendingSystemSplash()
                                 isSplashFinished = true
                                 hasSplashDissolveStarted = true
@@ -500,6 +506,7 @@ class MainActivity : ComponentActivity() {
                                     hide(WindowInsetsCompat.Type.systemBars())
                                 }
                             }
+                            wasStoppedSinceLastStart = false
                         }
                         Lifecycle.Event.ON_RESUME -> {
                             isAppInBackground = false
@@ -559,7 +566,8 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(Color(0xFF000000))
                 ) {
-                    Surface(
+                    // Plain Compose Box (never a Material Surface wrapper) so SurfaceView punch-through is never blocked
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .let { mod ->
@@ -577,14 +585,13 @@ class MainActivity : ComponentActivity() {
                             .then(
                                 if (isPlayerOpen) Modifier.background(Color(0xFF000000))
                                 else Modifier.background(rootOnyxTheme.canvasBackgroundBrush)
-                            ),
-                        color = Color.Transparent
+                            )
                     ) {
                         AnimatedContent(
                             targetState = isPlayerOpen,
                             transitionSpec = {
-                                if (!targetState) {
-                                    // Point 2.2: 0ms instant Frame-0 transition back from Video Player to Folder / Home
+                                if (!targetState || viewModel.isExternalIntentSession.value) {
+                                    // 0ms instant Frame-0 transition back to Library or into external ACTION_VIEW playback
                                     EnterTransition.None togetherWith ExitTransition.None
                                 } else {
                                     (fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)) +
@@ -750,7 +757,7 @@ class MainActivity : ComponentActivity() {
                 sizeBytes = sizeBytes
             )
             _externalLaunchRequest.value = request
-            viewModel.openExternalVideoIntent(request)
+            viewModel.openExternalVideoIntent(request, deferPrepareUntilStarted = true)
         }
     }
 

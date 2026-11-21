@@ -503,6 +503,13 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _activeLaunchId = MutableStateFlow(0L)
     val activeLaunchId: StateFlow<Long> = _activeLaunchId.asStateFlow()
 
+    private val _surfaceGeneration = MutableStateFlow(0)
+    val surfaceGeneration: StateFlow<Int> = _surfaceGeneration.asStateFlow()
+
+    fun bumpSurfaceGeneration() {
+        _surfaceGeneration.value = _surfaceGeneration.value + 1
+    }
+
     @Volatile
     var suppressNextResumeLibraryScan: Boolean = false
 
@@ -513,6 +520,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         suppressNextResumeLibraryScan = true
         deferInitialScanForExternalLaunch = true
         _activeLaunchId.value = System.nanoTime()
+        _surfaceGeneration.value = _surfaceGeneration.value + 1
+        dismissManageStoragePermissionDialog()
+        if (_activeSubScreen.value != LibrarySubScreen.NONE) {
+            _activeSubScreen.value = LibrarySubScreen.NONE
+        }
         playerEngine.prepareForImmediateMediaSwap()
     }
 
@@ -1790,7 +1802,10 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
      * Bypasses MediaStore scanning & storage permission requirements, never creates fake folders,
      * and never overwrites lastPlayedVideo / Floating Resume FAB.
      */
-    fun openExternalVideoIntent(request: ExternalLaunchRequest) {
+    fun openExternalVideoIntent(
+        request: ExternalLaunchRequest,
+        deferPrepareUntilStarted: Boolean = true
+    ) {
         val app = getApplication<Application>()
         val uri = request.uri
         val resolvedName = request.title.ifBlank { "External Video" }
@@ -1822,20 +1837,34 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             isExternalIntent = true,
             matchedInternalUriString = resumeMatch.matchedInternalUriString
         )
+        dismissManageStoragePermissionDialog()
+        if (_activeSubScreen.value != LibrarySubScreen.NONE) {
+            _activeSubScreen.value = LibrarySubScreen.NONE
+        }
         _playbackSessionId.value = _playbackSessionId.value + 1
         _activeLaunchId.value = request.launchId
+        _surfaceGeneration.value = _surfaceGeneration.value + 1
         _isExternalIntentSession.value = true
         _isPlayingFromVault.value = false
         _isInAppPipActive.value = false
         applyViewModelRememberedStatesForSession()
         playerEngine.setFallbackStreamQualities(emptyList())
         playerEngine.setMusicOnlyMode(false)
-        playerEngine.loadAndPlayVideo(
-            video = externalItem,
-            queue = listOf(externalItem),
-            startFromBeginning = false,
-            isNewPlayerSession = true
-        )
+        if (deferPrepareUntilStarted) {
+            playerEngine.stageVideoForStartedPrepare(
+                video = externalItem,
+                queue = listOf(externalItem),
+                startFromBeginning = false,
+                isNewPlayerSession = true
+            )
+        } else {
+            playerEngine.loadAndPlayVideo(
+                video = externalItem,
+                queue = listOf(externalItem),
+                startFromBeginning = false,
+                isNewPlayerSession = true
+            )
+        }
         _currentVideoBookmarks.value = emptyList()
         _isPlayerFullScreenOpen.value = true
     }
