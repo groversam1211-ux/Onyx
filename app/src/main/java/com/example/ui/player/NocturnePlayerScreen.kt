@@ -337,6 +337,7 @@ fun NocturnePlayerScreen(
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
     val playbackSessionId by viewModel.playbackSessionId.collectAsState()
+    val activeLaunchId by viewModel.activeLaunchId.collectAsState()
     val deviceRefreshRateHz by viewModel.deviceRefreshRateHz.collectAsState()
     val latestRefreshRateHz by rememberUpdatedState(deviceRefreshRateHz)
 
@@ -414,10 +415,12 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Point 4: Key playback session validation & timeline reset on both video URI and monotonic playbackSessionId
-    LaunchedEffect(currentVideo?.uri, playbackSessionId) {
+    // Point 1A: Key playback session validation, timeline reset & surface rebind on Pair(uri, activeLaunchId)
+    LaunchedEffect(currentVideo?.uri, activeLaunchId, playbackSessionId) {
         timelineClock.pendingSeekTargetMs = -1L
         timelineClock.seekLockUntilRealtimeMs = 0L
+        activeRightDrawer = ActiveRightDrawer.NONE
+        activeModal = ActivePlayerModal.NONE
         val activeVid = currentVideo
         if (activeVid != null && !playerEngine.hasLoadedMediaItem()) {
             playerEngine.loadAndPlayVideo(
@@ -521,7 +524,7 @@ fun NocturnePlayerScreen(
     }
 
     // Section 4.2: Track manual rotation override so defaultOrientation LaunchedEffect never overwrites user tap
-    var hasManualOrientationOverride by remember(currentVideo?.uri) { mutableStateOf(false) }
+    var hasManualOrientationOverride by remember(currentVideo?.uri, activeLaunchId) { mutableStateOf(false) }
 
     // Section 7: Synchronize player volume with device's actual AudioManager.STREAM_MUSIC volume when player opens
     LaunchedEffect(Unit) {
@@ -529,15 +532,25 @@ fun NocturnePlayerScreen(
     }
 
     // Section 2 & Point 6: Persist active session & pause cleanly on backgrounding; restore exact paused frame on return
+    // Also cleanly handle warm onNewIntent launches without overwriting the new launch's active playback!
     val lifecycleOwner = LocalLifecycleOwner.current
     val isBackgroundPlayState by rememberUpdatedState(isBackgroundPlay)
     val isInAppPipState by rememberUpdatedState(isInAppPipActive)
     val isSystemPipState by rememberUpdatedState(isSystemPipMode)
     val currentVideoState by rememberUpdatedState(currentVideo)
     val exoPlayerState by rememberUpdatedState(exoPlayer)
+    val activeLaunchIdState by rememberUpdatedState(activeLaunchId)
+
+    LaunchedEffect(exoPlayer, currentVideo?.uri, activeLaunchId, activeVideoSurfaceView) {
+        val sv = activeVideoSurfaceView
+        val player = exoPlayer
+        if (sv != null && player != null) {
+            player.setVideoSurfaceView(sv)
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
-        var hasBeenBackgroundedSinceMount = false
+        var backgroundedLaunchId = 0L
         val observer = LifecycleEventObserver { _, event ->
             val activity = context as? Activity
             val inPip = isSystemPipState ||
@@ -546,7 +559,7 @@ fun NocturnePlayerScreen(
 
             when (event) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
-                    hasBeenBackgroundedSinceMount = true
+                    backgroundedLaunchId = viewModel.activeLaunchId.value
                     val activeExo = exoPlayerState
                     val exoPos = activeExo?.currentPosition?.takeIf { it > 0L }
                     val exactPos = (exoPos ?: timelineClock.positionMs).coerceAtLeast(0L)
@@ -572,7 +585,16 @@ fun NocturnePlayerScreen(
                             hide(WindowInsetsCompat.Type.systemBars())
                         }
                     }
-                    if (hasBeenBackgroundedSinceMount) {
+                    // Always rebind live SurfaceView to the active ExoPlayer on foreground resume
+                    // so returning from Recents or receiving a warm onNewIntent NEVER renders a black surface.
+                    activeVideoSurfaceView?.let { sv ->
+                        exoPlayerState?.setVideoSurfaceView(sv)
+                    }
+
+                    val liveLaunchId = viewModel.activeLaunchId.value
+                    val sameSessionAsBackgrounded =
+                        backgroundedLaunchId != 0L && backgroundedLaunchId == liveLaunchId
+                    if (sameSessionAsBackgrounded) {
                         val activeVid = currentVideoState
                         if (activeVid != null) {
                             val savedExactPos = viewModel.getRestorableActivePositionMs(
@@ -589,8 +611,11 @@ fun NocturnePlayerScreen(
                             }
                         }
                         if (event == Lifecycle.Event.ON_RESUME) {
-                            hasBeenBackgroundedSinceMount = false
+                            backgroundedLaunchId = 0L
                         }
+                    } else if (backgroundedLaunchId != 0L && event == Lifecycle.Event.ON_RESUME) {
+                        // Warm onNewIntent already switched to a brand-new video -> do NOT pause/overwrite it!
+                        backgroundedLaunchId = 0L
                     }
                 }
                 else -> {}
@@ -1203,6 +1228,7 @@ fun NocturnePlayerScreen(
                             activeVideoSurfaceView = this
                             holder.addCallback(object : android.view.SurfaceHolder.Callback {
                                 override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                                    exoPlayerState?.setVideoSurfaceView(this@apply)
                                     playerEngine.refreshPausedSurfaceFrameIfNeeded(this@apply)
                                 }
 
@@ -1212,6 +1238,7 @@ fun NocturnePlayerScreen(
                                     width: Int,
                                     height: Int
                                 ) {
+                                    exoPlayerState?.setVideoSurfaceView(this@apply)
                                 }
 
                                 override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
@@ -1220,6 +1247,11 @@ fun NocturnePlayerScreen(
                         }
                     },
                     update = { surfaceView ->
+                        // Read launch token & URI so update re-binds surface cleanly on every warm swap
+                        @Suppress("UNUSED_VARIABLE")
+                        val launchToken = activeLaunchId
+                        @Suppress("UNUSED_VARIABLE")
+                        val activeUri = currentVideo?.uri
                         activeVideoSurfaceView = surfaceView
                         exoPlayer?.setVideoSurfaceView(surfaceView)
                     },

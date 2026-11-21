@@ -28,12 +28,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActivePlayerSessionSnapshot
 import com.example.data.CustomStreamEntry
+import com.example.data.ExternalFallbackPosition
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
+import com.example.data.SavedVideoProgress
 import com.example.data.VideoLibraryScanner
 import com.example.model.AspectRatioMode
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
+import com.example.model.ExternalLaunchRequest
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HudSlotPosition
 import com.example.model.LayoutMode
@@ -43,6 +46,7 @@ import com.example.model.QuickActionItem
 import com.example.model.QuickFilter
 import com.example.model.RememberStateConfig
 import com.example.model.ResolvedStreamMetadata
+import com.example.model.ResumeMode
 import com.example.model.SearchQuickFilterPill
 import com.example.model.SettingsCategory
 import com.example.model.SortField
@@ -65,12 +69,187 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import java.io.File
 import java.util.Locale
 import java.io.FileInputStream
 import java.io.FileOutputStream
+
+internal data class CrossUriResumeMatch(
+    val positionMs: Long,
+    val durationMs: Long,
+    val matchedInternalUriString: String?
+)
+
+internal fun normalizeMediaFilenameStem(rawName: String): String {
+    val trimmed = rawName.trim().substringAfterLast('/').substringAfterLast('\\').trim()
+    if (trimmed.isEmpty()) return ""
+    return trimmed.substringBeforeLast('.', trimmed).trim().lowercase(Locale.US)
+}
+
+internal fun isResumePositionValid(positionMs: Long, durationMs: Long): Boolean {
+    if (positionMs <= 2_000L) return false
+    if (durationMs > 0L && positionMs >= durationMs - 5_000L) return false
+    return true
+}
+
+internal fun findBestSavedPositionMatch(
+    uriString: String,
+    displayName: String,
+    sizeBytes: Long,
+    allVideos: List<VideoItem>,
+    savedProgressEntries: List<SavedVideoProgress>,
+    progressByUri: (String) -> SavedVideoProgress?,
+    externalFallback: ExternalFallbackPosition?,
+    resumeMode: ResumeMode
+): CrossUriResumeMatch {
+    val cleanDisplayName = displayName.trim()
+    val targetStem = normalizeMediaFilenameStem(cleanDisplayName)
+
+    // Priority 1: Exact URI match
+    val exactSaved = progressByUri(uriString)
+    val exactLibrary = allVideos.firstOrNull { !it.isExternalIntent && it.uri.toString() == uriString }
+    val exactMatchedInternalUri = exactLibrary?.uri?.toString()
+        ?: exactSaved?.uriString?.takeIf { it.isNotBlank() && it == uriString }
+    val exactPos = exactSaved?.positionMs ?: exactLibrary?.lastPositionMs ?: 0L
+    val exactDur = maxOf(exactSaved?.durationMs ?: 0L, exactLibrary?.durationMs ?: 0L)
+    if (exactMatchedInternalUri != null || exactPos > 0L) {
+        val validPos = if (resumeMode != ResumeMode.START_FROM_BEGINNING && isResumePositionValid(exactPos, exactDur)) {
+            exactPos
+        } else {
+            0L
+        }
+        return CrossUriResumeMatch(
+            positionMs = validPos,
+            durationMs = exactDur,
+            matchedInternalUriString = exactMatchedInternalUri
+        )
+    }
+
+    fun matchesName(candidateDisplayName: String, candidateTitle: String): Boolean {
+        if (cleanDisplayName.isEmpty()) return false
+        val candDisplay = candidateDisplayName.trim()
+        val candTitle = candidateTitle.trim()
+        if (candDisplay.isNotEmpty() && candDisplay.equals(cleanDisplayName, ignoreCase = true)) return true
+        if (candTitle.isNotEmpty() && candTitle.equals(cleanDisplayName, ignoreCase = true)) return true
+        val candDisplayStem = normalizeMediaFilenameStem(candDisplay)
+        val candTitleStem = normalizeMediaFilenameStem(candTitle)
+        return targetStem.isNotEmpty() && (candDisplayStem == targetStem || candTitleStem == targetStem)
+    }
+
+    // Priority 2: Exact Filename + File Size match (when sizeBytes > 0)
+    if (sizeBytes > 0L && cleanDisplayName.isNotEmpty()) {
+        val matchedLibraryItem = allVideos
+            .asSequence()
+            .filter { !it.isExternalIntent && it.sizeBytes == sizeBytes && matchesName(it.displayName, it.title) }
+            .maxByOrNull { item ->
+                val saved = progressByUri(item.uri.toString())
+                maxOf(saved?.lastPlayedTimestamp ?: 0L, item.lastPlayedTimestamp)
+            }
+        val matchedSavedEntry = savedProgressEntries
+            .asSequence()
+            .filter { it.sizeBytes == sizeBytes && matchesName(it.displayName, it.title) }
+            .maxByOrNull { it.lastPlayedTimestamp }
+
+        val internalUri = matchedLibraryItem?.uri?.toString()
+            ?: matchedSavedEntry?.uriString?.takeIf { it.isNotBlank() }
+
+        if (internalUri != null) {
+            val savedForInternal = progressByUri(internalUri) ?: matchedSavedEntry
+            val internalPos = savedForInternal?.positionMs ?: matchedLibraryItem?.lastPositionMs ?: 0L
+            val internalDur = maxOf(savedForInternal?.durationMs ?: 0L, matchedLibraryItem?.durationMs ?: 0L)
+            val extPos = externalFallback?.positionMs ?: 0L
+            val extDur = externalFallback?.durationMs ?: 0L
+
+            val chosenPos = when {
+                isResumePositionValid(internalPos, internalDur) -> internalPos
+                isResumePositionValid(extPos, extDur) -> extPos
+                else -> 0L
+            }
+            val finalPos = if (resumeMode == ResumeMode.START_FROM_BEGINNING) 0L else chosenPos
+            return CrossUriResumeMatch(
+                positionMs = finalPos,
+                durationMs = maxOf(internalDur, extDur),
+                matchedInternalUriString = internalUri
+            )
+        }
+
+        if (externalFallback != null) {
+            val validPos = if (resumeMode != ResumeMode.START_FROM_BEGINNING &&
+                isResumePositionValid(externalFallback.positionMs, externalFallback.durationMs)
+            ) {
+                externalFallback.positionMs
+            } else {
+                0L
+            }
+            return CrossUriResumeMatch(
+                positionMs = validPos,
+                durationMs = externalFallback.durationMs,
+                matchedInternalUriString = null
+            )
+        }
+        return CrossUriResumeMatch(0L, 0L, null)
+    }
+
+    // Priority 3: Normalized Filename fallback (extension-stripped, case-insensitive) ONLY if sizeBytes <= 0
+    if (sizeBytes <= 0L && targetStem.isNotEmpty()) {
+        val matchedLibraryItem = allVideos
+            .asSequence()
+            .filter { !it.isExternalIntent && matchesName(it.displayName, it.title) }
+            .maxByOrNull { item ->
+                val saved = progressByUri(item.uri.toString())
+                maxOf(saved?.lastPlayedTimestamp ?: 0L, item.lastPlayedTimestamp)
+            }
+        val matchedSavedEntry = savedProgressEntries
+            .asSequence()
+            .filter { matchesName(it.displayName, it.title) }
+            .maxByOrNull { it.lastPlayedTimestamp }
+
+        val internalUri = matchedLibraryItem?.uri?.toString()
+            ?: matchedSavedEntry?.uriString?.takeIf { it.isNotBlank() }
+
+        if (internalUri != null) {
+            val savedForInternal = progressByUri(internalUri) ?: matchedSavedEntry
+            val internalPos = savedForInternal?.positionMs ?: matchedLibraryItem?.lastPositionMs ?: 0L
+            val internalDur = maxOf(savedForInternal?.durationMs ?: 0L, matchedLibraryItem?.durationMs ?: 0L)
+            val extPos = externalFallback?.positionMs ?: 0L
+            val extDur = externalFallback?.durationMs ?: 0L
+
+            val chosenPos = when {
+                isResumePositionValid(internalPos, internalDur) -> internalPos
+                isResumePositionValid(extPos, extDur) -> extPos
+                else -> 0L
+            }
+            val finalPos = if (resumeMode == ResumeMode.START_FROM_BEGINNING) 0L else chosenPos
+            return CrossUriResumeMatch(
+                positionMs = finalPos,
+                durationMs = maxOf(internalDur, extDur),
+                matchedInternalUriString = internalUri
+            )
+        }
+
+        if (externalFallback != null) {
+            val validPos = if (resumeMode != ResumeMode.START_FROM_BEGINNING &&
+                isResumePositionValid(externalFallback.positionMs, externalFallback.durationMs)
+            ) {
+                externalFallback.positionMs
+            } else {
+                0L
+            }
+            return CrossUriResumeMatch(
+                positionMs = validPos,
+                durationMs = externalFallback.durationMs,
+                matchedInternalUriString = null
+            )
+        }
+    }
+
+    return CrossUriResumeMatch(0L, 0L, null)
+}
 
 suspend fun isVideoUriAccessible(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
     try {
@@ -321,6 +500,22 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _playbackSessionId = MutableStateFlow(0)
     val playbackSessionId: StateFlow<Int> = _playbackSessionId.asStateFlow()
 
+    private val _activeLaunchId = MutableStateFlow(0L)
+    val activeLaunchId: StateFlow<Long> = _activeLaunchId.asStateFlow()
+
+    @Volatile
+    var suppressNextResumeLibraryScan: Boolean = false
+
+    @Volatile
+    private var deferInitialScanForExternalLaunch: Boolean = false
+
+    fun markExternalLaunchStarting() {
+        suppressNextResumeLibraryScan = true
+        deferInitialScanForExternalLaunch = true
+        _activeLaunchId.value = System.nanoTime()
+        playerEngine.prepareForImmediateMediaSwap()
+    }
+
     private val _tabScrollToTopTick = MutableStateFlow(BottomTab.HOME to 0)
     val tabScrollToTopTick: StateFlow<Pair<BottomTab, Int>> = _tabScrollToTopTick.asStateFlow()
 
@@ -486,11 +681,20 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             cleanupLegacyOnyxRestoreFolders(application)
         }
-        // Dynamic Cinema: strictly background Dispatchers.IO dominant ambient hue extractor
+        // Dynamic Cinema: strictly low-priority background Dispatchers.IO dominant ambient hue extractor
+        // Deferred until AFTER Player.onRenderedFirstFrame whenever playback is actively starting so
+        // MediaMetadataRetriever never competes with Frame 1 hardware MediaCodec acquisition.
         viewModelScope.launch(Dispatchers.IO) {
             _lastPlayedVideo.collect { video ->
                 val uriStr = video?.uri?.toString()
                 if (video != null && uriStr != null && uriStr != lastExtractedDynamicUri) {
+                    if (_isPlayerFullScreenOpen.value) {
+                        val baselineSignal = playerEngine.firstFrameRenderedSignal.value
+                        withTimeoutOrNull(1_500L) {
+                            playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
+                        }
+                        delay(250L)
+                    }
                     lastExtractedDynamicUri = uriStr
                     val extracted = extractDynamicCinemaColor(application, video)
                     if (extracted != null) {
@@ -502,7 +706,18 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         }
         if (initialGranted) {
             _isScanning.value = true
-            refreshLibrary()
+            viewModelScope.launch {
+                yield()
+                if (deferInitialScanForExternalLaunch || _isExternalIntentSession.value) {
+                    val baselineSignal = playerEngine.firstFrameRenderedSignal.value
+                    withTimeoutOrNull(1_500L) {
+                        playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
+                    }
+                    delay(200L)
+                    deferInitialScanForExternalLaunch = false
+                }
+                refreshLibrary()
+            }
         } else {
             _isScanning.value = false
         }
@@ -613,9 +828,25 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         val prev = _hasStoragePermission.value
         val prevPartial = _isPartialVideoAccess.value
         val nowPartial = isPartialVideoLibraryAccess(app)
+        _hasStoragePermission.value = granted
         _isPartialVideoAccess.value = nowPartial
-        updateStoragePermission(granted)
-        if (granted && prev && (prevPartial != nowPartial || _rawScannedVideos.value.isNotEmpty())) {
+        hasCheckedPermissions = true
+        _hasCheckedPermissions.value = true
+
+        // Never run a heavy MediaStore scan on ON_RESUME while returning straight into VideoPlayerScreen
+        // or launching a video externally via ACTION_VIEW.
+        if (suppressNextResumeLibraryScan) {
+            suppressNextResumeLibraryScan = false
+            return
+        }
+        if (_isPlayerFullScreenOpen.value || _isExternalIntentSession.value) {
+            return
+        }
+
+        if (granted && (!prev || _rawScannedVideos.value.isEmpty() || !isInitialScanComplete)) {
+            _isScanning.value = true
+            refreshLibrary()
+        } else if (granted && prev && prevPartial != nowPartial) {
             onMediaStoreChanged()
         }
     }
@@ -1119,12 +1350,18 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun persistActivePlayerSessionOnBackground(exactPosMs: Long) {
         if (!_isPlayerFullScreenOpen.value) return
         val activeVid = playerEngine.currentVideo.value ?: return
-        if (activeVid.isExternalIntent || _isExternalIntentSession.value) return
         val safePos = exactPosMs.coerceAtLeast(0L)
-        lastTrackedPlayerPositionMs = safePos
         val exo = playerEngine.exoPlayerFlow.value
         val dur = (exo?.duration?.takeIf { it > 0L } ?: playerEngine.durationMs.value)
             .coerceAtLeast(activeVid.durationMs)
+
+        if (activeVid.isExternalIntent || _isExternalIntentSession.value) {
+            // Persist matched internal progress + 50-entry external fallback ONLY; never pollute Home/Resume FAB.
+            playerEngine.persistProgressSnapshot(activeVid, safePos, dur)
+            return
+        }
+
+        lastTrackedPlayerPositionMs = safePos
         playerEngine.persistProgressSnapshot(activeVid, safePos, dur)
 
         val uriStr = activeVid.uri.toString()
@@ -1212,6 +1449,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         )
 
         _playbackSessionId.value = _playbackSessionId.value + 1
+        _activeLaunchId.value = System.nanoTime()
         _isPlayingFromVault.value = false
         _isInAppPipActive.value = false
         applyViewModelRememberedStatesForSession()
@@ -1441,8 +1679,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        // Bump session ID immediately so any in-flight deferred closeFullScreenPlayer() teardown is cancelled
+        // Bump session ID & monotonic launchId immediately so any in-flight teardown is cancelled
         _playbackSessionId.value = _playbackSessionId.value + 1
+        _activeLaunchId.value = System.nanoTime()
         _isExternalIntentSession.value = video.isExternalIntent
 
         // Spec 7.3: Track if user started playing a video from inside the Private Vault
@@ -1524,23 +1763,52 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun findBestSavedPositionMs(uri: Uri, displayName: String, sizeBytes: Long): Long {
+        return resolveCrossUriResumeMatch(uri, displayName, sizeBytes).positionMs
+    }
+
+    private fun resolveCrossUriResumeMatch(
+        uri: Uri,
+        displayName: String,
+        sizeBytes: Long
+    ): CrossUriResumeMatch {
+        return findBestSavedPositionMatch(
+            uriString = uri.toString(),
+            displayName = displayName,
+            sizeBytes = sizeBytes,
+            allVideos = _allVideos.value,
+            savedProgressEntries = prefs.getAllSavedVideoProgressEntries(),
+            progressByUri = { key -> prefs.getVideoProgress(key) },
+            externalFallback = prefs.getExternalFallbackPosition(displayName, sizeBytes),
+            resumeMode = _globalSettings.value.resumeMode
+        )
+    }
+
     /**
-     * Point 1: Strictly isolated "Open With Onyx" external ACTION_VIEW session launcher.
-     * Bypasses MediaStore scanning & storage permission requirements, never pollutes WatchHistory,
+     * Point 1 & Point 2: Reactive, strictly isolated "Open With Onyx" external ACTION_VIEW launcher
+     * with monotonic launchId token and cross-URI (filename + size) resume position matching.
+     * Bypasses MediaStore scanning & storage permission requirements, never creates fake folders,
      * and never overwrites lastPlayedVideo / Floating Resume FAB.
      */
-    fun openExternalVideoIntent(uri: Uri) {
+    fun openExternalVideoIntent(request: ExternalLaunchRequest) {
         val app = getApplication<Application>()
-        val resolvedName = resolveExternalIntentDisplayName(app, uri)
+        val uri = request.uri
+        val resolvedName = request.title.ifBlank { "External Video" }
         val cleanTitle = resolvedName.substringBeforeLast('.').ifBlank { resolvedName }
+        val sizeBytes = request.sizeBytes
+        val resumeMatch = resolveCrossUriResumeMatch(
+            uri = uri,
+            displayName = resolvedName,
+            sizeBytes = sizeBytes
+        )
         val nowSec = System.currentTimeMillis() / 1000L
         val externalItem = VideoItem(
             id = uri.toString().hashCode().toLong(),
             uri = uri,
             title = cleanTitle,
             displayName = resolvedName,
-            durationMs = 0L,
-            sizeBytes = 0L,
+            durationMs = resumeMatch.durationMs,
+            sizeBytes = sizeBytes.coerceAtLeast(0L),
             dateAddedSec = nowSec,
             dateModifiedSec = nowSec,
             width = 0,
@@ -1550,10 +1818,12 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             bucketName = "External Video",
             path = if (uri.scheme.equals("file", ignoreCase = true)) uri.path.orEmpty() else "",
             mimeType = runCatching { app.contentResolver.getType(uri) }.getOrNull() ?: "video/*",
-            lastPositionMs = 0L,
-            isExternalIntent = true
+            lastPositionMs = resumeMatch.positionMs,
+            isExternalIntent = true,
+            matchedInternalUriString = resumeMatch.matchedInternalUriString
         )
         _playbackSessionId.value = _playbackSessionId.value + 1
+        _activeLaunchId.value = request.launchId
         _isExternalIntentSession.value = true
         _isPlayingFromVault.value = false
         _isInAppPipActive.value = false
@@ -1563,14 +1833,29 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         playerEngine.loadAndPlayVideo(
             video = externalItem,
             queue = listOf(externalItem),
-            startFromBeginning = true,
+            startFromBeginning = false,
             isNewPlayerSession = true
         )
         _currentVideoBookmarks.value = emptyList()
         _isPlayerFullScreenOpen.value = true
     }
 
+    fun openExternalVideoIntent(uri: Uri) {
+        val app = getApplication<Application>()
+        val (name, sizeBytes) = resolveExternalIntentMetaSync(app, uri)
+        openExternalVideoIntent(
+            ExternalLaunchRequest(
+                launchId = System.nanoTime(),
+                uri = uri,
+                title = name,
+                sizeBytes = sizeBytes
+            )
+        )
+    }
+
     fun closeExternalIntentSession() {
+        // Persist matched internal progress + 50-entry external fallback BEFORE stopping & clearing player
+        playerEngine.saveCurrentProgressSnapshot()
         playerEngine.stopAndClearCurrentVideo()
         lastTrackedPlayerPositionMs = 0L
         _isExternalIntentSession.value = false
@@ -1579,32 +1864,43 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         _isPlayerFullScreenOpen.value = false
     }
 
-    private fun resolveExternalIntentDisplayName(app: Application, uri: Uri): String {
+    private fun resolveExternalIntentMetaSync(app: Application, uri: Uri): Pair<String, Long> {
+        var displayName: String? = null
+        var sizeBytes = -1L
         try {
             if (uri.scheme.equals("content", ignoreCase = true)) {
                 app.contentResolver.query(
                     uri,
-                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
                     null,
                     null,
                     null
                 )?.use { cursor ->
                     if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) {
-                            val name = cursor.getString(idx)?.trim()
-                            if (!name.isNullOrEmpty()) return name
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0) {
+                            displayName = cursor.getString(nameIdx)?.trim()?.takeIf { it.isNotEmpty() }
+                        }
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            sizeBytes = cursor.getLong(sizeIdx)
                         }
                     }
+                }
+            } else if (uri.scheme.equals("file", ignoreCase = true)) {
+                val f = uri.path?.let { File(it) }
+                if (f != null) {
+                    displayName = f.name.takeIf { it.isNotBlank() }
+                    if (f.exists()) sizeBytes = f.length()
                 }
             }
         } catch (_: Exception) {
         }
-        val decodedSegment = runCatching {
+        val finalName = displayName ?: runCatching {
             val seg = uri.lastPathSegment?.substringAfterLast('/')
             if (!seg.isNullOrBlank()) Uri.decode(seg).substringAfterLast('/') else null
-        }.getOrNull()
-        return decodedSegment?.takeIf { it.isNotBlank() } ?: "External Video"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
+        return finalName to sizeBytes
     }
 
     fun closeFullScreenPlayer() {
@@ -1780,6 +2076,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
         if (canSeamlessReattach) {
             _playbackSessionId.value = _playbackSessionId.value + 1
+            _activeLaunchId.value = System.nanoTime()
             _isExternalIntentSession.value = false
             applyViewModelRememberedStatesForSession()
             playerEngine.setMusicOnlyMode(false)

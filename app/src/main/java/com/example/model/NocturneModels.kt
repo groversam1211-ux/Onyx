@@ -697,6 +697,13 @@ data class LiveDecoderTelemetry(
     val ramAllocatedMb: Int = 68
 )
 
+data class ExternalLaunchRequest(
+    val launchId: Long,
+    val uri: Uri,
+    val title: String,
+    val sizeBytes: Long
+)
+
 data class VideoItem(
     val id: Long,
     val uri: Uri,
@@ -719,7 +726,8 @@ data class VideoItem(
     val isSampleStream: Boolean = false,
     val explicitWatched: Boolean? = null,
     val newThresholdSeconds: Long = 7 * 24 * 3600L,
-    val isExternalIntent: Boolean = false
+    val isExternalIntent: Boolean = false,
+    val matchedInternalUriString: String? = null
 ) {
     val resolutionPixels: Int
         get() = width * height

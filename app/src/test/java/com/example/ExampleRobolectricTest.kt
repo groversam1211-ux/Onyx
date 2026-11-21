@@ -730,6 +730,128 @@ class ExampleRobolectricTest {
             assertTrue(com.example.diagnostics.OnyxCrashLogger.clearCrashLog(context))
             assertEquals(null, com.example.diagnostics.OnyxCrashLogger.readCrashLog(context))
         }
+
+    @Test
+    fun `verify cross-URI resume matching, 50-entry external position cap, Resume FAB isolation, and fast local LoadControl`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = NocturnePrefs(context)
+        prefs.clearWatchHistory()
+
+        // 1. Save an internal MediaStore movie progress with filename + exact file size
+        val internalUri = Uri.parse("content://media/external/video/media/4242")
+        val movieSize = 4_294_967_296L
+        prefs.saveVideoProgress(
+            uri = internalUri,
+            title = "Interstellar.2014.4K.HDR",
+            folderName = "Movies",
+            positionMs = 1_845_000L,
+            durationMs = 10_140_000L,
+            incrementPlayCount = true,
+            displayName = "Interstellar.2014.4K.HDR.mkv",
+            sizeBytes = movieSize
+        )
+        val originalResumeFabUri = prefs.lastPublicLocalVideoUri
+        assertEquals(internalUri.toString(), originalResumeFabUri)
+
+        // 2. Open the SAME file via a totally different FileProvider URI from File Manager (cold start: allVideos empty!)
+        val fileManagerUri = "content://com.google.android.apps.nbu.files.provider/1/Movies/Interstellar.2014.4K.HDR.mkv"
+        val matchByNameAndSize = com.example.ui.findBestSavedPositionMatch(
+            uriString = fileManagerUri,
+            displayName = "interstellar.2014.4k.hdr.mkv",
+            sizeBytes = movieSize,
+            allVideos = emptyList(),
+            savedProgressEntries = prefs.getAllSavedVideoProgressEntries(),
+            progressByUri = { key -> prefs.getVideoProgress(key) },
+            externalFallback = null,
+            resumeMode = com.example.model.ResumeMode.RESUME_AUTOMATICALLY
+        )
+        assertEquals(1_845_000L, matchByNameAndSize.positionMs)
+        assertEquals(internalUri.toString(), matchByNameAndSize.matchedInternalUriString)
+
+        // 3. Different sizeBytes must NOT falsely match when sizeBytes > 0
+        val mismatchBySize = com.example.ui.findBestSavedPositionMatch(
+            uriString = fileManagerUri,
+            displayName = "Interstellar.2014.4K.HDR.mkv",
+            sizeBytes = movieSize + 1024L,
+            allVideos = emptyList(),
+            savedProgressEntries = prefs.getAllSavedVideoProgressEntries(),
+            progressByUri = { key -> prefs.getVideoProgress(key) },
+            externalFallback = null,
+            resumeMode = com.example.model.ResumeMode.RESUME_AUTOMATICALLY
+        )
+        assertEquals(0L, mismatchBySize.positionMs)
+        assertEquals(null, mismatchBySize.matchedInternalUriString)
+
+        // 4. Normalized filename fallback works ONLY when sizeBytes <= 0 (omitted by 3rd-party FileProvider)
+        val matchWithoutSize = com.example.ui.findBestSavedPositionMatch(
+            uriString = fileManagerUri,
+            displayName = "INTERSTELLAR.2014.4K.HDR.mp4",
+            sizeBytes = -1L,
+            allVideos = emptyList(),
+            savedProgressEntries = prefs.getAllSavedVideoProgressEntries(),
+            progressByUri = { key -> prefs.getVideoProgress(key) },
+            externalFallback = null,
+            resumeMode = com.example.model.ResumeMode.RESUME_AUTOMATICALLY
+        )
+        assertEquals(1_845_000L, matchWithoutSize.positionMs)
+        assertEquals(internalUri.toString(), matchWithoutSize.matchedInternalUriString)
+
+        // 5. Respect ResumeMode.START_FROM_BEGINNING and final-5s completion boundary
+        val startFromBeginningMatch = com.example.ui.findBestSavedPositionMatch(
+            uriString = fileManagerUri,
+            displayName = "Interstellar.2014.4K.HDR.mkv",
+            sizeBytes = movieSize,
+            allVideos = emptyList(),
+            savedProgressEntries = prefs.getAllSavedVideoProgressEntries(),
+            progressByUri = { key -> prefs.getVideoProgress(key) },
+            externalFallback = null,
+            resumeMode = com.example.model.ResumeMode.START_FROM_BEGINNING
+        )
+        assertEquals(0L, startFromBeginningMatch.positionMs)
+        assertEquals(false, com.example.ui.isResumePositionValid(1_500L, 60_000L))
+        assertEquals(false, com.example.ui.isResumePositionValid(56_000L, 60_000L))
+        assertEquals(true, com.example.ui.isResumePositionValid(30_000L, 60_000L))
+
+        // 6. Updating matched internal progress during external session syncs position WITHOUT hijacking Floating Resume FAB
+        val otherInternalUri = Uri.parse("content://media/external/video/media/9999")
+        prefs.saveVideoProgress(
+            uri = otherInternalUri,
+            title = "Latest In-App Movie",
+            folderName = "Downloads",
+            positionMs = 45_000L,
+            durationMs = 300_000L,
+            displayName = "Latest.mp4",
+            sizeBytes = 500_000L
+        )
+        assertEquals(otherInternalUri.toString(), prefs.lastPublicLocalVideoUri)
+        prefs.saveMatchedInternalProgressOnly(
+            uriString = internalUri.toString(),
+            positionMs = 2_400_000L,
+            durationMs = 10_140_000L,
+            displayName = "Interstellar.2014.4K.HDR.mkv",
+            sizeBytes = movieSize
+        )
+        assertEquals(2_400_000L, prefs.getVideoProgress(internalUri.toString())?.positionMs)
+        assertEquals(otherInternalUri.toString(), prefs.lastPublicLocalVideoUri)
+
+        // 7. Brand-new File Manager fallback keys capped at 50 entries (oldest evicted)
+        for (i in 1..55) {
+            prefs.saveExternalFallbackPosition(
+                displayName = "ExternalClip_$i.mkv",
+                sizeBytes = 10_000L + i,
+                positionMs = 15_000L + i,
+                durationMs = 120_000L
+            )
+        }
+        assertEquals(null, prefs.getExternalFallbackPosition("ExternalClip_1.mkv", 10_001L))
+        assertEquals(null, prefs.getExternalFallbackPosition("ExternalClip_5.mkv", 10_005L))
+        assertEquals(15_006L, prefs.getExternalFallbackPosition("ExternalClip_6.mkv", 10_006L)?.positionMs)
+        assertEquals(15_055L, prefs.getExternalFallbackPosition("ExternalClip_55.mkv", 10_055L)?.positionMs)
+
+        // 8. Fast local DefaultLoadControl builds cleanly with non-null instance
+        val loadControl = com.example.player.buildFastLocalLoadControl()
+        assertNotNull(loadControl)
+    }
 }
 
 

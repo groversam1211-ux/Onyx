@@ -4,11 +4,13 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -50,9 +52,11 @@ import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import android.graphics.Bitmap
 import com.example.data.VideoThumbnailCache
 import com.example.diagnostics.OnyxCrashLogger
+import com.example.model.ExternalLaunchRequest
 import com.example.model.LibrarySubScreen
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
@@ -61,9 +65,15 @@ import com.example.ui.splash.CapturedSplashIconMetrics
 import com.example.ui.splash.OnyxKineticSplashOverlay
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 
 internal data class DisplayModeCandidate(
     val modeId: Int,
@@ -109,16 +119,60 @@ internal fun isActionableExternalVideoIntent(intent: Intent?): Boolean {
     return !launchedFromHistory
 }
 
+internal fun resolveExternalIntentMeta(context: Context, uri: Uri): Pair<String, Long> {
+    var displayName: String? = null
+    var sizeBytes = -1L
+    try {
+        if (uri.scheme.equals("content", ignoreCase = true)) {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0) {
+                        displayName = cursor.getString(nameIdx)?.trim()?.takeIf { it.isNotEmpty() }
+                    }
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        sizeBytes = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+        } else if (uri.scheme.equals("file", ignoreCase = true)) {
+            val f = uri.path?.let { File(it) }
+            if (f != null) {
+                displayName = f.name.takeIf { it.isNotBlank() }
+                if (f.exists()) sizeBytes = f.length()
+            }
+        }
+    } catch (_: Exception) {
+    }
+    val fallbackName = runCatching {
+        val seg = uri.lastPathSegment?.substringAfterLast('/')
+        if (!seg.isNullOrBlank()) Uri.decode(seg).substringAfterLast('/') else null
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
+    return (displayName ?: fallbackName) to sizeBytes
+}
+
 class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
     private val _deviceRefreshRateHz = MutableStateFlow(60f)
     val deviceRefreshRateHz: StateFlow<Float> = _deviceRefreshRateHz.asStateFlow()
+    private val _externalLaunchRequest = MutableStateFlow<ExternalLaunchRequest?>(null)
+    val externalLaunchRequest: StateFlow<ExternalLaunchRequest?> = _externalLaunchRequest.asStateFlow()
     private var displayManager: DisplayManager? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
     private var pendingSystemSplashRemover: (() -> Unit)? = null
     private var externalIntentBypassSplash by mutableStateOf(false)
+    @Volatile
+    private var suppressNextResumeLibraryScan: Boolean = false
+    private var externalIntentResolveJob: Job? = null
 
     private fun getActiveDisplayCompat(): android.view.Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -280,6 +334,7 @@ class MainActivity : ComponentActivity() {
         val bypassSplashAnimation = savedInstanceState != null || isColdExternalVideoIntent
         if (isColdExternalVideoIntent) {
             externalIntentBypassSplash = true
+            suppressNextResumeLibraryScan = true
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -373,13 +428,14 @@ class MainActivity : ComponentActivity() {
             val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
             val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
             val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
+            val latestExternalRequest by externalLaunchRequest.collectAsState()
 
             var isSplashFinished by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
             var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
             var isAppInBackground by remember { mutableStateOf(false) }
 
-            LaunchedEffect(externalIntentBypassSplash) {
-                if (externalIntentBypassSplash) {
+            LaunchedEffect(externalIntentBypassSplash, latestExternalRequest?.launchId) {
+                if (externalIntentBypassSplash || latestExternalRequest != null) {
                     removePendingSystemSplash()
                     hasSplashDissolveStarted = true
                     isSplashFinished = true
@@ -447,7 +503,11 @@ class MainActivity : ComponentActivity() {
                         }
                         Lifecycle.Event.ON_RESUME -> {
                             isAppInBackground = false
-                            viewModel.recheckStoragePermission()
+                            if (suppressNextResumeLibraryScan) {
+                                suppressNextResumeLibraryScan = false
+                            } else if (!viewModel.isPlayerFullScreenOpen.value && !viewModel.isExternalIntentSession.value) {
+                                viewModel.recheckStoragePermission()
+                            }
                             if (viewModel.isPlayerFullScreenOpen.value) {
                                 removePendingSystemSplash()
                                 isSplashFinished = true
@@ -471,7 +531,7 @@ class MainActivity : ComponentActivity() {
 
             // Point 5A: Request upfront storage permissions right after the startup animation completes
             LaunchedEffect(isSplashFinished, hasStoragePermission) {
-                if (isSplashFinished && hasStoragePermission) {
+                if (isSplashFinished && hasStoragePermission && !viewModel.isExternalIntentSession.value) {
                     viewModel.checkUpfrontStoragePermissionsOnStartup()
                 }
             }
@@ -665,9 +725,33 @@ class MainActivity : ComponentActivity() {
             return
         }
         externalIntentBypassSplash = true
+        suppressNextResumeLibraryScan = true
+        viewModel.markExternalLaunchStarting()
         removePendingSystemSplash()
         viewModel.setSplashVisible(false)
-        viewModel.openExternalVideoIntent(uri)
+
+        externalIntentResolveJob?.cancel()
+        val appCtx = applicationContext
+        externalIntentResolveJob = lifecycleScope.launch {
+            val (resolvedName, sizeBytes) = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(400L) {
+                    resolveExternalIntentMeta(appCtx, uri)
+                } ?: run {
+                    val seg = runCatching {
+                        uri.lastPathSegment?.substringAfterLast('/')?.let { Uri.decode(it).substringAfterLast('/') }
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
+                    seg to -1L
+                }
+            }
+            val request = ExternalLaunchRequest(
+                launchId = System.nanoTime(),
+                uri = uri,
+                title = resolvedName,
+                sizeBytes = sizeBytes
+            )
+            _externalLaunchRequest.value = request
+            viewModel.openExternalVideoIntent(request)
+        }
     }
 
     companion object {

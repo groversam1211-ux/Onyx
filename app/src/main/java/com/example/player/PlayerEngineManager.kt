@@ -76,12 +76,35 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.Locale
 import kotlin.math.roundToInt
+
+/**
+ * Fast local UFS storage DefaultLoadControl (0.3s-0.8s sub-second start/resume):
+ * - minBufferMs = 15_000, maxBufferMs = 30_000
+ * - bufferForPlaybackMs = 250, bufferForPlaybackAfterRebufferMs = 500
+ * - prioritizeTimeOverSizeThresholds = true (prevents 4K HDR from waiting on massive byte thresholds)
+ */
+@OptIn(UnstableApi::class)
+internal fun buildFastLocalLoadControl(): DefaultLoadControl {
+    return DefaultLoadControl.Builder()
+        .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+        .setBufferDurationsMs(
+            /* minBufferMs = */ 15_000,
+            /* maxBufferMs = */ 30_000,
+            /* bufferForPlaybackMs = */ 250,
+            /* bufferForPlaybackAfterRebufferMs = */ 500
+        )
+        .setBackBuffer(/* backBufferDurationMs = */ 20_000, /* retainBackBufferFromKeyframe = */ true)
+        .setPrioritizeTimeOverSizeThresholds(true)
+        .build()
+}
 
 /**
  * Point 7: Comprehensive ISO-639-1 & ISO-639-2/B Language Resolver (Matching MX Player Pro).
@@ -372,6 +395,9 @@ class PlayerEngineManager(
     private val _pendingResumePromptPositionMs = MutableStateFlow<Long?>(null)
     val pendingResumePromptPositionMs: StateFlow<Long?> = _pendingResumePromptPositionMs.asStateFlow()
 
+    private val _firstFrameRenderedSignal = MutableStateFlow(0L)
+    val firstFrameRenderedSignal: StateFlow<Long> = _firstFrameRenderedSignal.asStateFlow()
+
     private var activeStreamQuality: StreamQualityOption? = null
     private var fallbackStreamQualities: List<StreamQualityOption> = emptyList()
     private var warmLoadedVideoUri: Uri? = null
@@ -468,6 +494,10 @@ class PlayerEngineManager(
                     1.0f
                 }
             }
+        }
+
+        override fun onRenderedFirstFrame() {
+            _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -626,19 +656,7 @@ class PlayerEngineManager(
      * - bufferForPlaybackMs = 150, bufferForPlaybackAfterRebufferMs = 250
      * - backBufferDurationMs = 20_000 with retainBackBufferFromKeyframe = true
      */
-    private fun buildLoadControl(): DefaultLoadControl {
-        return DefaultLoadControl.Builder()
-            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 150,
-                /* bufferForPlaybackAfterRebufferMs = */ 250
-            )
-            .setBackBuffer(/* backBufferDurationMs = */ 20_000, /* retainBackBufferFromKeyframe = */ true)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build()
-    }
+    private fun buildLoadControl(): DefaultLoadControl = buildFastLocalLoadControl()
 
     private fun initializeExoPlayer(mode: DecoderMode) {
         releasePlayerInternal()
@@ -856,10 +874,11 @@ class PlayerEngineManager(
 
         val savedProgress = if (video.isExternalIntent) null else prefs.getVideoProgress(video.uri.toString())
         val savedPos = savedProgress?.positionMs ?: video.lastPositionMs
+        val effectiveDurationMs = maxOf(video.durationMs, savedProgress?.durationMs ?: 0L)
         val resumeMode = prefs.globalSettings.resumeMode
         val hasValidResume = !startFromBeginning &&
-            savedPos > 3_000L &&
-            (video.durationMs <= 0L || savedPos < video.durationMs - 3_000L)
+            savedPos > 2_000L &&
+            (effectiveDurationMs <= 0L || savedPos < effectiveDurationMs - 5_000L)
 
         val startPosMs = when {
             !hasValidResume -> 0L
@@ -876,14 +895,19 @@ class PlayerEngineManager(
             return
         }
 
-        // Keyframe-First Cold Start with PREVIOUS_SYNC so video & audio resume in 100% lockstep
-        // from the exact preceding IDR keyframe with zero frozen frames on long-GOP 4K HEVC MKVs.
+        // Synchronously flush any previous video's hardware MediaCodec session on the reused ExoPlayer
+        // instance before binding the new MediaItem to eliminate 4-5s MediaCodec release contention.
+        player.stop()
+        player.clearMediaItems()
+
+        // Single-Pass Fast Seek with PREVIOUS_SYNC so video & audio start in lockstep (~0.3-0.8s)
+        // from the nearest preceding keyframe without double-decoding from 0:00 or long-GOP EXACT stalls.
         player.setScrubbingModeEnabled(false)
         player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
 
         // 13. Restore per-video Audio Track preference if enabled in Remember State
         val remAudio = prefs.globalSettings.rememberState.audioTrack
-        val savedAudioPref = if (remAudio) prefs.getVideoAudioPreference(video.uri.toString()) else null
+        val savedAudioPref = if (remAudio && !video.isExternalIntent) prefs.getVideoAudioPreference(video.uri.toString()) else null
         pendingSavedAudioPref = savedAudioPref
         hasRestoredAudioForCurrentVideo = (savedAudioPref == null)
         _isAudioTrackDisabled.value = false
@@ -893,16 +917,15 @@ class PlayerEngineManager(
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
             .build()
 
-        // Point 1: Restore per-video subtitle state (OFF / EMBEDDED / EXTERNAL / Default)
+        // Point 1: Restore per-video subtitle state (OFF / EMBEDDED / EXTERNAL / Default) without blocking Main Thread I/O
         hasRestoredSubtitlesForCurrentVideo = false
         currentExternalSubtitleUriString = null
-        val savedSubPref = prefs.getVideoSubtitlePreference(video.uri.toString())
+        val savedSubPref = if (video.isExternalIntent) null else prefs.getVideoSubtitlePreference(video.uri.toString())
         pendingSavedSubtitlePref = savedSubPref
-        var restoredExternalSubtitleUri: Uri? = null
+        var deferredExternalSubtitleUri: Uri? = null
 
         when {
             savedSubPref != null && (!savedSubPref.enabled || savedSubPref.mode == SavedSubtitleMode.OFF) -> {
-                // Case A: Explicitly OFF -> disable text tracks, skip auto-load, mark restored
                 _subtitlesEnabled.value = false
                 exoNativeCueText = null
                 parsedExternalSubtitles = emptyList()
@@ -916,29 +939,20 @@ class PlayerEngineManager(
                 hasRestoredSubtitlesForCurrentVideo = true
             }
             savedSubPref != null && savedSubPref.enabled && savedSubPref.mode == SavedSubtitleMode.EXTERNAL && !savedSubPref.externalUri.isNullOrBlank() -> {
-                // Case B: Saved EXTERNAL subtitle URI -> verify readability and attach SubtitleConfiguration + parser
                 val parsedUri = runCatching { Uri.parse(savedSubPref.externalUri) }.getOrNull()
-                if (parsedUri != null && canReadContentUri(parsedUri)) {
-                    restoredExternalSubtitleUri = parsedUri
+                if (parsedUri != null) {
+                    deferredExternalSubtitleUri = parsedUri
                     currentExternalSubtitleUriString = savedSubPref.externalUri
-                    _subtitlesEnabled.value = true
-                    player.trackSelectionParameters = player.trackSelectionParameters
-                        .buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                        .build()
-                } else {
-                    _subtitlesEnabled.value = true
-                    player.trackSelectionParameters = player.trackSelectionParameters
-                        .buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                        .build()
-                    hasRestoredSubtitlesForCurrentVideo = true
                 }
+                _subtitlesEnabled.value = true
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
             }
             savedSubPref != null && savedSubPref.enabled && savedSubPref.mode == SavedSubtitleMode.EMBEDDED -> {
-                // Case C: Saved EMBEDDED subtitle track -> wait for onTracksChanged(tracks) to match and apply override
                 _subtitlesEnabled.value = true
                 player.trackSelectionParameters = player.trackSelectionParameters
                     .buildUpon()
@@ -947,7 +961,6 @@ class PlayerEngineManager(
                     .build()
             }
             else -> {
-                // Case D: Never opened before -> fall back cleanly to default subtitle auto-load setting
                 val defaultEnabled = prefs.globalSettings.autoLoadMatchingSrt
                 _subtitlesEnabled.value = defaultEnabled
                 player.trackSelectionParameters = player.trackSelectionParameters
@@ -958,26 +971,6 @@ class PlayerEngineManager(
                 hasRestoredSubtitlesForCurrentVideo = true
             }
         }
-
-        val mediaSource = buildMediaSourceForVideo(video, streamQuality)
-        if (mediaSource != null) {
-            player.setMediaSource(mediaSource)
-        } else {
-            val mediaItemBuilder = MediaItem.Builder()
-                .setUri(video.uri)
-                .setMediaId(video.uri.toString())
-            if (restoredExternalSubtitleUri != null) {
-                val subConfig = buildSubtitleConfigurationForUri(restoredExternalSubtitleUri)
-                mediaItemBuilder.setSubtitleConfigurations(listOf(subConfig))
-            }
-            player.setMediaItem(mediaItemBuilder.build())
-        }
-        if (restoredExternalSubtitleUri != null) {
-            loadExternalSubtitleFile(restoredExternalSubtitleUri, persistSelection = false)
-        } else if (savedSubPref == null && prefs.globalSettings.autoLoadMatchingSrt && video.path.isNotBlank()) {
-            autoLoadMatchingSidecarSubtitle(video)
-        }
-        warmLoadedVideoUri = video.uri
 
         // Spec 4: Bind repeatMode and pauseAtEndOfMediaItems = false
         player.pauseAtEndOfMediaItems = false
@@ -990,13 +983,40 @@ class PlayerEngineManager(
         _currentPositionMs.value = startPosMs
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
-        player.prepare()
-        if (startPosMs > 0L) {
-            player.seekTo(startPosMs)
+
+        val mediaSource = buildMediaSourceForVideo(video, streamQuality)
+        if (mediaSource != null) {
+            player.setMediaSource(mediaSource, startPosMs)
+        } else {
+            val mediaItem = MediaItem.Builder()
+                .setUri(video.uri)
+                .setMediaId(video.uri.toString())
+                .build()
+            player.setMediaItem(mediaItem, startPosMs)
         }
+        warmLoadedVideoUri = video.uri
+
+        // Single-pass prepare + immediate playWhenReady so Frame 1 & audio start together cleanly
         player.playWhenReady = true
-        player.play()
+        player.prepare()
         _isEffectivelyPlaying.value = true
+
+        // Attach external or matching sibling subtitles asynchronously AFTER prepare() so zero I/O blocks Frame 1
+        if (deferredExternalSubtitleUri != null) {
+            val subUri = deferredExternalSubtitleUri
+            val expectedVideoUri = video.uri
+            scope.launch(Dispatchers.IO) {
+                if (canReadContentUri(subUri)) {
+                    withContext(Dispatchers.Main) {
+                        if (_currentVideo.value?.uri == expectedVideoUri) {
+                            loadExternalSubtitleFile(subUri, persistSelection = false)
+                        }
+                    }
+                }
+            }
+        } else if (savedSubPref == null && prefs.globalSettings.autoLoadMatchingSrt && video.path.isNotBlank()) {
+            autoLoadMatchingSidecarSubtitle(video)
+        }
     }
 
     fun isWarmReadyFor(uri: Uri): Boolean {
@@ -1177,24 +1197,8 @@ class PlayerEngineManager(
             }
         }
 
-        val mediaSource = buildMediaSourceForVideo(video, activeStreamQuality)
-        if (mediaSource != null) {
-            player.setMediaSource(mediaSource)
-        } else {
-            val mediaItemBuilder = MediaItem.Builder()
-                .setUri(video.uri)
-                .setMediaId(video.uri.toString())
-            if (restoredExternalSubtitleUri != null) {
-                val subConfig = buildSubtitleConfigurationForUri(restoredExternalSubtitleUri)
-                mediaItemBuilder.setSubtitleConfigurations(listOf(subConfig))
-            }
-            player.setMediaItem(mediaItemBuilder.build())
-        }
-        if (restoredExternalSubtitleUri != null) {
-            loadExternalSubtitleFile(restoredExternalSubtitleUri, persistSelection = false)
-        }
-        warmLoadedVideoUri = video.uri
-
+        player.stop()
+        player.clearMediaItems()
         player.setScrubbingModeEnabled(false)
         pendingRestorePreviousSyncAfterReady = true
         player.setSeekParameters(SeekParameters.EXACT)
@@ -1206,14 +1210,38 @@ class PlayerEngineManager(
         }
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
+
+        val mediaSource = buildMediaSourceForVideo(video, activeStreamQuality)
+        if (mediaSource != null) {
+            player.setMediaSource(mediaSource, clampedPos)
+        } else {
+            val mediaItem = MediaItem.Builder()
+                .setUri(video.uri)
+                .setMediaId(video.uri.toString())
+                .build()
+            player.setMediaItem(mediaItem, clampedPos)
+        }
+        warmLoadedVideoUri = video.uri
+
         player.playWhenReady = false
         player.prepare()
-        if (clampedPos > 0L) {
-            player.seekTo(clampedPos)
-        }
         _currentPositionMs.value = clampedPos
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
+
+        if (restoredExternalSubtitleUri != null) {
+            val subUri = restoredExternalSubtitleUri
+            val expectedVideoUri = video.uri
+            scope.launch(Dispatchers.IO) {
+                if (canReadContentUri(subUri)) {
+                    withContext(Dispatchers.Main) {
+                        if (_currentVideo.value?.uri == expectedVideoUri) {
+                            loadExternalSubtitleFile(subUri, persistSelection = false)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -1275,6 +1303,22 @@ class PlayerEngineManager(
 
     fun setFallbackStreamQualities(qualities: List<StreamQualityOption>) {
         fallbackStreamQualities = qualities
+    }
+
+    fun prepareForImmediateMediaSwap() {
+        saveCurrentProgressSnapshot()
+        stopPositionPolling()
+        stopExternalAudioFallback()
+        isUserScrubbing = false
+        _exoPlayerFlow.value?.let { player ->
+            player.setScrubbingModeEnabled(false)
+            player.playWhenReady = false
+            player.stop()
+            player.clearMediaItems()
+        }
+        warmLoadedVideoUri = null
+        _isPlaying.value = false
+        _isEffectivelyPlaying.value = false
     }
 
     fun stopAndClearCurrentVideo() {
@@ -1378,23 +1422,22 @@ class PlayerEngineManager(
     private fun rebuildPlayerAndResume(video: VideoItem, positionMs: Long, playWhenReady: Boolean) {
         initializeExoPlayer(_activeDecoder.value)
         val player = _exoPlayerFlow.value ?: return
+        val safePos = positionMs.coerceAtLeast(0L)
+        player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         val source = buildMediaSourceForVideo(video, activeStreamQuality)
         if (source != null) {
-            player.setMediaSource(source)
+            player.setMediaSource(source, safePos)
         } else {
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
                 .build()
-            player.setMediaItem(mediaItem)
-        }
-        player.prepare()
-        if (positionMs > 0L) {
-            player.seekTo(positionMs)
+            player.setMediaItem(mediaItem, safePos)
         }
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
         player.playWhenReady = playWhenReady
+        player.prepare()
     }
 
     fun switchDecoder(newMode: DecoderMode) {
@@ -1869,16 +1912,22 @@ class PlayerEngineManager(
         val videoPath = video.path
         if (videoPath.isBlank()) return
         val expectedVideoUri = video.uri
+        val initialFrameSignal = _firstFrameRenderedSignal.value
         scope.launch(Dispatchers.IO) {
-            val videoFile = File(videoPath)
-            val parent = videoFile.parentFile ?: return@launch
-            val baseName = videoFile.nameWithoutExtension
-            if (baseName.isBlank()) return@launch
-            val sidecar = listOf("srt", "vtt", "ass", "ssa")
-                .asSequence()
-                .map { ext -> File(parent, "$baseName.$ext") }
-                .firstOrNull { it.exists() && it.isFile && it.canRead() }
-                ?: return@launch
+            // Wait briefly for the first rendered frame (max 250ms) so sibling file checks never compete with Frame 1 decode
+            withTimeoutOrNull(250L) {
+                _firstFrameRenderedSignal.first { it > initialFrameSignal }
+            }
+            val sidecar = withTimeoutOrNull(400L) {
+                val videoFile = File(videoPath)
+                val parent = videoFile.parentFile ?: return@withTimeoutOrNull null
+                val baseName = videoFile.nameWithoutExtension
+                if (baseName.isBlank()) return@withTimeoutOrNull null
+                listOf("srt", "vtt", "ass", "ssa")
+                    .asSequence()
+                    .map { ext -> File(parent, "$baseName.$ext") }
+                    .firstOrNull { it.exists() && it.isFile && it.canRead() }
+            } ?: return@launch
             withContext(Dispatchers.Main) {
                 if (_currentVideo.value?.uri == expectedVideoUri &&
                     currentExternalSubtitleUriString == null &&
@@ -2428,16 +2477,22 @@ class PlayerEngineManager(
 
     private fun handlePlaybackEnded() {
         val current = _currentVideo.value
-        if (current != null && !current.isExternalIntent) {
-            prefs.saveVideoProgress(
-                uri = current.uri,
-                title = current.title,
-                folderName = current.bucketName,
-                positionMs = _durationMs.value,
-                durationMs = _durationMs.value,
-                incrementPlayCount = true
-            )
-            onProgressSaved()
+        if (current != null) {
+            if (!current.isExternalIntent) {
+                prefs.saveVideoProgress(
+                    uri = current.uri,
+                    title = current.title,
+                    folderName = current.bucketName,
+                    positionMs = _durationMs.value,
+                    durationMs = _durationMs.value,
+                    incrementPlayCount = true,
+                    displayName = current.displayName,
+                    sizeBytes = current.sizeBytes
+                )
+                onProgressSaved()
+            } else {
+                persistProgressSnapshot(current, _durationMs.value, _durationMs.value)
+            }
         }
 
         if (_sleepAtEndOfVideo.value) {
@@ -2682,8 +2737,9 @@ class PlayerEngineManager(
 
         val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         val anyAudioSelected = audioGroups.any { it.isSelected }
+        if (anyAudioSelected || _isAudioTrackDisabled.value) return
 
-        if (audioGroups.isNotEmpty() && !anyAudioSelected && !_isAudioTrackDisabled.value) {
+        if (audioGroups.isNotEmpty()) {
             val firstGroup = audioGroups.first()
             if (firstGroup.length > 0) {
                 val override = TrackSelectionOverride(firstGroup.mediaTrackGroup, listOf(0))
@@ -2692,6 +2748,7 @@ class PlayerEngineManager(
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                     .setOverrideForType(override)
                     .build()
+                return
             }
         }
 
@@ -2918,20 +2975,44 @@ class PlayerEngineManager(
 
     fun persistProgressSnapshot(video: VideoItem?, positionMs: Long, durationMs: Long) {
         val current = video ?: return
-        if (current.isExternalIntent) return
         val safePos = positionMs.coerceAtLeast(0L)
         val safeDur = durationMs.coerceAtLeast(current.durationMs)
-        if (safePos > 1_000L) {
-            prefs.saveVideoProgress(
-                uri = current.uri,
-                title = current.title,
-                folderName = current.bucketName,
+        if (safePos <= 1_000L) return
+
+        if (current.isExternalIntent) {
+            // Keep Home UI, WatchHistory list & Floating Resume FAB strictly isolated,
+            // while keeping any matched internal MediaStore video + 50-entry external fallback in sync.
+            val matchedUri = current.matchedInternalUriString
+            if (!matchedUri.isNullOrBlank()) {
+                prefs.saveMatchedInternalProgressOnly(
+                    uriString = matchedUri,
+                    positionMs = safePos,
+                    durationMs = safeDur,
+                    displayName = current.displayName,
+                    sizeBytes = current.sizeBytes
+                )
+                onProgressSaved()
+            }
+            prefs.saveExternalFallbackPosition(
+                displayName = current.displayName,
+                sizeBytes = current.sizeBytes,
                 positionMs = safePos,
-                durationMs = safeDur,
-                incrementPlayCount = false
+                durationMs = safeDur
             )
-            onProgressSaved()
+            return
         }
+
+        prefs.saveVideoProgress(
+            uri = current.uri,
+            title = current.title,
+            folderName = current.bucketName,
+            positionMs = safePos,
+            durationMs = safeDur,
+            incrementPlayCount = false,
+            displayName = current.displayName,
+            sizeBytes = current.sizeBytes
+        )
+        onProgressSaved()
     }
 
     fun saveCurrentProgressSnapshot() {

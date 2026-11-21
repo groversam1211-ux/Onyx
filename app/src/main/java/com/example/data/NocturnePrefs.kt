@@ -45,13 +45,24 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
+import java.util.Locale
+
 data class SavedVideoProgress(
     val uriString: String,
     val positionMs: Long,
     val durationMs: Long,
     val watchCount: Int,
     val lastPlayedTimestamp: Long,
-    val explicitWatched: Boolean?
+    val explicitWatched: Boolean?,
+    val displayName: String = "",
+    val title: String = "",
+    val sizeBytes: Long = -1L
+)
+
+data class ExternalFallbackPosition(
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAtMs: Long
 )
 
 data class CustomStreamEntry(
@@ -1290,17 +1301,32 @@ class NocturnePrefs(context: Context) {
         folderName: String,
         positionMs: Long,
         durationMs: Long,
-        incrementPlayCount: Boolean = false
+        incrementPlayCount: Boolean = false,
+        displayName: String = "",
+        sizeBytes: Long = -1L
     ) {
         val key = uri.toString()
         val existing = getVideoProgress(key)
         val newWatchCount = (existing?.watchCount ?: 0) + if (incrementPlayCount) 1 else 0
         val now = System.currentTimeMillis()
+        val effectiveDisplayName = displayName.trim().ifEmpty { existing?.displayName.orEmpty() }
+        val effectiveTitle = title.trim().ifEmpty { existing?.title.orEmpty() }
+        val effectiveSizeBytes = if (sizeBytes > 0L) sizeBytes else (existing?.sizeBytes ?: -1L)
         val obj = JSONObject().apply {
+            put("uriString", key)
             put("positionMs", positionMs.coerceAtLeast(0L))
             put("durationMs", if (durationMs > 0L) durationMs else (existing?.durationMs ?: 0L))
             put("watchCount", newWatchCount.coerceAtLeast(1))
             put("lastPlayedTimestamp", now)
+            if (effectiveDisplayName.isNotEmpty()) {
+                put("displayName", effectiveDisplayName)
+            }
+            if (effectiveTitle.isNotEmpty()) {
+                put("title", effectiveTitle)
+            }
+            if (effectiveSizeBytes > 0L) {
+                put("sizeBytes", effectiveSizeBytes)
+            }
             if (existing?.explicitWatched != null) {
                 put("explicitWatched", existing.explicitWatched)
             }
@@ -1324,15 +1350,195 @@ class NocturnePrefs(context: Context) {
         }
     }
 
+    /**
+     * Updates ONLY a previously matched internal video's saved playback position without touching
+     * KEY_LAST_PLAYED_URI / KEY_LAST_PUBLIC_LOCAL_VIDEO_URI (so Floating Resume FAB is never hijacked).
+     */
+    fun saveMatchedInternalProgressOnly(
+        uriString: String,
+        positionMs: Long,
+        durationMs: Long,
+        displayName: String = "",
+        sizeBytes: Long = -1L
+    ) {
+        val key = uriString.trim()
+        if (key.isEmpty()) return
+        val existing = getVideoProgress(key)
+        val effectiveDisplayName = displayName.trim().ifEmpty { existing?.displayName.orEmpty() }
+        val effectiveTitle = existing?.title?.takeIf { it.isNotBlank() }
+            ?: effectiveDisplayName.substringBeforeLast('.').ifBlank { effectiveDisplayName }
+        val effectiveSizeBytes = if (sizeBytes > 0L) sizeBytes else (existing?.sizeBytes ?: -1L)
+        val obj = JSONObject().apply {
+            put("uriString", key)
+            put("positionMs", positionMs.coerceAtLeast(0L))
+            put("durationMs", if (durationMs > 0L) durationMs else (existing?.durationMs ?: 0L))
+            put("watchCount", (existing?.watchCount ?: 1).coerceAtLeast(1))
+            put("lastPlayedTimestamp", existing?.lastPlayedTimestamp?.takeIf { it > 0L } ?: System.currentTimeMillis())
+            if (effectiveDisplayName.isNotEmpty()) {
+                put("displayName", effectiveDisplayName)
+            }
+            if (effectiveTitle.isNotEmpty()) {
+                put("title", effectiveTitle)
+            }
+            if (effectiveSizeBytes > 0L) {
+                put("sizeBytes", effectiveSizeBytes)
+            }
+            if (existing?.explicitWatched != null) {
+                put("explicitWatched", existing.explicitWatched)
+            }
+        }
+        prefs.edit().putString(progressKey(key), obj.toString()).apply()
+    }
+
+    fun externalFallbackPositionKey(displayName: String, sizeBytes: Long): String {
+        val cleanName = displayName.trim().lowercase(Locale.US)
+        return "ext_pos_${cleanName}_${sizeBytes}"
+    }
+
+    /**
+     * Saves lightweight resume position for external File Manager launches, capped to the most recent 50 entries.
+     */
+    fun saveExternalFallbackPosition(
+        displayName: String,
+        sizeBytes: Long,
+        positionMs: Long,
+        durationMs: Long
+    ) {
+        val cleanName = displayName.trim()
+        if (cleanName.isEmpty() || positionMs <= 1_000L) return
+        val key = externalFallbackPositionKey(cleanName, sizeBytes)
+        val now = System.currentTimeMillis()
+        val payload = JSONObject().apply {
+            put("positionMs", positionMs.coerceAtLeast(0L))
+            put("durationMs", durationMs.coerceAtLeast(0L))
+            put("updatedAtMs", now)
+            put("displayName", cleanName)
+            put("sizeBytes", sizeBytes)
+        }.toString()
+
+        val currentOrder = getExternalFallbackKeyOrder().toMutableList()
+        currentOrder.remove(key)
+        currentOrder.add(key)
+
+        val editor = prefs.edit().putString(key, payload)
+        while (currentOrder.size > MAX_EXTERNAL_FALLBACK_POSITIONS) {
+            val evictedKey = currentOrder.removeAt(0)
+            editor.remove(evictedKey)
+        }
+        val orderArr = JSONArray()
+        currentOrder.forEach { orderArr.put(it) }
+        editor.putString(KEY_EXTERNAL_POS_LRU_ORDER, orderArr.toString())
+        editor.apply()
+    }
+
+    fun getExternalFallbackPosition(
+        displayName: String,
+        sizeBytes: Long
+    ): ExternalFallbackPosition? {
+        val cleanName = displayName.trim()
+        if (cleanName.isEmpty()) return null
+        val exactKey = externalFallbackPositionKey(cleanName, sizeBytes)
+        parseExternalFallbackJson(prefs.getString(exactKey, null))?.let { return it }
+
+        // Normalized filename fallback (extension-stripped, case-insensitive) ONLY when sizeBytes <= 0
+        if (sizeBytes <= 0L) {
+            val targetStem = cleanName.substringBeforeLast('.').ifBlank { cleanName }.lowercase(Locale.US)
+            var bestMatch: ExternalFallbackPosition? = null
+            for (key in getExternalFallbackKeyOrder().asReversed()) {
+                val raw = prefs.getString(key, null) ?: continue
+                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: continue
+                val storedName = obj.optString("displayName", "").trim()
+                val storedStem = storedName.substringBeforeLast('.').ifBlank { storedName }.lowercase(Locale.US)
+                if (storedName.equals(cleanName, ignoreCase = true) ||
+                    (targetStem.isNotEmpty() && storedStem == targetStem)
+                ) {
+                    val parsed = parseExternalFallbackJson(raw)
+                    if (parsed != null && (bestMatch == null || parsed.updatedAtMs > bestMatch.updatedAtMs)) {
+                        bestMatch = parsed
+                    }
+                }
+            }
+            return bestMatch
+        }
+        return null
+    }
+
+    private fun getExternalFallbackKeyOrder(): List<String> {
+        val raw = prefs.getString(KEY_EXTERNAL_POS_LRU_ORDER, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val k = arr.optString(i, "")
+                    if (k.startsWith("ext_pos_")) add(k)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun parseExternalFallbackJson(raw: String?): ExternalFallbackPosition? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val obj = JSONObject(raw)
+            ExternalFallbackPosition(
+                positionMs = obj.optLong("positionMs", 0L),
+                durationMs = obj.optLong("durationMs", 0L),
+                updatedAtMs = obj.optLong("updatedAtMs", 0L)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getAllSavedVideoProgressEntries(): List<SavedVideoProgress> {
+        val result = mutableListOf<SavedVideoProgress>()
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith("video_progress_") && value is String) {
+                try {
+                    val obj = JSONObject(value)
+                    val uriStr = obj.optString("uriString", "")
+                    val explicit = if (obj.has("explicitWatched")) obj.getBoolean("explicitWatched") else null
+                    result.add(
+                        SavedVideoProgress(
+                            uriString = uriStr,
+                            positionMs = obj.optLong("positionMs", 0L),
+                            durationMs = obj.optLong("durationMs", 0L),
+                            watchCount = obj.optInt("watchCount", 0),
+                            lastPlayedTimestamp = obj.optLong("lastPlayedTimestamp", 0L),
+                            explicitWatched = explicit,
+                            displayName = obj.optString("displayName", ""),
+                            title = obj.optString("title", ""),
+                            sizeBytes = obj.optLong("sizeBytes", -1L)
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return result
+    }
+
     fun setExplicitWatched(uri: Uri, watched: Boolean) {
         val key = uri.toString()
         val existing = getVideoProgress(key)
         val obj = JSONObject().apply {
+            put("uriString", key)
             put("positionMs", if (watched) (existing?.durationMs ?: 0L) else 0L)
             put("durationMs", existing?.durationMs ?: 0L)
             put("watchCount", existing?.watchCount ?: if (watched) 1 else 0)
             put("lastPlayedTimestamp", existing?.lastPlayedTimestamp ?: System.currentTimeMillis())
             put("explicitWatched", watched)
+            if (!existing?.displayName.isNullOrBlank()) {
+                put("displayName", existing?.displayName)
+            }
+            if (!existing?.title.isNullOrBlank()) {
+                put("title", existing?.title)
+            }
+            if ((existing?.sizeBytes ?: -1L) > 0L) {
+                put("sizeBytes", existing?.sizeBytes)
+            }
         }
         prefs.edit().putString(progressKey(key), obj.toString()).apply()
     }
@@ -1343,12 +1549,15 @@ class NocturnePrefs(context: Context) {
             val obj = JSONObject(raw)
             val explicit = if (obj.has("explicitWatched")) obj.getBoolean("explicitWatched") else null
             SavedVideoProgress(
-                uriString = uriString,
+                uriString = obj.optString("uriString", uriString).ifBlank { uriString },
                 positionMs = obj.optLong("positionMs", 0L),
                 durationMs = obj.optLong("durationMs", 0L),
                 watchCount = obj.optInt("watchCount", 0),
                 lastPlayedTimestamp = obj.optLong("lastPlayedTimestamp", 0L),
-                explicitWatched = explicit
+                explicitWatched = explicit,
+                displayName = obj.optString("displayName", ""),
+                title = obj.optString("title", ""),
+                sizeBytes = obj.optLong("sizeBytes", -1L)
             )
         } catch (_: Exception) {
             null
@@ -1503,5 +1712,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_ACTIVE_PLAYER_URI = "active_player_uri"
         private const val KEY_ACTIVE_PLAYER_TITLE = "active_player_title"
         private const val KEY_ACTIVE_PLAYER_POSITION_MS = "active_player_position_ms"
+        private const val KEY_EXTERNAL_POS_LRU_ORDER = "onyx_ext_pos_lru_order_v1"
+        internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
     }
 }
