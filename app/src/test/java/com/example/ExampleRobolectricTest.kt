@@ -915,6 +915,49 @@ class ExampleRobolectricTest {
             vm.playerEngine.release()
         }
     }
+
+    @Test
+    fun testOnyxPlayerCoordinatorHandoffAndIsolatedExternalViewModel() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val mainVm = com.example.ui.NocturneViewModel(app, isExternalPlayerOnly = false)
+        val extVm = com.example.ui.NocturneViewModel(app, isExternalPlayerOnly = true)
+        try {
+            // 1. MainActivity's engine eagerly initialized an ExoPlayer and registered with OnyxPlayerCoordinator;
+            //    ExternalPlayerActivity's isolated ViewModel skips MediaStore scan and eager ExoPlayer init.
+            assertNotNull(mainVm.playerEngine.exoPlayerFlow.value)
+            assertEquals(null, extVm.playerEngine.exoPlayerFlow.value)
+            assertEquals(false, extVm.isScanning.value)
+            assertEquals(true, extVm.isExternalPlayerOnly)
+
+            // 2. When ExternalPlayerActivity starts, OnyxPlayerCoordinator.releaseActivePlayer()
+            //    immediately releases MainActivity's backgrounded hardware MediaCodec handle.
+            com.example.player.OnyxPlayerCoordinator.releaseActivePlayer()
+            assertEquals(null, mainVm.playerEngine.exoPlayerFlow.value)
+
+            // 3. ExternalPlayerActivity stages its external video with a brand-new ExoPlayer and zero Home/FAB mutation.
+            val extUri = Uri.parse("content://com.example.files.provider/Movies/DedicatedExternal.mkv")
+            val request = com.example.model.ExternalLaunchRequest(
+                launchId = 123456789L,
+                uri = extUri,
+                title = "DedicatedExternal.mkv",
+                sizeBytes = 64_000_000L,
+                sessionId = 1,
+                isWarmLaunch = false
+            )
+            extVm.openExternalVideoIntent(request, deferPrepareUntilStarted = true)
+            assertNotNull(extVm.playerEngine.exoPlayerFlow.value)
+            assertEquals(true, extVm.playerEngine.hasStagedVideoLaunchFor(extUri))
+            assertEquals(false, extVm.playerEngine.hasLoadedMediaItem())
+            assertEquals(true, extVm.isExternalIntentSession.value)
+
+            // 4. Exiting ExternalPlayerActivity releases its ExoPlayer cleanly.
+            extVm.closeExternalIntentSession()
+            assertEquals(null, extVm.playerEngine.exoPlayerFlow.value)
+        } finally {
+            extVm.playerEngine.release()
+            mainVm.playerEngine.release()
+        }
+    }
 }
 
 

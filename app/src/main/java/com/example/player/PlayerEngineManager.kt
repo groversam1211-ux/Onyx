@@ -208,7 +208,8 @@ fun resolveLanguageName(rawLang: String?): String? {
 class PlayerEngineManager(
     private val context: Context,
     private val prefs: NocturnePrefs,
-    private val onProgressSaved: () -> Unit = {}
+    private val onProgressSaved: () -> Unit = {},
+    private val eagerInitExoPlayer: Boolean = true
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -593,7 +594,9 @@ class PlayerEngineManager(
     }
 
     init {
-        initializeExoPlayer(_activeDecoder.value)
+        if (eagerInitExoPlayer) {
+            initializeExoPlayer(_activeDecoder.value)
+        }
     }
 
     private fun readHardwareMusicVolumeFraction(): Float {
@@ -737,6 +740,19 @@ class PlayerEngineManager(
 
         player.addListener(playerListener)
         _exoPlayerFlow.value = player
+        OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
+            releaseForCoordinatorHandoff()
+        }
+    }
+
+    /**
+     * Called by OnyxPlayerCoordinator when another Activity (e.g. ExternalPlayerActivity) takes
+     * hardware MediaCodec ownership. Saves progress and releases ExoPlayer cleanly while preserving
+     * currentVideo/playlistQueue so returning to MainActivity in Recents gracefully re-prepares.
+     */
+    fun releaseForCoordinatorHandoff() {
+        saveCurrentProgressSnapshot()
+        releasePlayerInternal()
     }
 
     private fun resolveTargetPlaybackSpeed(videoUri: String, rem: RememberStateConfig): Float {
@@ -3274,6 +3290,7 @@ class PlayerEngineManager(
             } catch (_: Exception) {
             }
         }
+        OnyxPlayerCoordinator.unregisterActivePlayer(this)
         warmLoadedVideoUri = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false

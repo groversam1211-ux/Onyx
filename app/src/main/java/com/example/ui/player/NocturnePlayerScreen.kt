@@ -709,6 +709,11 @@ fun NocturnePlayerScreen(
                     // Let Media3 PlayerView exclusively manage surface attachment via player = exoPlayer & onResume()
                     val pv = playerViewRefState
                     val activeExo = exoPlayerState
+                    if (activeExo != null && event == Lifecycle.Event.ON_RESUME) {
+                        com.example.player.OnyxPlayerCoordinator.registerActivePlayer(owner = playerEngine) {
+                            playerEngine.releaseForCoordinatorHandoff()
+                        }
+                    }
                     if (pv != null) {
                         if (activeExo != null && pv.player !== activeExo) {
                             pv.player = activeExo

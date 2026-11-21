@@ -32,12 +32,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,11 +51,9 @@ import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.lifecycleScope
 import android.graphics.Bitmap
 import com.example.data.VideoThumbnailCache
 import com.example.diagnostics.OnyxCrashLogger
-import com.example.model.ExternalLaunchRequest
 import com.example.model.LibrarySubScreen
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
@@ -66,14 +62,9 @@ import com.example.ui.splash.CapturedSplashIconMetrics
 import com.example.ui.splash.OnyxKineticSplashOverlay
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.MyApplicationTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 internal data class DisplayModeCandidate(
@@ -163,17 +154,11 @@ class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
     private val _deviceRefreshRateHz = MutableStateFlow(60f)
     val deviceRefreshRateHz: StateFlow<Float> = _deviceRefreshRateHz.asStateFlow()
-    private val _externalLaunchRequest = MutableStateFlow<ExternalLaunchRequest?>(null)
-    val externalLaunchRequest: StateFlow<ExternalLaunchRequest?> = _externalLaunchRequest.asStateFlow()
     private var displayManager: DisplayManager? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
     private var pendingSystemSplashRemover: (() -> Unit)? = null
-    private var externalIntentBypassSplash by mutableStateOf(false)
-    @Volatile
-    private var suppressNextResumeLibraryScan: Boolean = false
-    private var externalIntentResolveJob: Job? = null
 
     private fun getActiveDisplayCompat(): android.view.Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -331,12 +316,7 @@ class MainActivity : ComponentActivity() {
         val restorePlayerTitle = savedInstanceState?.getString(STATE_PLAYER_TITLE).orEmpty()
         val restorePlayerPosMs = savedInstanceState?.getLong(STATE_PLAYER_POS_MS, 0L) ?: 0L
         val shouldRestoreActivePlayer = restorePlayerOpen && !restorePlayerUri.isNullOrBlank()
-        val isColdExternalVideoIntent = savedInstanceState == null && isActionableExternalVideoIntent(intent)
-        val bypassSplashAnimation = savedInstanceState != null || isColdExternalVideoIntent
-        if (isColdExternalVideoIntent) {
-            externalIntentBypassSplash = true
-            suppressNextResumeLibraryScan = true
-        }
+        val bypassSplashAnimation = savedInstanceState != null
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (bypassSplashAnimation) {
@@ -415,10 +395,6 @@ class MainActivity : ComponentActivity() {
             viewModel.setSplashVisible(true)
         }
 
-        if (savedInstanceState == null) {
-            handleExternalVideoIntent(intent, isWarmLaunch = false)
-        }
-
         setContent {
             val lifecycleOwner = LocalLifecycleOwner.current
             val globalSettings by viewModel.globalSettings.collectAsState()
@@ -429,21 +405,10 @@ class MainActivity : ComponentActivity() {
             val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
             val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
             val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
-            val playerSessionId by viewModel.playerSessionId.collectAsState()
-            val latestExternalRequest by externalLaunchRequest.collectAsState()
 
             var isSplashFinished by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
             var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
             var isAppInBackground by remember { mutableStateOf(false) }
-
-            LaunchedEffect(externalIntentBypassSplash, latestExternalRequest?.launchId) {
-                if (externalIntentBypassSplash || latestExternalRequest != null) {
-                    removePendingSystemSplash()
-                    hasSplashDissolveStarted = true
-                    isSplashFinished = true
-                    viewModel.setSplashVisible(false)
-                }
-            }
 
             LaunchedEffect(isSplashFinished) {
                 viewModel.setSplashVisible(!isSplashFinished)
@@ -512,9 +477,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Lifecycle.Event.ON_RESUME -> {
                             isAppInBackground = false
-                            if (suppressNextResumeLibraryScan) {
-                                suppressNextResumeLibraryScan = false
-                            } else if (!viewModel.isPlayerFullScreenOpen.value && !viewModel.isExternalIntentSession.value) {
+                            if (!viewModel.isPlayerFullScreenOpen.value) {
                                 viewModel.recheckStoragePermission()
                             }
                             if (viewModel.isPlayerFullScreenOpen.value) {
@@ -540,7 +503,7 @@ class MainActivity : ComponentActivity() {
 
             // Point 5A: Request upfront storage permissions right after the startup animation completes
             LaunchedEffect(isSplashFinished, hasStoragePermission) {
-                if (isSplashFinished && hasStoragePermission && !viewModel.isExternalIntentSession.value) {
+                if (isSplashFinished && hasStoragePermission) {
                     viewModel.checkUpfrontStoragePermissionsOnStartup()
                 }
             }
@@ -592,8 +555,8 @@ class MainActivity : ComponentActivity() {
                         AnimatedContent(
                             targetState = isPlayerOpen,
                             transitionSpec = {
-                                if (!targetState || viewModel.isExternalIntentSession.value) {
-                                    // 0ms instant Frame-0 transition back to Library or into external ACTION_VIEW playback
+                                if (!targetState) {
+                                    // Point 2.2: 0ms instant Frame-0 transition back from Video Player to Folder / Home
                                     EnterTransition.None togetherWith ExitTransition.None
                                 } else {
                                     (fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)) +
@@ -612,24 +575,12 @@ class MainActivity : ComponentActivity() {
                             label = "NocturneRootTransition"
                         ) { showPlayer ->
                             if (showPlayer) {
-                                key(playerSessionId) {
-                                    NocturnePlayerScreen(
-                                        viewModel = viewModel,
-                                        onBackToLibrary = {
-                                            if (viewModel.isExternalIntentSession.value) {
-                                                val wasWarm = viewModel.wasWarmExternalLaunch.value
-                                                viewModel.closeExternalIntentSession()
-                                                if (wasWarm) {
-                                                    moveTaskToBack(true)
-                                                } else {
-                                                    finish()
-                                                }
-                                            } else {
-                                                viewModel.closeFullScreenPlayer()
-                                            }
-                                        }
-                                    )
-                                }
+                                NocturnePlayerScreen(
+                                    viewModel = viewModel,
+                                    onBackToLibrary = {
+                                        viewModel.closeFullScreenPlayer()
+                                    }
+                                )
                             } else {
                                 NocturneLibraryScreen(
                                     viewModel = viewModel
@@ -724,52 +675,6 @@ class MainActivity : ComponentActivity() {
         displayManager = null
         removePendingSystemSplash()
         super.onDestroy()
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleExternalVideoIntent(intent, isWarmLaunch = true)
-    }
-
-    private fun handleExternalVideoIntent(intent: Intent?, isWarmLaunch: Boolean) {
-        if (!isActionableExternalVideoIntent(intent)) return
-        val uri = intent?.data ?: return
-        val scheme = uri.scheme?.lowercase().orEmpty()
-        if (scheme == "http" || scheme == "https" || scheme == "rtsp") {
-            viewModel.handlePickedVideoUri(uri)
-            return
-        }
-        externalIntentBypassSplash = true
-        suppressNextResumeLibraryScan = true
-        val nextSessionId = viewModel.markExternalLaunchStarting(isWarmLaunch = isWarmLaunch)
-        removePendingSystemSplash()
-        viewModel.setSplashVisible(false)
-
-        externalIntentResolveJob?.cancel()
-        val appCtx = applicationContext
-        externalIntentResolveJob = lifecycleScope.launch {
-            val (resolvedName, sizeBytes) = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(400L) {
-                    resolveExternalIntentMeta(appCtx, uri)
-                } ?: run {
-                    val seg = runCatching {
-                        uri.lastPathSegment?.substringAfterLast('/')?.let { Uri.decode(it).substringAfterLast('/') }
-                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
-                    seg to -1L
-                }
-            }
-            val request = ExternalLaunchRequest(
-                launchId = System.nanoTime(),
-                uri = uri,
-                title = resolvedName,
-                sizeBytes = sizeBytes,
-                sessionId = nextSessionId,
-                isWarmLaunch = isWarmLaunch
-            )
-            _externalLaunchRequest.value = request
-            viewModel.openExternalVideoIntent(request, deferPrepareUntilStarted = true)
-        }
     }
 
     companion object {

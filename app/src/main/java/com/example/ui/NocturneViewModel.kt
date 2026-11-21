@@ -373,7 +373,10 @@ fun isPartialVideoLibraryAccess(context: Context): Boolean {
     }
 }
 
-class NocturneViewModel(application: Application) : AndroidViewModel(application) {
+class NocturneViewModel @JvmOverloads constructor(
+    application: Application,
+    val isExternalPlayerOnly: Boolean = false
+) : AndroidViewModel(application) {
     val prefs = NocturnePrefs(application)
     private val scanner = VideoLibraryScanner(application, prefs)
 
@@ -381,19 +384,24 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         context = application,
         prefs = prefs,
         onProgressSaved = {
-            if (!_isPlayerFullScreenOpen.value) {
+            if (!isExternalPlayerOnly && !_isPlayerFullScreenOpen.value) {
                 refreshSavedMetadataOnItems()
             }
-        }
+        },
+        eagerInitExoPlayer = !isExternalPlayerOnly
     )
 
-    private val _hasStoragePermission = MutableStateFlow(checkVideoPermission(application))
+    private val _hasStoragePermission = MutableStateFlow(
+        if (isExternalPlayerOnly) true else checkVideoPermission(application)
+    )
     val hasStoragePermission: StateFlow<Boolean> = _hasStoragePermission.asStateFlow()
 
-    private val _isPartialVideoAccess = MutableStateFlow(isPartialVideoLibraryAccess(application))
+    private val _isPartialVideoAccess = MutableStateFlow(
+        if (isExternalPlayerOnly) false else isPartialVideoLibraryAccess(application)
+    )
     val isPartialVideoAccess: StateFlow<Boolean> = _isPartialVideoAccess.asStateFlow()
 
-    private val _isExternalIntentSession = MutableStateFlow(false)
+    private val _isExternalIntentSession = MutableStateFlow(isExternalPlayerOnly)
     val isExternalIntentSession: StateFlow<Boolean> = _isExternalIntentSession.asStateFlow()
 
     private val isResolvingResume = AtomicBoolean(false)
@@ -689,60 +697,66 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     init {
-        val initialGranted = checkVideoPermission(application)
-        _hasStoragePermission.value = initialGranted
-        hasCheckedPermissions = true
-        _hasCheckedPermissions.value = true
-        try {
-            application.contentResolver.registerContentObserver(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                true,
-                mediaStoreContentObserver
-            )
-        } catch (_: Exception) {
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            cleanupLegacyOnyxRestoreFolders(application)
-        }
-        // Dynamic Cinema: strictly low-priority background Dispatchers.IO dominant ambient hue extractor
-        // Deferred until AFTER Player.onRenderedFirstFrame whenever playback is actively starting so
-        // MediaMetadataRetriever never competes with Frame 1 hardware MediaCodec acquisition.
-        viewModelScope.launch(Dispatchers.IO) {
-            _lastPlayedVideo.collect { video ->
-                val uriStr = video?.uri?.toString()
-                if (video != null && uriStr != null && uriStr != lastExtractedDynamicUri) {
-                    if (_isPlayerFullScreenOpen.value) {
+        if (isExternalPlayerOnly) {
+            _isScanning.value = false
+            hasCheckedPermissions = true
+            _hasCheckedPermissions.value = true
+        } else {
+            val initialGranted = checkVideoPermission(application)
+            _hasStoragePermission.value = initialGranted
+            hasCheckedPermissions = true
+            _hasCheckedPermissions.value = true
+            try {
+                application.contentResolver.registerContentObserver(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    true,
+                    mediaStoreContentObserver
+                )
+            } catch (_: Exception) {
+            }
+            viewModelScope.launch(Dispatchers.IO) {
+                cleanupLegacyOnyxRestoreFolders(application)
+            }
+            // Dynamic Cinema: strictly low-priority background Dispatchers.IO dominant ambient hue extractor
+            // Deferred until AFTER Player.onRenderedFirstFrame whenever playback is actively starting so
+            // MediaMetadataRetriever never competes with Frame 1 hardware MediaCodec acquisition.
+            viewModelScope.launch(Dispatchers.IO) {
+                _lastPlayedVideo.collect { video ->
+                    val uriStr = video?.uri?.toString()
+                    if (video != null && uriStr != null && uriStr != lastExtractedDynamicUri) {
+                        if (_isPlayerFullScreenOpen.value) {
+                            val baselineSignal = playerEngine.firstFrameRenderedSignal.value
+                            withTimeoutOrNull(1_500L) {
+                                playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
+                            }
+                            delay(250L)
+                        }
+                        lastExtractedDynamicUri = uriStr
+                        val extracted = extractDynamicCinemaColor(application, video)
+                        if (extracted != null) {
+                            prefs.dynamicCinemaLastColor = extracted
+                            _dynamicCinemaColorArgb.value = extracted
+                        }
+                    }
+                }
+            }
+            if (initialGranted) {
+                _isScanning.value = true
+                viewModelScope.launch {
+                    yield()
+                    if (deferInitialScanForExternalLaunch || _isExternalIntentSession.value) {
                         val baselineSignal = playerEngine.firstFrameRenderedSignal.value
                         withTimeoutOrNull(1_500L) {
                             playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
                         }
-                        delay(250L)
+                        delay(200L)
+                        deferInitialScanForExternalLaunch = false
                     }
-                    lastExtractedDynamicUri = uriStr
-                    val extracted = extractDynamicCinemaColor(application, video)
-                    if (extracted != null) {
-                        prefs.dynamicCinemaLastColor = extracted
-                        _dynamicCinemaColorArgb.value = extracted
-                    }
+                    refreshLibrary()
                 }
+            } else {
+                _isScanning.value = false
             }
-        }
-        if (initialGranted) {
-            _isScanning.value = true
-            viewModelScope.launch {
-                yield()
-                if (deferInitialScanForExternalLaunch || _isExternalIntentSession.value) {
-                    val baselineSignal = playerEngine.firstFrameRenderedSignal.value
-                    withTimeoutOrNull(1_500L) {
-                        playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
-                    }
-                    delay(200L)
-                    deferInitialScanForExternalLaunch = false
-                }
-                refreshLibrary()
-            }
-        } else {
-            _isScanning.value = false
         }
     }
 
@@ -3551,9 +3565,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
-        try {
-            getApplication<Application>().contentResolver.unregisterContentObserver(mediaStoreContentObserver)
-        } catch (_: Exception) {
+        if (!isExternalPlayerOnly) {
+            try {
+                getApplication<Application>().contentResolver.unregisterContentObserver(mediaStoreContentObserver)
+            } catch (_: Exception) {
+            }
         }
         playerEngine.release()
     }
