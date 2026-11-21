@@ -12,7 +12,7 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.view.SurfaceHolder
+import android.view.LayoutInflater
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
@@ -136,6 +136,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -233,10 +234,12 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.vault.VaultPinPadLockView
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -248,8 +251,16 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private fun createConfiguredPlayerView(context: Context): PlayerView {
-    return PlayerView(context).apply {
+private fun createConfiguredPlayerView(
+    context: Context,
+    useTextureViewFallback: Boolean = false
+): PlayerView {
+    val playerView = if (useTextureViewFallback) {
+        LayoutInflater.from(context).inflate(R.layout.onyx_player_view_texture, null) as PlayerView
+    } else {
+        PlayerView(context)
+    }
+    return playerView.apply {
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -363,9 +374,11 @@ fun NocturnePlayerScreen(
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
     val playbackSessionId by viewModel.playbackSessionId.collectAsState()
+    val playerSessionId by viewModel.playerSessionId.collectAsState()
     val activeLaunchId by viewModel.activeLaunchId.collectAsState()
     val surfaceGeneration by viewModel.surfaceGeneration.collectAsState()
     val hasRenderedFirstFrame by playerEngine.hasRenderedFirstFrame.collectAsState()
+    val hasVideoTrack by playerEngine.hasVideoTrack.collectAsState()
     val playbackState by playerEngine.playbackState.collectAsState()
     val playWhenReady by playerEngine.playWhenReady.collectAsState()
     val deviceRefreshRateHz by viewModel.deviceRefreshRateHz.collectAsState()
@@ -373,6 +386,7 @@ fun NocturnePlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val playerViewRefState by rememberUpdatedState(playerViewRef)
+    var useTextureViewFallback by remember(playerSessionId, currentVideo?.uri) { mutableStateOf(false) }
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -448,22 +462,27 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Point 1A & Warm-Launch Fix (Part 2): Gate ExoPlayer.prepare() on Lifecycle.State.STARTED so
-    // hardware MediaCodec never starts decoding while the Activity is still STOPPED in Recents.
-    LaunchedEffect(currentVideo?.uri, activeLaunchId, playbackSessionId) {
+    // Part 3: Gate ExoPlayer.prepare() on Lifecycle.State.RESUMED + 1-frame settle yield so the fresh
+    // AndroidView + PlayerView is attached to the active foreground Window before Frame 1 decodes.
+    LaunchedEffect(currentVideo?.uri, activeLaunchId, playerSessionId, playbackSessionId) {
         timelineClock.pendingSeekTargetMs = -1L
         timelineClock.seekLockUntilRealtimeMs = 0L
         activeRightDrawer = ActiveRightDrawer.NONE
         activeModal = ActivePlayerModal.NONE
         val activeVid = currentVideo
         if (activeVid != null) {
-            lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
-            val committedStaged = playerEngine.commitStagedVideoPrepare(activeVid.uri)
-            if (!committedStaged && !playerEngine.hasLoadedMediaItem()) {
-                playerEngine.loadAndPlayVideo(
-                    video = activeVid,
-                    queue = playlistQueue.ifEmpty { viewModel.resolveScopedPlaylistForVideo(activeVid) }
-                )
+            val needsDeferredPrepare = playerEngine.hasStagedVideoLaunchFor(activeVid.uri) ||
+                !playerEngine.hasLoadedMediaItem()
+            if (needsDeferredPrepare) {
+                lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                withFrameNanos { }
+                val committedStaged = playerEngine.commitStagedVideoPrepare(activeVid.uri)
+                if (!committedStaged && !playerEngine.hasLoadedMediaItem()) {
+                    playerEngine.loadAndPlayVideo(
+                        video = activeVid,
+                        queue = playlistQueue.ifEmpty { viewModel.resolveScopedPlaylistForVideo(activeVid) }
+                    )
+                }
             }
             val livePlayer = playerEngine.exoPlayerFlow.value
             val pv = playerViewRefState
@@ -472,11 +491,6 @@ fun NocturnePlayerScreen(
                     pv.player = livePlayer
                 }
                 pv.onResume()
-                (pv.videoSurfaceView as? SurfaceView)?.holder
-                    ?.takeIf { it.surface?.isValid == true }
-                    ?.let { validHolder ->
-                        livePlayer.setVideoSurfaceHolder(validHolder)
-                    }
             }
         }
         val pos = (exoPlayer?.currentPosition?.takeIf { it > 0L }
@@ -486,49 +500,54 @@ fun NocturnePlayerScreen(
         timelineClock.durationMs = dur
     }
 
-    // Warm-Launch Fix (Part 4): 400ms First-Frame Render Watchdog (runs at most ONCE per launch)
-    var watchdogTriggeredLaunchKey by remember { mutableStateOf<String?>(null) }
+    // Part 4: Automatic TextureView fallback if OEM SurfaceView fails to render Frame 1 within 500ms
     LaunchedEffect(
         currentVideo?.uri,
-        activeLaunchId,
-        playbackSessionId,
+        playerSessionId,
         playbackState,
-        playWhenReady,
+        isPlaying,
+        hasVideoTrack,
         hasRenderedFirstFrame,
+        useTextureViewFallback,
         displaySettings.videoDisplayEnabled
     ) {
         val activeVid = currentVideo ?: return@LaunchedEffect
-        val launchKey = "${activeVid.uri}|$activeLaunchId|$playbackSessionId"
         if (
-            watchdogTriggeredLaunchKey != launchKey &&
+            !useTextureViewFallback &&
             playbackState == Player.STATE_READY &&
-            playWhenReady &&
+            isPlaying &&
+            hasVideoTrack &&
             !hasRenderedFirstFrame &&
             displaySettings.videoDisplayEnabled
         ) {
-            delay(400L)
+            delay(500L)
             val liveExo = playerEngine.exoPlayerFlow.value
             if (
                 liveExo != null &&
                 liveExo.playbackState == Player.STATE_READY &&
                 liveExo.isPlaying &&
+                liveExo.currentTracks.containsType(C.TRACK_TYPE_VIDEO) &&
                 !playerEngine.hasRenderedFirstFrame.value &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                !useTextureViewFallback &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                 playerEngine.currentVideo.value?.uri == activeVid.uri
             ) {
-                watchdogTriggeredLaunchKey = launchKey
-                val pv = playerViewRefState
-                if (pv != null) {
-                    liveExo.clearVideoSurface()
-                    pv.player = null
-                    pv.player = liveExo
-                    pv.onResume()
-                    (pv.videoSurfaceView as? SurfaceView)?.holder
-                        ?.takeIf { it.surface?.isValid == true }
-                        ?.let { validHolder ->
-                            liveExo.setVideoSurfaceHolder(validHolder)
-                        }
-                }
+                useTextureViewFallback = true
+            }
+        }
+    }
+
+    // After switching to TextureView PlayerView, yield 1 frame for attachment and nudge keyframe render
+    LaunchedEffect(useTextureViewFallback, playerSessionId) {
+        if (useTextureViewFallback) {
+            withFrameNanos { }
+            val liveExo = playerEngine.exoPlayerFlow.value
+            val pv = playerViewRefState
+            if (liveExo != null && pv != null && pv.player !== liveExo) {
+                pv.player = liveExo
+                pv.onResume()
+            }
+            if (liveExo != null && liveExo.playbackState == Player.STATE_READY) {
                 liveExo.seekTo(liveExo.currentPosition.coerceAtLeast(0L))
             }
         }
@@ -639,18 +658,12 @@ fun NocturnePlayerScreen(
     val exoPlayerState by rememberUpdatedState(exoPlayer)
     val activeLaunchIdState by rememberUpdatedState(activeLaunchId)
 
-    LaunchedEffect(exoPlayer, currentVideo?.uri, activeLaunchId, surfaceGeneration, playerViewRef) {
+    LaunchedEffect(exoPlayer, currentVideo?.uri, activeLaunchId, playerSessionId, surfaceGeneration, useTextureViewFallback, playerViewRef) {
         val pv = playerViewRef
         val player = exoPlayer
-        if (pv != null && player != null) {
-            if (pv.player !== player) {
-                pv.player = player
-            }
-            (pv.videoSurfaceView as? SurfaceView)?.holder
-                ?.takeIf { it.surface?.isValid == true }
-                ?.let { validHolder ->
-                    player.setVideoSurfaceHolder(validHolder)
-                }
+        if (pv != null && player != null && pv.player !== player) {
+            pv.player = player
+            pv.onResume()
         }
     }
 
@@ -671,6 +684,9 @@ fun NocturnePlayerScreen(
                     viewModel.persistActivePlayerSessionOnBackground(exactPos)
 
                     if (!isBackgroundPlayState && !inPip) {
+                        if (event == Lifecycle.Event.ON_PAUSE) {
+                            playerViewRefState?.onPause()
+                        }
                         activeExo?.let { player ->
                             player.playWhenReady = false
                             player.pause()
@@ -690,7 +706,7 @@ fun NocturnePlayerScreen(
                             hide(WindowInsetsCompat.Type.systemBars())
                         }
                     }
-                    // Warm-Launch Fix (Part 3): Always resume PlayerView and bind valid SurfaceHolder on ON_RESUME/ON_START
+                    // Let Media3 PlayerView exclusively manage surface attachment via player = exoPlayer & onResume()
                     val pv = playerViewRefState
                     val activeExo = exoPlayerState
                     if (pv != null) {
@@ -700,11 +716,6 @@ fun NocturnePlayerScreen(
                         if (event == Lifecycle.Event.ON_RESUME) {
                             pv.onResume()
                         }
-                        (pv.videoSurfaceView as? SurfaceView)?.holder
-                            ?.takeIf { it.surface?.isValid == true }
-                            ?.let { validHolder ->
-                                activeExo?.setVideoSurfaceHolder(validHolder)
-                            }
                     }
 
                     val liveLaunchId = viewModel.activeLaunchId.value
@@ -1333,48 +1344,18 @@ fun NocturnePlayerScreen(
                 }
         ) {
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
-                // Warm-Launch Fix (Parts 1 & 3): Fresh Media3 PlayerView / SurfaceView keyed on surfaceGeneration
-                // with Compose surface sync workaround, explicit SurfaceHolder.Callback rebind, and clean onRelease teardown.
-                key(surfaceGeneration) {
+                // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding (zero conflicting SurfaceHolder.Callback).
+                // Defaults to hardware SurfaceView and automatically falls back to TextureView XML if OEM SurfaceView fails to draw Frame 1 within 500ms.
+                key(playerSessionId, surfaceGeneration, useTextureViewFallback) {
                     AndroidView(
                         factory = { ctx ->
-                            createConfiguredPlayerView(ctx).apply {
-                                val sv = videoSurfaceView as? SurfaceView
-                                if (sv != null) {
-                                    activeVideoSurfaceView = sv
-                                    val callback = object : SurfaceHolder.Callback {
-                                        override fun surfaceCreated(holder: SurfaceHolder) {
-                                            val activeExo = exoPlayerState
-                                            if (activeExo != null && this@apply.player === activeExo) {
-                                                activeExo.setVideoSurfaceHolder(holder)
-                                                playerEngine.refreshPausedSurfaceFrameIfNeeded(sv)
-                                            }
-                                        }
-
-                                        override fun surfaceChanged(
-                                            holder: SurfaceHolder,
-                                            format: Int,
-                                            width: Int,
-                                            height: Int
-                                        ) {
-                                            val activeExo = exoPlayerState
-                                            if (activeExo != null &&
-                                                this@apply.player === activeExo &&
-                                                holder.surface?.isValid == true
-                                            ) {
-                                                activeExo.setVideoSurfaceHolder(holder)
-                                            }
-                                        }
-
-                                        override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                            exoPlayerState?.clearVideoSurfaceHolder(holder)
-                                        }
-                                    }
-                                    sv.holder.addCallback(callback)
-                                    tag = callback
-                                }
+                            createConfiguredPlayerView(
+                                context = ctx,
+                                useTextureViewFallback = useTextureViewFallback
+                            ).apply {
                                 player = exoPlayer
                                 onResume()
+                                activeVideoSurfaceView = videoSurfaceView as? SurfaceView
                                 playerViewRef = this
                             }
                         },
@@ -1386,23 +1367,13 @@ fun NocturnePlayerScreen(
                             val currentPlayer = exoPlayer
                             if (pv.player !== currentPlayer) {
                                 pv.player = currentPlayer
+                                pv.onResume()
                             }
-                            val sv = pv.videoSurfaceView as? SurfaceView
-                            if (sv != null) {
-                                activeVideoSurfaceView = sv
-                                if (currentPlayer != null && sv.holder.surface?.isValid == true) {
-                                    currentPlayer.setVideoSurfaceHolder(sv.holder)
-                                }
-                            }
+                            activeVideoSurfaceView = pv.videoSurfaceView as? SurfaceView
                             playerViewRef = pv
                         },
                         onRelease = { pv ->
                             val sv = pv.videoSurfaceView as? SurfaceView
-                            val callback = pv.tag as? SurfaceHolder.Callback
-                            if (sv != null && callback != null) {
-                                sv.holder.removeCallback(callback)
-                            }
-                            pv.tag = null
                             pv.player = null
                             pv.onPause()
                             if (playerViewRef === pv) {

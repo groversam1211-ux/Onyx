@@ -859,33 +859,58 @@ class ExampleRobolectricTest {
         val vm = com.example.ui.NocturneViewModel(app)
         try {
             val initialGen = vm.surfaceGeneration.value
+            val initialSessionId = vm.playerSessionId.value
+            val initialPlayerInstance = vm.playerEngine.exoPlayerFlow.value
+            assertNotNull(initialPlayerInstance)
+
             vm.bumpSurfaceGeneration()
             assertEquals(initialGen + 1, vm.surfaceGeneration.value)
 
-            // Warm onNewIntent start must bump surfaceGeneration and clear stale surface/media state
-            vm.markExternalLaunchStarting()
+            // Warm onNewIntent start must release the old ExoPlayer (bypassing warm standby),
+            // bump playerSessionId & surfaceGeneration, and mark wasWarmExternalLaunch = true.
+            val nextSessionId = vm.markExternalLaunchStarting(isWarmLaunch = true)
             val afterMarkGen = vm.surfaceGeneration.value
+            assertEquals(initialSessionId + 1, nextSessionId)
+            assertEquals(nextSessionId, vm.playerSessionId.value)
             assertEquals(initialGen + 2, afterMarkGen)
+            assertEquals(true, vm.wasWarmExternalLaunch.value)
+            assertEquals(null, vm.playerEngine.exoPlayerFlow.value)
             assertEquals(false, vm.playerEngine.hasRenderedFirstFrame.value)
+            assertEquals(false, vm.playerEngine.hasVideoTrack.value)
 
-            // Staging an external launch while Activity is still STOPPED must bump surfaceGeneration,
-            // open the player screen, and defer ExoPlayer.prepare() until Lifecycle.State.STARTED.
+            // Staging an external launch while Activity is still waking must build a 100% FRESH ExoPlayer,
+            // open the player screen, and defer ExoPlayer.prepare() until Lifecycle.State.RESUMED.
             val extUri = Uri.parse("content://com.example.files.provider/Movies/WarmTest.mkv")
             val request = com.example.model.ExternalLaunchRequest(
                 launchId = 987654321L,
                 uri = extUri,
                 title = "WarmTest.mkv",
-                sizeBytes = 42_000_000L
+                sizeBytes = 42_000_000L,
+                sessionId = nextSessionId,
+                isWarmLaunch = true
             )
             vm.openExternalVideoIntent(request, deferPrepareUntilStarted = true)
 
+            val freshPlayerInstance = vm.playerEngine.exoPlayerFlow.value
+            assertNotNull(freshPlayerInstance)
+            assertEquals(false, freshPlayerInstance === initialPlayerInstance)
             assertEquals(afterMarkGen + 1, vm.surfaceGeneration.value)
+            assertEquals(nextSessionId, vm.playerSessionId.value)
             assertEquals(true, vm.isPlayerFullScreenOpen.value)
             assertEquals(true, vm.isExternalIntentSession.value)
+            assertEquals(true, vm.wasWarmExternalLaunch.value)
             assertEquals(true, vm.playerEngine.hasStagedVideoLaunchFor(extUri))
             assertEquals(false, vm.playerEngine.hasLoadedMediaItem())
             assertEquals(false, vm.playerEngine.hasRenderedFirstFrame.value)
+            assertEquals(false, vm.playerEngine.hasVideoTrack.value)
             assertEquals(extUri, vm.playerEngine.currentVideo.value?.uri)
+
+            // Closing external session must stop & release the external ExoPlayer and reset flags cleanly.
+            vm.closeExternalIntentSession()
+            assertEquals(null, vm.playerEngine.exoPlayerFlow.value)
+            assertEquals(false, vm.isExternalIntentSession.value)
+            assertEquals(false, vm.wasWarmExternalLaunch.value)
+            assertEquals(false, vm.isPlayerFullScreenOpen.value)
         } finally {
             vm.playerEngine.release()
         }

@@ -701,7 +701,9 @@ data class ExternalLaunchRequest(
     val launchId: Long,
     val uri: Uri,
     val title: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val sessionId: Int = 0,
+    val isWarmLaunch: Boolean = false
 )
 
 data class VideoItem(

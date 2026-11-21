@@ -500,8 +500,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     private val _playbackSessionId = MutableStateFlow(0)
     val playbackSessionId: StateFlow<Int> = _playbackSessionId.asStateFlow()
 
+    private val _playerSessionId = MutableStateFlow(0)
+    val playerSessionId: StateFlow<Int> = _playerSessionId.asStateFlow()
+
     private val _activeLaunchId = MutableStateFlow(0L)
     val activeLaunchId: StateFlow<Long> = _activeLaunchId.asStateFlow()
+
+    private val _wasWarmExternalLaunch = MutableStateFlow(false)
+    val wasWarmExternalLaunch: StateFlow<Boolean> = _wasWarmExternalLaunch.asStateFlow()
 
     private val _surfaceGeneration = MutableStateFlow(0)
     val surfaceGeneration: StateFlow<Int> = _surfaceGeneration.asStateFlow()
@@ -516,16 +522,21 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     @Volatile
     private var deferInitialScanForExternalLaunch: Boolean = false
 
-    fun markExternalLaunchStarting() {
+    fun markExternalLaunchStarting(isWarmLaunch: Boolean = true): Int {
         suppressNextResumeLibraryScan = true
         deferInitialScanForExternalLaunch = true
+        _wasWarmExternalLaunch.value = isWarmLaunch
         _activeLaunchId.value = System.nanoTime()
         _surfaceGeneration.value = _surfaceGeneration.value + 1
         dismissManageStoragePermissionDialog()
         if (_activeSubScreen.value != LibrarySubScreen.NONE) {
             _activeSubScreen.value = LibrarySubScreen.NONE
         }
-        playerEngine.prepareForImmediateMediaSwap()
+        // Explicitly bypass & release ANY existing WarmStandby / Recents ExoPlayer + MediaCodec handle
+        playerEngine.releaseAndResetForFreshExternalSession()
+        val nextSessionId = _playerSessionId.value + 1
+        _playerSessionId.value = nextSessionId
+        return nextSessionId
     }
 
     private val _tabScrollToTopTick = MutableStateFlow(BottomTab.HOME to 0)
@@ -1842,8 +1853,11 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             _activeSubScreen.value = LibrarySubScreen.NONE
         }
         _playbackSessionId.value = _playbackSessionId.value + 1
+        val targetSessionId = if (request.sessionId > 0) request.sessionId else (_playerSessionId.value + 1)
+        _playerSessionId.value = targetSessionId
         _activeLaunchId.value = request.launchId
         _surfaceGeneration.value = _surfaceGeneration.value + 1
+        _wasWarmExternalLaunch.value = request.isWarmLaunch
         _isExternalIntentSession.value = true
         _isPlayingFromVault.value = false
         _isInAppPipActive.value = false
@@ -1851,13 +1865,13 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         playerEngine.setFallbackStreamQualities(emptyList())
         playerEngine.setMusicOnlyMode(false)
         if (deferPrepareUntilStarted) {
-            playerEngine.stageVideoForStartedPrepare(
+            playerEngine.stageFreshExternalSessionForResumedPrepare(
                 video = externalItem,
                 queue = listOf(externalItem),
-                startFromBeginning = false,
-                isNewPlayerSession = true
+                startFromBeginning = false
             )
         } else {
+            playerEngine.releaseAndResetForFreshExternalSession()
             playerEngine.loadAndPlayVideo(
                 video = externalItem,
                 queue = listOf(externalItem),
@@ -1877,17 +1891,19 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 launchId = System.nanoTime(),
                 uri = uri,
                 title = name,
-                sizeBytes = sizeBytes
+                sizeBytes = sizeBytes,
+                sessionId = _playerSessionId.value + 1,
+                isWarmLaunch = false
             )
         )
     }
 
     fun closeExternalIntentSession() {
-        // Persist matched internal progress + 50-entry external fallback BEFORE stopping & clearing player
-        playerEngine.saveCurrentProgressSnapshot()
-        playerEngine.stopAndClearCurrentVideo()
+        // Persist matched internal progress + 50-entry external fallback, then stop & release external ExoPlayer cleanly
+        playerEngine.stopAndReleaseExternalPlayback()
         lastTrackedPlayerPositionMs = 0L
         _isExternalIntentSession.value = false
+        _wasWarmExternalLaunch.value = false
         _isPlayingFromVault.value = false
         _isInAppPipActive.value = false
         _isPlayerFullScreenOpen.value = false

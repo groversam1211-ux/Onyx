@@ -401,6 +401,9 @@ class PlayerEngineManager(
     private val _hasRenderedFirstFrame = MutableStateFlow(false)
     val hasRenderedFirstFrame: StateFlow<Boolean> = _hasRenderedFirstFrame.asStateFlow()
 
+    private val _hasVideoTrack = MutableStateFlow(false)
+    val hasVideoTrack: StateFlow<Boolean> = _hasVideoTrack.asStateFlow()
+
     private val _playbackState = MutableStateFlow(Player.STATE_IDLE)
     val playbackState: StateFlow<Int> = _playbackState.asStateFlow()
 
@@ -474,6 +477,7 @@ class PlayerEngineManager(
                     _durationMs.value = dur
                 }
                 _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
+                _hasVideoTrack.value = player.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
                 attachAudioEffectsIfReady(player.audioSessionId)
                 verifyAndRecoverMissingAudioTrack(player)
                 updateTelemetrySnapshot(player)
@@ -525,6 +529,7 @@ class PlayerEngineManager(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            _hasVideoTrack.value = tracks.containsType(C.TRACK_TYPE_VIDEO)
             parseTracks(tracks)
             maybeRestoreSavedSubtitleTrack(tracks)
             maybeRestoreSavedAudioTrack(tracks)
@@ -854,9 +859,88 @@ class PlayerEngineManager(
     }
 
     /**
+     * Explicitly bypasses and releases ANY existing WarmStandby / Recents ExoPlayer & hardware MediaCodec
+     * handle so external ACTION_VIEW launches never inherit a stale Surface or codec state.
+     */
+    fun releaseAndResetForFreshExternalSession() {
+        stagedVideoLaunch = null
+        saveCurrentProgressSnapshot()
+        releasePlayerInternal()
+        _hasRenderedFirstFrame.value = false
+        _hasVideoTrack.value = false
+        _playbackState.value = Player.STATE_IDLE
+        _playWhenReady.value = false
+        _isPlaying.value = false
+        _isEffectivelyPlaying.value = false
+        activeStreamQuality = null
+        fallbackStreamQualities = emptyList()
+    }
+
+    /**
+     * Full cold-start teardown & rebuild for external ACTION_VIEW sessions (both cold and warm onNewIntent):
+     * 1. Releases any previous ExoPlayer + hardware MediaCodec completely.
+     * 2. Creates a 100% FRESH idle ExoPlayer instance for the fresh PlayerView to bind to.
+     * 3. Stages the external VideoItem WITHOUT calling setMediaItem/prepare yet so NocturnePlayerScreen
+     *    waits until Lifecycle.State.RESUMED + 1 frame settle before decoding Frame 1.
+     */
+    fun stageFreshExternalSessionForResumedPrepare(
+        video: VideoItem,
+        queue: List<VideoItem> = listOf(video),
+        startFromBeginning: Boolean = false
+    ) {
+        releaseAndResetForFreshExternalSession()
+        fallbackRetryCount = 0
+        parsedExternalSubtitles = emptyList()
+        exoNativeCueText = null
+        _externalSubtitleName.value = null
+        _externalAudioName.value = null
+        _activeSubtitleText.value = null
+        _pendingResumePromptPositionMs.value = null
+
+        initializeExoPlayer(_activeDecoder.value)
+
+        _currentVideo.value = video
+        _playlistQueue.value = if (queue.isNotEmpty()) queue else listOf(video)
+        if (video.width > 0 && video.height > 0) {
+            _videoWidth.value = video.width
+            _videoHeight.value = video.height
+        }
+        if (video.durationMs > 0L) {
+            _durationMs.value = video.durationMs
+        }
+        _currentPositionMs.value = video.lastPositionMs.coerceAtLeast(0L)
+
+        stagedVideoLaunch = StagedVideoLaunch(
+            video = video,
+            queue = if (queue.isNotEmpty()) queue else listOf(video),
+            overrideDecoder = null,
+            startFromBeginning = startFromBeginning,
+            streamQuality = null,
+            isNewPlayerSession = true
+        )
+    }
+
+    /**
+     * Cleanly stops and releases the external playback ExoPlayer instance when backing out of an
+     * external ACTION_VIEW session so zero stale MediaCodec or audio focus lingers.
+     */
+    fun stopAndReleaseExternalPlayback() {
+        stagedVideoLaunch = null
+        saveCurrentProgressSnapshot()
+        releasePlayerInternal()
+        _hasRenderedFirstFrame.value = false
+        _hasVideoTrack.value = false
+        _playbackState.value = Player.STATE_IDLE
+        _playWhenReady.value = false
+        _currentVideo.value = null
+        activeStreamQuality = null
+        fallbackStreamQualities = emptyList()
+    }
+
+    /**
      * Stages a video launch (e.g. from Activity.onNewIntent while the Activity may still be STOPPED)
      * without calling ExoPlayer.prepare() yet. NocturnePlayerScreen commits the prepare once the
-     * Activity reaches Lifecycle.State.STARTED and a valid Window Surface is available.
+     * Activity reaches Lifecycle.State.RESUMED and a valid Window Surface is available.
      */
     fun stageVideoForStartedPrepare(
         video: VideoItem,
@@ -878,6 +962,7 @@ class PlayerEngineManager(
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
         _hasRenderedFirstFrame.value = false
+        _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
         _playWhenReady.value = false
         _isPlaying.value = false
@@ -953,6 +1038,7 @@ class PlayerEngineManager(
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
         _hasRenderedFirstFrame.value = false
+        _hasVideoTrack.value = false
 
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = isNewPlayerSession)
 
@@ -1378,9 +1464,7 @@ class PlayerEngineManager(
                 exactPosMs = savedExactPosMs,
                 queue = _playlistQueue.value
             )
-            surfaceView?.let { _exoPlayerFlow.value?.setVideoSurfaceView(it) }
         } else {
-            surfaceView?.let { player.setVideoSurfaceView(it) }
             if (!player.isPlaying && !player.playWhenReady && player.playbackState == Player.STATE_READY) {
                 val targetPos = player.currentPosition.takeIf { it > 0L } ?: savedExactPosMs.coerceAtLeast(0L)
                 pendingRestorePreviousSyncAfterReady = true
@@ -3166,10 +3250,35 @@ class PlayerEngineManager(
         } catch (_: Exception) {
         }
         systemBassBoost = null
-        _exoPlayerFlow.value?.removeListener(playerListener)
-        _exoPlayerFlow.value?.release()
+        val oldPlayer = _exoPlayerFlow.value
         _exoPlayerFlow.value = null
+        if (oldPlayer != null) {
+            try {
+                oldPlayer.removeListener(playerListener)
+            } catch (_: Exception) {
+            }
+            try {
+                oldPlayer.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                oldPlayer.clearMediaItems()
+            } catch (_: Exception) {
+            }
+            try {
+                oldPlayer.clearVideoSurface()
+            } catch (_: Exception) {
+            }
+            try {
+                oldPlayer.release()
+            } catch (_: Exception) {
+            }
+        }
         warmLoadedVideoUri = null
+        _hasRenderedFirstFrame.value = false
+        _hasVideoTrack.value = false
+        _playbackState.value = Player.STATE_IDLE
+        _playWhenReady.value = false
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
     }
