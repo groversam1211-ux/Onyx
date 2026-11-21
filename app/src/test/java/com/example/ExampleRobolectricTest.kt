@@ -612,6 +612,124 @@ class ExampleRobolectricTest {
         assertEquals(32L, com.example.ui.player.adaptiveTimelinePollIntervalMs(144f))
         assertEquals(32L, com.example.ui.player.adaptiveTimelinePollIntervalMs(165f))
     }
+
+    @Test
+    fun `verify 5-point hardening external intent guard, resume fallback chain, permissions, subtitle encoding, and crash logger`() =
+        kotlinx.coroutines.runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+
+            // 1. ACTION_VIEW External Video Intent guard (rejects LAUNCHED_FROM_HISTORY & non-VIEW)
+            val freshIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse("content://org.telegram.messenger.provider/media/clip.mp4"), "video/mp4")
+            }
+            assertTrue(isActionableExternalVideoIntent(freshIntent))
+
+            val recentsReplayIntent = android.content.Intent(freshIntent).apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+            }
+            assertFalse(isActionableExternalVideoIntent(recentsReplayIntent))
+            assertFalse(isActionableExternalVideoIntent(android.content.Intent(android.content.Intent.ACTION_MAIN)))
+            assertFalse(isActionableExternalVideoIntent(android.content.Intent(android.content.Intent.ACTION_VIEW)))
+
+            // 2. Floating Resume Chain Fallback (2nd last -> 3rd last -> exhausted, skipping external intents)
+            fun dummyVideo(id: Long, uri: String, external: Boolean = false) = com.example.model.VideoItem(
+                id = id,
+                uri = Uri.parse(uri),
+                title = "Video $id",
+                displayName = "video_$id.mp4",
+                durationMs = 60_000L,
+                sizeBytes = 1024L,
+                dateAddedSec = 100L,
+                dateModifiedSec = 100L,
+                width = 1920,
+                height = 1080,
+                frameRate = 60f,
+                bucketId = "b1",
+                bucketName = "Camera",
+                path = "",
+                isExternalIntent = external
+            )
+
+            val v1Dead = dummyVideo(1L, "content://media/video/1")
+            val vExt = dummyVideo(99L, "content://telegram/99", external = true)
+            val v2Dead = dummyVideo(2L, "content://media/video/2")
+            val v3Alive = dummyVideo(3L, "content://media/video/3")
+
+            val fallbackRes = com.example.ui.resolveFirstAccessibleResumeCandidate(
+                candidates = listOf(v1Dead, vExt, v2Dead, v3Alive),
+                isAccessible = { it.id == 3L }
+            )
+            assertEquals(v3Alive, fallbackRes.validVideo)
+            assertEquals(listOf("content://media/video/1", "content://media/video/2"), fallbackRes.deadUris)
+
+            val exhaustedRes = com.example.ui.resolveFirstAccessibleResumeCandidate(
+                candidates = listOf(v1Dead, v2Dead),
+                isAccessible = { false }
+            )
+            assertEquals(null, exhaustedRes.validVideo)
+            assertEquals(2, exhaustedRes.deadUris.size)
+
+            // 3. Android 11–12 vs 13 vs 14+ Storage Permission & Partial Access matrix
+            assertTrue(com.example.ui.evaluateVideoLibraryPermission(31, false, false, true))
+            assertFalse(com.example.ui.evaluateVideoLibraryPermission(31, true, true, false))
+            assertTrue(com.example.ui.evaluateVideoLibraryPermission(33, true, false, false))
+            assertFalse(com.example.ui.evaluateVideoLibraryPermission(33, false, true, true))
+            assertTrue(com.example.ui.evaluateVideoLibraryPermission(34, false, true, false))
+            assertTrue(com.example.ui.evaluatePartialVideoAccess(34, false, true))
+            assertFalse(com.example.ui.evaluatePartialVideoAccess(34, true, true))
+            assertFalse(com.example.ui.evaluatePartialVideoAccess(33, false, true))
+
+            // 4. External Subtitle Encoding Auto-Detection (UTF-8 fast path, UTF-16LE/BE BOM, Windows-1252 fallback)
+            val utf8Sample = "1\n00:00:01,000 --> 00:00:03,000\nCafé — naïve résumé\n"
+            val utf8Decoded = com.example.player.decodeSubtitleBytes(utf8Sample.toByteArray(Charsets.UTF_8))
+            assertFalse(utf8Decoded.needsNormalization)
+            assertEquals(utf8Sample, utf8Decoded.text)
+
+            val utf16LeBytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + utf8Sample.toByteArray(Charsets.UTF_16LE)
+            val utf16LeDecoded = com.example.player.decodeSubtitleBytes(utf16LeBytes)
+            assertTrue(utf16LeDecoded.needsNormalization)
+            assertEquals(utf8Sample, utf16LeDecoded.text)
+
+            val cp1252Charset = java.nio.charset.Charset.forName("windows-1252")
+            val cp1252Bytes = utf8Sample.toByteArray(cp1252Charset)
+            val cp1252Decoded = com.example.player.decodeSubtitleBytes(cp1252Bytes)
+            assertTrue(cp1252Decoded.needsNormalization)
+            assertEquals(utf8Sample, cp1252Decoded.text)
+
+            // End-to-end normalizeSubtitleToUtf8Uri: UTF-8 returns original URI; Windows-1252 writes cached UTF-8 file
+            val tmpUtf8File = java.io.File(context.cacheDir, "test_utf8_fast.srt").apply {
+                writeBytes(utf8Sample.toByteArray(Charsets.UTF_8))
+            }
+            val utf8Uri = Uri.fromFile(tmpUtf8File)
+            assertEquals(utf8Uri, com.example.player.normalizeSubtitleToUtf8Uri(context, utf8Uri))
+
+            val tmpCp1252File = java.io.File(context.cacheDir, "test_cp1252_legacy.srt").apply {
+                writeBytes(cp1252Bytes)
+            }
+            val normalizedUri = com.example.player.normalizeSubtitleToUtf8Uri(context, Uri.fromFile(tmpCp1252File))
+            assertNotEquals(Uri.fromFile(tmpCp1252File), normalizedUri)
+            val normalizedText = java.io.File(normalizedUri.path!!).readText(Charsets.UTF_8)
+            assertEquals(utf8Sample, normalizedText)
+
+            // 5. Local Crash Logger write / read / format / clear lifecycle
+            com.example.diagnostics.OnyxCrashLogger.clearCrashLog(context)
+            assertEquals(null, com.example.diagnostics.OnyxCrashLogger.readCrashLog(context))
+            val report = com.example.diagnostics.OnyxCrashLogger.buildCrashReport(
+                context = context,
+                threadName = "main",
+                throwable = IllegalStateException("Simulated test crash")
+            )
+            assertTrue(report.contains("Timestamp:"))
+            assertTrue(report.contains("App Version:"))
+            assertTrue(report.contains("Active Theme:"))
+            assertTrue(report.contains("Simulated test crash"))
+            com.example.diagnostics.OnyxCrashLogger.writeCrashReportSync(context, report)
+            val loaded = com.example.diagnostics.OnyxCrashLogger.readCrashLog(context)
+            assertNotNull(loaded)
+            assertTrue(loaded!!.content.contains("Simulated test crash"))
+            assertTrue(com.example.diagnostics.OnyxCrashLogger.clearCrashLog(context))
+            assertEquals(null, com.example.diagnostics.OnyxCrashLogger.readCrashLog(context))
+        }
 }
 
 

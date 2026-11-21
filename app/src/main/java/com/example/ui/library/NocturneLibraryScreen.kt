@@ -1,11 +1,13 @@
 package com.example.ui.library
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -85,6 +87,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
@@ -185,6 +188,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 import com.example.ui.toolkit.BackgroundMusicModeScreen
 import com.example.ui.toolkit.MediaManagerScreen
 import com.example.ui.toolkit.NetworkStreamHubScreen
@@ -200,6 +204,8 @@ fun NocturneLibraryScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val hasStoragePermission by viewModel.hasStoragePermission.collectAsState()
+    val isPartialVideoAccess by viewModel.isPartialVideoAccess.collectAsState()
+    val isExternalIntentSession by viewModel.isExternalIntentSession.collectAsState()
     val allVideos by viewModel.allVideos.collectAsState()
     val folders by viewModel.folders.collectAsState()
     val selectedFolder by viewModel.selectedFolder.collectAsState()
@@ -259,31 +265,60 @@ fun NocturneLibraryScreen(
         viewModel.refreshLibrary()
     }
 
-    // Runtime permission launcher for READ_MEDIA_VIDEO (API 33+) / READ_EXTERNAL_STORAGE (API <= 32)
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { resultMap ->
-        val granted = resultMap.values.any { it }
-        viewModel.updateStoragePermission(granted)
-    }
-
-    val requestVideoPermission = {
-        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
-        } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
+    val openAppPermissionSettings = {
         try {
-            permissionLauncher.launch(permissions)
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null)
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
         } catch (_: Exception) {
         }
     }
 
-    // Automatically request permission on startup if not yet granted
-    LaunchedEffect(hasStoragePermission) {
-        if (!hasStoragePermission && !hasAutoPromptedPermission) {
+    // Runtime permission launcher for READ_MEDIA_VIDEO (API 33+) / READ_EXTERNAL_STORAGE (API <= 32)
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        viewModel.recheckStoragePermission()
+    }
+
+    val launchRuntimeVideoPermission = {
+        val primaryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_VIDEO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        viewModel.prefs.hasRequestedVideoPermissionOnce = true
+        try {
+            permissionLauncher.launch(arrayOf(primaryPermission))
+        } catch (_: Exception) {
+        }
+    }
+
+    val requestVideoPermission = {
+        val primaryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_VIDEO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        val hostActivity = context as? Activity
+        val isPermanentlyDenied = !hasStoragePermission &&
+            viewModel.prefs.hasRequestedVideoPermissionOnce &&
+            hostActivity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(hostActivity, primaryPermission)
+        if (isPermanentlyDenied) {
+            openAppPermissionSettings()
+        } else {
+            launchRuntimeVideoPermission()
+        }
+    }
+
+    // Automatically request permission on startup if not yet granted (skipped for external ACTION_VIEW intents)
+    LaunchedEffect(hasStoragePermission, isExternalIntentSession) {
+        if (!hasStoragePermission && !hasAutoPromptedPermission && !isExternalIntentSession) {
             hasAutoPromptedPermission = true
-            requestVideoPermission()
+            launchRuntimeVideoPermission()
         } else if (hasStoragePermission) {
             viewModel.checkUpfrontStoragePermissionsOnStartup()
         }
@@ -543,7 +578,7 @@ fun NocturneLibraryScreen(
                             viewModel.openFolder(folder)
                         },
                         onPlayVideo = { video, queue ->
-                            viewModel.openVideoInPlayer(video, queue)
+                            viewModel.openLibraryVideoSafely(video, queue)
                         },
                         onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                         onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
@@ -584,6 +619,8 @@ fun NocturneLibraryScreen(
                             OnyxHomeTabContent(
                                 hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
                                 hasStoragePermission = hasStoragePermission,
+                                isPartialVideoAccess = isPartialVideoAccess,
+                                isExternalIntentSession = isExternalIntentSession,
                                 isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,
                                 isScanning = isScanning,
                                 allVideos = allVideos,
@@ -598,19 +635,11 @@ fun NocturneLibraryScreen(
                                 scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HOME) tabScrollToTopTick.second else 0,
                                 onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
                                 onRequestPermission = requestVideoPermission,
-                                onOpenAppSettings = {
-                                    try {
-                                        val intent = Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.fromParts("package", context.packageName, null)
-                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        context.startActivity(intent)
-                                    } catch (_: Exception) {
-                                    }
-                                },
+                                onManagePartialAccess = launchRuntimeVideoPermission,
+                                onOpenAppSettings = openAppPermissionSettings,
                                 onOpenFolder = { folder -> viewModel.openFolder(folder) },
                                 onPlayVideo = { video, queue ->
-                                    viewModel.openVideoInPlayer(video, queue)
+                                    viewModel.openLibraryVideoSafely(video, queue)
                                 },
                                 onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                 onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
@@ -638,7 +667,7 @@ fun NocturneLibraryScreen(
                                     .sortedByDescending { it.lastPlayedTimestamp },
                                 scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HISTORY) tabScrollToTopTick.second else 0,
                                 onPlayVideo = { video, queue ->
-                                    viewModel.openVideoInPlayer(video, queue)
+                                    viewModel.openLibraryVideoSafely(video, queue)
                                 },
                                 onRemoveFromHistory = { video ->
                                     viewModel.removeVideoFromWatchHistory(video)
@@ -667,7 +696,7 @@ fun NocturneLibraryScreen(
                                     viewModel.openFolder(folder)
                                 },
                                 onPlayVideo = { video, queue ->
-                                    viewModel.openVideoInPlayer(video, queue)
+                                    viewModel.openLibraryVideoSafely(video, queue)
                                 },
                                 onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                 onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
@@ -728,7 +757,8 @@ fun NocturneLibraryScreen(
             val isVaultScreenOpen = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT
             val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
                 val uriStr = video.uri.toString()
-                !video.isSampleStream &&
+                !video.isExternalIntent &&
+                    !video.isSampleStream &&
                     !uriStr.startsWith("http://", ignoreCase = true) &&
                     !uriStr.startsWith("https://", ignoreCase = true) &&
                     !uriStr.contains("/.onyx_vault/") &&
@@ -1678,6 +1708,8 @@ private fun OnyxInAppPipFloatingWindow(
 private fun OnyxHomeTabContent(
     hasCheckedPermissions: Boolean,
     hasStoragePermission: Boolean,
+    isPartialVideoAccess: Boolean = false,
+    isExternalIntentSession: Boolean = false,
     isInitialScanComplete: Boolean,
     isScanning: Boolean,
     allVideos: List<VideoItem>,
@@ -1692,6 +1724,7 @@ private fun OnyxHomeTabContent(
     scrollToTopTick: Int = 0,
     onPullToRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
+    onManagePartialAccess: () -> Unit = onRequestPermission,
     onOpenAppSettings: () -> Unit,
     onOpenFolder: (VideoFolder) -> Unit,
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
@@ -1709,6 +1742,7 @@ private fun OnyxHomeTabContent(
     val onyxTheme = LocalOnyxThemeState.current
     val foldersListState = rememberLazyListState()
     val foldersGridState = rememberLazyGridState()
+    var isPartialAccessChipDismissed by remember { mutableStateOf(false) }
 
     LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) {
@@ -1730,8 +1764,8 @@ private fun OnyxHomeTabContent(
         return
     }
 
-    // 1. If permission is not granted and no videos are loaded, show monochrome permission state screen
-    if (!hasStoragePermission && allVideos.isEmpty()) {
+    // 1. If permission is not granted and not in an isolated external intent, show Onyx-themed permission card
+    if (!hasStoragePermission && !isExternalIntentSession && allVideos.isEmpty()) {
         OnyxPermissionStateScreen(
             onGrantAccessClick = onRequestPermission,
             onOpenAppSettingsClick = onOpenAppSettings,
@@ -1753,23 +1787,76 @@ private fun OnyxHomeTabContent(
 
     val pullRefreshState = rememberPullToRefreshState()
 
-    PullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = onPullToRefresh,
-        state = pullRefreshState,
-        indicator = {
-            PullToRefreshDefaults.Indicator(
-                state = pullRefreshState,
-                isRefreshing = isRefreshing,
-                containerColor = onyxTheme.glassElevatedColor,
-                color = onyxTheme.accentColor,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-        },
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("home_pull_to_refresh_box")
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (isPartialVideoAccess && !isPartialAccessChipDismissed) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(onyxTheme.glassSurfaceColor)
+                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                    .clickable { onManagePartialAccess() }
+                    .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp)
+                    .testTag("partial_video_access_chip")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VideoLibrary,
+                        contentDescription = null,
+                        tint = onyxTheme.accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Limited video access • Manage",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = { isPartialAccessChipDismissed = true },
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("dismiss_partial_video_access_chip")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Dismiss limited access notice",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onPullToRefresh,
+            state = pullRefreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullRefreshState,
+                    isRefreshing = isRefreshing,
+                    containerColor = onyxTheme.glassElevatedColor,
+                    color = onyxTheme.accentColor,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("home_pull_to_refresh_box")
+        ) {
         // 2. If inside a specific folder, show its videos
         if (selectedFolder != null) {
             val folderVideos = selectedFolder.videos
@@ -1872,6 +1959,7 @@ private fun OnyxHomeTabContent(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1894,108 +1982,121 @@ private fun OnyxPermissionStateScreen(
     onPickExternalVideoClick: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    val primaryBtnContainer = onyxTheme.accentColor
+    val primaryBtnContent = contrastContentColor(primaryBtnContainer)
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp)
+            .padding(horizontal = 24.dp)
             .testTag("permission_state_screen")
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(onyxTheme.glassSurfaceColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(22.dp))
-        ) {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = TextPrimary,
-                modifier = Modifier.size(32.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Text(
-            text = "Local Video Access",
-            fontFamily = SpaceGroteskFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
-            color = TextPrimary
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Onyx scans your device's local video folders directly on-device with zero cloud uploads. Grant video storage permission to load your folders and videos.",
-            fontSize = 14.sp,
-            color = TextSecondary,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Button(
-            onClick = onGrantAccessClick,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = TextPrimary,
-                contentColor = onyxTheme.backgroundCanvasColor
-            ),
-            shape = RoundedCornerShape(16.dp),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .testTag("grant_video_access_button")
+                .clip(RoundedCornerShape(24.dp))
+                .background(onyxTheme.glassSurfaceColor)
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
+                .padding(horizontal = 24.dp, vertical = 28.dp)
         ) {
-            Text(
-                text = "Grant Video Access",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedButton(
-                onClick = onOpenAppSettingsClick,
-                shape = RoundedCornerShape(14.dp),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .testTag("open_app_settings_button")
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(onyxTheme.glassElevatedColor)
+                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(18.dp))
             ) {
-                Text(
-                    text = "App Settings",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = TextSecondary
+                Icon(
+                    imageVector = Icons.Default.VideoLibrary,
+                    contentDescription = "Video library permission",
+                    tint = onyxTheme.accentColor,
+                    modifier = Modifier.size(30.dp)
                 )
             }
-            OutlinedButton(
-                onClick = onPickExternalVideoClick,
-                shape = RoundedCornerShape(14.dp),
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Text(
+                text = "Video Access Required",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = TextPrimary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Allow Onyx to scan local folders for offline playback.",
+                fontSize = 13.5.sp,
+                color = TextSecondary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Button(
+                onClick = onGrantAccessClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryBtnContainer,
+                    contentColor = primaryBtnContent
+                ),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .testTag("pick_video_fallback_button")
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("grant_video_access_button")
             ) {
                 Text(
-                    text = "Pick Video File",
+                    text = "Grant Access",
                     fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = TextPrimary
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
                 )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = onOpenAppSettingsClick,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("open_app_settings_button")
+                ) {
+                    Text(
+                        text = "App Settings",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                }
+                OutlinedButton(
+                    onClick = onPickExternalVideoClick,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("pick_video_fallback_button")
+                ) {
+                    Text(
+                        text = "Pick File",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = TextPrimary
+                    )
+                }
             }
         }
     }

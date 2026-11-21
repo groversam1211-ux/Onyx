@@ -1,5 +1,10 @@
 package com.example.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,8 +36,13 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircleOutline
@@ -68,6 +79,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -103,7 +115,10 @@ import com.example.model.ThumbnailCornerStyle
 import com.example.model.VideoFolder
 import kotlin.math.PI
 import kotlin.math.sin
+import com.example.BuildConfig
+import com.example.diagnostics.OnyxCrashLogger
 import com.example.ui.NocturneViewModel
+import com.example.ui.theme.contrastContentColor
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
@@ -349,6 +364,12 @@ fun NocturneSettingsScreen(
                     onRequestFactoryReset = { showFactoryResetConfirm = true }
                 )
             }
+
+            SettingsCategory.ABOUT -> {
+                AboutSettingsSubScreen(
+                    settings = globalSettings
+                )
+            }
         }
     }
 
@@ -479,7 +500,8 @@ private fun SettingsRootOverview(
         Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
         Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
         Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
-        Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary)
+        Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary),
+        Triple(SettingsCategory.ABOUT, Icons.Default.Info, TextPrimary)
     )
 
     LazyColumn(
@@ -3166,6 +3188,242 @@ private fun GeneralSettingsSubScreen(
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutSettingsSubScreen(
+    settings: NocturneGlobalSettings
+) {
+    val context = LocalContext.current
+    val onyxTheme = LocalOnyxThemeState.current
+    var crashLogSnapshot by remember { mutableStateOf(OnyxCrashLogger.readCrashLog(context)) }
+    var isPreviewExpanded by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("about_settings_screen")
+    ) {
+        item(contentType = "about_info_card") {
+            SettingsSectionCard(title = "APPLICATION") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Onyx Video Player",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = TextSecondary
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(onyxTheme.glassElevatedColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "${settings.appUiTheme.label} • ${settings.baseThemeMode.label}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        item(contentType = "about_diagnostics_card") {
+            SettingsSectionCard(title = "DIAGNOSTICS") {
+                val snapshot = crashLogSnapshot
+                if (snapshot == null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(onyxTheme.glassElevatedColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                            .testTag("about_crash_log_empty_row")
+                    ) {
+                        Text(
+                            text = "Crash Log",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "No crashes recorded",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                    }
+                } else {
+                    val copyBg = onyxTheme.accentColor
+                    val copyFg = contrastContentColor(copyBg)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(onyxTheme.glassElevatedColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                            .padding(14.dp)
+                            .testTag("about_crash_log_card")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { isPreviewExpanded = !isPreviewExpanded }
+                                .padding(vertical = 2.dp)
+                                .testTag("about_crash_log_toggle_preview")
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Last Crash Captured",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = snapshot.lastModifiedFormatted,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = if (isPreviewExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (isPreviewExpanded) "Collapse crash log preview" else "Expand crash log preview",
+                                tint = TextSecondary
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(copyBg)
+                                    .clickable {
+                                        try {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            clipboard?.setPrimaryClip(
+                                                ClipData.newPlainText("Onyx Crash Log", snapshot.content)
+                                            )
+                                            Toast.makeText(context, "Crash log copied", Toast.LENGTH_SHORT).show()
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                                    .testTag("about_copy_crash_log_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = null,
+                                    tint = copyFg,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Copy Log",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = copyFg
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(onyxTheme.glassSurfaceColor)
+                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(50))
+                                    .clickable {
+                                        OnyxCrashLogger.clearCrashLog(context)
+                                        crashLogSnapshot = null
+                                        isPreviewExpanded = false
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                                    .testTag("about_clear_crash_log_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Clear",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+
+                        if (isPreviewExpanded) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 180.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(onyxTheme.backgroundCanvasColor)
+                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(10.dp)
+                                    .testTag("about_crash_log_preview")
+                            ) {
+                                Text(
+                                    text = snapshot.content,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.5.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
                     }
                 }
             }

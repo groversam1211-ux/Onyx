@@ -2,6 +2,7 @@ package com.example.player
 
 import android.content.Context
 import android.content.Intent
+import java.io.File
 import android.media.AudioManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -853,7 +854,7 @@ class PlayerEngineManager(
             uriString.startsWith("http://", ignoreCase = true) ||
             uriString.startsWith("https://", ignoreCase = true)
 
-        val savedProgress = prefs.getVideoProgress(video.uri.toString())
+        val savedProgress = if (video.isExternalIntent) null else prefs.getVideoProgress(video.uri.toString())
         val savedPos = savedProgress?.positionMs ?: video.lastPositionMs
         val resumeMode = prefs.globalSettings.resumeMode
         val hasValidResume = !startFromBeginning &&
@@ -973,6 +974,8 @@ class PlayerEngineManager(
         }
         if (restoredExternalSubtitleUri != null) {
             loadExternalSubtitleFile(restoredExternalSubtitleUri, persistSelection = false)
+        } else if (savedSubPref == null && prefs.globalSettings.autoLoadMatchingSrt && video.path.isNotBlank()) {
+            autoLoadMatchingSidecarSubtitle(video)
         }
         warmLoadedVideoUri = video.uri
 
@@ -1862,6 +1865,31 @@ class PlayerEngineManager(
         updateActiveSubtitleCue(_currentPositionMs.value)
     }
 
+    private fun autoLoadMatchingSidecarSubtitle(video: VideoItem) {
+        val videoPath = video.path
+        if (videoPath.isBlank()) return
+        val expectedVideoUri = video.uri
+        scope.launch(Dispatchers.IO) {
+            val videoFile = File(videoPath)
+            val parent = videoFile.parentFile ?: return@launch
+            val baseName = videoFile.nameWithoutExtension
+            if (baseName.isBlank()) return@launch
+            val sidecar = listOf("srt", "vtt", "ass", "ssa")
+                .asSequence()
+                .map { ext -> File(parent, "$baseName.$ext") }
+                .firstOrNull { it.exists() && it.isFile && it.canRead() }
+                ?: return@launch
+            withContext(Dispatchers.Main) {
+                if (_currentVideo.value?.uri == expectedVideoUri &&
+                    currentExternalSubtitleUriString == null &&
+                    _subtitlesEnabled.value
+                ) {
+                    loadExternalSubtitleFile(Uri.fromFile(sidecar), persistSelection = false)
+                }
+            }
+        }
+    }
+
     fun loadExternalSubtitleFile(uri: Uri, persistSelection: Boolean = true) {
         try {
             context.contentResolver.takePersistableUriPermission(
@@ -1871,6 +1899,7 @@ class PlayerEngineManager(
         } catch (_: Exception) {
         }
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Subtitles.srt"
+        val targetVideoUri = _currentVideo.value?.uri
         currentExternalSubtitleUriString = uri.toString()
         _externalSubtitleName.value = name
         _subtitlesEnabled.value = true
@@ -1880,7 +1909,7 @@ class PlayerEngineManager(
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .build()
         }
-        if (persistSelection) {
+        if (persistSelection && _currentVideo.value?.isExternalIntent != true) {
             hasRestoredSubtitlesForCurrentVideo = true
             val videoKey = _currentVideo.value?.uri?.toString()
             if (!videoKey.isNullOrBlank()) {
@@ -1894,9 +1923,29 @@ class PlayerEngineManager(
             }
         }
         scope.launch(Dispatchers.IO) {
-            val cues = parseSrtOrVttSubtitleFile(uri)
+            val normalizedUri = normalizeSubtitleToUtf8Uri(context, uri)
+            val cues = parseSrtOrVttSubtitleFile(normalizedUri)
+            val isAssFormat = normalizedUri.toString().lowercase().let {
+                it.endsWith(".ass") || it.endsWith(".ssa")
+            }
             withContext(Dispatchers.Main) {
+                if (targetVideoUri != null && _currentVideo.value?.uri != targetVideoUri) return@withContext
                 parsedExternalSubtitles = cues
+                if (cues.isEmpty() || isAssFormat) {
+                    val player = _exoPlayerFlow.value
+                    val currentMediaItem = player?.currentMediaItem
+                    if (player != null && currentMediaItem != null) {
+                        val resumePos = player.currentPosition.coerceAtLeast(0L)
+                        val wasPlaying = player.playWhenReady
+                        val subConfig = buildSubtitleConfigurationForUri(normalizedUri)
+                        val updatedItem = currentMediaItem.buildUpon()
+                            .setSubtitleConfigurations(listOf(subConfig))
+                            .build()
+                        player.setMediaItem(updatedItem, resumePos)
+                        player.prepare()
+                        player.playWhenReady = wasPlaying
+                    }
+                }
                 updateActiveSubtitleCue(_currentPositionMs.value)
             }
         }
@@ -2017,8 +2066,15 @@ class PlayerEngineManager(
     private fun parseSrtOrVttSubtitleFile(uri: Uri): List<SubtitleCue> {
         val cues = mutableListOf<SubtitleCue>()
         try {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val text = BufferedReader(InputStreamReader(stream)).readText()
+            val stream = if (uri.scheme.equals("file", ignoreCase = true)) {
+                uri.path?.let { File(it).takeIf { f -> f.exists() && f.canRead() }?.inputStream() }
+            } else {
+                context.contentResolver.openInputStream(uri)
+            }
+            stream?.use { input ->
+                val text = BufferedReader(InputStreamReader(input, Charsets.UTF_8))
+                    .readText()
+                    .removePrefix("\uFEFF")
                 val blocks = text.replace("\r\n", "\n").split(Regex("\n\n+"))
                 val timeRegex = Regex("""(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})""")
                 for (block in blocks) {
@@ -2372,7 +2428,7 @@ class PlayerEngineManager(
 
     private fun handlePlaybackEnded() {
         val current = _currentVideo.value
-        if (current != null) {
+        if (current != null && !current.isExternalIntent) {
             prefs.saveVideoProgress(
                 uri = current.uri,
                 title = current.title,
@@ -2862,6 +2918,7 @@ class PlayerEngineManager(
 
     fun persistProgressSnapshot(video: VideoItem?, positionMs: Long, durationMs: Long) {
         val current = video ?: return
+        if (current.isExternalIntent) return
         val safePos = positionMs.coerceAtLeast(0L)
         val safeDur = durationMs.coerceAtLeast(current.durationMs)
         if (safePos > 1_000L) {

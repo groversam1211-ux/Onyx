@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.app.RecoverableSecurityException
 import android.content.ContentValues
+import android.content.Context
 import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -14,8 +15,11 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.widget.Toast
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -68,6 +72,128 @@ import java.util.Locale
 import java.io.FileInputStream
 import java.io.FileOutputStream
 
+suspend fun isVideoUriAccessible(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    try {
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        if (scheme == "http" || scheme == "https" || scheme == "rtsp") {
+            return@withContext true
+        }
+        if (scheme == "file") {
+            val path = uri.path ?: return@withContext false
+            val file = File(path)
+            file.exists() && file.canRead()
+        } else {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+        }
+    } catch (_: Exception) {
+        false
+    }
+}
+
+internal data class ResumeChainResult(
+    val validVideo: VideoItem?,
+    val deadUris: List<String>
+)
+
+internal suspend fun resolveFirstAccessibleResumeCandidate(
+    candidates: List<VideoItem>,
+    isAccessible: suspend (VideoItem) -> Boolean
+): ResumeChainResult {
+    val deadUris = mutableListOf<String>()
+    for (candidate in candidates) {
+        if (candidate.isExternalIntent) continue
+        if (isAccessible(candidate)) {
+            return ResumeChainResult(validVideo = candidate, deadUris = deadUris)
+        }
+        deadUris.add(candidate.uri.toString())
+    }
+    return ResumeChainResult(validVideo = null, deadUris = deadUris)
+}
+
+internal fun evaluateVideoLibraryPermission(
+    sdkInt: Int,
+    hasReadMediaVideo: Boolean,
+    hasReadMediaVisualUserSelected: Boolean,
+    hasReadExternalStorage: Boolean
+): Boolean {
+    return when {
+        sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+            hasReadMediaVideo || hasReadMediaVisualUserSelected
+        sdkInt >= Build.VERSION_CODES.TIRAMISU ->
+            hasReadMediaVideo
+        else ->
+            hasReadExternalStorage
+    }
+}
+
+internal fun evaluatePartialVideoAccess(
+    sdkInt: Int,
+    hasReadMediaVideo: Boolean,
+    hasReadMediaVisualUserSelected: Boolean
+): Boolean {
+    return sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        !hasReadMediaVideo &&
+        hasReadMediaVisualUserSelected
+}
+
+fun hasVideoLibraryPermission(context: Context): Boolean {
+    return try {
+        val hasReadMediaVideo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VIDEO
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            false
+        }
+        val hasVisualUserSelected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            false
+        }
+        val hasReadExternal = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            false
+        }
+        evaluateVideoLibraryPermission(
+            sdkInt = Build.VERSION.SDK_INT,
+            hasReadMediaVideo = hasReadMediaVideo,
+            hasReadMediaVisualUserSelected = hasVisualUserSelected,
+            hasReadExternalStorage = hasReadExternal
+        )
+    } catch (_: Exception) {
+        false
+    }
+}
+
+fun isPartialVideoLibraryAccess(context: Context): Boolean {
+    return try {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        val hasReadMediaVideo = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_MEDIA_VIDEO
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasVisualUserSelected = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+        ) == PackageManager.PERMISSION_GRANTED
+        evaluatePartialVideoAccess(
+            sdkInt = Build.VERSION.SDK_INT,
+            hasReadMediaVideo = hasReadMediaVideo,
+            hasReadMediaVisualUserSelected = hasVisualUserSelected
+        )
+    } catch (_: Exception) {
+        false
+    }
+}
+
 class NocturneViewModel(application: Application) : AndroidViewModel(application) {
     val prefs = NocturnePrefs(application)
     private val scanner = VideoLibraryScanner(application, prefs)
@@ -84,6 +210,17 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
     private val _hasStoragePermission = MutableStateFlow(checkVideoPermission(application))
     val hasStoragePermission: StateFlow<Boolean> = _hasStoragePermission.asStateFlow()
+
+    private val _isPartialVideoAccess = MutableStateFlow(isPartialVideoLibraryAccess(application))
+    val isPartialVideoAccess: StateFlow<Boolean> = _isPartialVideoAccess.asStateFlow()
+
+    private val _isExternalIntentSession = MutableStateFlow(false)
+    val isExternalIntentSession: StateFlow<Boolean> = _isExternalIntentSession.asStateFlow()
+
+    private val isResolvingResume = AtomicBoolean(false)
+    private val isResolvingLibraryTap = AtomicBoolean(false)
+    @Volatile
+    private var suppressUnwatchedResumeFallback = false
 
     private val _deviceRefreshRateHz = MutableStateFlow(60f)
     val deviceRefreshRateHz: StateFlow<Float> = _deviceRefreshRateHz.asStateFlow()
@@ -453,34 +590,32 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun checkVideoPermission(app: Application): Boolean {
-        return try {
-            val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Manifest.permission.READ_MEDIA_VIDEO
-            } else {
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            }
-            ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
-        } catch (_: Exception) {
-            false
-        }
+        return hasVideoLibraryPermission(app)
     }
 
     fun updateStoragePermission(granted: Boolean) {
+        val app = getApplication<Application>()
+        val actualGranted = granted || checkVideoPermission(app)
         val prev = _hasStoragePermission.value
-        _hasStoragePermission.value = granted
+        _hasStoragePermission.value = actualGranted
+        _isPartialVideoAccess.value = isPartialVideoLibraryAccess(app)
         hasCheckedPermissions = true
         _hasCheckedPermissions.value = true
-        if (granted && (!prev || _rawScannedVideos.value.isEmpty() || !isInitialScanComplete)) {
+        if (actualGranted && (!prev || _rawScannedVideos.value.isEmpty() || !isInitialScanComplete)) {
             _isScanning.value = true
             refreshLibrary()
         }
     }
 
     fun recheckStoragePermission() {
-        val granted = checkVideoPermission(getApplication())
+        val app = getApplication<Application>()
+        val granted = checkVideoPermission(app)
         val prev = _hasStoragePermission.value
+        val prevPartial = _isPartialVideoAccess.value
+        val nowPartial = isPartialVideoLibraryAccess(app)
+        _isPartialVideoAccess.value = nowPartial
         updateStoragePermission(granted)
-        if (granted && prev && _rawScannedVideos.value.isNotEmpty()) {
+        if (granted && prev && (prevPartial != nowPartial || _rawScannedVideos.value.isNotEmpty())) {
             onMediaStoreChanged()
         }
     }
@@ -793,7 +928,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         } else {
             localPublicCandidates.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
         }
-        _lastPlayedVideo.value = foundLast ?: localPublicCandidates.firstOrNull()
+        _lastPlayedVideo.value = foundLast ?: if (suppressUnwatchedResumeFallback) null else localPublicCandidates.firstOrNull()
     }
 
     fun applyViewSortConfig(
@@ -984,6 +1119,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
     fun persistActivePlayerSessionOnBackground(exactPosMs: Long) {
         if (!_isPlayerFullScreenOpen.value) return
         val activeVid = playerEngine.currentVideo.value ?: return
+        if (activeVid.isExternalIntent || _isExternalIntentSession.value) return
         val safePos = exactPosMs.coerceAtLeast(0L)
         lastTrackedPlayerPositionMs = safePos
         val exo = playerEngine.exoPlayerFlow.value
@@ -1001,6 +1137,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
                 !uriStr.startsWith("https://", ignoreCase = true) &&
                 activeVid.bucketId != "network_stream_transient"
             if (isLocalPublic) {
+                suppressUnwatchedResumeFallback = false
                 prefs.lastPublicLocalVideoUri = uriStr
                 prefs.lastPlayedUri = uriStr
                 _lastPlayedVideo.value = activeVid.copy(
@@ -1197,6 +1334,9 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         video: VideoItem,
         isFromVault: Boolean = isVaultVideoItem(video)
     ): List<VideoItem> {
+        if (video.isExternalIntent) {
+            return listOf(video)
+        }
         if (isFromVault) {
             val vaultList = _vaultVideos.value
             return when {
@@ -1303,16 +1443,17 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
         // Bump session ID immediately so any in-flight deferred closeFullScreenPlayer() teardown is cancelled
         _playbackSessionId.value = _playbackSessionId.value + 1
+        _isExternalIntentSession.value = video.isExternalIntent
 
         // Spec 7.3: Track if user started playing a video from inside the Private Vault
-        val isFromVault = isVaultVideoItem(video)
+        val isFromVault = !video.isExternalIntent && isVaultVideoItem(video)
         _isPlayingFromVault.value = isFromVault
 
-        // Point 2A: Strictly scope active queue to Vault (if Vault) or current video's folder (all regular launches)
-        val scopedQueue = if (preserveExplicitQueue && !isFromVault && queue.isNotEmpty()) {
-            queue
-        } else {
-            resolveScopedPlaylistForVideo(video = video, isFromVault = isFromVault)
+        // Point 2A: Strictly scope active queue to External Intent (single item), Vault (if Vault), or current video's folder
+        val scopedQueue = when {
+            video.isExternalIntent -> listOf(video)
+            preserveExplicitQueue && !isFromVault && queue.isNotEmpty() -> queue
+            else -> resolveScopedPlaylistForVideo(video = video, isFromVault = isFromVault)
         }
 
         // Point 1: Apply ViewModel-owned Remember State toggles on fresh launch
@@ -1320,13 +1461,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             applyViewModelRememberedStatesForSession()
         }
 
-        // Point 5: Update lastPublicLocalVideoUri & _lastPlayedVideo ONLY when playing a public local video
+        // Point 5: Update lastPublicLocalVideoUri & _lastPlayedVideo ONLY when playing a public local video (never external intent)
         val isNetworkStream = video.isSampleStream ||
             streamQuality != null ||
             rawUriStr.startsWith("http://", ignoreCase = true) ||
             rawUriStr.startsWith("https://", ignoreCase = true) ||
             video.bucketId == "network_stream_transient"
-        if (!isFromVault && !isNetworkStream && (video.path.isBlank() || File(video.path).exists())) {
+        if (!video.isExternalIntent && !isFromVault && !isNetworkStream && (video.path.isBlank() || File(video.path).exists())) {
+            suppressUnwatchedResumeFallback = false
             prefs.lastPublicLocalVideoUri = rawUriStr
             prefs.lastPlayedUri = rawUriStr
             _lastPlayedVideo.value = video
@@ -1370,7 +1512,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             }
             playerEngine.showGlassToast("Playing in Background Music Mode: ${video.title}")
         } else {
-            if (!isFromVault) {
+            if (!isFromVault && !video.isExternalIntent) {
                 val initialPos = playerEngine.currentPositionMs.value.coerceAtLeast(video.lastPositionMs)
                 prefs.saveActivePlayerSession(
                     uriString = rawUriStr,
@@ -1382,12 +1524,99 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * Point 1: Strictly isolated "Open With Onyx" external ACTION_VIEW session launcher.
+     * Bypasses MediaStore scanning & storage permission requirements, never pollutes WatchHistory,
+     * and never overwrites lastPlayedVideo / Floating Resume FAB.
+     */
+    fun openExternalVideoIntent(uri: Uri) {
+        val app = getApplication<Application>()
+        val resolvedName = resolveExternalIntentDisplayName(app, uri)
+        val cleanTitle = resolvedName.substringBeforeLast('.').ifBlank { resolvedName }
+        val nowSec = System.currentTimeMillis() / 1000L
+        val externalItem = VideoItem(
+            id = uri.toString().hashCode().toLong(),
+            uri = uri,
+            title = cleanTitle,
+            displayName = resolvedName,
+            durationMs = 0L,
+            sizeBytes = 0L,
+            dateAddedSec = nowSec,
+            dateModifiedSec = nowSec,
+            width = 0,
+            height = 0,
+            frameRate = 60f,
+            bucketId = "external_intent_isolated",
+            bucketName = "External Video",
+            path = if (uri.scheme.equals("file", ignoreCase = true)) uri.path.orEmpty() else "",
+            mimeType = runCatching { app.contentResolver.getType(uri) }.getOrNull() ?: "video/*",
+            lastPositionMs = 0L,
+            isExternalIntent = true
+        )
+        _playbackSessionId.value = _playbackSessionId.value + 1
+        _isExternalIntentSession.value = true
+        _isPlayingFromVault.value = false
+        _isInAppPipActive.value = false
+        applyViewModelRememberedStatesForSession()
+        playerEngine.setFallbackStreamQualities(emptyList())
+        playerEngine.setMusicOnlyMode(false)
+        playerEngine.loadAndPlayVideo(
+            video = externalItem,
+            queue = listOf(externalItem),
+            startFromBeginning = true,
+            isNewPlayerSession = true
+        )
+        _currentVideoBookmarks.value = emptyList()
+        _isPlayerFullScreenOpen.value = true
+    }
+
+    fun closeExternalIntentSession() {
+        playerEngine.stopAndClearCurrentVideo()
+        lastTrackedPlayerPositionMs = 0L
+        _isExternalIntentSession.value = false
+        _isPlayingFromVault.value = false
+        _isInAppPipActive.value = false
+        _isPlayerFullScreenOpen.value = false
+    }
+
+    private fun resolveExternalIntentDisplayName(app: Application, uri: Uri): String {
+        try {
+            if (uri.scheme.equals("content", ignoreCase = true)) {
+                app.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            val name = cursor.getString(idx)?.trim()
+                            if (!name.isNullOrEmpty()) return name
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val decodedSegment = runCatching {
+            val seg = uri.lastPathSegment?.substringAfterLast('/')
+            if (!seg.isNullOrBlank()) Uri.decode(seg).substringAfterLast('/') else null
+        }.getOrNull()
+        return decodedSegment?.takeIf { it.isNotBlank() } ?: "External Video"
+    }
+
     fun closeFullScreenPlayer() {
+        val lastVid = playerEngine.currentVideo.value
+        if (lastVid?.isExternalIntent == true || _isExternalIntentSession.value) {
+            closeExternalIntentSession()
+            return
+        }
         // Point 2.2 & Point 4: Instant Back Navigation + synchronous in-memory progress save
         // so tapping Floating Resume immediately after Back always resumes from the exact position.
         val closingSessionId = _playbackSessionId.value
         val exo = playerEngine.exoPlayerFlow.value
-        val lastVid = playerEngine.currentVideo.value
         val lastPos = (exo?.currentPosition?.takeIf { it >= 0L } ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
         val lastDur = (exo?.duration?.takeIf { it > 0L } ?: playerEngine.durationMs.value).coerceAtLeast(lastVid?.durationMs ?: 0L)
         val shouldStopPlayback = !_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value && !_isInAppPipActive.value
@@ -1397,12 +1626,14 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             playerEngine.persistProgressSnapshot(lastVid, lastPos, lastDur)
             val uriStr = lastVid.uri.toString()
             val isLocalPublic = !lastVid.isSampleStream &&
+                !lastVid.isExternalIntent &&
                 !uriStr.startsWith("http://", ignoreCase = true) &&
                 !uriStr.startsWith("https://", ignoreCase = true) &&
                 !uriStr.contains("/.onyx_vault/") &&
                 lastVid.bucketId != "network_stream_transient" &&
                 uriStr !in _lockedVaultUris.value
             if (isLocalPublic) {
+                suppressUnwatchedResumeFallback = false
                 prefs.lastPublicLocalVideoUri = uriStr
                 prefs.lastPlayedUri = uriStr
                 _lastPlayedVideo.value = lastVid.copy(
@@ -1465,22 +1696,69 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
         playerEngine.pause()
     }
 
-    fun reopenActivePlayer() {
-        val currentEngineItem = playerEngine.currentVideo.value?.takeIf { video ->
-            val u = video.uri.toString()
-            !video.isSampleStream &&
-                !u.startsWith("http://", ignoreCase = true) &&
-                !u.startsWith("https://", ignoreCase = true) &&
-                !u.contains("/.onyx_vault/") &&
-                video.bucketId != "network_stream_transient" &&
-                u !in _lockedVaultUris.value
-        }
-        val candidate = currentEngineItem ?: _lastPlayedVideo.value ?: return
-        // Do not reopen a locked vault video from public mini-player when vault is locked
-        val candidateUriStr = candidate.uri.toString()
-        if (!_isVaultUnlocked.value && (candidateUriStr in _lockedVaultUris.value || candidateUriStr.contains("/.onyx_vault/"))) return
+    private fun buildInternalResumeHistoryChain(primaryTarget: VideoItem?): List<VideoItem> {
+        val vaultSet = _lockedVaultUris.value
+        val historyList = _allVideos.value
+            .filter { video ->
+                val u = video.uri.toString()
+                !video.isExternalIntent &&
+                    !video.isSampleStream &&
+                    !u.startsWith("http://", ignoreCase = true) &&
+                    !u.startsWith("https://", ignoreCase = true) &&
+                    !u.contains("/.onyx_vault/") &&
+                    video.bucketId != "network_stream_transient" &&
+                    u !in vaultSet &&
+                    (video.lastPlayedTimestamp > 0L || video.lastPositionMs > 0L)
+            }
+            .sortedByDescending { it.lastPlayedTimestamp }
 
-        // Refresh metadata from library list if available, preserving freshest saved position
+        val ordered = LinkedHashMap<String, VideoItem>()
+        if (primaryTarget != null && !primaryTarget.isExternalIntent) {
+            ordered[primaryTarget.uri.toString()] = primaryTarget
+        }
+        historyList.forEach { item ->
+            ordered.putIfAbsent(item.uri.toString(), item)
+        }
+        return ordered.values.toList()
+    }
+
+    private fun pruneDeadVideosFromLibraryAndHistory(
+        deadUris: Set<String>,
+        promotedLastPlayed: VideoItem?,
+        clearResumeFabIfNone: Boolean
+    ) {
+        if (deadUris.isEmpty()) return
+        prefs.removeVideosFromHistoryBatch(deadUris)
+        val activeEngineUri = playerEngine.currentVideo.value?.uri?.toString()
+        if (activeEngineUri != null && activeEngineUri in deadUris) {
+            playerEngine.stopAndClearCurrentVideo()
+        }
+        if (clearResumeFabIfNone && promotedLastPlayed == null) {
+            suppressUnwatchedResumeFallback = true
+        }
+        val filteredRaw = _rawScannedVideos.value.filterNot { it.uri.toString() in deadUris }
+        _rawScannedVideos.value = filteredRaw
+        applySortingAndGrouping(filteredRaw)
+        if (promotedLastPlayed != null) {
+            val u = promotedLastPlayed.uri.toString()
+            suppressUnwatchedResumeFallback = false
+            prefs.lastPublicLocalVideoUri = u
+            prefs.lastPlayedUri = u
+            _lastPlayedVideo.value = promotedLastPlayed
+        } else if (clearResumeFabIfNone) {
+            _lastPlayedVideo.value = null
+        }
+    }
+
+    private fun showShortSystemToast(message: String) {
+        try {
+            Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun openVerifiedResumeCandidate(candidate: VideoItem) {
+        val candidateUriStr = candidate.uri.toString()
         val savedProgress = prefs.getVideoProgress(candidateUriStr)
         val refreshed = (_allVideos.value.find { it.uri == candidate.uri } ?: candidate).let { item ->
             if (savedProgress != null) {
@@ -1502,6 +1780,7 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
 
         if (canSeamlessReattach) {
             _playbackSessionId.value = _playbackSessionId.value + 1
+            _isExternalIntentSession.value = false
             applyViewModelRememberedStatesForSession()
             playerEngine.setMusicOnlyMode(false)
             _isInAppPipActive.value = false
@@ -1522,6 +1801,119 @@ class NocturneViewModel(application: Application) : AndroidViewModel(application
             video = refreshed,
             queue = scopedQueue
         )
+    }
+
+    /**
+     * Point 2B: Floating Resume FAB with fast (~1-2ms IO) normal path and automatic reverse-chronological
+     * WatchHistory chain fallback (2nd last -> 3rd last -> ...) when the last video was deleted or moved.
+     */
+    fun reopenActivePlayer() {
+        val currentEngineItem = playerEngine.currentVideo.value?.takeIf { video ->
+            val u = video.uri.toString()
+            !video.isExternalIntent &&
+                !video.isSampleStream &&
+                !u.startsWith("http://", ignoreCase = true) &&
+                !u.startsWith("https://", ignoreCase = true) &&
+                !u.contains("/.onyx_vault/") &&
+                video.bucketId != "network_stream_transient" &&
+                u !in _lockedVaultUris.value
+        }
+        val primaryTarget = currentEngineItem ?: _lastPlayedVideo.value ?: return
+        val candidateUriStr = primaryTarget.uri.toString()
+        if (!_isVaultUnlocked.value && (candidateUriStr in _lockedVaultUris.value || candidateUriStr.contains("/.onyx_vault/"))) return
+
+        if (!isResolvingResume.compareAndSet(false, true)) return
+
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                // NORMAL FAST PATH (~1-2ms on Dispatchers.IO)
+                if (isVideoUriAccessible(app, primaryTarget.uri)) {
+                    openVerifiedResumeCandidate(primaryTarget)
+                    return@launch
+                }
+
+                // DELETED-FILE FALLBACK PATH: Show Toast & walk reverse-chronological WatchHistory chain
+                showShortSystemToast("File no longer exists")
+                val chainCandidates = buildInternalResumeHistoryChain(primaryTarget)
+                val result = resolveFirstAccessibleResumeCandidate(chainCandidates) { item ->
+                    isVideoUriAccessible(app, item.uri)
+                }
+
+                val deadSet = result.deadUris.toMutableSet().apply { add(candidateUriStr) }
+                if (result.validVideo != null) {
+                    pruneDeadVideosFromLibraryAndHistory(
+                        deadUris = deadSet,
+                        promotedLastPlayed = result.validVideo,
+                        clearResumeFabIfNone = false
+                    )
+                    openVerifiedResumeCandidate(result.validVideo)
+                } else {
+                    pruneDeadVideosFromLibraryAndHistory(
+                        deadUris = deadSet,
+                        promotedLastPlayed = null,
+                        clearResumeFabIfNone = true
+                    )
+                }
+            } finally {
+                isResolvingResume.set(false)
+            }
+        }
+    }
+
+    /**
+     * Point 2C: Direct tap protection for History, Search, Home & Folder video rows.
+     * Skips Vault items (which verify via internal File.exists()) and HTTP streams.
+     */
+    fun openLibraryVideoSafely(
+        video: VideoItem,
+        queue: List<VideoItem> = _allVideos.value
+    ) {
+        val uriStr = video.uri.toString()
+        val isHttpStream = video.isSampleStream ||
+            uriStr.startsWith("http://", ignoreCase = true) ||
+            uriStr.startsWith("https://", ignoreCase = true) ||
+            uriStr.startsWith("rtsp://", ignoreCase = true)
+        if (isHttpStream || isVaultVideoItem(video)) {
+            openVideoInPlayer(video, queue)
+            return
+        }
+        if (!isResolvingLibraryTap.compareAndSet(false, true)) return
+
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                if (isVideoUriAccessible(app, video.uri)) {
+                    openVideoInPlayer(video, queue)
+                    return@launch
+                }
+
+                showShortSystemToast("File no longer exists")
+                val deadSet = linkedSetOf(uriStr)
+                val wasLastPlayed = _lastPlayedVideo.value?.uri?.toString() == uriStr ||
+                    prefs.lastPublicLocalVideoUri == uriStr ||
+                    prefs.lastPlayedUri == uriStr
+
+                var promoted: VideoItem? = null
+                if (wasLastPlayed) {
+                    val remainingHistory = buildInternalResumeHistoryChain(null)
+                        .filterNot { it.uri.toString() == uriStr }
+                    val fallback = resolveFirstAccessibleResumeCandidate(remainingHistory) { item ->
+                        isVideoUriAccessible(app, item.uri)
+                    }
+                    deadSet.addAll(fallback.deadUris)
+                    promoted = fallback.validVideo
+                }
+
+                pruneDeadVideosFromLibraryAndHistory(
+                    deadUris = deadSet,
+                    promotedLastPlayed = promoted,
+                    clearResumeFabIfNone = wasLastPlayed && promoted == null
+                )
+            } finally {
+                isResolvingLibraryTap.set(false)
+            }
+        }
     }
 
     fun handlePickedVideoUri(uri: Uri) {

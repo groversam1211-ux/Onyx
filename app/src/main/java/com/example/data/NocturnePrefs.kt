@@ -709,6 +709,12 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putBoolean("onyx_has_shown_initial_storage_onboarding", value).apply()
         }
 
+    var hasRequestedVideoPermissionOnce: Boolean
+        get() = prefs.getBoolean("onyx_has_requested_video_permission_once", false)
+        set(value) {
+            prefs.edit().putBoolean("onyx_has_requested_video_permission_once", value).apply()
+        }
+
     fun getVaultMediaEntries(): List<VaultMediaEntry> {
         val raw = prefs.getString("vault_items_json", null) ?: run {
             val metadataFile = java.io.File(appContext.filesDir, ".onyx_vault/vault_metadata.json")
@@ -1362,13 +1368,22 @@ class NocturnePrefs(context: Context) {
     }
 
     fun removeVideoFromHistory(uriString: String) {
-        val editor = prefs.edit().remove(progressKey(uriString))
-        if (lastPlayedUri == uriString) {
+        removeVideosFromHistoryBatch(listOf(uriString))
+    }
+
+    fun removeVideosFromHistoryBatch(uriStrings: Collection<String>) {
+        if (uriStrings.isEmpty()) return
+        val deadSet = uriStrings.toSet()
+        val editor = prefs.edit()
+        deadSet.forEach { uriString ->
+            editor.remove(progressKey(uriString))
+        }
+        if (lastPlayedUri in deadSet) {
             editor.remove(KEY_LAST_PLAYED_URI)
             editor.remove(KEY_LAST_PLAYED_TITLE)
             editor.remove(KEY_LAST_PLAYED_FOLDER)
         }
-        if (lastPublicLocalVideoUri == uriString) {
+        if (lastPublicLocalVideoUri in deadSet) {
             editor.remove(KEY_LAST_PUBLIC_LOCAL_VIDEO_URI)
         }
         editor.apply()

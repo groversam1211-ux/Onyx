@@ -672,7 +672,8 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     GESTURE_SENSITIVITY("Gesture Sensitivity", "Swipe seek, volume, brightness, double-tap & zoom"),
     AUDIO("Audio & Volume Boost", "200% boost limit, output channels, focus & headphone rules"),
     SUBTITLE("Subtitles", "7 Onyx subtitle styles, font size, position & auto-load .srt"),
-    GENERAL("General & Tools", "Network stream, external file picker, clear history & telemetry HUD")
+    GENERAL("General & Tools", "Network stream, external file picker, clear history & telemetry HUD"),
+    ABOUT("About", "App version, diagnostics & local crash log")
 }
 
 enum class LibrarySubScreen {
@@ -717,7 +718,8 @@ data class VideoItem(
     val lastPlayedTimestamp: Long = 0L,
     val isSampleStream: Boolean = false,
     val explicitWatched: Boolean? = null,
-    val newThresholdSeconds: Long = 7 * 24 * 3600L
+    val newThresholdSeconds: Long = 7 * 24 * 3600L,
+    val isExternalIntent: Boolean = false
 ) {
     val resolutionPixels: Int
         get() = width * height

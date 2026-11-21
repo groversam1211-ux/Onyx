@@ -52,6 +52,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.graphics.Bitmap
 import com.example.data.VideoThumbnailCache
+import com.example.diagnostics.OnyxCrashLogger
 import com.example.model.LibrarySubScreen
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
@@ -101,6 +102,13 @@ internal fun selectAdaptivePeakDisplayMode(
     )
 }
 
+internal fun isActionableExternalVideoIntent(intent: Intent?): Boolean {
+    if (intent?.action != Intent.ACTION_VIEW) return false
+    if (intent.data == null) return false
+    val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+    return !launchedFromHistory
+}
+
 class MainActivity : ComponentActivity() {
     private val viewModel: NocturneViewModel by viewModels()
     private val _deviceRefreshRateHz = MutableStateFlow(60f)
@@ -110,6 +118,7 @@ class MainActivity : ComponentActivity() {
     private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
     private var pendingSystemSplashRemover: (() -> Unit)? = null
+    private var externalIntentBypassSplash by mutableStateOf(false)
 
     private fun getActiveDisplayCompat(): android.view.Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -256,6 +265,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        OnyxCrashLogger.install(applicationContext)
         window.setBackgroundDrawableResource(android.R.color.black)
 
         // Point 5: Restore active player ONLY when Android preserves savedInstanceState (app stayed in Recents
@@ -266,7 +276,11 @@ class MainActivity : ComponentActivity() {
         val restorePlayerTitle = savedInstanceState?.getString(STATE_PLAYER_TITLE).orEmpty()
         val restorePlayerPosMs = savedInstanceState?.getLong(STATE_PLAYER_POS_MS, 0L) ?: 0L
         val shouldRestoreActivePlayer = restorePlayerOpen && !restorePlayerUri.isNullOrBlank()
-        val bypassSplashAnimation = savedInstanceState != null
+        val isColdExternalVideoIntent = savedInstanceState == null && isActionableExternalVideoIntent(intent)
+        val bypassSplashAnimation = savedInstanceState != null || isColdExternalVideoIntent
+        if (isColdExternalVideoIntent) {
+            externalIntentBypassSplash = true
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (bypassSplashAnimation) {
@@ -345,7 +359,9 @@ class MainActivity : ComponentActivity() {
             viewModel.setSplashVisible(true)
         }
 
-        handleIncomingVideoIntent(intent)
+        if (savedInstanceState == null) {
+            handleExternalVideoIntent(intent)
+        }
 
         setContent {
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -361,6 +377,15 @@ class MainActivity : ComponentActivity() {
             var isSplashFinished by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
             var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
             var isAppInBackground by remember { mutableStateOf(false) }
+
+            LaunchedEffect(externalIntentBypassSplash) {
+                if (externalIntentBypassSplash) {
+                    removePendingSystemSplash()
+                    hasSplashDissolveStarted = true
+                    isSplashFinished = true
+                    viewModel.setSplashVisible(false)
+                }
+            }
 
             LaunchedEffect(isSplashFinished) {
                 viewModel.setSplashVisible(!isSplashFinished)
@@ -520,7 +545,14 @@ class MainActivity : ComponentActivity() {
                             if (showPlayer) {
                                 NocturnePlayerScreen(
                                     viewModel = viewModel,
-                                    onBackToLibrary = { viewModel.closeFullScreenPlayer() }
+                                    onBackToLibrary = {
+                                        if (viewModel.isExternalIntentSession.value) {
+                                            viewModel.closeExternalIntentSession()
+                                            finish()
+                                        } else {
+                                            viewModel.closeFullScreenPlayer()
+                                        }
+                                    }
                                 )
                             } else {
                                 NocturneLibraryScreen(
@@ -562,9 +594,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val isPlayerOpen = viewModel.isPlayerFullScreenOpen.value && !viewModel.isPlayingFromVault.value
+        val isPlayerOpen = viewModel.isPlayerFullScreenOpen.value &&
+            !viewModel.isPlayingFromVault.value &&
+            !viewModel.isExternalIntentSession.value
         val activeVideo = viewModel.playerEngine.currentVideo.value
-        if (isPlayerOpen && activeVideo != null) {
+        if (isPlayerOpen && activeVideo != null && !activeVideo.isExternalIntent) {
             outState.putBoolean(STATE_PLAYER_OPEN, true)
             outState.putString(STATE_PLAYER_URI, activeVideo.uri.toString())
             outState.putString(STATE_PLAYER_TITLE, activeVideo.title)
@@ -618,14 +652,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncomingVideoIntent(intent)
+        setIntent(intent)
+        handleExternalVideoIntent(intent)
     }
 
-    private fun handleIncomingVideoIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            val uri = intent.data ?: return
+    private fun handleExternalVideoIntent(intent: Intent?) {
+        if (!isActionableExternalVideoIntent(intent)) return
+        val uri = intent?.data ?: return
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme == "http" || scheme == "https" || scheme == "rtsp") {
             viewModel.handlePickedVideoUri(uri)
+            return
         }
+        externalIntentBypassSplash = true
+        removePendingSystemSplash()
+        viewModel.setSplashVisible(false)
+        viewModel.openExternalVideoIntent(uri)
     }
 
     companion object {
