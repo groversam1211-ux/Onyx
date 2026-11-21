@@ -730,11 +730,18 @@ fun NocturnePlayerScreen(
                         }
                     }
 
+                    val activeVid = currentVideoState
+                    val isExternalSession = viewModel.isExternalIntentSession.value ||
+                        activeVid?.isExternalIntent == true
+                    val needsCoordinatorRecovery = activeVid != null &&
+                        playerEngine.exoPlayerFlow.value == null &&
+                        !isExternalSession &&
+                        !playerEngine.hasStagedVideoLaunchFor(activeVid.uri)
+
                     val liveLaunchId = viewModel.activeLaunchId.value
                     val sameSessionAsBackgrounded =
                         backgroundedLaunchId != 0L && backgroundedLaunchId == liveLaunchId
-                    if (sameSessionAsBackgrounded) {
-                        val activeVid = currentVideoState
+                    if (sameSessionAsBackgrounded || needsCoordinatorRecovery) {
                         if (activeVid != null && !playerEngine.hasStagedVideoLaunchFor(activeVid.uri)) {
                             val savedExactPos = viewModel.getRestorableActivePositionMs(
                                 video = activeVid,
@@ -747,6 +754,13 @@ fun NocturnePlayerScreen(
                             )
                             if (savedExactPos > 0L || timelineClock.positionMs == 0L) {
                                 timelineClock.positionMs = savedExactPos
+                            }
+                            val restoredExo = playerEngine.exoPlayerFlow.value
+                            if (pv != null && restoredExo != null && pv.player !== restoredExo) {
+                                pv.player = restoredExo
+                                if (event == Lifecycle.Event.ON_RESUME) {
+                                    pv.onResume()
+                                }
                             }
                         }
                         if (event == Lifecycle.Event.ON_RESUME) {

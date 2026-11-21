@@ -58,6 +58,7 @@ import android.graphics.Bitmap
 import com.example.data.VideoThumbnailCache
 import com.example.diagnostics.OnyxCrashLogger
 import com.example.model.LibrarySubScreen
+import com.example.player.OnyxPlayerCoordinator
 import com.example.ui.NocturneViewModel
 import com.example.ui.library.NocturneLibraryScreen
 import com.example.ui.player.NocturnePlayerScreen
@@ -186,7 +187,6 @@ class MainActivity : ComponentActivity() {
     private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
     private var pendingSystemSplashRemover: (() -> Unit)? = null
-    private var pendingMoveTaskToBackAfterForward: Boolean = false
 
     private fun getActiveDisplayCompat(): android.view.Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -261,11 +261,8 @@ class MainActivity : ComponentActivity() {
                 ?: runCatching { contentResolver.getType(uri) }.getOrNull()
                 ?: "video/*"
             setDataAndType(uri, resolvedType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             clipData = incoming.clipData ?: android.content.ClipData.newRawUri("video", uri)
-        }
-        if (!finishSelfAfterForward) {
-            pendingMoveTaskToBackAfterForward = true
         }
         startActivity(forwardIntent)
         @Suppress("DEPRECATION")
@@ -429,6 +426,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK)
         )
         super.onCreate(savedInstanceState)
+        OnyxPlayerCoordinator.registerMainActivity(this)
 
         // Universal Native-Resolution Peak Refresh Rate Controller (60Hz - 165Hz + LTPO & Battery Saver safe)
         applyAdaptivePeakRefreshRate()
@@ -748,14 +746,6 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    override fun onStop() {
-        super.onStop()
-        if (pendingMoveTaskToBackAfterForward) {
-            pendingMoveTaskToBackAfterForward = false
-            moveTaskToBack(true)
-        }
-    }
-
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
@@ -764,6 +754,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        OnyxPlayerCoordinator.unregisterMainActivity(this)
         displayListener?.let { listener ->
             try {
                 displayManager?.unregisterDisplayListener(listener)

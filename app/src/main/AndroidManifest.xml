@@ -48,7 +48,6 @@
             android:label="Onyx"
             android:launchMode="standard"
             android:supportsPictureInPicture="true"
-            android:taskAffinity="com.example.external_player"
             android:theme="@style/Theme.MyApplication">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

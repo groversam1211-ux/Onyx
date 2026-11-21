@@ -17,6 +17,34 @@ object OnyxPlayerCoordinator {
     private var activePlayerOwnerRef: WeakReference<Any>? = null
     private var activeReleaseAction: (() -> Unit)? = null
     private var activeExternalActivityRef: WeakReference<Activity>? = null
+    private var activeMainActivityRef: WeakReference<Activity>? = null
+    @Volatile
+    var activeMainActivityTaskId: Int = -1
+        private set
+
+    fun registerMainActivity(activity: Activity) {
+        synchronized(lock) {
+            activeMainActivityRef = WeakReference(activity)
+            activeMainActivityTaskId = activity.taskId
+        }
+    }
+
+    fun unregisterMainActivity(activity: Activity) {
+        synchronized(lock) {
+            if (activeMainActivityRef?.get() === activity) {
+                activeMainActivityRef = null
+                activeMainActivityTaskId = -1
+            }
+        }
+    }
+
+    fun isMainActivityAliveInTask(taskId: Int): Boolean {
+        synchronized(lock) {
+            if (taskId == -1 || activeMainActivityTaskId != taskId) return false
+            val mainActivity = activeMainActivityRef?.get() ?: return false
+            return !mainActivity.isFinishing && !mainActivity.isDestroyed
+        }
+    }
 
     fun registerActivePlayer(owner: Any? = null, releaseAction: () -> Unit) {
         synchronized(lock) {

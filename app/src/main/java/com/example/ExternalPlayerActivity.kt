@@ -58,6 +58,11 @@ class ExternalPlayerActivity : ComponentActivity() {
     private var displayManager: DisplayManager? = null
     private var displayListener: DisplayManager.DisplayListener? = null
     private var hasCleanedUpSession: Boolean = false
+    private var pendingFinishAfterMoveToBack: Boolean = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val deferredFinishFallbackRunnable = Runnable {
+        finishPendingAfterMoveToBackIfNeeded()
+    }
 
     private fun getActiveDisplayCompat(): android.view.Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -146,9 +151,36 @@ class ExternalPlayerActivity : ComponentActivity() {
         viewModel.closeExternalIntentSession()
     }
 
+    private fun finishPendingAfterMoveToBackIfNeeded() {
+        if (pendingFinishAfterMoveToBack && !isFinishing) {
+            pendingFinishAfterMoveToBack = false
+            mainHandler.removeCallbacks(deferredFinishFallbackRunnable)
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
     private fun exitExternalPlayerCleanly() {
         cleanupExternalSessionOnce()
-        finishAndRemoveTask()
+        when {
+            // CASE A — Cold-Start Standalone Task: remove empty Onyx card and return directly to File Manager
+            isTaskRoot -> {
+                finishAndRemoveTask()
+            }
+            // CASE B — Stacked Over a Live MainActivity in Onyx's Single Task: slide task behind File Manager
+            // first so MainActivity never flashes, then finish ExternalPlayerActivity cleanly in onStop()
+            OnyxPlayerCoordinator.isMainActivityAliveInTask(taskId) -> {
+                pendingFinishAfterMoveToBack = true
+                mainHandler.removeCallbacks(deferredFinishFallbackRunnable)
+                mainHandler.postDelayed(deferredFinishFallbackRunnable, 350L)
+                moveTaskToBack(true)
+            }
+            // CASE C — Embedded Inside File Manager's / Telegram's Own Task: plain finish() only
+            else -> {
+                finish()
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -262,6 +294,10 @@ class ExternalPlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (pendingFinishAfterMoveToBack) {
+            finishPendingAfterMoveToBackIfNeeded()
+            return
+        }
         applyAdaptivePeakRefreshRate()
         applyPlayerWindowColorMode(
             window = window,
@@ -274,6 +310,11 @@ class ExternalPlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        finishPendingAfterMoveToBackIfNeeded()
     }
 
     override fun onUserLeaveHint() {
@@ -310,6 +351,7 @@ class ExternalPlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(deferredFinishFallbackRunnable)
         displayListener?.let { listener ->
             try {
                 displayManager?.unregisterDisplayListener(listener)
