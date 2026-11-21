@@ -1918,6 +1918,19 @@ class NocturneViewModel @JvmOverloads constructor(
             displayName = resolvedName,
             sizeBytes = sizeBytes
         )
+        val matchedLibraryVideo = _allVideos.value.firstOrNull { item ->
+            !item.isExternalIntent &&
+                resumeMatch.matchedInternalUriString != null &&
+                item.uri.toString() == resumeMatch.matchedInternalUriString
+        } ?: _allVideos.value.firstOrNull { item ->
+            !item.isExternalIntent &&
+                ((sizeBytes > 0L && item.sizeBytes == sizeBytes &&
+                    (item.displayName.equals(resolvedName, ignoreCase = true) ||
+                        item.title.equals(cleanTitle, ignoreCase = true))) ||
+                    item.uri == uri)
+        }
+        val knownWidth = matchedLibraryVideo?.width?.takeIf { it > 0 } ?: 0
+        val knownHeight = matchedLibraryVideo?.height?.takeIf { it > 0 } ?: 0
         val nowSec = System.currentTimeMillis() / 1000L
         val externalItem = VideoItem(
             id = uri.toString().hashCode().toLong(),
@@ -1928,8 +1941,8 @@ class NocturneViewModel @JvmOverloads constructor(
             sizeBytes = sizeBytes.coerceAtLeast(0L),
             dateAddedSec = nowSec,
             dateModifiedSec = nowSec,
-            width = 0,
-            height = 0,
+            width = knownWidth,
+            height = knownHeight,
             frameRate = 60f,
             bucketId = "external_intent_isolated",
             bucketName = "External Video",

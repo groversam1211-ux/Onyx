@@ -148,7 +148,7 @@ class ExternalPlayerActivity : ComponentActivity() {
 
     private fun exitExternalPlayerCleanly() {
         cleanupExternalSessionOnce()
-        finish()
+        finishAndRemoveTask()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

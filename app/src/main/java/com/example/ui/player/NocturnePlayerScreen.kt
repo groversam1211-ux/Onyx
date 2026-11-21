@@ -392,13 +392,7 @@ fun NocturnePlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val playerViewRefState by rememberUpdatedState(playerViewRef)
-    val isExternalIntentSession by viewModel.isExternalIntentSession.collectAsState()
-    val isExternalSession = viewModel.isExternalPlayerOnly ||
-        isExternalIntentSession ||
-        (currentVideo?.isExternalIntent == true)
-    var useTextureViewFallback by remember(playerSessionId, currentVideo?.uri, isExternalSession) {
-        mutableStateOf(isExternalSession)
-    }
+    var useTextureViewFallback by remember(playerSessionId, currentVideo?.uri) { mutableStateOf(false) }
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -509,7 +503,7 @@ fun NocturnePlayerScreen(
         timelineClock.durationMs = dur
     }
 
-    // Part 4: Automatic TextureView fallback if OEM SurfaceView fails to render Frame 1 within 500ms
+    // Emergency TextureView fallback ONLY if OEM SurfaceView plays audio with zero rendered frames for 2.5s+
     LaunchedEffect(
         currentVideo?.uri,
         playerSessionId,
@@ -529,7 +523,7 @@ fun NocturnePlayerScreen(
             !hasRenderedFirstFrame &&
             displaySettings.videoDisplayEnabled
         ) {
-            delay(500L)
+            delay(2_500L)
             val liveExo = playerEngine.exoPlayerFlow.value
             if (
                 liveExo != null &&

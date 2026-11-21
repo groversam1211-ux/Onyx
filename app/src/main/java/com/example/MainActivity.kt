@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
     private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
     private var pendingSystemSplashRemover: (() -> Unit)? = null
+    private var pendingMoveTaskToBackAfterForward: Boolean = false
 
     private fun getActiveDisplayCompat(): android.view.Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -260,8 +261,11 @@ class MainActivity : ComponentActivity() {
                 ?: runCatching { contentResolver.getType(uri) }.getOrNull()
                 ?: "video/*"
             setDataAndType(uri, resolvedType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             clipData = incoming.clipData ?: android.content.ClipData.newRawUri("video", uri)
+        }
+        if (!finishSelfAfterForward) {
+            pendingMoveTaskToBackAfterForward = true
         }
         startActivity(forwardIntent)
         @Suppress("DEPRECATION")
@@ -737,6 +741,19 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         applyAdaptivePeakRefreshRate()
+        applyPlayerWindowColorMode(
+            window = window,
+            display = getActiveDisplayCompat(),
+            isPlayerOpen = viewModel.isPlayerFullScreenOpen.value
+        )
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (pendingMoveTaskToBackAfterForward) {
+            pendingMoveTaskToBackAfterForward = false
+            moveTaskToBack(true)
+        }
     }
 
     override fun onTrimMemory(level: Int) {
