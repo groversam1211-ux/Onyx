@@ -55,6 +55,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.graphics.Bitmap
+import com.example.data.NocturnePrefs
 import com.example.data.VideoThumbnailCache
 import com.example.diagnostics.OnyxCrashLogger
 import com.example.model.LibrarySubScreen
@@ -371,6 +372,8 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        val isStartupAnimationEnabled = NocturnePrefs.isStartupAnimationEnabled(applicationContext)
+
         // Point 5: Restore active player ONLY when Android preserves savedInstanceState (app stayed in Recents
         // and OS reclaimed the process). Swiping Onyx from Recents clears savedInstanceState (null),
         // guaranteeing a fresh cold-start splash animation straight into Home.
@@ -379,7 +382,7 @@ class MainActivity : ComponentActivity() {
         val restorePlayerTitle = savedInstanceState?.getString(STATE_PLAYER_TITLE).orEmpty()
         val restorePlayerPosMs = savedInstanceState?.getLong(STATE_PLAYER_POS_MS, 0L) ?: 0L
         val shouldRestoreActivePlayer = restorePlayerOpen && !restorePlayerUri.isNullOrBlank()
-        val bypassSplashAnimation = (savedInstanceState != null) || hasCompletedColdProcessSplash
+        val bypassSplashAnimation = (savedInstanceState != null) || hasCompletedColdProcessSplash || !isStartupAnimationEnabled
         hasCompletedColdProcessSplash = true
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

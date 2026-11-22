@@ -3013,6 +3013,21 @@ private fun GeneralSettingsSubScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
+            SettingsSectionCard(title = "STARTUP & LAUNCH") {
+                SettingsCheckboxRow(
+                    title = "Startup Animation",
+                    subtitle = "Play intro animation on launch. Turn off for instant startup.",
+                    checked = settings.showStartupAnimation,
+                    accentColor = accentColor,
+                    onCheckedChange = { enabled ->
+                        onUpdate { it.copy(showStartupAnimation = enabled) }
+                    },
+                    testTag = "setting_startup_animation_toggle"
+                )
+            }
+        }
+
+        item {
             SettingsSectionCard(title = "TOOLS & EXTERNAL SOURCES") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

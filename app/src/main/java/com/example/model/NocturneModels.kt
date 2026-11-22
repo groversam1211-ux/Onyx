@@ -620,7 +620,8 @@ data class NocturneGlobalSettings(
     val pauseOnAudioFocusLoss: Boolean = true,
     val autoPauseOnHeadphoneDisconnect: Boolean = true,
     val autoLoadMatchingSrt: Boolean = true,
-    val liveDecoderDebugOverlay: Boolean = false
+    val liveDecoderDebugOverlay: Boolean = false,
+    val showStartupAnimation: Boolean = true
 ) {
     companion object {
         val DEFAULT_VIDEO_EXTENSIONS = setOf(

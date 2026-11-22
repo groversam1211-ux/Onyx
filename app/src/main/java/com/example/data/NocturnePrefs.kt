@@ -88,7 +88,7 @@ data class ActivePlayerSessionSnapshot(
 class NocturnePrefs(context: Context) {
     private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        appContext.getSharedPreferences("nocturne_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     var defaultDecoderMode: DecoderMode
         get() {
@@ -1108,7 +1108,11 @@ class NocturnePrefs(context: Context) {
                 pauseOnAudioFocusLoss = prefs.getBoolean("stage3_set_pause_focus_loss", true),
                 autoPauseOnHeadphoneDisconnect = prefs.getBoolean("stage3_set_pause_headphone", true),
                 autoLoadMatchingSrt = prefs.getBoolean("stage3_set_autoload_srt", true),
-                liveDecoderDebugOverlay = prefs.getBoolean("stage3_set_debug_overlay", false)
+                liveDecoderDebugOverlay = prefs.getBoolean("stage3_set_debug_overlay", false),
+                showStartupAnimation = prefs.getBoolean(
+                    "onyx_show_startup_animation",
+                    prefs.getBoolean(KEY_SHOW_STARTUP_ANIMATION_FAST, true)
+                )
             )
         }
         set(value) {
@@ -1179,6 +1183,8 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("stage3_set_pause_headphone", value.autoPauseOnHeadphoneDisconnect)
                 .putBoolean("stage3_set_autoload_srt", value.autoLoadMatchingSrt)
                 .putBoolean("stage3_set_debug_overlay", value.liveDecoderDebugOverlay)
+                .putBoolean("onyx_show_startup_animation", value.showStartupAnimation)
+                .putBoolean(KEY_SHOW_STARTUP_ANIMATION_FAST, value.showStartupAnimation)
                 .apply()
         }
 
@@ -1704,6 +1710,8 @@ class NocturnePrefs(context: Context) {
     private fun progressKey(uriString: String): String = "video_progress_${uriString.hashCode()}"
 
     companion object {
+        private const val PREFS_NAME = "nocturne_prefs"
+        private const val KEY_SHOW_STARTUP_ANIMATION_FAST = "onyx_show_startup_animation_fast"
         private const val KEY_DECODER_MODE = "default_decoder_mode"
         private const val KEY_VIEW_MODE = "view_mode"
         private const val KEY_LAYOUT_MODE = "layout_mode"
@@ -1729,5 +1737,11 @@ class NocturnePrefs(context: Context) {
         private const val KEY_ACTIVE_PLAYER_POSITION_MS = "active_player_position_ms"
         private const val KEY_EXTERNAL_POS_LRU_ORDER = "onyx_ext_pos_lru_order_v1"
         internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
+
+        fun isStartupAnimationEnabled(context: Context): Boolean {
+            return context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_SHOW_STARTUP_ANIMATION_FAST, true)
+        }
     }
 }
