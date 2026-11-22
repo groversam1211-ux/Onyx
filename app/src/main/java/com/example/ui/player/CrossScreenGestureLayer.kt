@@ -22,15 +22,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -884,39 +888,44 @@ fun CrossScreenGestureLayer(
         }
 
         // 4. TOP-CENTER SPEED HOLD PILL (Point 5: Top-center safe area, smoked translucent obsidian, 1dp platinum hairline, 12sp white + 15dp Icons.Rounded.FastForward)
-        AnimatedVisibility(
-            visible = activeGesture == GestureState.LONG_PRESS_SPEED,
-            enter = fadeIn() + scaleIn(initialScale = 0.88f),
-            exit = fadeOut() + scaleOut(targetScale = 0.88f),
+        Box(
+            contentAlignment = Alignment.TopCenter,
             modifier = Modifier
+                .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .displayCutoutPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
                 .padding(top = 12.dp)
-                .testTag("long_press_speed_pill")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0xCC121318))
-                    .border(1.dp, Color(0x4DFFFFFF), CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            AnimatedVisibility(
+                visible = activeGesture == GestureState.LONG_PRESS_SPEED,
+                enter = fadeIn() + scaleIn(initialScale = 0.88f),
+                exit = fadeOut() + scaleOut(targetScale = 0.88f),
+                modifier = Modifier.testTag("long_press_speed_pill")
             ) {
-                Text(
-                    text = String.format(Locale.US, "%.1fx Speed", gestureConfig.longPressSpeedMultiplier),
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = Color.White
-                )
-                Icon(
-                    imageVector = Icons.Rounded.FastForward,
-                    contentDescription = "Fast Forward",
-                    tint = Color(0xFFF5F5F7),
-                    modifier = Modifier.size(15.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xCC121318))
+                        .border(1.dp, Color(0x4DFFFFFF), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "%.1fx Speed", gestureConfig.longPressSpeedMultiplier),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = "Fast Forward",
+                        tint = Color(0xFFF5F5F7),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
 
