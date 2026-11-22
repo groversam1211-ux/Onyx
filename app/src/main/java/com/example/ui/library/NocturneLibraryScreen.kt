@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,6 +112,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -174,6 +176,8 @@ import com.example.ui.playlists.VideoPlaylistsScreen
 import com.example.ui.settings.NocturneSettingsScreen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
+import com.example.ui.theme.LocalOnyxDockBottomClearance
+import com.example.ui.theme.LocalOnyxHazeState
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneCoral
 import com.example.ui.theme.OledBlack
@@ -189,6 +193,9 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
+import com.example.ui.theme.onyxGlassSurface
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.example.ui.toolkit.BackgroundMusicModeScreen
 import com.example.ui.toolkit.MediaManagerScreen
 import com.example.ui.toolkit.NetworkStreamHubScreen
@@ -361,12 +368,30 @@ fun NocturneLibraryScreen(
         }
     }
 
+    val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass
+    val hazeState = remember { HazeState() }
+    val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockBottomClearance = if (isBackdropGlass) 94.dp + navBarBottomInset else 0.dp
+
+    CompositionLocalProvider(
+        LocalOnyxHazeState provides hazeState,
+        LocalOnyxDockBottomClearance provides dockBottomClearance
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(onyxTheme.canvasBackgroundBrush)
             .testTag("nocturne_library_root")
     ) {
+        // Scrollable content + canvas background layer (sole Haze source when any backdrop glass style is active)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(onyxTheme.canvasBackgroundBrush)
+                .then(
+                    if (isBackdropGlass) Modifier.hazeSource(state = hazeState) else Modifier
+                )
+        ) {
         // Subtle Top Atmospheric Vignette (only on Pure Onyx so multi-stop Light/Dark/AMOLED themes stay pure)
         if (globalSettings.topAtmosphericHeaderGlow &&
             globalSettings.appUiTheme == com.example.model.AppUiTheme.PURE_ONYX
@@ -396,7 +421,9 @@ fun NocturneLibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(bottom = 94.dp)
+                .then(
+                    if (isBackdropGlass) Modifier else Modifier.padding(bottom = 94.dp)
+                )
         ) {
             when (activeSubScreen) {
                 LibrarySubScreen.PRIVATE_VAULT -> {
@@ -728,6 +755,7 @@ fun NocturneLibraryScreen(
                 }
             }
         }
+        }
 
         // IN-APP PICTURE-IN-PICTURE (PiP) FLOATING MINI-WINDOW (Section 9)
         if (isInAppPipActive && currentEngineVideo != null) {
@@ -802,18 +830,26 @@ fun NocturneLibraryScreen(
                 }
             }
 
-            // Fixed-height bottom navigation dock scrim (16dp horizontal margin aligns with thumbnails and chevrons)
+            // Fixed-height bottom navigation dock container (16dp horizontal margin aligns with thumbnails and chevrons)
+            // For the 3 new backdrop glass styles: ZERO opaque footer, ZERO backing strip, ZERO dark bottom gradient scrim.
+            // For the 4 original styles: exact existing bottom vertical gradient scrim preserved untouched.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
-                                onyxTheme.appThemePalette.canvasGradientBottom
+                    .then(
+                        if (isBackdropGlass) {
+                            Modifier
+                        } else {
+                            Modifier.background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
+                                        onyxTheme.appThemePalette.canvasGradientBottom
+                                    )
+                                )
                             )
-                        )
+                        }
                     )
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -883,9 +919,11 @@ fun NocturneLibraryScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(onyxTheme.glassSurfaceColor)
-                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(18.dp))
+                    .onyxGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = true
+                    )
                     .padding(horizontal = 20.dp, vertical = 11.dp)
             ) {
                 Text(
@@ -1104,6 +1142,7 @@ fun NocturneLibraryScreen(
                 onDismiss = { pendingPlaylistAddUris = null }
             )
         }
+    }
     }
 }
 
@@ -1357,10 +1396,24 @@ private fun OnyxFloatingResumeFab(
     }
     val playIconTint = if (isLight) Color(0xFF111318) else Color.White
 
+    val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(56.dp)
+            .then(
+                if (isBackdropGlass) {
+                    Modifier.onyxGlassSurface(
+                        shape = CircleShape,
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = true,
+                        isElevated = true
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(
@@ -1375,22 +1428,25 @@ private fun OnyxFloatingResumeFab(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
 
-            // 1. Theme-Tinted Obsidian / Light Disc Base + Crisp Outer Rim (zero elevation shadow halo)
-            drawCircle(
-                brush = Brush.verticalGradient(
-                    colors = listOf(discTopColor, discBottomColor),
-                    startY = 0f,
-                    endY = size.height
-                ),
-                radius = baseRadius,
-                center = center
-            )
-            drawCircle(
-                color = rimColor,
-                radius = baseRadius,
-                center = center,
-                style = Stroke(width = rimWidthDp.toPx())
-            )
+            // 1. Theme-Tinted Obsidian / Light Disc Base + Crisp Outer Rim (for the 4 original styles;
+            //    backdrop glass styles render live frosted glass disc + specular rim via onyxGlassSurface above)
+            if (!isBackdropGlass) {
+                drawCircle(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(discTopColor, discBottomColor),
+                        startY = 0f,
+                        endY = size.height
+                    ),
+                    radius = baseRadius,
+                    center = center
+                )
+                drawCircle(
+                    color = rimColor,
+                    radius = baseRadius,
+                    center = center,
+                    style = Stroke(width = rimWidthDp.toPx())
+                )
+            }
 
             // 2. Properly Inset Ring Geometry (zero edge clipping or pixelation)
             val strokeWidthPx = 2.2.dp.toPx()
@@ -1470,9 +1526,12 @@ private fun OnyxBottomNavigationPill(
         modifier = Modifier
             .fillMaxWidth()
             .height(70.dp)
-            .clip(RoundedCornerShape(35.dp))
-            .background(onyxTheme.glassElevatedColor)
-            .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, RoundedCornerShape(35.dp))
+            .onyxGlassSurface(
+                shape = RoundedCornerShape(35.dp),
+                theme = onyxTheme,
+                useLiveBackdropBlur = true,
+                isDock = true
+            )
             .padding(horizontal = 8.dp)
             .testTag("bottom_pill_nav_bar")
     ) {
@@ -1911,11 +1970,17 @@ private fun OnyxHomeTabContent(
             )
         } else {
             // Section 5 Case A: Support all 3 LayoutModes on the Folders list itself!
+            val dockBottomClearance = LocalOnyxDockBottomClearance.current
             if (layoutMode == LayoutMode.GRID) {
                 LazyVerticalGrid(
                     state = foldersGridState,
                     columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = 8.dp + dockBottomClearance
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier
@@ -1934,7 +1999,7 @@ private fun OnyxHomeTabContent(
                 val compactFolder = layoutMode == LayoutMode.COMPACT_LIST
                 LazyColumn(
                     state = foldersListState,
-                    contentPadding = PaddingValues(bottom = 28.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("folders_list")
@@ -2554,11 +2619,17 @@ private fun OnyxVideosCollectionContent(
         }
     }
 
+    val dockBottomClearance = LocalOnyxDockBottomClearance.current
     if (layoutMode == LayoutMode.GRID) {
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 8.dp + dockBottomClearance
+            ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
@@ -2594,7 +2665,7 @@ private fun OnyxVideosCollectionContent(
         val compact = layoutMode == LayoutMode.COMPACT_LIST
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("videos_list")
@@ -3197,9 +3268,10 @@ private fun OnyxHistoryTabContent(
             }
         }
 
+        val dockBottomClearance = LocalOnyxDockBottomClearance.current
         LazyColumn(
             state = historyListState,
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("history_list")
@@ -3560,9 +3632,10 @@ private fun OnyxSearchTabContent(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        val dockBottomClearance = LocalOnyxDockBottomClearance.current
         LazyColumn(
             state = searchListState,
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
             modifier = Modifier.fillMaxSize()
         ) {
             if (filteredFolders.isNotEmpty()) {
@@ -3653,9 +3726,11 @@ private fun MultiSelectBatchActionBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(onyxTheme.glassSurfaceColor)
-            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(22.dp))
+            .onyxGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                theme = onyxTheme,
+                useLiveBackdropBlur = true
+            )
             .padding(horizontal = 10.dp, vertical = 10.dp)
             .testTag("multi_select_batch_bar")
     ) {

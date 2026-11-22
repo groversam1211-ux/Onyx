@@ -397,7 +397,15 @@ enum class HudGlassStyle(val label: String, val alpha: Float) {
     DEEP_OBSIDIAN("Smoked Charcoal", 0.94f),
     LIGHT_BLUR("Deep Frosted Glass", 0.84f),
     ULTRA_TRANSPARENT("Ultra-Minimal Matte", 0.72f),
-    HIGH_CONTRAST_BORDERED("High-Contrast Bordered", 0.96f);
+    HIGH_CONTRAST_BORDERED("High-Contrast Bordered", 0.96f),
+    SUSPENDED_LIQUID_GLASS("Suspended Liquid Glass", 0.46f),
+    CRYSTAL_CLEAR_GLASS("Crystal Clear Glass", 0.32f),
+    OBSIDIAN_ACRYLIC("Obsidian Acrylic", 0.67f);
+
+    val isBackdropGlass: Boolean
+        get() = this == SUSPENDED_LIQUID_GLASS ||
+            this == CRYSTAL_CLEAR_GLASS ||
+            this == OBSIDIAN_ACRYLIC
 
     companion object {
         val SMOKED_CHARCOAL get() = DEEP_OBSIDIAN

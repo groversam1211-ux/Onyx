@@ -237,6 +237,7 @@ import com.example.ui.theme.OledBlack
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.onyxPlayerGlassSurface
 import com.example.ui.vault.VaultPinPadLockView
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -2348,9 +2349,12 @@ fun NocturnePlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .padding(top = 8.dp, start = 6.dp)
-                            .clip(CircleShape)
-                            .background(NocturneGlassStrong)
-                            .border(1.dp, NocturneViolet, CircleShape)
+                            .onyxPlayerGlassSurface(
+                                shape = CircleShape,
+                                fallbackFill = NocturneGlassStrong,
+                                fallbackBorderWidth = 1.dp,
+                                fallbackBorderColor = NocturneViolet
+                            )
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -6138,9 +6142,12 @@ private fun AskEveryTimeResumeBanner(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
-            .clip(CircleShape)
-            .background(NocturneGlassStrong)
-            .border(1.dp, NocturneCyan, CircleShape)
+            .onyxPlayerGlassSurface(
+                shape = CircleShape,
+                fallbackFill = NocturneGlassStrong,
+                fallbackBorderWidth = 1.dp,
+                fallbackBorderColor = NocturneCyan
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("ask_resume_banner")
     ) {

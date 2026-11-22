@@ -3,6 +3,8 @@ package com.example.ui.theme
 import android.app.Activity
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -15,14 +17,21 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
 import com.example.model.AppUiTheme
@@ -957,7 +966,20 @@ fun computeOnyxThemeState(
     val glow = settings.glassBorderGlowIntensity.coerceIn(0f, 1f)
     val extraGlowFactor = ((glow - 0.35f) / 0.65f).coerceIn(0f, 1f)
 
+    val backdropBaseTint = if (isLight) {
+        lerp(Color(0xFFFFFFFF), effectivePalette.themeAmbientTint, 0.14f)
+    } else {
+        lerp(Color(0xFF0A0D14), effectivePalette.themeAmbientTint, 0.22f)
+    }
+
     val surfaceColor = when {
+        settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
+            backdropBaseTint.copy(alpha = if (isLight) 0.72f else 0.56f)
+        settings.hudGlassStyle == HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
+            backdropBaseTint.copy(alpha = if (isLight) 0.60f else 0.44f)
+        settings.hudGlassStyle == HudGlassStyle.OBSIDIAN_ACRYLIC ->
+            (if (isLight) lerp(Color(0xFFF7F8FA), effectivePalette.themeAmbientTint, 0.16f) else lerp(Color(0xFF0A0C12), effectivePalette.themeAmbientTint, 0.26f))
+                .copy(alpha = if (isLight) 0.82f else 0.74f)
         effectivePalette.isWireframe -> effectivePalette.surfaceCard
         settings.hudGlassStyle == HudGlassStyle.LIGHT_BLUR ->
             lerp(effectivePalette.surfaceCard, accent.copy(alpha = effectivePalette.surfaceCard.alpha), if (isLight) 0.04f else 0.06f)
@@ -967,6 +989,13 @@ fun computeOnyxThemeState(
     }
 
     val elevatedColor = when {
+        settings.hudGlassStyle == HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
+            backdropBaseTint.copy(alpha = if (isLight) 0.64f else 0.48f)
+        settings.hudGlassStyle == HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
+            backdropBaseTint.copy(alpha = if (isLight) 0.50f else 0.34f)
+        settings.hudGlassStyle == HudGlassStyle.OBSIDIAN_ACRYLIC ->
+            (if (isLight) lerp(Color(0xFFF7F8FA), effectivePalette.themeAmbientTint, 0.16f) else lerp(Color(0xFF0A0C12), effectivePalette.themeAmbientTint, 0.26f))
+                .copy(alpha = if (isLight) 0.77f else 0.67f)
         effectivePalette.isWireframe -> effectivePalette.surfaceElevated
         settings.hudGlassStyle == HudGlassStyle.LIGHT_BLUR ->
             lerp(effectivePalette.surfaceElevated, accent.copy(alpha = effectivePalette.surfaceElevated.alpha), if (isLight) 0.05f else 0.08f)
@@ -975,14 +1004,43 @@ fun computeOnyxThemeState(
         else -> effectivePalette.surfaceElevated
     }
 
+    val resolvedModalSurface = when (settings.hudGlassStyle) {
+        HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
+            backdropBaseTint.copy(alpha = if (isLight) 0.88f else 0.84f)
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
+            backdropBaseTint.copy(alpha = if (isLight) 0.82f else 0.78f)
+        HudGlassStyle.OBSIDIAN_ACRYLIC ->
+            (if (isLight) lerp(Color(0xFFF7F8FA), effectivePalette.themeAmbientTint, 0.16f) else lerp(Color(0xFF0A0C12), effectivePalette.themeAmbientTint, 0.26f))
+                .copy(alpha = if (isLight) 0.92f else 0.90f)
+        else -> effectivePalette.modalSurface
+    }
+
     val baseBorderWidth = effectivePalette.borderWidthDp.dp
     val borderWidth = when (settings.hudGlassStyle) {
+        HudGlassStyle.SUSPENDED_LIQUID_GLASS -> (0.85f + extraGlowFactor * 0.25f).dp
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS -> (1.0f + extraGlowFactor * 0.25f).dp
+        HudGlassStyle.OBSIDIAN_ACRYLIC -> (1.0f + extraGlowFactor * 0.25f).dp
         HudGlassStyle.ULTRA_TRANSPARENT -> if (effectivePalette.isWireframe) baseBorderWidth else maxOf(0.5.dp, (effectivePalette.borderWidthDp * (0.4f + glow * 0.6f)).dp)
         HudGlassStyle.HIGH_CONTRAST_BORDERED -> maxOf(1.35.dp, (effectivePalette.borderWidthDp + extraGlowFactor * 0.55f).dp)
         else -> (effectivePalette.borderWidthDp + extraGlowFactor * 0.45f).dp
     }
 
     val borderColor = when {
+        settings.hudGlassStyle.isBackdropGlass -> {
+            val neutralRim = when (settings.hudGlassStyle) {
+                HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
+                    if (isLight) Color(0x36111318) else Color.White.copy(alpha = 0.24f)
+                HudGlassStyle.OBSIDIAN_ACRYLIC ->
+                    if (isLight) Color(0x2A111318) else Color.White.copy(alpha = 0.16f)
+                else ->
+                    if (isLight) Color(0x2E111318) else Color.White.copy(alpha = 0.18f)
+            }
+            if (glow <= 0.01f) {
+                neutralRim
+            } else {
+                lerp(neutralRim, accent.copy(alpha = (neutralRim.alpha + glow * 0.34f).coerceAtMost(0.72f)), glow * 0.58f)
+            }
+        }
         effectivePalette.isWireframe -> {
             if (extraGlowFactor > 0.01f) {
                 lerp(effectivePalette.surfaceBorder, accent.copy(alpha = 0.78f), extraGlowFactor * 0.55f)
@@ -1008,11 +1066,40 @@ fun computeOnyxThemeState(
         }
     }
 
-    val dockBorderColor = if (extraGlowFactor > 0.01f && !effectivePalette.isWireframe) {
+    val dockBorderWidth = when (settings.hudGlassStyle) {
+        HudGlassStyle.SUSPENDED_LIQUID_GLASS -> (0.85f + extraGlowFactor * 0.20f).dp
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS -> (1.0f + extraGlowFactor * 0.20f).dp
+        HudGlassStyle.OBSIDIAN_ACRYLIC -> (1.0f + extraGlowFactor * 0.20f).dp
+        else -> effectivePalette.dockBorderWidthDp.dp
+    }
+
+    val dockBorderColor = if (settings.hudGlassStyle.isBackdropGlass) {
+        borderColor
+    } else if (extraGlowFactor > 0.01f && !effectivePalette.isWireframe) {
         val brightenedAlpha = (effectivePalette.dockBorderColor.alpha + extraGlowFactor * 0.36f).coerceAtMost(if (isLight) 0.85f else 0.75f)
         lerp(effectivePalette.dockBorderColor, accent, extraGlowFactor * if (isLight) 0.40f else 0.50f).copy(alpha = brightenedAlpha)
     } else {
         effectivePalette.dockBorderColor
+    }
+
+    val resolvedActiveTabPillColor = when (settings.hudGlassStyle) {
+        HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
+            if (isLight) Color(0x18111318) else Color.White.copy(alpha = 0.16f)
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
+            if (isLight) Color(0x16111318) else Color.White.copy(alpha = 0.15f)
+        HudGlassStyle.OBSIDIAN_ACRYLIC ->
+            if (isLight) Color(0x17111318) else Color.White.copy(alpha = 0.14f)
+        else -> effectivePalette.dockActivePill
+    }
+
+    val resolvedActiveTabPillBorderColor = when (settings.hudGlassStyle) {
+        HudGlassStyle.SUSPENDED_LIQUID_GLASS ->
+            if (isLight) Color.White.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.14f)
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS ->
+            if (isLight) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.22f)
+        HudGlassStyle.OBSIDIAN_ACRYLIC ->
+            if (isLight) Color.White.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.12f)
+        else -> effectivePalette.dockActivePillBorder
     }
 
     val dividerColor = when {
@@ -1038,14 +1125,14 @@ fun computeOnyxThemeState(
         glassStyle = settings.hudGlassStyle,
         glassSurfaceColor = surfaceColor,
         glassElevatedColor = elevatedColor,
-        modalSurfaceColor = effectivePalette.modalSurface,
+        modalSurfaceColor = resolvedModalSurface,
         borderGlowIntensity = glow,
         glassBorderWidth = borderWidth,
         glassBorderColor = borderColor,
-        dockBorderWidth = effectivePalette.dockBorderWidthDp.dp,
+        dockBorderWidth = dockBorderWidth,
         dockBorderColor = dockBorderColor,
-        activeTabPillColor = effectivePalette.dockActivePill,
-        activeTabPillBorderColor = effectivePalette.dockActivePillBorder,
+        activeTabPillColor = resolvedActiveTabPillColor,
+        activeTabPillBorderColor = resolvedActiveTabPillBorderColor,
         badgeFillColor = effectivePalette.badgeFill,
         badgeBorderColor = effectivePalette.badgeBorder,
         badgeBorderWidth = effectivePalette.badgeBorderWidthDp.dp,
@@ -1068,6 +1155,8 @@ fun computeOnyxThemeState(
 
 val LocalNocturneAccent = staticCompositionLocalOf { Color(AccentThemeOption.OBSIDIAN_MONOCHROME.hexColor) }
 val LocalOnyxThemeState = compositionLocalOf { OnyxThemeState() }
+val LocalOnyxHazeState = compositionLocalOf<HazeState?> { null }
+val LocalOnyxDockBottomClearance = compositionLocalOf { 0.dp }
 
 /**
  * Luminance-safe text/icon color for any filled pill, button, or swatch.
@@ -1194,3 +1283,224 @@ fun MyApplicationTheme(
         )
     }
 }
+
+@Immutable
+private data class OnyxBackdropGlassVisuals(
+    val hazeStyle: HazeStyle,
+    val fallbackTint: Color,
+    val sheenBrush: Brush,
+    val rimBrush: Brush,
+    val rimWidth: Dp
+)
+
+private fun buildOnyxBackdropGlassVisuals(
+    theme: OnyxThemeState,
+    isModal: Boolean = false
+): OnyxBackdropGlassVisuals {
+    val isLight = theme.isLightTheme
+    val glow = theme.borderGlowIntensity.coerceIn(0f, 1f)
+    val accent = theme.accentColor
+    val ambient = if (!isLight && theme.appThemePalette.isLightPalette) {
+        Color(0xFF1A1D24)
+    } else {
+        theme.appThemePalette.themeAmbientTint
+    }
+
+    return when (theme.glassStyle) {
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS -> {
+            val baseColor = if (isLight) {
+                lerp(Color(0xFFFFFFFF), ambient, 0.10f)
+            } else {
+                lerp(Color(0xFF0A0D14), ambient, 0.18f)
+            }
+            val liveTintAlpha = if (isLight) 0.48f else 0.32f
+            val fallbackAlpha = if (isModal) (if (isLight) 0.84f else 0.78f) else (if (isLight) 0.64f else 0.46f)
+            val sheenBrush = Brush.linearGradient(
+                0.00f to Color.White.copy(alpha = if (isLight) 0.38f else 0.14f),
+                0.50f to Color.Transparent,
+                1.00f to accent.copy(alpha = if (isLight) 0.08f else 0.07f)
+            )
+            val neutralTopLeft = if (isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.32f)
+            val neutralMid = if (isLight) Color(0xFF1E2430).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f)
+            val neutralBottomRight = if (isLight) Color(0xFF1E2430).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f)
+            val rimTopLeft = if (glow <= 0.01f) neutralTopLeft else lerp(neutralTopLeft, accent.copy(alpha = (neutralTopLeft.alpha + glow * 0.24f).coerceAtMost(0.92f)), glow * 0.45f)
+            val rimMid = if (glow <= 0.01f) neutralMid else lerp(neutralMid, accent.copy(alpha = (neutralMid.alpha + glow * 0.28f).coerceAtMost(0.65f)), glow * 0.52f)
+            val rimBottomRight = if (glow <= 0.01f) neutralBottomRight else lerp(neutralBottomRight, accent.copy(alpha = (neutralBottomRight.alpha + glow * 0.36f).coerceAtMost(0.75f)), glow * 0.68f)
+
+            OnyxBackdropGlassVisuals(
+                hazeStyle = HazeStyle(
+                    backgroundColor = baseColor.copy(alpha = if (isLight) 0.72f else 0.56f),
+                    tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
+                    blurRadius = 13.dp,
+                    noiseFactor = 0.02f
+                ),
+                fallbackTint = baseColor.copy(alpha = fallbackAlpha),
+                sheenBrush = sheenBrush,
+                rimBrush = Brush.linearGradient(
+                    0.00f to rimTopLeft,
+                    0.50f to rimMid,
+                    1.00f to rimBottomRight
+                ),
+                rimWidth = (1.0f + ((glow - 0.35f).coerceAtLeast(0f) / 0.65f) * 0.25f).dp
+            )
+        }
+
+        HudGlassStyle.OBSIDIAN_ACRYLIC -> {
+            val baseColor = if (isLight) {
+                lerp(Color(0xFFF7F8FA), ambient, 0.16f)
+            } else {
+                lerp(Color(0xFF0A0C12), ambient, 0.26f)
+            }
+            val liveTintAlpha = if (isLight) 0.77f else 0.67f
+            val fallbackAlpha = if (isModal) (if (isLight) 0.92f else 0.90f) else (if (isLight) 0.84f else 0.76f)
+            val sheenBrush = Brush.verticalGradient(
+                0.00f to Color.White.copy(alpha = if (isLight) 0.26f else 0.07f),
+                0.42f to Color.Transparent,
+                1.00f to Color.Transparent
+            )
+            val neutralTop = if (isLight) Color.White.copy(alpha = 0.76f) else Color.White.copy(alpha = 0.16f)
+            val neutralBottom = if (isLight) Color(0xFF1E2430).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f)
+            val rimTop = if (glow <= 0.01f) {
+                neutralTop
+            } else {
+                lerp(neutralTop, accent.copy(alpha = (neutralTop.alpha + glow * 0.22f).coerceAtMost(0.82f)), glow * 0.36f)
+            }
+            val rimBottom = if (glow <= 0.01f) {
+                neutralBottom
+            } else {
+                val accentBottomAlpha = (0.14f + glow * 0.34f).coerceAtMost(0.58f)
+                lerp(neutralBottom, accent.copy(alpha = accentBottomAlpha), (0.55f + glow * 0.45f).coerceAtMost(1f))
+            }
+
+            OnyxBackdropGlassVisuals(
+                hazeStyle = HazeStyle(
+                    backgroundColor = baseColor.copy(alpha = if (isLight) 0.88f else 0.84f),
+                    tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
+                    blurRadius = 28.dp,
+                    noiseFactor = 0.06f
+                ),
+                fallbackTint = baseColor.copy(alpha = fallbackAlpha),
+                sheenBrush = sheenBrush,
+                rimBrush = Brush.verticalGradient(
+                    0.00f to rimTop,
+                    1.00f to rimBottom
+                ),
+                rimWidth = (1.0f + ((glow - 0.35f).coerceAtLeast(0f) / 0.65f) * 0.25f).dp
+            )
+        }
+
+        // Default backdrop glass spec: SUSPENDED_LIQUID_GLASS
+        else -> {
+            val baseColor = if (isLight) {
+                lerp(Color(0xFFFFFFFF), ambient, 0.14f)
+            } else {
+                lerp(Color(0xFF0A0D14), ambient, 0.22f)
+            }
+            val liveTintAlpha = if (isLight) 0.62f else 0.46f
+            val fallbackAlpha = if (isModal) (if (isLight) 0.88f else 0.84f) else (if (isLight) 0.74f else 0.60f)
+            val sheenBrush = Brush.verticalGradient(
+                0.00f to Color.White.copy(alpha = if (isLight) 0.34f else 0.09f),
+                0.45f to Color.Transparent,
+                1.00f to Color.Transparent
+            )
+            val neutralTop = if (isLight) Color.White.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.24f)
+            val neutralBottom = if (isLight) Color(0xFF1E2430).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f)
+            val rimTop = if (glow <= 0.01f) neutralTop else lerp(neutralTop, accent.copy(alpha = (neutralTop.alpha + glow * 0.28f).coerceAtMost(0.88f)), glow * 0.48f)
+            val rimBottom = if (glow <= 0.01f) neutralBottom else lerp(neutralBottom, accent.copy(alpha = (neutralBottom.alpha + glow * 0.34f).coerceAtMost(0.70f)), glow * 0.64f)
+
+            OnyxBackdropGlassVisuals(
+                hazeStyle = HazeStyle(
+                    backgroundColor = baseColor.copy(alpha = if (isLight) 0.78f else 0.68f),
+                    tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
+                    blurRadius = 20.dp,
+                    noiseFactor = 0.04f
+                ),
+                fallbackTint = baseColor.copy(alpha = fallbackAlpha),
+                sheenBrush = sheenBrush,
+                rimBrush = Brush.verticalGradient(
+                    0.00f to rimTop,
+                    1.00f to rimBottom
+                ),
+                rimWidth = (0.9f + ((glow - 0.35f).coerceAtLeast(0f) / 0.65f) * 0.25f).dp
+            )
+        }
+    }
+}
+
+/**
+ * Shared Onyx glass surface modifier.
+ * - For the 4 original styles (Smoked Charcoal, Deep Frosted Glass, Ultra-Minimal Matte,
+ *   High-Contrast Bordered): preserves exact existing background + border visuals 100% untouched.
+ * - For the 3 new translucent glass styles (Suspended Liquid Glass, Crystal Clear Glass,
+ *   Obsidian Acrylic): applies live Haze backdrop blur when [useLiveBackdropBlur] is true and a
+ *   [LocalOnyxHazeState] is provided (NEVER blurring foreground icons/text), plus specular sheen
+ *   and crisp specular rim gradient respecting Glass Border Glow Intensity.
+ */
+@Composable
+fun Modifier.onyxGlassSurface(
+    shape: Shape,
+    theme: OnyxThemeState = LocalOnyxThemeState.current,
+    useLiveBackdropBlur: Boolean = false,
+    isElevated: Boolean = false,
+    isDock: Boolean = false,
+    isModal: Boolean = false
+): Modifier {
+    if (!theme.glassStyle.isBackdropGlass) {
+        val fill = when {
+            isModal -> theme.modalSurfaceColor
+            isDock || isElevated -> theme.glassElevatedColor
+            else -> theme.glassSurfaceColor
+        }
+        val borderW = if (isDock) theme.dockBorderWidth else theme.glassBorderWidth
+        val borderC = if (isDock) theme.dockBorderColor else theme.glassBorderColor
+        return this
+            .clip(shape)
+            .background(fill)
+            .border(borderW, borderC, shape)
+    }
+
+    val hazeState = if (useLiveBackdropBlur) LocalOnyxHazeState.current else null
+    val visuals = buildOnyxBackdropGlassVisuals(theme = theme, isModal = isModal)
+
+    return if (hazeState != null) {
+        this
+            .clip(shape)
+            .hazeEffect(state = hazeState, style = visuals.hazeStyle)
+            .background(visuals.sheenBrush)
+            .border(visuals.rimWidth, visuals.rimBrush, shape)
+    } else {
+        this
+            .clip(shape)
+            .background(visuals.fallbackTint)
+            .background(visuals.sheenBrush)
+            .border(visuals.rimWidth, visuals.rimBrush, shape)
+    }
+}
+
+/**
+ * Video-player safe glass surface modifier (NEVER attaches Haze backdrop blur over hardware SurfaceView).
+ * - For original 4 styles: preserves [fallbackFill] + [fallbackBorderColor] 100% untouched.
+ * - For the 3 new glass styles: renders crisp translucent tinted glass + specular sheen + specular rim gradient.
+ */
+@Composable
+fun Modifier.onyxPlayerGlassSurface(
+    shape: Shape,
+    fallbackFill: Color,
+    fallbackBorderWidth: Dp,
+    fallbackBorderColor: Color,
+    theme: OnyxThemeState = LocalOnyxThemeState.current
+): Modifier {
+    if (!theme.glassStyle.isBackdropGlass) {
+        return this
+            .clip(shape)
+            .background(fallbackFill)
+            .border(fallbackBorderWidth, fallbackBorderColor, shape)
+    }
+    val visuals = buildOnyxBackdropGlassVisuals(theme = theme, isModal = true)
+    return this
+        .clip(shape)
+        .background(visuals.fallbackTint)
+        .background(visuals.sheenBrush)
+        .border(visuals.rimWidth, visuals.rimBrush, shape)
+}
+

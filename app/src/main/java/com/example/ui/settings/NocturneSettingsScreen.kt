@@ -122,12 +122,14 @@ import com.example.ui.theme.contrastContentColor
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
+import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneBorderHighlight
 import com.example.ui.theme.NocturneCard
 import com.example.ui.theme.NocturneCardElevated
+import com.example.ui.theme.onyxGlassSurface
 import com.example.ui.theme.NocturneCoral
 import com.example.ui.theme.NocturneCyan
 import com.example.ui.theme.NocturneEmerald
@@ -504,8 +506,14 @@ private fun SettingsRootOverview(
         Triple(SettingsCategory.ABOUT, Icons.Default.Info, TextPrimary)
     )
 
+    val dockBottomClearance = LocalOnyxDockBottomClearance.current
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(
+            start = 18.dp,
+            end = 18.dp,
+            top = 10.dp,
+            bottom = 10.dp + dockBottomClearance
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -548,9 +556,11 @@ private fun SettingsCategoryCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(onyxTheme.glassSurfaceColor)
-            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(20.dp))
+            .onyxGlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                theme = onyxTheme,
+                useLiveBackdropBlur = false
+            )
             .clickable(onClick = onClick)
             .padding(16.dp)
             .testTag("settings_category_${category.name.lowercase()}")
@@ -606,7 +616,12 @@ private fun UiAndThemesSettingsSubScreen(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
@@ -1964,7 +1979,12 @@ private fun ListSettingsSubScreen(
     onOpenFileExtensions: () -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -2150,7 +2170,12 @@ private fun PlayerSettingsSubScreen(
     onOpenGesturesHub: () -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -2492,7 +2517,12 @@ private fun DecoderSettingsSubScreen(
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -2629,7 +2659,12 @@ private fun AudioSettingsSubScreen(
     onToggleSwAudioDefault: (Boolean) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -2715,7 +2750,12 @@ private fun SubtitleSettingsSubScreen(
     )
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
@@ -3008,7 +3048,12 @@ private fun GeneralSettingsSubScreen(
     onRequestFactoryReset: () -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -3220,7 +3265,12 @@ private fun AboutSettingsSubScreen(
     var isPreviewExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
@@ -3455,9 +3505,11 @@ private fun SettingsSectionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(onyxTheme.glassSurfaceColor)
-            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(20.dp))
+            .onyxGlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                theme = onyxTheme,
+                useLiveBackdropBlur = false
+            )
             .padding(16.dp)
     ) {
         Text(

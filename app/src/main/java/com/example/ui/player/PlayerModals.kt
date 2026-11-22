@@ -54,6 +54,7 @@ import com.example.model.DecoderMode
 import com.example.model.QuickActionItem
 import com.example.model.formatDuration
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
 import com.example.ui.theme.NocturneBorderHighlight
@@ -65,6 +66,7 @@ import com.example.ui.theme.NocturneViolet
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.onyxPlayerGlassSurface
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -88,6 +90,7 @@ fun PlaybackSpeedDialog(
     onSpeedChange: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     // Section 5: 12 preset speeds arranged in a clean 4-column x 3-row grid
     val speedRows = PLAYBACK_SPEED_PRESETS.chunked(4)
     Dialog(onDismissRequest = onDismiss) {
@@ -95,9 +98,13 @@ fun PlaybackSpeedDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
-                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
+                .onyxPlayerGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    fallbackFill = NocturneGlassStrong,
+                    fallbackBorderWidth = 1.dp,
+                    fallbackBorderColor = NocturneBorderHighlight,
+                    theme = onyxTheme
+                )
                 .padding(22.dp)
                 .testTag("playback_speed_dialog")
         ) {
@@ -202,15 +209,20 @@ fun SleepTimerDialog(
     onSelectMinutes: (Int?, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     val options = listOf(15, 30, 45, 60)
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(NocturneGlassStrong)
-                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
+                .onyxPlayerGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    fallbackFill = NocturneGlassStrong,
+                    fallbackBorderWidth = 1.dp,
+                    fallbackBorderColor = NocturneBorderHighlight,
+                    theme = onyxTheme
+                )
                 .padding(22.dp)
         ) {
             Row(

@@ -97,6 +97,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
+import com.example.ui.theme.onyxGlassSurface
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -510,9 +511,12 @@ fun OnyxAppThemeDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(onyxTheme.modalSurfaceColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
                 .verticalScroll(rememberScrollState())
                 .padding(22.dp)
                 .testTag("onyx_app_theme_dialog")
@@ -711,9 +715,12 @@ fun RenameVideoDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(onyxTheme.modalSurfaceColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(22.dp))
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
                 .padding(20.dp)
                 .testTag("rename_video_dialog")
         ) {
@@ -809,9 +816,12 @@ fun DeleteVideosConfirmDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(onyxTheme.modalSurfaceColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(22.dp))
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
                 .padding(20.dp)
                 .testTag("delete_video_confirm_dialog")
         ) {
@@ -1039,9 +1049,12 @@ fun VideoFileInfoDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(onyxTheme.modalSurfaceColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
                 .padding(22.dp)
         ) {
             Row(
