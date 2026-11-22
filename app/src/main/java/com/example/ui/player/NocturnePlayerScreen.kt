@@ -73,6 +73,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -113,6 +114,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -423,6 +425,7 @@ fun NocturnePlayerScreen(
     // Point 4.1: Track lastOverlayDismissRealtimeMs to enforce 350ms double-tap cooldown after closing any menu
     var lastOverlayDismissRealtimeMs by remember { mutableLongStateOf(0L) }
     var isSystemPipMode by remember { mutableStateOf(false) }
+    var isSpeedHoldPillVisible by remember { mutableStateOf(false) }
 
     val isAudioMenuOpen = activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK
     val isSubtitleMenuOpen = activeRightDrawer == ActiveRightDrawer.SUBTITLE
@@ -1719,7 +1722,10 @@ fun NocturnePlayerScreen(
                 hasUserAdjustedBrightness = true
                 viewModel.setVirtualBrightness(bright)
             },
-            onSpeedHoldChange = { active, mult -> playerEngine.setSpeedHold(active, mult) },
+            onSpeedHoldChange = { active, mult ->
+                isSpeedHoldPillVisible = active
+                playerEngine.setSpeedHold(active, mult)
+            },
             verticalMeterHeightDp = animatedMeterHeightDp,
             verticalMeterShiftYPx = animatedMeterShiftYPx,
             modifier = Modifier.fillMaxSize()
@@ -3392,6 +3398,53 @@ fun NocturnePlayerScreen(
                     fontSize = 12.sp,
                     color = TextPrimary
                 )
+            }
+        }
+
+        // 9B. TOP-CENTER HOLD-TO-SPEED PILL (Direct child of outermost unpadded BoxWithConstraints — exact 50% horizontal center)
+        val speedHoldStatusTopDp = with(layoutDensity) {
+            WindowInsets.statusBars.getTop(layoutDensity).toDp()
+        }
+        val speedHoldCutoutTopDp = with(layoutDensity) {
+            WindowInsets.displayCutout.getTop(layoutDensity).toDp()
+        }
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .zIndex(15f)
+                .padding(top = speedHoldStatusTopDp + speedHoldCutoutTopDp + 12.dp)
+        ) {
+            AnimatedVisibility(
+                visible = isSpeedHoldPillVisible && !isLocked && !isSystemPipMode,
+                enter = fadeIn() + scaleIn(initialScale = 0.88f),
+                exit = fadeOut() + scaleOut(targetScale = 0.88f),
+                modifier = Modifier.testTag("long_press_speed_pill")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xCC121318))
+                        .border(1.dp, Color(0x4DFFFFFF), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "%.1fx Speed", gestureConfig.longPressSpeedMultiplier),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = "Fast Forward",
+                        tint = Color(0xFFF5F5F7),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
 
