@@ -738,12 +738,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        removePendingSystemSplash()
         applyAdaptivePeakRefreshRate()
+        val isPlayerOpen = viewModel.isPlayerFullScreenOpen.value
         applyPlayerWindowColorMode(
             window = window,
             display = getActiveDisplayCompat(),
-            isPlayerOpen = viewModel.isPlayerFullScreenOpen.value
+            isPlayerOpen = isPlayerOpen
         )
+        if (!isPlayerOpen) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            WindowInsetsControllerCompat(window, window.decorView)
+                .show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     override fun onTrimMemory(level: Int) {
