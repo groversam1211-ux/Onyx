@@ -794,39 +794,53 @@ private fun UiAndThemesSettingsSubScreen(
                     color = TextSecondary,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    HudGlassStyle.entries.forEach { style ->
-                        val selected = settings.hudGlassStyle == style
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) accentColor else NocturneBorder,
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
-                                .padding(horizontal = 14.dp, vertical = 9.dp)
-                                .testTag("glass_style_${style.name.lowercase()}")
+                    HudGlassStyle.entries.chunked(2).forEach { rowStyles ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = style.label,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = if (selected) TextPrimary else TextSecondary
-                            )
+                            rowStyles.forEach { style ->
+                                val selected = settings.hudGlassStyle == style
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) OnyxActivePill else NocturneCardElevated)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (selected) accentColor else NocturneBorder,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                        .testTag("glass_style_${style.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = style.label,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        color = if (selected) TextPrimary else TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (rowStyles.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                val safeGlow = settings.glassBorderGlowIntensity.coerceIn(0f, 1f)
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -839,7 +853,7 @@ private fun UiAndThemesSettingsSubScreen(
                         color = TextPrimary
                     )
                     Text(
-                        text = "${(settings.glassBorderGlowIntensity * 100f).roundToInt()}%",
+                        text = "${(safeGlow * 100f).roundToInt()}%",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -847,7 +861,7 @@ private fun UiAndThemesSettingsSubScreen(
                     )
                 }
                 Slider(
-                    value = settings.glassBorderGlowIntensity,
+                    value = safeGlow,
                     onValueChange = { glow ->
                         onUpdate { it.copy(glassBorderGlowIntensity = glow.coerceIn(0f, 1f)) }
                     },

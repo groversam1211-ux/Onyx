@@ -1038,7 +1038,11 @@ fun computeOnyxThemeState(
             if (glow <= 0.01f) {
                 neutralRim
             } else {
-                lerp(neutralRim, accent.copy(alpha = (neutralRim.alpha + glow * 0.34f).coerceAtMost(0.72f)), glow * 0.58f)
+                lerp(
+                    neutralRim,
+                    accent.copy(alpha = (neutralRim.alpha + glow * 0.34f).coerceIn(0f, 0.72f)),
+                    (glow * 0.58f).coerceIn(0f, 1f)
+                )
             }
         }
         effectivePalette.isWireframe -> {
@@ -1305,6 +1309,7 @@ private fun buildOnyxBackdropGlassVisuals(
     } else {
         theme.appThemePalette.themeAmbientTint
     }
+    val extraGlow = ((glow - 0.35f).coerceAtLeast(0f) / 0.65f).coerceIn(0f, 1f)
 
     return when (theme.glassStyle) {
         HudGlassStyle.CRYSTAL_CLEAR_GLASS -> {
@@ -1313,26 +1318,50 @@ private fun buildOnyxBackdropGlassVisuals(
             } else {
                 lerp(Color(0xFF0A0D14), ambient, 0.18f)
             }
-            val liveTintAlpha = if (isLight) 0.48f else 0.32f
-            val fallbackAlpha = if (isModal) (if (isLight) 0.84f else 0.78f) else (if (isLight) 0.64f else 0.46f)
+            val liveTintAlpha = (if (isLight) 0.48f else 0.32f).coerceIn(0f, 1f)
+            val fallbackAlpha = (if (isModal) (if (isLight) 0.84f else 0.78f) else (if (isLight) 0.64f else 0.46f)).coerceIn(0f, 1f)
             val sheenBrush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = if (isLight) 0.38f else 0.14f),
+                0.00f to Color.White.copy(alpha = (if (isLight) 0.38f else 0.14f).coerceIn(0f, 1f)),
                 0.50f to Color.Transparent,
-                1.00f to accent.copy(alpha = if (isLight) 0.08f else 0.07f)
+                1.00f to accent.copy(alpha = (if (isLight) 0.08f else 0.07f).coerceIn(0f, 1f))
             )
             val neutralTopLeft = if (isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.32f)
             val neutralMid = if (isLight) Color(0xFF1E2430).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f)
             val neutralBottomRight = if (isLight) Color(0xFF1E2430).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f)
-            val rimTopLeft = if (glow <= 0.01f) neutralTopLeft else lerp(neutralTopLeft, accent.copy(alpha = (neutralTopLeft.alpha + glow * 0.24f).coerceAtMost(0.92f)), glow * 0.45f)
-            val rimMid = if (glow <= 0.01f) neutralMid else lerp(neutralMid, accent.copy(alpha = (neutralMid.alpha + glow * 0.28f).coerceAtMost(0.65f)), glow * 0.52f)
-            val rimBottomRight = if (glow <= 0.01f) neutralBottomRight else lerp(neutralBottomRight, accent.copy(alpha = (neutralBottomRight.alpha + glow * 0.36f).coerceAtMost(0.75f)), glow * 0.68f)
+            val rimTopLeft = if (glow <= 0.01f) {
+                neutralTopLeft
+            } else {
+                lerp(
+                    neutralTopLeft,
+                    accent.copy(alpha = (neutralTopLeft.alpha + glow * 0.24f).coerceIn(0f, 0.92f)),
+                    (glow * 0.45f).coerceIn(0f, 1f)
+                )
+            }
+            val rimMid = if (glow <= 0.01f) {
+                neutralMid
+            } else {
+                lerp(
+                    neutralMid,
+                    accent.copy(alpha = (neutralMid.alpha + glow * 0.28f).coerceIn(0f, 0.65f)),
+                    (glow * 0.52f).coerceIn(0f, 1f)
+                )
+            }
+            val rimBottomRight = if (glow <= 0.01f) {
+                neutralBottomRight
+            } else {
+                lerp(
+                    neutralBottomRight,
+                    accent.copy(alpha = (neutralBottomRight.alpha + glow * 0.36f).coerceIn(0f, 0.75f)),
+                    (glow * 0.68f).coerceIn(0f, 1f)
+                )
+            }
 
             OnyxBackdropGlassVisuals(
                 hazeStyle = HazeStyle(
-                    backgroundColor = baseColor.copy(alpha = if (isLight) 0.72f else 0.56f),
+                    backgroundColor = baseColor.copy(alpha = (if (isLight) 0.72f else 0.56f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
-                    blurRadius = 13.dp,
-                    noiseFactor = 0.02f
+                    blurRadius = 13.dp.coerceAtLeast(0.dp),
+                    noiseFactor = 0.02f.coerceIn(0f, 1f)
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1341,7 +1370,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     0.50f to rimMid,
                     1.00f to rimBottomRight
                 ),
-                rimWidth = (1.0f + ((glow - 0.35f).coerceAtLeast(0f) / 0.65f) * 0.25f).dp
+                rimWidth = (1.0f + extraGlow * 0.25f).dp.coerceAtLeast(0.5.dp)
             )
         }
 
@@ -1351,10 +1380,10 @@ private fun buildOnyxBackdropGlassVisuals(
             } else {
                 lerp(Color(0xFF0A0C12), ambient, 0.26f)
             }
-            val liveTintAlpha = if (isLight) 0.77f else 0.67f
-            val fallbackAlpha = if (isModal) (if (isLight) 0.92f else 0.90f) else (if (isLight) 0.84f else 0.76f)
+            val liveTintAlpha = (if (isLight) 0.77f else 0.67f).coerceIn(0f, 1f)
+            val fallbackAlpha = (if (isModal) (if (isLight) 0.92f else 0.90f) else (if (isLight) 0.84f else 0.76f)).coerceIn(0f, 1f)
             val sheenBrush = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = if (isLight) 0.26f else 0.07f),
+                0.00f to Color.White.copy(alpha = (if (isLight) 0.26f else 0.07f).coerceIn(0f, 1f)),
                 0.42f to Color.Transparent,
                 1.00f to Color.Transparent
             )
@@ -1363,21 +1392,29 @@ private fun buildOnyxBackdropGlassVisuals(
             val rimTop = if (glow <= 0.01f) {
                 neutralTop
             } else {
-                lerp(neutralTop, accent.copy(alpha = (neutralTop.alpha + glow * 0.22f).coerceAtMost(0.82f)), glow * 0.36f)
+                lerp(
+                    neutralTop,
+                    accent.copy(alpha = (neutralTop.alpha + glow * 0.22f).coerceIn(0f, 0.82f)),
+                    (glow * 0.36f).coerceIn(0f, 1f)
+                )
             }
             val rimBottom = if (glow <= 0.01f) {
                 neutralBottom
             } else {
-                val accentBottomAlpha = (0.14f + glow * 0.34f).coerceAtMost(0.58f)
-                lerp(neutralBottom, accent.copy(alpha = accentBottomAlpha), (0.55f + glow * 0.45f).coerceAtMost(1f))
+                val accentBottomAlpha = (0.14f + glow * 0.34f).coerceIn(0f, 0.58f)
+                lerp(
+                    neutralBottom,
+                    accent.copy(alpha = accentBottomAlpha),
+                    (0.55f + glow * 0.45f).coerceIn(0f, 1f)
+                )
             }
 
             OnyxBackdropGlassVisuals(
                 hazeStyle = HazeStyle(
-                    backgroundColor = baseColor.copy(alpha = if (isLight) 0.88f else 0.84f),
+                    backgroundColor = baseColor.copy(alpha = (if (isLight) 0.88f else 0.84f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
-                    blurRadius = 28.dp,
-                    noiseFactor = 0.06f
+                    blurRadius = 28.dp.coerceAtLeast(0.dp),
+                    noiseFactor = 0.06f.coerceIn(0f, 1f)
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1385,7 +1422,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     0.00f to rimTop,
                     1.00f to rimBottom
                 ),
-                rimWidth = (1.0f + ((glow - 0.35f).coerceAtLeast(0f) / 0.65f) * 0.25f).dp
+                rimWidth = (1.0f + extraGlow * 0.25f).dp.coerceAtLeast(0.5.dp)
             )
         }
 
@@ -1396,24 +1433,40 @@ private fun buildOnyxBackdropGlassVisuals(
             } else {
                 lerp(Color(0xFF0A0D14), ambient, 0.22f)
             }
-            val liveTintAlpha = if (isLight) 0.62f else 0.46f
-            val fallbackAlpha = if (isModal) (if (isLight) 0.88f else 0.84f) else (if (isLight) 0.74f else 0.60f)
+            val liveTintAlpha = (if (isLight) 0.62f else 0.46f).coerceIn(0f, 1f)
+            val fallbackAlpha = (if (isModal) (if (isLight) 0.88f else 0.84f) else (if (isLight) 0.74f else 0.60f)).coerceIn(0f, 1f)
             val sheenBrush = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = if (isLight) 0.34f else 0.09f),
+                0.00f to Color.White.copy(alpha = (if (isLight) 0.34f else 0.09f).coerceIn(0f, 1f)),
                 0.45f to Color.Transparent,
                 1.00f to Color.Transparent
             )
             val neutralTop = if (isLight) Color.White.copy(alpha = 0.82f) else Color.White.copy(alpha = 0.24f)
             val neutralBottom = if (isLight) Color(0xFF1E2430).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f)
-            val rimTop = if (glow <= 0.01f) neutralTop else lerp(neutralTop, accent.copy(alpha = (neutralTop.alpha + glow * 0.28f).coerceAtMost(0.88f)), glow * 0.48f)
-            val rimBottom = if (glow <= 0.01f) neutralBottom else lerp(neutralBottom, accent.copy(alpha = (neutralBottom.alpha + glow * 0.34f).coerceAtMost(0.70f)), glow * 0.64f)
+            val rimTop = if (glow <= 0.01f) {
+                neutralTop
+            } else {
+                lerp(
+                    neutralTop,
+                    accent.copy(alpha = (neutralTop.alpha + glow * 0.28f).coerceIn(0f, 0.88f)),
+                    (glow * 0.48f).coerceIn(0f, 1f)
+                )
+            }
+            val rimBottom = if (glow <= 0.01f) {
+                neutralBottom
+            } else {
+                lerp(
+                    neutralBottom,
+                    accent.copy(alpha = (neutralBottom.alpha + glow * 0.34f).coerceIn(0f, 0.70f)),
+                    (glow * 0.64f).coerceIn(0f, 1f)
+                )
+            }
 
             OnyxBackdropGlassVisuals(
                 hazeStyle = HazeStyle(
-                    backgroundColor = baseColor.copy(alpha = if (isLight) 0.78f else 0.68f),
+                    backgroundColor = baseColor.copy(alpha = (if (isLight) 0.78f else 0.68f).coerceIn(0f, 1f)),
                     tint = HazeTint(color = baseColor.copy(alpha = liveTintAlpha)),
-                    blurRadius = 20.dp,
-                    noiseFactor = 0.04f
+                    blurRadius = 20.dp.coerceAtLeast(0.dp),
+                    noiseFactor = 0.04f.coerceIn(0f, 1f)
                 ),
                 fallbackTint = baseColor.copy(alpha = fallbackAlpha),
                 sheenBrush = sheenBrush,
@@ -1421,7 +1474,7 @@ private fun buildOnyxBackdropGlassVisuals(
                     0.00f to rimTop,
                     1.00f to rimBottom
                 ),
-                rimWidth = (0.9f + ((glow - 0.35f).coerceAtLeast(0f) / 0.65f) * 0.25f).dp
+                rimWidth = (0.9f + extraGlow * 0.25f).dp.coerceAtLeast(0.5.dp)
             )
         }
     }

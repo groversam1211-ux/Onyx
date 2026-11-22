@@ -397,6 +397,8 @@ fun NocturneLibraryScreen(
                     if (isBackdropGlass) Modifier.hazeSource(state = hazeState) else Modifier
                 )
         ) {
+        // Structurally prevent any descendant inside hazeSource from ever attaching a circular hazeEffect
+        CompositionLocalProvider(LocalOnyxHazeState provides null) {
         // Subtle Top Atmospheric Vignette (only on Pure Onyx so multi-stop Light/Dark/AMOLED themes stay pure)
         if (globalSettings.topAtmosphericHeaderGlow &&
             globalSettings.appUiTheme == com.example.model.AppUiTheme.PURE_ONYX
@@ -759,6 +761,7 @@ fun NocturneLibraryScreen(
                     }
                 }
             }
+        }
         }
         }
 
