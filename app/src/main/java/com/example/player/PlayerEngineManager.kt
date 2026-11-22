@@ -26,6 +26,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -82,6 +84,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -109,6 +112,225 @@ internal fun buildFastLocalLoadControl(): DefaultLoadControl {
         .setPrioritizeTimeOverSizeThresholds(false)
         .setTargetBufferBytes(96 * 1024 * 1024)
         .build()
+}
+
+/**
+ * Zero-allocation multichannel (3ch..8ch, including 5.1 / 7.1 BluRay DTS, TrueHD, E-AC-3, AC-3, MLP, FLAC)
+ * to stereo (2ch) PCM downmixer for phone speakers and headphones.
+ * Mono (1ch) and Stereo (2ch) bypass completely with zero overhead; unsupported PCM bit depths pass through safely.
+ */
+@OptIn(UnstableApi::class)
+private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.channelCount <= 2) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
+        ) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        return AudioProcessor.AudioFormat(
+            inputAudioFormat.sampleRate,
+            /* channelCount = */ 2,
+            inputAudioFormat.encoding
+        )
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val inChannels = inputAudioFormat.channelCount
+        if (inChannels <= 2) return
+        val position = inputBuffer.position()
+        val limit = inputBuffer.limit()
+        val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        val bytesPerSample = if (isFloat) 4 else 2
+        val inputFrameBytes = inChannels * bytesPerSample
+        val frameCount = (limit - position) / inputFrameBytes
+        if (frameCount <= 0) return
+
+        val outputBuffer = replaceOutputBuffer(frameCount * 2 * bytesPerSample)
+        var idx = position
+        val end = position + frameCount * inputFrameBytes
+
+        if (!isFloat) {
+            while (idx < end) {
+                var left: Float
+                var right: Float
+                when (inChannels) {
+                    3 -> {
+                        val fl = inputBuffer.getShort(idx).toFloat()
+                        val fr = inputBuffer.getShort(idx + 2).toFloat()
+                        val c = inputBuffer.getShort(idx + 4).toFloat()
+                        left = fl * 0.70f + c * 0.50f
+                        right = fr * 0.70f + c * 0.50f
+                    }
+                    4 -> {
+                        val fl = inputBuffer.getShort(idx).toFloat()
+                        val fr = inputBuffer.getShort(idx + 2).toFloat()
+                        val bl = inputBuffer.getShort(idx + 4).toFloat()
+                        val br = inputBuffer.getShort(idx + 6).toFloat()
+                        left = fl * 0.65f + bl * 0.50f
+                        right = fr * 0.65f + br * 0.50f
+                    }
+                    5 -> {
+                        val fl = inputBuffer.getShort(idx).toFloat()
+                        val fr = inputBuffer.getShort(idx + 2).toFloat()
+                        val fc = inputBuffer.getShort(idx + 4).toFloat()
+                        val bl = inputBuffer.getShort(idx + 6).toFloat()
+                        val br = inputBuffer.getShort(idx + 8).toFloat()
+                        left = fl * 0.60f + fc * 0.45f + bl * 0.42f
+                        right = fr * 0.60f + fc * 0.45f + br * 0.42f
+                    }
+                    6 -> {
+                        // 5.1: FL, FR, FC, LFE, BL/SL, BR/SR
+                        val fl = inputBuffer.getShort(idx).toFloat()
+                        val fr = inputBuffer.getShort(idx + 2).toFloat()
+                        val fc = inputBuffer.getShort(idx + 4).toFloat()
+                        val lfe = inputBuffer.getShort(idx + 6).toFloat()
+                        val bl = inputBuffer.getShort(idx + 8).toFloat()
+                        val br = inputBuffer.getShort(idx + 10).toFloat()
+                        left = fl * 0.62f + fc * 0.48f + lfe * 0.14f + bl * 0.42f
+                        right = fr * 0.62f + fc * 0.48f + lfe * 0.14f + br * 0.42f
+                    }
+                    7 -> {
+                        // 6.1: FL, FR, FC, LFE, BC, SL, SR
+                        val fl = inputBuffer.getShort(idx).toFloat()
+                        val fr = inputBuffer.getShort(idx + 2).toFloat()
+                        val fc = inputBuffer.getShort(idx + 4).toFloat()
+                        val lfe = inputBuffer.getShort(idx + 6).toFloat()
+                        val bc = inputBuffer.getShort(idx + 8).toFloat()
+                        val sl = inputBuffer.getShort(idx + 10).toFloat()
+                        val sr = inputBuffer.getShort(idx + 12).toFloat()
+                        left = fl * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sl * 0.38f
+                        right = fr * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sr * 0.38f
+                    }
+                    8 -> {
+                        // 7.1: FL, FR, FC, LFE, BL, BR, SL, SR
+                        val fl = inputBuffer.getShort(idx).toFloat()
+                        val fr = inputBuffer.getShort(idx + 2).toFloat()
+                        val fc = inputBuffer.getShort(idx + 4).toFloat()
+                        val lfe = inputBuffer.getShort(idx + 6).toFloat()
+                        val bl = inputBuffer.getShort(idx + 8).toFloat()
+                        val br = inputBuffer.getShort(idx + 10).toFloat()
+                        val sl = inputBuffer.getShort(idx + 12).toFloat()
+                        val sr = inputBuffer.getShort(idx + 14).toFloat()
+                        left = fl * 0.56f + fc * 0.45f + lfe * 0.12f + bl * 0.34f + sl * 0.34f
+                        right = fr * 0.56f + fc * 0.45f + lfe * 0.12f + br * 0.34f + sr * 0.34f
+                    }
+                    else -> {
+                        var lSum = 0f
+                        var rSum = 0f
+                        var lCount = 0
+                        var rCount = 0
+                        for (ch in 0 until inChannels) {
+                            val sample = inputBuffer.getShort(idx + ch * 2).toFloat()
+                            if (ch % 2 == 0) {
+                                lSum += sample
+                                lCount++
+                            } else {
+                                rSum += sample
+                                rCount++
+                            }
+                        }
+                        left = if (lCount > 0) lSum / lCount else 0f
+                        right = if (rCount > 0) rSum / rCount else 0f
+                    }
+                }
+                outputBuffer.putShort(left.coerceIn(-32768f, 32767f).toInt().toShort())
+                outputBuffer.putShort(right.coerceIn(-32768f, 32767f).toInt().toShort())
+                idx += inputFrameBytes
+            }
+        } else {
+            while (idx < end) {
+                var left: Float
+                var right: Float
+                when (inChannels) {
+                    3 -> {
+                        val fl = inputBuffer.getFloat(idx)
+                        val fr = inputBuffer.getFloat(idx + 4)
+                        val c = inputBuffer.getFloat(idx + 8)
+                        left = fl * 0.70f + c * 0.50f
+                        right = fr * 0.70f + c * 0.50f
+                    }
+                    4 -> {
+                        val fl = inputBuffer.getFloat(idx)
+                        val fr = inputBuffer.getFloat(idx + 4)
+                        val bl = inputBuffer.getFloat(idx + 8)
+                        val br = inputBuffer.getFloat(idx + 12)
+                        left = fl * 0.65f + bl * 0.50f
+                        right = fr * 0.65f + br * 0.50f
+                    }
+                    5 -> {
+                        val fl = inputBuffer.getFloat(idx)
+                        val fr = inputBuffer.getFloat(idx + 4)
+                        val fc = inputBuffer.getFloat(idx + 8)
+                        val bl = inputBuffer.getFloat(idx + 12)
+                        val br = inputBuffer.getFloat(idx + 16)
+                        left = fl * 0.60f + fc * 0.45f + bl * 0.42f
+                        right = fr * 0.60f + fc * 0.45f + br * 0.42f
+                    }
+                    6 -> {
+                        val fl = inputBuffer.getFloat(idx)
+                        val fr = inputBuffer.getFloat(idx + 4)
+                        val fc = inputBuffer.getFloat(idx + 8)
+                        val lfe = inputBuffer.getFloat(idx + 12)
+                        val bl = inputBuffer.getFloat(idx + 16)
+                        val br = inputBuffer.getFloat(idx + 20)
+                        left = fl * 0.62f + fc * 0.48f + lfe * 0.14f + bl * 0.42f
+                        right = fr * 0.62f + fc * 0.48f + lfe * 0.14f + br * 0.42f
+                    }
+                    7 -> {
+                        val fl = inputBuffer.getFloat(idx)
+                        val fr = inputBuffer.getFloat(idx + 4)
+                        val fc = inputBuffer.getFloat(idx + 8)
+                        val lfe = inputBuffer.getFloat(idx + 12)
+                        val bc = inputBuffer.getFloat(idx + 16)
+                        val sl = inputBuffer.getFloat(idx + 20)
+                        val sr = inputBuffer.getFloat(idx + 24)
+                        left = fl * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sl * 0.38f
+                        right = fr * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sr * 0.38f
+                    }
+                    8 -> {
+                        val fl = inputBuffer.getFloat(idx)
+                        val fr = inputBuffer.getFloat(idx + 4)
+                        val fc = inputBuffer.getFloat(idx + 8)
+                        val lfe = inputBuffer.getFloat(idx + 12)
+                        val bl = inputBuffer.getFloat(idx + 16)
+                        val br = inputBuffer.getFloat(idx + 20)
+                        val sl = inputBuffer.getFloat(idx + 24)
+                        val sr = inputBuffer.getFloat(idx + 28)
+                        left = fl * 0.56f + fc * 0.45f + lfe * 0.12f + bl * 0.34f + sl * 0.34f
+                        right = fr * 0.56f + fc * 0.45f + lfe * 0.12f + br * 0.34f + sr * 0.34f
+                    }
+                    else -> {
+                        var lSum = 0f
+                        var rSum = 0f
+                        var lCount = 0
+                        var rCount = 0
+                        for (ch in 0 until inChannels) {
+                            val sample = inputBuffer.getFloat(idx + ch * 4)
+                            if (ch % 2 == 0) {
+                                lSum += sample
+                                lCount++
+                            } else {
+                                rSum += sample
+                                rCount++
+                            }
+                        }
+                        left = if (lCount > 0) lSum / lCount else 0f
+                        right = if (rCount > 0) rSum / rCount else 0f
+                    }
+                }
+                outputBuffer.putFloat(left.coerceIn(-1.0f, 1.0f))
+                outputBuffer.putFloat(right.coerceIn(-1.0f, 1.0f))
+                idx += inputFrameBytes
+            }
+        }
+
+        inputBuffer.position(end)
+        outputBuffer.flip()
+    }
 }
 
 /**
@@ -648,8 +870,12 @@ class PlayerEngineManager(
     }
 
     /**
-     * Spec 1B: Hardware-First RenderersFactory using NextRenderersFactory(context)
-     * with extension renderers enabled and automatic decoder fallback.
+     * Hardware-First Video + Universal FFmpeg Audio RenderersFactory:
+     * - Video stays strictly on hardware MediaCodec + SurfaceView (preserving 10-bit HDR / DV & 4K HW decode).
+     * - Audio uses EXTENSION_RENDERER_MODE_ON in HW/HW+ (platform decoders first, FfmpegAudioRenderer
+     *   seamlessly handles DTS, DTS-HD, Dolby TrueHD, AC-3, E-AC-3, MLP, FLAC, ALAC, Opus, Vorbis)
+     *   and EXTENSION_RENDERER_MODE_PREFER in SW or when SW Audio is toggled ON.
+     * - DefaultAudioSink downmixes 5.1/7.1 multichannel PCM cleanly to stereo PCM on phone speakers/headphones.
      */
     private fun buildRenderersFactory(mode: DecoderMode): DefaultRenderersFactory {
         val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
@@ -680,8 +906,26 @@ class PlayerEngineManager(
             }
         }
 
-        val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val extensionRendererMode = if (mode == DecoderMode.SW || _swAudioPreferred.value) {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        } else {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        }
+
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(MultichannelStereoDownmixProcessor()))
+                    .build()
+            }
+        }
+            .setExtensionRendererMode(extensionRendererMode)
             .setEnableDecoderFallback(true)
             .apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -2522,6 +2766,7 @@ class PlayerEngineManager(
         val groups = player.currentTracks.groups
         if (track.groupIndex !in groups.indices) return
         val group = groups[track.groupIndex]
+        if (track.trackIndex !in 0 until group.length) return
         val override = TrackSelectionOverride(group.mediaTrackGroup, listOf(track.trackIndex))
         val isSub = group.type == C.TRACK_TYPE_TEXT
         val builder = player.trackSelectionParameters.buildUpon()
@@ -2565,6 +2810,10 @@ class PlayerEngineManager(
                 prefs.saveVideoSubtitlePreference(videoKey, pref)
             }
         } else {
+            if (externalAudioActive) {
+                _externalAudioName.value = null
+                stopExternalAudioFallback()
+            }
             _isAudioTrackDisabled.value = false
             hasRestoredAudioForCurrentVideo = true
             builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
@@ -2985,8 +3234,13 @@ class PlayerEngineManager(
                             else -> "Audio Track $trackIndexNumber"
                         }
                         val lang = langName ?: (format.language?.trim()?.takeIf { it.isNotEmpty() } ?: "und")
-                        val codec = format.sampleMimeType?.substringAfter('/')?.uppercase() ?: "AAC"
-                        val ch = if (format.channelCount > 0) "${format.channelCount}ch" else "2ch"
+                        val codec = formatAudioCodecLabel(format.sampleMimeType)
+                        val ch = when (format.channelCount) {
+                            6 -> "5.1"
+                            8 -> "7.1"
+                            in 1..Int.MAX_VALUE -> "${format.channelCount}ch"
+                            else -> "2ch"
+                        }
                         audioList.add(
                             TrackItem(
                                 groupIndex = groupIdx,
@@ -3057,6 +3311,28 @@ class PlayerEngineManager(
         )
     }
 
+    private fun formatAudioCodecLabel(sampleMimeType: String?): String {
+        val normalized = sampleMimeType?.trim()?.lowercase(Locale.ROOT) ?: return "AAC"
+        return when {
+            normalized == MimeTypes.AUDIO_AC3 -> "AC-3"
+            normalized == MimeTypes.AUDIO_E_AC3 -> "E-AC-3"
+            normalized == MimeTypes.AUDIO_E_AC3_JOC -> "E-AC-3 Atmos"
+            normalized == MimeTypes.AUDIO_TRUEHD -> "TrueHD"
+            normalized == MimeTypes.AUDIO_DTS -> "DTS"
+            normalized == MimeTypes.AUDIO_DTS_HD -> "DTS-HD"
+            normalized == MimeTypes.AUDIO_DTS_X || normalized.startsWith("audio/vnd.dts.uhd") -> "DTS:X"
+            normalized == MimeTypes.AUDIO_DTS_EXPRESS -> "DTS Express"
+            normalized == "audio/mlp" || normalized == "audio/mlpa" -> "MLP"
+            normalized == MimeTypes.AUDIO_FLAC -> "FLAC"
+            normalized == MimeTypes.AUDIO_ALAC -> "ALAC"
+            normalized == MimeTypes.AUDIO_OPUS -> "Opus"
+            normalized == MimeTypes.AUDIO_VORBIS -> "Vorbis"
+            normalized == MimeTypes.AUDIO_AAC -> "AAC"
+            normalized == MimeTypes.AUDIO_MPEG -> "MP3"
+            else -> normalized.substringAfter('/').uppercase(Locale.ROOT)
+        }
+    }
+
     private fun verifyAndRecoverMissingAudioTrack(player: ExoPlayer) {
         val current = _currentVideo.value ?: return
         val uriStr = current.uri.toString()
@@ -3067,9 +3343,12 @@ class PlayerEngineManager(
         if (anyAudioSelected || _isAudioTrackDisabled.value) return
 
         if (audioGroups.isNotEmpty()) {
-            val firstGroup = audioGroups.first()
-            if (firstGroup.length > 0) {
-                val override = TrackSelectionOverride(firstGroup.mediaTrackGroup, listOf(0))
+            val targetGroup = audioGroups.firstOrNull { it.isSupported } ?: audioGroups.first()
+            if (targetGroup.length > 0) {
+                val targetTrackIdx = (0 until targetGroup.length).firstOrNull {
+                    targetGroup.isTrackSupported(it)
+                } ?: 0
+                val override = TrackSelectionOverride(targetGroup.mediaTrackGroup, listOf(targetTrackIdx))
                 player.trackSelectionParameters = player.trackSelectionParameters
                     .buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
