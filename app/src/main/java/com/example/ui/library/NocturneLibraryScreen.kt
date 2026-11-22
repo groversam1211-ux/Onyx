@@ -14,6 +14,9 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,6 +35,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -137,6 +141,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1520,14 +1525,28 @@ private fun OnyxBottomNavigationPill(
     onSelectTab: (BottomTab) -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    val navBarShape = RoundedCornerShape(35.dp)
+    val tabs = BottomTab.entries
+    val tabCount = tabs.size
+    val selectedTabIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
+
+    val animatedTabIndex by animateFloatAsState(
+        targetValue = selectedTabIndex.toFloat(),
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = 400f
+        ),
+        label = "BottomNavPillGlide"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxWidth()
             .height(70.dp)
+            .clip(navBarShape)
             .onyxGlassSurface(
-                shape = RoundedCornerShape(35.dp),
+                shape = navBarShape,
                 theme = onyxTheme,
                 useLiveBackdropBlur = true,
                 isDock = true
@@ -1535,51 +1554,91 @@ private fun OnyxBottomNavigationPill(
             .padding(horizontal = 8.dp)
             .testTag("bottom_pill_nav_bar")
     ) {
-        BottomTab.entries.forEach { tab ->
-            val selected = activeTab == tab
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val slotWidthDp = maxWidth / tabCount
+            val slotWidthPx = constraints.maxWidth.toFloat() / tabCount
+
+            // Layer 1 (Background): Single shared active-tab pill gliding on the GPU
             Box(
-                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .weight(1f)
+                    .align(Alignment.CenterStart)
+                    .width(slotWidthDp)
                     .height(54.dp)
+                    .graphicsLayer {
+                        translationX = animatedTabIndex * slotWidthPx
+                        val travelFactor = kotlin.math.abs(selectedTabIndex - animatedTabIndex).coerceIn(0f, 1.2f)
+                        scaleX = 1f + (travelFactor * 0.10f)
+                        scaleY = 1f - (travelFactor * 0.03f)
+                    }
                     .clip(RoundedCornerShape(27.dp))
-                    .background(if (selected) onyxTheme.activeTabPillColor else Color.Transparent)
+                    .background(onyxTheme.activeTabPillColor)
                     .then(
-                        if (selected && onyxTheme.activeTabPillBorderColor.alpha > 0f) {
+                        if (onyxTheme.activeTabPillBorderColor.alpha > 0f) {
                             Modifier.border(1.1.dp, onyxTheme.activeTabPillBorderColor, RoundedCornerShape(27.dp))
                         } else {
                             Modifier
                         }
                     )
-                    .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 4.dp)
-                    .testTag("bottom_tab_${tab.name.lowercase()}")
+            )
+
+            // Layer 2 (Foreground): Equal-width tab items with smooth icon/label color transition & no ripple clash
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxSize()
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = when (tab) {
-                            BottomTab.HOME -> Icons.Rounded.Home
-                            BottomTab.HISTORY -> Icons.Rounded.History
-                            BottomTab.SEARCH -> Icons.Rounded.Search
-                            BottomTab.SETTINGS -> Icons.Rounded.Settings
-                        },
-                        contentDescription = tab.label,
-                        tint = if (selected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
-                        modifier = Modifier.size(24.dp)
+                tabs.forEach { tab ->
+                    val selected = activeTab == tab
+                    val contentColor by animateColorAsState(
+                        targetValue = if (selected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
+                        animationSpec = tween(180),
+                        label = "BottomNavTabColor_${tab.name}"
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = tab.label,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
-                        color = if (selected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    val tabInteractionSource = remember { MutableInteractionSource() }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(27.dp))
+                            .clickable(
+                                interactionSource = tabInteractionSource,
+                                indication = null
+                            ) { onSelectTab(tab) }
+                            .padding(horizontal = 4.dp)
+                            .testTag("bottom_tab_${tab.name.lowercase()}")
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = when (tab) {
+                                    BottomTab.HOME -> Icons.Rounded.Home
+                                    BottomTab.HISTORY -> Icons.Rounded.History
+                                    BottomTab.SEARCH -> Icons.Rounded.Search
+                                    BottomTab.SETTINGS -> Icons.Rounded.Settings
+                                },
+                                contentDescription = tab.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = tab.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }
