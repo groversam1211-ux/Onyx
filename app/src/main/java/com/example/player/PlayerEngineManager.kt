@@ -86,23 +86,28 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Fast local UFS storage DefaultLoadControl (sub-second start/resume):
+ * Fast local UFS storage DefaultLoadControl (sub-second start/resume + 20s RAM back-buffer):
+ * - backBufferDurationMs = 20_000, retainBackBufferFromKeyframe = true
  * - minBufferMs = 15_000, maxBufferMs = 30_000
- * - bufferForPlaybackMs = 120, bufferForPlaybackAfterRebufferMs = 250
- * - prioritizeTimeOverSizeThresholds = true (prevents 4K HDR from waiting on massive byte thresholds)
+ * - bufferForPlaybackMs = 120, bufferForPlaybackAfterRebufferMs = 200
+ * - prioritizeTimeOverSizeThresholds = false, targetBufferBytes = 96 MB hard cap
  */
 @OptIn(UnstableApi::class)
 internal fun buildFastLocalLoadControl(): DefaultLoadControl {
     return DefaultLoadControl.Builder()
         .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+        .setBackBuffer(
+            /* backBufferDurationMs = */ 20_000,
+            /* retainBackBufferFromKeyframe = */ true
+        )
         .setBufferDurationsMs(
             /* minBufferMs = */ 15_000,
             /* maxBufferMs = */ 30_000,
             /* bufferForPlaybackMs = */ 120,
-            /* bufferForPlaybackAfterRebufferMs = */ 250
+            /* bufferForPlaybackAfterRebufferMs = */ 200
         )
-        .setBackBuffer(/* backBufferDurationMs = */ 20_000, /* retainBackBufferFromKeyframe = */ true)
-        .setPrioritizeTimeOverSizeThresholds(true)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .setTargetBufferBytes(96 * 1024 * 1024)
         .build()
 }
 
@@ -431,6 +436,9 @@ class PlayerEngineManager(
     private var warmLoadedVideoUri: Uri? = null
     private var isUserScrubbing: Boolean = false
     private var lastContinuousSeekRealtimeMs: Long = 0L
+    private var scrubStartPositionMs: Long = 0L
+    private var playWhenReadyBeforeScrub: Boolean? = null
+    private var lastScrubHardwareSeekTargetMs: Long = -1L
     private var lastAppliedVolumeStepInt: Int = -1
     private var hasRestoredSubtitlesForCurrentVideo: Boolean = false
     private var pendingSavedSubtitlePref: SavedVideoSubtitlePreference? = null
@@ -675,7 +683,11 @@ class PlayerEngineManager(
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
-            .forceEnableMediaCodecAsynchronousQueueing()
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    forceEnableMediaCodecAsynchronousQueueing()
+                }
+            }
             .setMediaCodecSelector(codecSelector)
         return renderersFactory
     }
@@ -683,7 +695,7 @@ class PlayerEngineManager(
     private fun buildExtractorsFactory(): DefaultExtractorsFactory {
         return DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
-            .setConstantBitrateSeekingAlwaysEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(false)
             .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
             .setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
@@ -1497,8 +1509,8 @@ class PlayerEngineManager(
         } else {
             if (!player.isPlaying && !player.playWhenReady && player.playbackState == Player.STATE_READY) {
                 val targetPos = player.currentPosition.takeIf { it > 0L } ?: savedExactPosMs.coerceAtLeast(0L)
-                pendingRestorePreviousSyncAfterReady = true
-                player.setSeekParameters(SeekParameters.EXACT)
+                pendingRestorePreviousSyncAfterReady = false
+                player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
                 player.seekTo(targetPos)
                 player.playWhenReady = false
                 _currentPositionMs.value = targetPos
@@ -1508,7 +1520,7 @@ class PlayerEngineManager(
 
     /**
      * Called when the player SurfaceView creates a fresh Surface (e.g., returning after hours in background)
-     * so a paused ExoPlayer immediately paints its exact paused frame onto the newly attached Surface.
+     * so a paused ExoPlayer immediately paints its keyframe onto the newly attached Surface.
      */
     fun refreshPausedSurfaceFrameIfNeeded(surfaceView: android.view.SurfaceView) {
         val player = _exoPlayerFlow.value ?: return
@@ -1519,8 +1531,8 @@ class PlayerEngineManager(
             player.playbackState == Player.STATE_READY
         ) {
             val pos = player.currentPosition.coerceAtLeast(0L)
-            pendingRestorePreviousSyncAfterReady = true
-            player.setSeekParameters(SeekParameters.EXACT)
+            pendingRestorePreviousSyncAfterReady = false
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             player.seekTo(pos)
             player.playWhenReady = false
         }
@@ -1714,35 +1726,38 @@ class PlayerEngineManager(
     fun confirmResumeFromPrompt() {
         val pos = _pendingResumePromptPositionMs.value ?: return
         _pendingResumePromptPositionMs.value = null
-        seekTo(pos)
+        seekTo(pos, preferPreviousSync = true)
     }
 
     fun dismissResumePromptAndStartOver() {
         _pendingResumePromptPositionMs.value = null
-        seekTo(0L)
+        seekTo(0L, preferPreviousSync = true)
+    }
+
+    fun nudgeKeyframeRenderAtCurrentPosition() {
+        val player = _exoPlayerFlow.value ?: return
+        if (player.playbackState == Player.STATE_READY) {
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            player.seekTo(player.currentPosition.coerceAtLeast(0L))
+        }
     }
 
     fun togglePlayPause() {
         val player = _exoPlayerFlow.value ?: return
         if (player.playbackState == Player.STATE_ENDED) {
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             player.seekTo(0L)
             syncExternalAudioSeek(0L)
-            player.playWhenReady = true
             player.play()
+        } else if (player.playWhenReady) {
+            player.pause()
         } else {
-            val shouldPlay = !player.playWhenReady
-            player.playWhenReady = shouldPlay
-            if (shouldPlay) {
-                player.play()
-            } else {
-                player.pause()
-            }
+            player.play()
         }
     }
 
     fun pause() {
         _exoPlayerFlow.value?.let { player ->
-            player.playWhenReady = false
             player.pause()
         }
         syncExternalAudioPlayState(play = false)
@@ -1751,7 +1766,6 @@ class PlayerEngineManager(
 
     fun play() {
         _exoPlayerFlow.value?.let { player ->
-            player.playWhenReady = true
             player.play()
         }
         syncExternalAudioPlayState(play = true)
@@ -1775,6 +1789,9 @@ class PlayerEngineManager(
         stopPositionPolling()
         stopExternalAudioFallback()
         isUserScrubbing = false
+        lastContinuousSeekRealtimeMs = 0L
+        lastScrubHardwareSeekTargetMs = -1L
+        playWhenReadyBeforeScrub = null
         _exoPlayerFlow.value?.let { player ->
             player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
@@ -1790,21 +1807,43 @@ class PlayerEngineManager(
 
     fun disableScrubbingMode() {
         isUserScrubbing = false
+        lastContinuousSeekRealtimeMs = 0L
+        lastScrubHardwareSeekTargetMs = -1L
+        val priorPlayWhenReady = playWhenReadyBeforeScrub
+        playWhenReadyBeforeScrub = null
         _exoPlayerFlow.value?.let { player ->
-            player.setScrubbingModeEnabled(false)
-            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            if (player.isScrubbingModeEnabled) {
+                player.setScrubbingModeEnabled(false)
+            }
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            if (priorPlayWhenReady != null && player.playWhenReady != priorPlayWhenReady) {
+                player.playWhenReady = priorPlayWhenReady
+            }
         }
     }
 
     /**
-     * Media3 1.9.0 Native Scrubbing Mode:
-     * Automatically mutes audio during drag, boosts hardware MediaCodec operating rate,
-     * and coalesces rapid seeks cleanly without flushing or stalling 4K HEVC/DV decoders.
+     * Media3 Native Scrubbing Mode with 120ms coalesced preview seeks:
+     * Preserves prior playWhenReady state, prevents flooding hardware 4K HEVC MediaCodec queues,
+     * and guarantees a single clean keyframe-aligned seek on finger release.
      */
     fun beginScrubbing() {
         isUserScrubbing = true
         lastContinuousSeekRealtimeMs = 0L
-        _exoPlayerFlow.value?.setScrubbingModeEnabled(true)
+        lastScrubHardwareSeekTargetMs = -1L
+        val player = _exoPlayerFlow.value
+        if (player != null) {
+            if (playWhenReadyBeforeScrub == null) {
+                playWhenReadyBeforeScrub = player.playWhenReady
+            }
+            scrubStartPositionMs = player.currentPosition.coerceAtLeast(0L)
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            if (!player.isScrubbingModeEnabled) {
+                player.setScrubbingModeEnabled(true)
+            }
+        } else {
+            scrubStartPositionMs = _currentPositionMs.value.coerceAtLeast(0L)
+        }
     }
 
     fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean = true) {
@@ -1813,28 +1852,56 @@ class PlayerEngineManager(
         val clamped = if (dur > 0L) targetPosMs.coerceIn(0L, dur) else targetPosMs.coerceAtLeast(0L)
         updateActiveSubtitleCue(clamped)
         if (shouldHardwareSeek) {
-            val player = _exoPlayerFlow.value
-            if (player != null) {
-                if (!player.isScrubbingModeEnabled) {
-                    player.setScrubbingModeEnabled(true)
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val enoughTimeElapsed = (lastContinuousSeekRealtimeMs == 0L) ||
+                ((nowMs - lastContinuousSeekRealtimeMs) >= 120L)
+            if (enoughTimeElapsed && clamped != lastScrubHardwareSeekTargetMs) {
+                val player = _exoPlayerFlow.value
+                if (player != null) {
+                    if (playWhenReadyBeforeScrub == null) {
+                        playWhenReadyBeforeScrub = player.playWhenReady
+                        scrubStartPositionMs = player.currentPosition.coerceAtLeast(0L)
+                    }
+                    if (!player.isScrubbingModeEnabled) {
+                        player.setScrubbingModeEnabled(true)
+                    }
+                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                    player.seekTo(clamped)
+                    lastContinuousSeekRealtimeMs = nowMs
+                    lastScrubHardwareSeekTargetMs = clamped
                 }
-                player.seekTo(clamped)
             }
         }
     }
 
     /**
-     * Exits Media3 Scrubbing Mode FIRST so the final release seek uses SeekParameters.PREVIOUS_SYNC
-     * and resumes video + audio in 100% lockstep with zero frozen frames.
+     * Exits Media3 Scrubbing Mode FIRST, commits ONE single keyframe-aligned seek
+     * (PREVIOUS_SYNC for rewinds, CLOSEST_SYNC for forward/interactive scrubs), and restores
+     * the exact prior playWhenReady state so video + audio unlock together with zero frozen frames.
      */
     fun endScrubbing(finalPosMs: Long) {
         val dur = _durationMs.value
         val clamped = if (dur > 0L) finalPosMs.coerceIn(0L, dur) else finalPosMs.coerceAtLeast(0L)
+        val priorPlayWhenReady = playWhenReadyBeforeScrub
+        playWhenReadyBeforeScrub = null
+        lastContinuousSeekRealtimeMs = 0L
+        lastScrubHardwareSeekTargetMs = -1L
+
         val player = _exoPlayerFlow.value
         if (player != null) {
-            player.setScrubbingModeEnabled(false)
-            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            val seekParams = if (clamped < scrubStartPositionMs) {
+                SeekParameters.PREVIOUS_SYNC
+            } else {
+                SeekParameters.CLOSEST_SYNC
+            }
+            if (player.isScrubbingModeEnabled) {
+                player.setScrubbingModeEnabled(false)
+            }
+            player.setSeekParameters(seekParams)
             player.seekTo(clamped)
+            if (priorPlayWhenReady != null && player.playWhenReady != priorPlayWhenReady) {
+                player.playWhenReady = priorPlayWhenReady
+            }
         }
         syncExternalAudioSeek(clamped)
         _currentPositionMs.value = clamped
@@ -1842,21 +1909,32 @@ class PlayerEngineManager(
         isUserScrubbing = false
     }
 
-    fun seekTo(positionMs: Long) {
+    fun seekTo(positionMs: Long, preferPreviousSync: Boolean = false) {
         val dur = _durationMs.value
         val clamped = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
         _currentPositionMs.value = clamped
         updateActiveSubtitleCue(clamped)
 
         _exoPlayerFlow.value?.let { player ->
-            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            if (player.isScrubbingModeEnabled) {
+                player.setScrubbingModeEnabled(false)
+            }
+            val seekParams = if (preferPreviousSync) {
+                SeekParameters.PREVIOUS_SYNC
+            } else {
+                SeekParameters.CLOSEST_SYNC
+            }
+            player.setSeekParameters(seekParams)
             player.seekTo(clamped)
         }
         syncExternalAudioSeek(clamped)
     }
 
     fun seekRelative(deltaMs: Long) {
-        seekTo(_currentPositionMs.value + deltaMs)
+        seekTo(
+            positionMs = _currentPositionMs.value + deltaMs,
+            preferPreviousSync = deltaMs < 0L
+        )
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -2711,7 +2789,7 @@ class PlayerEngineManager(
         val queue = _playlistQueue.value
         if (queue.isEmpty()) return
         if (_currentPositionMs.value > 4_000L) {
-            seekTo(0L)
+            seekTo(0L, preferPreviousSync = true)
             return
         }
         val currentUri = _currentVideo.value?.uri
@@ -2753,7 +2831,7 @@ class PlayerEngineManager(
         when (_loopMode.value) {
             LoopMode.LOOP_ONE -> {
                 // ExoPlayer Player.REPEAT_MODE_ONE loops natively without STATE_ENDED.
-                seekTo(0L)
+                seekTo(0L, preferPreviousSync = true)
                 play()
             }
             LoopMode.LOOP_FOLDER -> {
@@ -3176,6 +3254,7 @@ class PlayerEngineManager(
         val a = _abPointAMs.value
         val b = _abPointBMs.value
         if (a != null && b != null && b > a && pos >= b) {
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             player.seekTo(a)
             syncExternalAudioSeek(a)
             _currentPositionMs.value = a

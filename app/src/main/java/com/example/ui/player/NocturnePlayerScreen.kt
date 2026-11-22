@@ -558,7 +558,7 @@ fun NocturnePlayerScreen(
                 liveExo.playbackState == Player.STATE_READY &&
                 !playerEngine.hasRenderedFirstFrame.value
             ) {
-                liveExo.seekTo(liveExo.currentPosition.coerceAtLeast(0L))
+                playerEngine.nudgeKeyframeRenderAtCurrentPosition()
             }
         }
     }
@@ -1685,7 +1685,7 @@ fun NocturnePlayerScreen(
             onTogglePlayPause = { playerEngine.togglePlayPause() },
             onSeekTo = { target ->
                 lockTimelineSeek(target)
-                playerEngine.seekTo(target)
+                playerEngine.seekTo(target, preferPreviousSync = false)
             },
             onSeekRelative = { delta ->
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -1697,7 +1697,7 @@ fun NocturnePlayerScreen(
                 val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
                 val target = (base + delta).coerceIn(0L, safeMax)
                 lockTimelineSeek(target)
-                playerEngine.seekTo(target)
+                playerEngine.seekTo(target, preferPreviousSync = delta < 0L)
             },
             onScrubStart = { initialPos ->
                 isUserScrubbing = true
@@ -2476,7 +2476,7 @@ fun NocturnePlayerScreen(
                     },
                     onSeekTo = { targetMs ->
                         lockTimelineSeek(targetMs)
-                        playerEngine.seekTo(targetMs)
+                        playerEngine.seekTo(targetMs, preferPreviousSync = false)
                     }
                 )
 
@@ -3125,7 +3125,7 @@ fun NocturnePlayerScreen(
                         currentPositionMs = (exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L),
                         bookmarks = currentBookmarks,
                         onAddBookmark = { label -> viewModel.addBookmarkAtCurrentPosition(label) },
-                        onSeekToBookmark = { pos -> playerEngine.seekTo(pos) },
+                        onSeekToBookmark = { pos -> playerEngine.seekTo(pos, preferPreviousSync = false) },
                         onDeleteBookmark = { id -> viewModel.deleteBookmark(id) },
                         onClose = { activeRightDrawer = ActiveRightDrawer.MORE_POWER_GRID }
                     )
