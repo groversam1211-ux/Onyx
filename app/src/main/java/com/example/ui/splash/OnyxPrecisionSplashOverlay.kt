@@ -41,6 +41,11 @@ import com.example.R
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+private const val SPLASH_SPEED_FACTOR = 1.35f
+private fun scaledMs(baseMs: Int): Int = (baseMs / SPLASH_SPEED_FACTOR).roundToInt().coerceAtLeast(1)
+private fun scaledDelayMs(baseMs: Long): Long = (baseMs / SPLASH_SPEED_FACTOR).roundToLong().coerceAtLeast(1L)
 
 private val RingOrbitEasing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
 private val PlayReboundEasing = CubicBezierEasing(0.34f, 1.45f, 0.64f, 1.0f)
@@ -103,7 +108,7 @@ fun OnyxKineticSplashOverlay(
         if (isReadyToAnimate) {
             fallbackGateReleased = true
         } else {
-            delay(260L)
+            delay(scaledDelayMs(260L))
             fallbackGateReleased = true
         }
     }
@@ -112,7 +117,7 @@ fun OnyxKineticSplashOverlay(
     // Absolute anti-hang watchdog: guarantees Onyx can never freeze permanently on the splash screen
     // even if an unusual orientation/recents transition fails to deliver an exit callback.
     LaunchedEffect(Unit) {
-        delay(2400L)
+        delay(scaledDelayMs(2400L))
         onReadyToRemoveSystemSplash()
         onDissolveStarted()
         onSplashFinished()
@@ -121,7 +126,7 @@ fun OnyxKineticSplashOverlay(
     // Track this overlay's window origin (always (0, 0) in edge-to-edge, guarded for all OEMs)
     var overlayOriginInWindow by remember { mutableStateOf(Offset.Zero) }
 
-    // Master elapsed time in ms (0f .. 1850f) — identical on every launch
+    // Master elapsed time in ms (0f .. scaledMs(1850)) — identical on every launch
     var elapsedMs by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(effectiveReady) {
@@ -134,8 +139,8 @@ fun OnyxKineticSplashOverlay(
         // Only now remove the system SplashScreenView so handoff has 0 frames of flash or jump
         onReadyToRemoveSystemSplash()
 
-        val totalDurationMs = 1850f
-        val dissolveStartMs = 1550f
+        val totalDurationMs = scaledMs(1850).toFloat()
+        val dissolveStartMs = scaledMs(1550).toFloat()
         var currentMs = 0f
         var lastFrameNanos = 0L
         var dissolveNotified = false
@@ -163,45 +168,55 @@ fun OnyxKineticSplashOverlay(
         onSplashFinished()
     }
 
-    // 1. Rotating Squircle Ring Timeline (0ms – 1550ms)
-    val ringOrbitEndMs = 1550f
+    // 1. Rotating Squircle Ring Timeline (0ms – scaledMs(1550))
+    val ringOrbitEndMs = scaledMs(1550).toFloat()
+    val ringFadeInEndMs = scaledMs(240).toFloat()
+    val ringFadeOutStartMs = scaledMs(1360).toFloat()
     val ringProgress = (elapsedMs / ringOrbitEndMs).coerceIn(0f, 1f)
     val ringAngleDeg = 360f * RingOrbitEasing.transform(ringProgress)
-    val ringFadeIn = (elapsedMs / 240f).coerceIn(0f, 1f)
-    val ringFadeOut = if (elapsedMs <= 1360f) {
+    val ringFadeIn = (elapsedMs / ringFadeInEndMs).coerceIn(0f, 1f)
+    val ringFadeOut = if (elapsedMs <= ringFadeOutStartMs) {
         1f
     } else {
-        (1f - ((elapsedMs - 1360f) / (ringOrbitEndMs - 1360f))).coerceIn(0f, 1f)
+        (1f - ((elapsedMs - ringFadeOutStartMs) / (ringOrbitEndMs - ringFadeOutStartMs))).coerceIn(0f, 1f)
     }
     val ringAlphaEnvelope = (ringFadeIn * ringFadeOut).coerceIn(0f, 1f)
 
-    // 2. Isolated White Play Triangle Press-In Timeline (650ms – 1150ms)
-    //    650..810ms Press Down: 1.0f -> 0.85f (FastOutSlowInEasing)
-    //    810..1100ms Spring Rebound: 0.85f -> ~1.03f -> 1.0f (CubicBezierEasing(0.34f, 1.45f, 0.64f, 1.0f))
+    // 2. Isolated White Play Triangle Press-In Timeline (scaledMs(650) – scaledMs(1150))
+    //    Press Down: 1.0f -> 0.85f (FastOutSlowInEasing)
+    //    Spring Rebound: 0.85f -> ~1.03f -> 1.0f (CubicBezierEasing(0.34f, 1.45f, 0.64f, 1.0f))
+    val playPressStartMs = scaledMs(650).toFloat()
+    val playPressBottomMs = scaledMs(810).toFloat()
+    val playReboundEndMs = scaledMs(1100).toFloat()
+    val playActiveEndMs = scaledMs(1150).toFloat()
     val playScale = when {
-        elapsedMs < 650f || elapsedMs > 1100f -> 1.0f
-        elapsedMs <= 810f -> {
-            val t = FastOutSlowInEasing.transform(((elapsedMs - 650f) / 160f).coerceIn(0f, 1f))
+        elapsedMs < playPressStartMs || elapsedMs > playReboundEndMs -> 1.0f
+        elapsedMs <= playPressBottomMs -> {
+            val t = FastOutSlowInEasing.transform(
+                ((elapsedMs - playPressStartMs) / (playPressBottomMs - playPressStartMs)).coerceIn(0f, 1f)
+            )
             1.0f - 0.15f * t
         }
         else -> {
-            val t = PlayReboundEasing.transform(((elapsedMs - 810f) / 290f).coerceIn(0f, 1f))
+            val t = PlayReboundEasing.transform(
+                ((elapsedMs - playPressBottomMs) / (playReboundEndMs - playPressBottomMs)).coerceIn(0f, 1f)
+            )
             0.85f + 0.15f * t
         }
     }
     val pressDepth = ((1.0f - playScale) / 0.15f).coerceIn(0f, 1f)
-    val isPlayScaleActive = elapsedMs in 650f..1150f && abs(1f - playScale) > 0.002f
+    val isPlayScaleActive = elapsedMs in playPressStartMs..playActiveEndMs && abs(1f - playScale) > 0.002f
 
-    // Localized Touch Ripple (790ms – 1180ms) centered on playCentroid
-    val rippleStartMs = 790f
-    val rippleEndMs = 1180f
+    // Localized Touch Ripple (scaledMs(790) – scaledMs(1180)) centered on playCentroid
+    val rippleStartMs = scaledMs(790).toFloat()
+    val rippleEndMs = scaledMs(1180).toFloat()
     val isRippleActive = elapsedMs in rippleStartMs..rippleEndMs
     val rippleRaw = ((elapsedMs - rippleStartMs) / (rippleEndMs - rippleStartMs)).coerceIn(0f, 1f)
     val ripplePhase = TapRippleEasing.transform(rippleRaw)
 
-    // 3. Smooth Exit Dissolve (1550ms – 1850ms): alpha 1.0f -> 0.0f, scale 1.0f -> 1.03f
-    val dissolveStartMs = 1550f
-    val totalDurationMs = 1850f
+    // 3. Smooth Exit Dissolve (scaledMs(1550) – scaledMs(1850)): alpha 1.0f -> 0.0f, scale 1.0f -> 1.03f
+    val dissolveStartMs = scaledMs(1550).toFloat()
+    val totalDurationMs = scaledMs(1850).toFloat()
     val dissolveRaw = if (elapsedMs <= dissolveStartMs) {
         0f
     } else {

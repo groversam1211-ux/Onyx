@@ -587,7 +587,7 @@ class MainActivity : ComponentActivity() {
             val homeEntranceScale by animateFloatAsState(
                 targetValue = if (hasSplashDissolveStarted || isSplashFinished) 1.0f else 0.98f,
                 animationSpec = tween(
-                    durationMillis = 300,
+                    durationMillis = 222,
                     easing = FastOutSlowInEasing
                 ),
                 label = "homeEntranceScale"
