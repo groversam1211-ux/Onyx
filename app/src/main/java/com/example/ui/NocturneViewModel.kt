@@ -545,9 +545,17 @@ class NocturneViewModel @JvmOverloads constructor(
     @Volatile
     private var deferInitialScanForExternalLaunch: Boolean = false
 
+    private var deferInitialScanTimeoutJob: Job? = null
+
     fun deferInitialLibraryScanUntilFirstFrame() {
         suppressNextResumeLibraryScan = true
         deferInitialScanForExternalLaunch = true
+        deferInitialScanTimeoutJob?.cancel()
+        deferInitialScanTimeoutJob = viewModelScope.launch {
+            delay(1_200L)
+            deferInitialScanForExternalLaunch = false
+            suppressNextResumeLibraryScan = false
+        }
     }
 
     fun markExternalLaunchStarting(isWarmLaunch: Boolean = true): Int {
@@ -747,10 +755,10 @@ class NocturneViewModel @JvmOverloads constructor(
                     if (video != null && uriStr != null && uriStr != lastExtractedDynamicUri) {
                         if (deferInitialScanForExternalLaunch || _isPlayerFullScreenOpen.value) {
                             val baselineSignal = playerEngine.firstFrameRenderedSignal.value
-                            withTimeoutOrNull(1_500L) {
+                            withTimeoutOrNull(1_200L) {
                                 playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
+                                delay(150L)
                             }
-                            delay(250L)
                         }
                         lastExtractedDynamicUri = uriStr
                         val extracted = extractDynamicCinemaColor(application, video)
@@ -767,10 +775,10 @@ class NocturneViewModel @JvmOverloads constructor(
                     yield()
                     if (deferInitialScanForExternalLaunch || _isExternalIntentSession.value || _isPlayerFullScreenOpen.value) {
                         val baselineSignal = playerEngine.firstFrameRenderedSignal.value
-                        withTimeoutOrNull(1_500L) {
+                        withTimeoutOrNull(1_200L) {
                             playerEngine.firstFrameRenderedSignal.first { it > baselineSignal }
+                            delay(150L)
                         }
-                        delay(250L)
                         deferInitialScanForExternalLaunch = false
                     }
                     refreshLibrary()
@@ -1529,6 +1537,119 @@ class NocturneViewModel @JvmOverloads constructor(
         )
         _isPlayerFullScreenOpen.value = true
         return true
+    }
+
+    /**
+     * Non-blocking process-death restore: mounts the player UI immediately on Frame 1 (so Android 12+
+     * dismisses the OS Starting Window without delay), verifies URI readability strictly on Dispatchers.IO,
+     * and either prepares paused at exact saved position or cleanly closes back to Home if the URI expired.
+     */
+    fun restoreActivePlayerFromInstanceStateAsync(
+        uriString: String,
+        title: String,
+        positionMs: Long,
+        onUnreadable: () -> Unit = {}
+    ): Boolean {
+        if (uriString.isBlank()) return false
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
+        if (uriString.contains("/.onyx_vault/") || uriString in _lockedVaultUris.value) return false
+
+        val savedProgress = prefs.getVideoProgress(uriString)
+        val exactPosMs = when {
+            positionMs > 0L -> positionMs
+            savedProgress != null && savedProgress.positionMs > 0L -> savedProgress.positionMs
+            else -> 0L
+        }
+        lastTrackedPlayerPositionMs = exactPosMs
+        val restoreSessionToken = _playbackSessionId.value + 1
+        _playbackSessionId.value = restoreSessionToken
+        _activeLaunchId.value = System.nanoTime()
+        _isPlayingFromVault.value = false
+        _isInAppPipActive.value = false
+        applyViewModelRememberedStatesForSession()
+        _currentVideoBookmarks.value = prefs.getBookmarks(uriString)
+        playerEngine.setMusicOnlyMode(false)
+        _isPlayerFullScreenOpen.value = true
+
+        viewModelScope.launch {
+            val readable = withContext(Dispatchers.IO) {
+                isVideoUriReadable(uri)
+            }
+            if (_playbackSessionId.value != restoreSessionToken || !_isPlayerFullScreenOpen.value) {
+                return@launch
+            }
+            if (!readable) {
+                prefs.clearActivePlayerSession()
+                closeFullScreenPlayer()
+                onUnreadable()
+                return@launch
+            }
+            val existing = _allVideos.value.find { it.uri.toString() == uriString }
+            val isHttpStream = uriString.startsWith("http://", ignoreCase = true) ||
+                uriString.startsWith("https://", ignoreCase = true)
+            val reconstructedVideo = existing?.copy(
+                lastPositionMs = exactPosMs,
+                durationMs = maxOf(existing.durationMs, savedProgress?.durationMs ?: 0L)
+            ) ?: VideoItem(
+                id = uriString.hashCode().toLong(),
+                uri = uri,
+                title = title.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "Video" },
+                displayName = title.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "Video" },
+                durationMs = savedProgress?.durationMs ?: 0L,
+                sizeBytes = 0L,
+                dateAddedSec = System.currentTimeMillis() / 1000L,
+                dateModifiedSec = System.currentTimeMillis() / 1000L,
+                width = 1920,
+                height = 1080,
+                frameRate = 60f,
+                bucketId = if (isHttpStream) "network_stream_transient" else "restored_session",
+                bucketName = if (isHttpStream) "Network Stream" else "Videos",
+                path = if (uri.scheme == "file") uri.path.orEmpty() else "",
+                lastPositionMs = exactPosMs,
+                isSampleStream = isHttpStream
+            )
+            val scopedQueue = resolveScopedPlaylistForVideo(reconstructedVideo, isFromVault = false)
+            playerEngine.preparePausedAtExactFrame(
+                video = reconstructedVideo,
+                exactPosMs = exactPosMs,
+                queue = scopedQueue
+            )
+        }
+        return true
+    }
+
+    /**
+     * Resolves a readable matched internal MediaStore URI when an external File Manager content:// URI
+     * loses its temporary FLAG_GRANT_READ_URI_PERMISSION grant across process death.
+     */
+    fun findReadableMatchedInternalUri(
+        originalUri: Uri,
+        displayName: String,
+        sizeBytes: Long,
+        savedMatchedInternalUriString: String?
+    ): Uri? {
+        val candidates = buildList {
+            if (!savedMatchedInternalUriString.isNullOrBlank()) {
+                add(savedMatchedInternalUriString)
+            }
+            val crossMatch = resolveCrossUriResumeMatch(
+                uri = originalUri,
+                displayName = displayName,
+                sizeBytes = sizeBytes
+            )
+            if (!crossMatch.matchedInternalUriString.isNullOrBlank()) {
+                add(crossMatch.matchedInternalUriString)
+            }
+        }.distinct()
+
+        for (candidateStr in candidates) {
+            val candidateUri = runCatching { Uri.parse(candidateStr) }.getOrNull() ?: continue
+            if (candidateUri == originalUri) continue
+            if (isVideoUriReadable(candidateUri)) {
+                return candidateUri
+            }
+        }
+        return null
     }
 
     /**

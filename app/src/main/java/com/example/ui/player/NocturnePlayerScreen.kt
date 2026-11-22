@@ -679,6 +679,7 @@ fun NocturnePlayerScreen(
 
     DisposableEffect(lifecycleOwner) {
         var backgroundedLaunchId = 0L
+        var wasBackgroundedSinceLastResume = false
         val observer = LifecycleEventObserver { _, event ->
             val activity = context as? Activity
             val inPip = isSystemPipState ||
@@ -687,6 +688,7 @@ fun NocturnePlayerScreen(
 
             when (event) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    wasBackgroundedSinceLastResume = true
                     backgroundedLaunchId = viewModel.activeLaunchId.value
                     val activeExo = exoPlayerState
                     val exoPos = activeExo?.currentPosition?.takeIf { it > 0L }
@@ -716,15 +718,78 @@ fun NocturnePlayerScreen(
                             hide(WindowInsetsCompat.Type.systemBars())
                         }
                     }
-                    // Let Media3 PlayerView exclusively manage surface attachment via player = exoPlayer & onResume()
+                    // Let Media3 PlayerView manage surface attachment via player = exoPlayer & onResume()
                     val pv = playerViewRefState
-                    val activeExo = exoPlayerState
+                    val activeExo = playerEngine.exoPlayerFlow.value ?: exoPlayerState
+                    val surfaceView = activeVideoSurfaceView ?: (pv?.videoSurfaceView as? SurfaceView)
                     if (activeExo != null && playerEngine.hasLoadedMediaItem() && event == Lifecycle.Event.ON_RESUME) {
                         com.example.player.OnyxPlayerCoordinator.registerActivePlayer(owner = playerEngine) {
                             playerEngine.releaseForCoordinatorHandoff()
                         }
                     }
-                    if (pv != null) {
+
+                    val activeVid = currentVideoState
+                    val isExternalSession = viewModel.isExternalIntentSession.value ||
+                        activeVid?.isExternalIntent == true
+                    val hasStagedLaunch = activeVid != null && playerEngine.hasStagedVideoLaunchFor(activeVid.uri)
+                    val playerNeedsRecovery = activeExo == null ||
+                        activeExo.playbackState == Player.STATE_IDLE ||
+                        activeExo.playerError != null
+
+                    val liveLaunchId = viewModel.activeLaunchId.value
+                    val sameSessionAsBackgrounded =
+                        backgroundedLaunchId != 0L && backgroundedLaunchId == liveLaunchId
+
+                    if (activeVid != null && !hasStagedLaunch) {
+                        if (!isExternalSession && (playerNeedsRecovery || sameSessionAsBackgrounded || wasBackgroundedSinceLastResume)) {
+                            val savedExactPos = viewModel.getRestorableActivePositionMs(
+                                video = activeVid,
+                                fallbackClockPosMs = timelineClock.positionMs
+                            )
+                            playerEngine.ensureForegroundExactFrameRestored(
+                                video = activeVid,
+                                savedExactPosMs = savedExactPos,
+                                surfaceView = surfaceView
+                            )
+                            if (savedExactPos > 0L || timelineClock.positionMs == 0L) {
+                                timelineClock.positionMs = savedExactPos
+                            }
+                            val restoredExo = playerEngine.exoPlayerFlow.value
+                            if (pv != null && restoredExo != null) {
+                                if (pv.player !== restoredExo) {
+                                    pv.player = restoredExo
+                                }
+                                pv.onResume()
+                            }
+                        } else if (isExternalSession && playerNeedsRecovery) {
+                            val savedExactPos = viewModel.getRestorableActivePositionMs(
+                                video = activeVid,
+                                fallbackClockPosMs = timelineClock.positionMs
+                            )
+                            playerEngine.ensureForegroundExactFrameRestored(
+                                video = activeVid,
+                                savedExactPosMs = savedExactPos,
+                                surfaceView = surfaceView
+                            )
+                            val restoredExo = playerEngine.exoPlayerFlow.value
+                            if (pv != null && restoredExo != null) {
+                                if (pv.player !== restoredExo) {
+                                    pv.player = restoredExo
+                                }
+                                pv.onResume()
+                            }
+                        } else {
+                            if (pv != null) {
+                                if (activeExo != null && pv.player !== activeExo) {
+                                    pv.player = activeExo
+                                }
+                                if (wasBackgroundedSinceLastResume && surfaceView != null) {
+                                    playerEngine.rebindSurfaceViewAfterForegroundResume(surfaceView)
+                                }
+                                pv.onResume()
+                            }
+                        }
+                    } else if (pv != null) {
                         if (activeExo != null && pv.player !== activeExo) {
                             pv.player = activeExo
                         }
@@ -733,45 +798,9 @@ fun NocturnePlayerScreen(
                         }
                     }
 
-                    val activeVid = currentVideoState
-                    val isExternalSession = viewModel.isExternalIntentSession.value ||
-                        activeVid?.isExternalIntent == true
-                    val needsCoordinatorRecovery = activeVid != null &&
-                        playerEngine.exoPlayerFlow.value == null &&
-                        !isExternalSession &&
-                        !playerEngine.hasStagedVideoLaunchFor(activeVid.uri)
-
-                    val liveLaunchId = viewModel.activeLaunchId.value
-                    val sameSessionAsBackgrounded =
-                        backgroundedLaunchId != 0L && backgroundedLaunchId == liveLaunchId
-                    if (sameSessionAsBackgrounded || needsCoordinatorRecovery) {
-                        if (activeVid != null && !playerEngine.hasStagedVideoLaunchFor(activeVid.uri)) {
-                            val savedExactPos = viewModel.getRestorableActivePositionMs(
-                                video = activeVid,
-                                fallbackClockPosMs = timelineClock.positionMs
-                            )
-                            playerEngine.ensureForegroundExactFrameRestored(
-                                video = activeVid,
-                                savedExactPosMs = savedExactPos,
-                                surfaceView = activeVideoSurfaceView
-                            )
-                            if (savedExactPos > 0L || timelineClock.positionMs == 0L) {
-                                timelineClock.positionMs = savedExactPos
-                            }
-                            val restoredExo = playerEngine.exoPlayerFlow.value
-                            if (pv != null && restoredExo != null && pv.player !== restoredExo) {
-                                pv.player = restoredExo
-                                if (event == Lifecycle.Event.ON_RESUME) {
-                                    pv.onResume()
-                                }
-                            }
-                        }
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            backgroundedLaunchId = 0L
-                        }
-                    } else if (backgroundedLaunchId != 0L && event == Lifecycle.Event.ON_RESUME) {
-                        // Warm onNewIntent already switched to a brand-new video -> do NOT pause/overwrite it!
+                    if (event == Lifecycle.Event.ON_RESUME) {
                         backgroundedLaunchId = 0L
+                        wasBackgroundedSinceLastResume = false
                     }
                 }
                 else -> {}

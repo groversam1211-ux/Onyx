@@ -39,6 +39,7 @@ import com.example.player.OnyxPlayerCoordinator
 import com.example.ui.NocturneViewModel
 import com.example.ui.player.NocturnePlayerScreen
 import com.example.ui.theme.MyApplicationTheme
+import java.io.File
 
 /**
  * Dedicated isolated cold-start Activity for external "Open With Onyx" (ACTION_VIEW) video launches.
@@ -157,15 +158,32 @@ class ExternalPlayerActivity : ComponentActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        OnyxCrashLogger.install(applicationContext)
-        window.setBackgroundDrawableResource(android.R.color.black)
+    private fun isUriReadableSafely(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme == "http" || scheme == "https" || scheme == "rtsp") return true
+        if (scheme == "file") {
+            val path = uri.path ?: return false
+            return runCatching { File(path).exists() && File(path).canRead() }.getOrDefault(false)
+        }
+        return try {
+            applicationContext.contentResolver
+                .openAssetFileDescriptor(uri, "r")
+                ?.use { true } ?: false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
                 splashScreenView.remove()
             }
         }
+        OnyxCrashLogger.install(applicationContext)
+        window.setBackgroundDrawableResource(android.R.color.black)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge(
@@ -180,20 +198,44 @@ class ExternalPlayerActivity : ComponentActivity() {
         OnyxPlayerCoordinator.releaseActivePlayer()
         OnyxPlayerCoordinator.registerExternalActivity(this)
 
-        val videoUri = intent?.data
+        val originalVideoUri = intent?.data
         val launchedFromHistory =
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (videoUri == null || launchedFromHistory) {
-            finish()
+        if (originalVideoUri == null || launchedFromHistory) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (isTaskRoot) finishAndRemoveTask() else finish()
             return
+        }
+
+        // If recreated after OS process death (e.g., YouTube killed Onyx in Recents), verify that the
+        // File Manager temporary FLAG_GRANT_READ_URI_PERMISSION grant is still valid; if revoked,
+        // fall back to a readable matched internal MediaStore URI or exit cleanly instead of stalling.
+        var effectiveVideoUri = originalVideoUri
+        if (savedInstanceState != null && !isUriReadableSafely(originalVideoUri)) {
+            val savedMatchedInternalUri = savedInstanceState.getString(STATE_MATCHED_INTERNAL_URI)
+            val savedTitle = savedInstanceState.getString(STATE_EXTERNAL_TITLE).orEmpty()
+            val savedSize = savedInstanceState.getLong(STATE_EXTERNAL_SIZE_BYTES, -1L)
+            val fallbackInternalUri = viewModel.findReadableMatchedInternalUri(
+                originalUri = originalVideoUri,
+                displayName = savedTitle,
+                sizeBytes = savedSize,
+                savedMatchedInternalUriString = savedMatchedInternalUri
+            )
+            if (fallbackInternalUri != null) {
+                effectiveVideoUri = fallbackInternalUri
+            } else {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                if (isTaskRoot) finishAndRemoveTask() else finish()
+                return
+            }
         }
 
         // Critical path FIRST: resolve metadata and trigger ExoPlayer.prepare() before display/listener setup
         val (resolvedName, sizeBytes) = try {
-            resolveExternalIntentMeta(applicationContext, videoUri)
+            resolveExternalIntentMeta(applicationContext, effectiveVideoUri)
         } catch (_: Exception) {
             val fallbackName = runCatching {
-                videoUri.lastPathSegment
+                effectiveVideoUri.lastPathSegment
                     ?.substringAfterLast('/')
                     ?.let { Uri.decode(it).substringAfterLast('/') }
             }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
@@ -201,7 +243,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         }
         val request = ExternalLaunchRequest(
             launchId = System.nanoTime(),
-            uri = videoUri,
+            uri = effectiveVideoUri,
             title = resolvedName,
             sizeBytes = sizeBytes,
             sessionId = 1,
@@ -315,6 +357,18 @@ class ExternalPlayerActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val activeVideo = viewModel.playerEngine.currentVideo.value
+        if (activeVideo != null) {
+            activeVideo.matchedInternalUriString?.let {
+                outState.putString(STATE_MATCHED_INTERNAL_URI, it)
+            }
+            outState.putString(STATE_EXTERNAL_TITLE, activeVideo.displayName.ifBlank { activeVideo.title })
+            outState.putLong(STATE_EXTERNAL_SIZE_BYTES, activeVideo.sizeBytes)
+        }
+    }
+
     override fun onDestroy() {
         displayListener?.let { listener ->
             try {
@@ -327,5 +381,11 @@ class ExternalPlayerActivity : ComponentActivity() {
         OnyxPlayerCoordinator.unregisterExternalActivity(this)
         cleanupExternalSessionOnce()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val STATE_MATCHED_INTERNAL_URI = "ext_state_matched_internal_uri"
+        private const val STATE_EXTERNAL_TITLE = "ext_state_title"
+        private const val STATE_EXTERNAL_SIZE_BYTES = "ext_state_size_bytes"
     }
 }

@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import android.view.Display
 import android.view.Window
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -187,6 +188,9 @@ class MainActivity : ComponentActivity() {
     private var displayListener: DisplayManager.DisplayListener? = null
     private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
+    private var isSplashFinishedState by mutableStateOf(false)
+    private var hasSplashDissolveStartedState by mutableStateOf(false)
+    private var shouldRestoreActivePlayerFlag: Boolean = false
     private var pendingSystemSplashRemover: (() -> Unit)? = null
 
     private fun getActiveDisplayCompat(): android.view.Display? {
@@ -247,6 +251,16 @@ class MainActivity : ComponentActivity() {
         try {
             remover()
         } catch (_: Exception) {
+        }
+    }
+
+    private fun clearLingeringSplashIfPlayerActive() {
+        if (shouldRestoreActivePlayerFlag || viewModel.isPlayerFullScreenOpen.value) {
+            removePendingSystemSplash()
+            hasSystemSplashHandedOff = true
+            isSplashFinishedState = true
+            hasSplashDissolveStartedState = true
+            viewModel.setSplashVisible(false)
         }
     }
 
@@ -382,13 +396,26 @@ class MainActivity : ComponentActivity() {
         val restorePlayerTitle = savedInstanceState?.getString(STATE_PLAYER_TITLE).orEmpty()
         val restorePlayerPosMs = savedInstanceState?.getLong(STATE_PLAYER_POS_MS, 0L) ?: 0L
         val shouldRestoreActivePlayer = restorePlayerOpen && !restorePlayerUri.isNullOrBlank()
-        val bypassSplashAnimation = (savedInstanceState != null) || hasCompletedColdProcessSplash || !isStartupAnimationEnabled
+        shouldRestoreActivePlayerFlag = shouldRestoreActivePlayer
+        val bypassSplashAnimation = (savedInstanceState != null) ||
+            hasCompletedColdProcessSplash ||
+            !isStartupAnimationEnabled ||
+            shouldRestoreActivePlayer
         hasCompletedColdProcessSplash = true
+
+        if (bypassSplashAnimation) {
+            hasSystemSplashHandedOff = true
+            isSplashFinishedState = true
+            hasSplashDissolveStartedState = true
+        } else {
+            isSplashFinishedState = false
+            hasSplashDissolveStartedState = false
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (bypassSplashAnimation) {
-                // Returning from Recents after OS process death or warm Activity recreation ->
-                // remove system splash immediately so Onyx never freezes on a landscape splash logo.
+                // Returning from Recents after OS process death, warm recreation, active player restore,
+                // or Startup Animation disabled -> dismiss system splash immediately with zero wait.
                 splashScreen.setOnExitAnimationListener { splashScreenView ->
                     splashScreenView.remove()
                 }
@@ -453,11 +480,26 @@ class MainActivity : ComponentActivity() {
         if (bypassSplashAnimation) {
             viewModel.setSplashVisible(false)
             if (shouldRestoreActivePlayer && !viewModel.isPlayerFullScreenOpen.value && restorePlayerUri != null) {
+                // Non-blocking process-death restore: never block Main thread before setContent mounts.
+                // Compose + SurfaceView mount immediately on Frame 1 while URI readability is verified on IO.
                 viewModel.deferInitialLibraryScanUntilFirstFrame()
-                viewModel.restoreActivePlayerFromInstanceState(
+                viewModel.restoreActivePlayerFromInstanceStateAsync(
                     uriString = restorePlayerUri,
                     title = restorePlayerTitle,
-                    positionMs = restorePlayerPosMs
+                    positionMs = restorePlayerPosMs,
+                    onUnreadable = {
+                        if (!isFinishing && !isDestroyed) {
+                            shouldRestoreActivePlayerFlag = false
+                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            WindowInsetsControllerCompat(window, window.decorView)
+                                .show(WindowInsetsCompat.Type.systemBars())
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Video unavailable — returned to Home",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 )
             }
         } else {
@@ -475,8 +517,8 @@ class MainActivity : ComponentActivity() {
             val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
             val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
 
-            var isSplashFinished by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
-            var hasSplashDissolveStarted by rememberSaveable { mutableStateOf(bypassSplashAnimation) }
+            val isSplashFinished = isSplashFinishedState
+            val hasSplashDissolveStarted = hasSplashDissolveStartedState
             var isAppInBackground by remember { mutableStateOf(false) }
 
             LaunchedEffect(Unit) {
@@ -488,6 +530,12 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(isSplashFinished) {
                 viewModel.setSplashVisible(!isSplashFinished)
+            }
+
+            LaunchedEffect(isPlayerOpen) {
+                if (isPlayerOpen) {
+                    clearLingeringSplashIfPlayerActive()
+                }
             }
 
             val isVaultContextActive =
@@ -542,10 +590,7 @@ class MainActivity : ComponentActivity() {
                             viewModel.onAppForegrounded()
                             isAppInBackground = false
                             if (viewModel.isPlayerFullScreenOpen.value) {
-                                removePendingSystemSplash()
-                                isSplashFinished = true
-                                hasSplashDissolveStarted = true
-                                viewModel.setSplashVisible(false)
+                                clearLingeringSplashIfPlayerActive()
                                 WindowInsetsControllerCompat(window, window.decorView).apply {
                                     systemBarsBehavior =
                                         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -559,10 +604,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.recheckStoragePermission()
                             }
                             if (viewModel.isPlayerFullScreenOpen.value) {
-                                removePendingSystemSplash()
-                                isSplashFinished = true
-                                hasSplashDissolveStarted = true
-                                viewModel.setSplashVisible(false)
+                                clearLingeringSplashIfPlayerActive()
                                 WindowInsetsControllerCompat(window, window.decorView).apply {
                                     systemBarsBehavior =
                                         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -676,23 +718,30 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Zero-Flash 1:1 Handoff 1850ms Startup Animation with Perimeter-Hugging Squircle Ring & Play Tap
-                    if (!isSplashFinished) {
+                    // Zero-Flash 1:1 Handoff 1.35x Startup Animation — NEVER rendered on bypass or over active player
+                    if (!bypassSplashAnimation && !isSplashFinished && !isPlayerOpen) {
                         OnyxKineticSplashOverlay(
                             capturedMetrics = capturedSplashMetrics,
                             isReadyToAnimate = hasSystemSplashHandedOff,
                             onReadyToRemoveSystemSplash = { removePendingSystemSplash() },
                             onDissolveStarted = {
-                                hasSplashDissolveStarted = true
+                                hasSplashDissolveStartedState = true
                             },
                             onSplashFinished = {
-                                hasSplashDissolveStarted = true
-                                isSplashFinished = true
+                                hasSplashDissolveStartedState = true
+                                isSplashFinishedState = true
                                 viewModel.onSplashAnimationFinished()
                             }
                         )
                     }
                 }
+            }
+        }
+
+        // Defensive post-mount cleanup so no lingering splash state can ever survive over a restored/active player
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                clearLingeringSplashIfPlayerActive()
             }
         }
     }
@@ -742,6 +791,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         removePendingSystemSplash()
+        clearLingeringSplashIfPlayerActive()
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                clearLingeringSplashIfPlayerActive()
+            }
+        }
         applyAdaptivePeakRefreshRate()
         val isPlayerOpen = viewModel.isPlayerFullScreenOpen.value
         applyPlayerWindowColorMode(

@@ -668,6 +668,7 @@ class PlayerEngineManager(
     private var hasRestoredAudioForCurrentVideo: Boolean = true
     private var pendingSavedAudioPref: SavedVideoAudioPreference? = null
     private var pendingRestorePreviousSyncAfterReady: Boolean = false
+    private var hasAttemptedCodecReclamationRecovery: Boolean = false
 
     private fun updateEffectivePlayingState(player: ExoPlayer?) {
         if (player == null) {
@@ -758,6 +759,8 @@ class PlayerEngineManager(
         }
 
         override fun onRenderedFirstFrame() {
+            fallbackRetryCount = 0
+            hasAttemptedCodecReclamationRecovery = false
             _playbackErrorMessage.value = null
             _hasRenderedFirstFrame.value = true
             _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
@@ -793,7 +796,8 @@ class PlayerEngineManager(
                 _playbackErrorMessage.value = formattedError
                 return
             }
-            val currentPos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
+            val livePos = _exoPlayerFlow.value?.currentPosition?.takeIf { it > 0L } ?: 0L
+            val currentPos = maxOf(livePos, _currentPositionMs.value).coerceAtLeast(0L)
 
             // Point 1D.3: If an adaptive MergingMediaSource throws onPlayerError, automatically fall back
             // to the backup muxed progressive MP4 or HLS manifest URL so playback starts smoothly.
@@ -815,6 +819,16 @@ class PlayerEngineManager(
                 }
             }
 
+            // Hardware MediaCodec reclamation recovery (e.g., returning from YouTube after OS reclaimed codec):
+            // Perform ONE clean release-and-recreate of ExoPlayer at the exact last known position
+            // preserving current hardware decoder mode before attempting decoder-mode fallback or surfacing error.
+            if (isHardwareCodecReclamationError(error) && !hasAttemptedCodecReclamationRecovery) {
+                hasAttemptedCodecReclamationRecovery = true
+                _playbackErrorMessage.value = null
+                rebuildPlayerAndResume(current, currentPos, _playWhenReady.value || _isPlaying.value)
+                return
+            }
+
             if (fallbackRetryCount < 2) {
                 fallbackRetryCount++
                 val nextMode = when (_activeDecoder.value) {
@@ -832,6 +846,23 @@ class PlayerEngineManager(
                 )
             }
         }
+    }
+
+    private fun isHardwareCodecReclamationError(error: PlaybackException): Boolean {
+        if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+        ) {
+            return true
+        }
+        var cause: Throwable? = error.cause
+        var depth = 0
+        while (cause != null && depth < 6) {
+            if (cause is android.media.MediaCodec.CodecException) return true
+            cause = cause.cause
+            depth++
+        }
+        return false
     }
 
     init {
@@ -1313,6 +1344,7 @@ class PlayerEngineManager(
         saveCurrentProgressSnapshot()
         stopExternalAudioFallback()
         fallbackRetryCount = 0
+        hasAttemptedCodecReclamationRecovery = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         _externalSubtitleName.value = null
@@ -1728,8 +1760,9 @@ class PlayerEngineManager(
 
     /**
      * Point 6B: Called on ON_START / ON_RESUME while the fullscreen player is open.
-     * Re-prepares paused at the exact saved frame if ExoPlayer lost decoder/media state in background,
-     * or rebinds the SurfaceView and paints the exact paused frame if the decoder stayed alive.
+     * Re-prepares paused at the exact saved frame if ExoPlayer lost decoder/media state or hit a
+     * MediaCodec reclamation error in background (e.g., returning from YouTube), or cleanly rebinds
+     * the SurfaceView and paints the keyframe if the decoder stayed alive.
      */
     fun ensureForegroundExactFrameRestored(
         video: VideoItem,
@@ -1738,19 +1771,33 @@ class PlayerEngineManager(
     ) {
         if (stagedVideoLaunch != null) return
         val player = _exoPlayerFlow.value
+        val hasPlayerError = player?.playerError != null
         val needsRePrepare = player == null ||
+            hasPlayerError ||
             player.mediaItemCount == 0 ||
             player.playbackState == Player.STATE_IDLE ||
             player.playbackState == Player.STATE_ENDED ||
             warmLoadedVideoUri != video.uri
 
         if (needsRePrepare) {
+            if (hasPlayerError) {
+                // Flush dead/reclaimed hardware MediaCodec completely before re-preparing
+                initializeExoPlayer(_activeDecoder.value)
+            }
+            hasAttemptedCodecReclamationRecovery = false
             preparePausedAtExactFrame(
                 video = video,
                 exactPosMs = savedExactPosMs,
                 queue = _playlistQueue.value
             )
+            if (surfaceView != null && surfaceView.holder.surface?.isValid == true) {
+                _exoPlayerFlow.value?.setVideoSurfaceView(surfaceView)
+            }
         } else {
+            if (surfaceView != null && surfaceView.holder.surface?.isValid == true) {
+                player.clearVideoSurfaceView(surfaceView)
+                player.setVideoSurfaceView(surfaceView)
+            }
             if (!player.isPlaying && !player.playWhenReady && player.playbackState == Player.STATE_READY) {
                 val targetPos = player.currentPosition.takeIf { it > 0L } ?: savedExactPosMs.coerceAtLeast(0L)
                 pendingRestorePreviousSyncAfterReady = false
@@ -1759,6 +1806,18 @@ class PlayerEngineManager(
                 player.playWhenReady = false
                 _currentPositionMs.value = targetPos
             }
+        }
+    }
+
+    /**
+     * Forces a clean clearVideoSurfaceView + setVideoSurfaceView rebind when resuming from background
+     * (e.g., after YouTube took fullscreen) so a recreated SurfaceView immediately renders frames.
+     */
+    fun rebindSurfaceViewAfterForegroundResume(surfaceView: android.view.SurfaceView?) {
+        val player = _exoPlayerFlow.value ?: return
+        if (surfaceView != null && surfaceView.holder.surface?.isValid == true) {
+            player.clearVideoSurfaceView(surfaceView)
+            player.setVideoSurfaceView(surfaceView)
         }
     }
 
