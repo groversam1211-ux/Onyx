@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -125,7 +126,9 @@ fun MorePowerGridRightDrawer(
     longPressSpeedMultiplier: Float,
     displaySettings: VideoDisplaySettings,
     bookmarkCount: Int,
+    chapterCount: Int = 0,
     isBackgroundPlay: Boolean = false,
+    statsForNerdsEnabled: Boolean = false,
     onSelectDecoder: (DecoderMode) -> Unit = {},
     onCycleAspectRatio: () -> Unit,
     onOpenPlaybackSpeed: () -> Unit = {},
@@ -136,6 +139,7 @@ fun MorePowerGridRightDrawer(
     onOpenCustomizeRibbon: () -> Unit = {},
     onOpenDisplaySettings: () -> Unit,
     onOpenPlaylists: () -> Unit,
+    onOpenChapters: () -> Unit = {},
     onLockInVault: () -> Unit = {},
     onOpenNetworkStream: () -> Unit,
     onOpenMediaInfo: () -> Unit,
@@ -148,6 +152,7 @@ fun MorePowerGridRightDrawer(
     onToggleBackgroundPlay: (Boolean) -> Unit = {},
     onToggleVideoDisplay: (Boolean) -> Unit,
     onToggleShortcutsRibbon: (Boolean) -> Unit,
+    onToggleStatsForNerds: (Boolean) -> Unit = {},
     onClose: () -> Unit
 ) {
     val gridTools = remember(aspectRatioMode, playbackSpeed) {
@@ -229,27 +234,43 @@ fun MorePowerGridRightDrawer(
         )
     }
 
-    val actionListItems = remember(bookmarkCount) {
-        listOf(
-            PowerGridItem(
-                id = "power_grid_bookmark",
-                label = if (bookmarkCount > 0) "Bookmarks ($bookmarkCount)" else "Bookmarks",
-                icon = Icons.Default.Bookmark,
-                onClick = onOpenBookmarks
-            ),
-            PowerGridItem(
-                id = "power_grid_controls_gestures",
-                label = "Controls & Gestures",
-                icon = Icons.Default.TouchApp,
-                onClick = onOpenControlsGestures
-            ),
-            PowerGridItem(
-                id = "power_grid_lock_vault",
-                label = "Lock in Vault",
-                icon = Icons.Default.Lock,
-                onClick = onLockInVault
+    val actionListItems = remember(bookmarkCount, chapterCount) {
+        buildList {
+            if (chapterCount > 0) {
+                add(
+                    PowerGridItem(
+                        id = "power_grid_chapters",
+                        label = "Chapters ($chapterCount)",
+                        icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                        onClick = onOpenChapters
+                    )
+                )
+            }
+            add(
+                PowerGridItem(
+                    id = "power_grid_bookmark",
+                    label = if (bookmarkCount > 0) "Bookmarks ($bookmarkCount)" else "Bookmarks",
+                    icon = Icons.Default.Bookmark,
+                    onClick = onOpenBookmarks
+                )
             )
-        )
+            add(
+                PowerGridItem(
+                    id = "power_grid_controls_gestures",
+                    label = "Controls & Gestures",
+                    icon = Icons.Default.TouchApp,
+                    onClick = onOpenControlsGestures
+                )
+            )
+            add(
+                PowerGridItem(
+                    id = "power_grid_lock_vault",
+                    label = "Lock in Vault",
+                    icon = Icons.Default.Lock,
+                    onClick = onLockInVault
+                )
+            )
+        }
     }
 
     PlayerFloatingSideTile(
@@ -400,6 +421,27 @@ fun MorePowerGridRightDrawer(
                         checked = displaySettings.videoDisplayEnabled,
                         onCheckedChange = onToggleVideoDisplay,
                         modifier = Modifier.testTag("switch_video_display")
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Stats for Nerds",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = Color.White
+                    )
+                    OnyxSwitch(
+                        checked = statsForNerdsEnabled,
+                        onCheckedChange = onToggleStatsForNerds,
+                        modifier = Modifier.testTag("switch_stats_for_nerds")
                     )
                 }
 

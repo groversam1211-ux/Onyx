@@ -35,6 +35,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
@@ -55,6 +56,9 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.metadata.Chapter
+import androidx.media3.extractor.metadata.id3.ChapterFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
@@ -70,6 +74,7 @@ import com.example.model.EqPreset
 import com.example.model.LiveDecoderTelemetry
 import com.example.model.LoopMode
 import com.example.model.NocturneGlobalSettings
+import com.example.model.PlayerStatsSnapshot
 import com.example.model.RememberStateConfig
 import com.example.model.ResumeMode
 import com.example.model.SavedSubtitleMode
@@ -79,6 +84,7 @@ import com.example.model.StereoMode
 import com.example.model.StreamQualityOption
 import com.example.model.SubtitleCue
 import com.example.model.TrackItem
+import com.example.model.VideoChapter
 import com.example.model.VideoItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -640,6 +646,15 @@ class PlayerEngineManager(
     private val _liveTelemetry = MutableStateFlow(LiveDecoderTelemetry())
     val liveTelemetry: StateFlow<LiveDecoderTelemetry> = _liveTelemetry.asStateFlow()
 
+    private val _statsForNerdsEnabled = MutableStateFlow(false)
+    val statsForNerdsEnabled: StateFlow<Boolean> = _statsForNerdsEnabled.asStateFlow()
+
+    private val _playerStatsSnapshot = MutableStateFlow(PlayerStatsSnapshot())
+    val playerStatsSnapshot: StateFlow<PlayerStatsSnapshot> = _playerStatsSnapshot.asStateFlow()
+
+    private val _chapters = MutableStateFlow<List<VideoChapter>>(emptyList())
+    val chapters: StateFlow<List<VideoChapter>> = _chapters.asStateFlow()
+
     private val _pendingResumePromptPositionMs = MutableStateFlow<Long?>(null)
     val pendingResumePromptPositionMs: StateFlow<Long?> = _pendingResumePromptPositionMs.asStateFlow()
 
@@ -691,6 +706,8 @@ class PlayerEngineManager(
     private var lastVideoUsedSwDecoder: Boolean = false
     private var activeVideoDecoderName: String? = null
     private var activeAudioDecoderName: String? = null
+    private var totalDroppedVideoFrames: Long = 0L
+    private var statsPollerJob: Job? = null
     private var boundSurfaceViewRef: WeakReference<SurfaceView>? = null
 
     fun registerBoundSurfaceView(surfaceView: SurfaceView?) {
@@ -729,6 +746,7 @@ class PlayerEngineManager(
             _liveTelemetry.value = _liveTelemetry.value.copy(
                 videoCodecName = "$decoderName (${_activeDecoder.value.badge})"
             )
+            refreshPlayerStatsSnapshotNow()
         }
 
         override fun onAudioDecoderInitialized(
@@ -741,6 +759,33 @@ class PlayerEngineManager(
             _liveTelemetry.value = _liveTelemetry.value.copy(
                 audioCodecName = decoderName
             )
+            refreshPlayerStatsSnapshotNow()
+        }
+
+        override fun onDroppedVideoFrames(
+            eventTime: AnalyticsListener.EventTime,
+            droppedFrames: Int,
+            elapsedMs: Long
+        ) {
+            if (droppedFrames > 0) {
+                totalDroppedVideoFrames += droppedFrames.toLong()
+            }
+        }
+
+        override fun onVideoDisabled(
+            eventTime: AnalyticsListener.EventTime,
+            decoderCounters: DecoderCounters
+        ) {
+            activeVideoDecoderName = null
+            refreshPlayerStatsSnapshotNow()
+        }
+
+        override fun onAudioDisabled(
+            eventTime: AnalyticsListener.EventTime,
+            decoderCounters: DecoderCounters
+        ) {
+            activeAudioDecoderName = null
+            refreshPlayerStatsSnapshotNow()
         }
     }
 
@@ -790,6 +835,8 @@ class PlayerEngineManager(
                 attachAudioEffectsIfReady(player.audioSessionId)
                 verifyAndRecoverMissingAudioTrack(player)
                 updateTelemetrySnapshot(player)
+                extractChaptersFromTracks(player.currentTracks, _durationMs.value)
+                refreshPlayerStatsSnapshotNow()
             } else if (playbackState == Player.STATE_ENDED) {
                 handlePlaybackEnded()
             }
@@ -843,8 +890,10 @@ class PlayerEngineManager(
         override fun onTracksChanged(tracks: Tracks) {
             _hasVideoTrack.value = tracks.containsType(C.TRACK_TYPE_VIDEO)
             parseTracks(tracks)
+            extractChaptersFromTracks(tracks, _durationMs.value)
             maybeRestoreSavedSubtitleTrack(tracks)
             maybeRestoreSavedAudioTrack(tracks)
+            refreshPlayerStatsSnapshotNow()
         }
 
         override fun onCues(cueGroup: CueGroup) {
@@ -1340,6 +1389,8 @@ class PlayerEngineManager(
         lastVideoUsedSwDecoder = false
         activeVideoDecoderName = null
         activeAudioDecoderName = null
+        totalDroppedVideoFrames = 0L
+        _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
@@ -1412,6 +1463,8 @@ class PlayerEngineManager(
             _activeDecoder.value = prefs.defaultDecoderMode
         }
         lastVideoUsedSwDecoder = false
+        totalDroppedVideoFrames = 0L
+        _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
@@ -1444,6 +1497,8 @@ class PlayerEngineManager(
         hasAutoFallenBackToSwForCurrentVideo = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        totalDroppedVideoFrames = 0L
+        _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
@@ -1523,6 +1578,8 @@ class PlayerEngineManager(
         hasAutoFallenBackToSwForCurrentVideo = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        totalDroppedVideoFrames = 0L
+        _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
@@ -1824,7 +1881,9 @@ class PlayerEngineManager(
         fallbackRetryCount = 0
         if (warmLoadedVideoUri != video.uri) {
             hasAutoFallenBackToSwForCurrentVideo = false
+            _chapters.value = emptyList()
         }
+        totalDroppedVideoFrames = 0L
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         _activeBitmapCues.value = emptyList()
@@ -2095,6 +2154,8 @@ class PlayerEngineManager(
             _activeDecoder.value = prefs.defaultDecoderMode
         }
         lastVideoUsedSwDecoder = false
+        totalDroppedVideoFrames = 0L
+        _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _hasRenderedFirstFrame.value = false
         _playbackState.value = Player.STATE_IDLE
@@ -2494,6 +2555,75 @@ class PlayerEngineManager(
             positionMs = _currentPositionMs.value + deltaMs,
             preferPreviousSync = deltaMs < 0L
         )
+    }
+
+    fun seekToChapter(chapter: VideoChapter) {
+        seekTo(
+            positionMs = chapter.startMs.coerceAtLeast(0L),
+            preferPreviousSync = true
+        )
+    }
+
+    fun seekToPreviousChapter(): VideoChapter? {
+        val list = _chapters.value
+        if (list.isEmpty()) return null
+        val livePos = _exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L } ?: _currentPositionMs.value
+        var activeIdx = 0
+        for (i in list.indices) {
+            if (livePos >= list[i].startMs) activeIdx = i else break
+        }
+        val active = list[activeIdx]
+        val target = if (activeIdx > 0 && (livePos - active.startMs) <= 3_000L) {
+            list[activeIdx - 1]
+        } else {
+            active
+        }
+        seekToChapter(target)
+        return target
+    }
+
+    fun seekToNextChapter(): VideoChapter? {
+        val list = _chapters.value
+        if (list.isEmpty()) return null
+        val livePos = _exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L } ?: _currentPositionMs.value
+        var activeIdx = 0
+        for (i in list.indices) {
+            if (livePos >= list[i].startMs) activeIdx = i else break
+        }
+        val nextIdx = activeIdx + 1
+        if (nextIdx >= list.size) return null
+        val target = list[nextIdx]
+        seekToChapter(target)
+        return target
+    }
+
+    fun setStatsForNerdsEnabled(enabled: Boolean) {
+        if (_statsForNerdsEnabled.value == enabled && (!enabled || statsPollerJob?.isActive == true)) {
+            return
+        }
+        _statsForNerdsEnabled.value = enabled
+        statsPollerJob?.cancel()
+        statsPollerJob = null
+        if (enabled) {
+            _playerStatsSnapshot.value = buildPlayerStatsSnapshot(_exoPlayerFlow.value)
+            statsPollerJob = scope.launch {
+                while (_statsForNerdsEnabled.value) {
+                    delay(1_000L)
+                    if (!_statsForNerdsEnabled.value) break
+                    _playerStatsSnapshot.value = buildPlayerStatsSnapshot(_exoPlayerFlow.value)
+                }
+            }
+        }
+    }
+
+    fun toggleStatsForNerds() {
+        setStatsForNerdsEnabled(!_statsForNerdsEnabled.value)
+    }
+
+    private fun refreshPlayerStatsSnapshotNow() {
+        if (_statsForNerdsEnabled.value) {
+            _playerStatsSnapshot.value = buildPlayerStatsSnapshot(_exoPlayerFlow.value)
+        }
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -3640,6 +3770,260 @@ class PlayerEngineManager(
         )
     }
 
+    private fun buildPlayerStatsSnapshot(player: ExoPlayer?): PlayerStatsSnapshot {
+        val videoFormat = player?.videoFormat ?: findSelectedTrackFormat(player, C.TRACK_TYPE_VIDEO)
+        val audioFormat = player?.audioFormat ?: findSelectedTrackFormat(player, C.TRACK_TYPE_AUDIO)
+
+        val videoCodecLabel = if (videoFormat != null) {
+            formatVideoCodecLabel(videoFormat.sampleMimeType, videoFormat.codecs)
+        } else {
+            "--"
+        }
+
+        val liveSize = player?.videoSize
+        val resW = when {
+            liveSize != null && liveSize.width > 0 -> liveSize.width
+            videoFormat != null && videoFormat.width > 0 -> videoFormat.width
+            _videoWidth.value > 0 -> _videoWidth.value
+            else -> 0
+        }
+        val resH = when {
+            liveSize != null && liveSize.height > 0 -> liveSize.height
+            videoFormat != null && videoFormat.height > 0 -> videoFormat.height
+            _videoHeight.value > 0 -> _videoHeight.value
+            else -> 0
+        }
+        val resolutionLabel = if (resW > 0 && resH > 0) "${resW}x${resH}" else "--"
+
+        val fps = when {
+            videoFormat != null && videoFormat.frameRate > 0f -> videoFormat.frameRate
+            _liveTelemetry.value.fps > 0f -> _liveTelemetry.value.fps
+            else -> 0f
+        }
+
+        val rawBitrate = when {
+            videoFormat != null && videoFormat.bitrate > 0 -> videoFormat.bitrate
+            videoFormat != null && videoFormat.averageBitrate > 0 -> videoFormat.averageBitrate
+            videoFormat != null && videoFormat.peakBitrate > 0 -> videoFormat.peakBitrate
+            else -> Format.NO_VALUE
+        }
+        val videoBitrateFormatted = when {
+            rawBitrate >= 1_000_000 -> String.format(Locale.US, "%.1f Mbps", rawBitrate / 1_000_000f)
+            rawBitrate > 0 -> "${(rawBitrate / 1000).coerceAtLeast(1)} Kbps"
+            else -> "--"
+        }
+
+        val dynamicRangeLabel = resolveDynamicRangeLabel(videoFormat)
+        val vDecName = activeVideoDecoderName ?: "Initializing..."
+        val vDecBadge = classifyDecoderBadge(activeVideoDecoderName, isVideo = true)
+
+        val audioCodecLabel = if (audioFormat != null) {
+            formatAudioCodecLabel(audioFormat.sampleMimeType)
+        } else {
+            "--"
+        }
+        val audioChannelLayout = when (audioFormat?.channelCount ?: Format.NO_VALUE) {
+            8 -> "7.1"
+            7 -> "6.1"
+            6 -> "5.1"
+            2 -> "Stereo"
+            1 -> "Mono"
+            in 1..Int.MAX_VALUE -> "${audioFormat?.channelCount}ch"
+            else -> "--"
+        }
+        val sr = audioFormat?.sampleRate ?: Format.NO_VALUE
+        val audioSampleRateLabel = when {
+            sr <= 0 -> "--"
+            sr % 1000 == 0 -> "${sr / 1000} kHz"
+            else -> String.format(Locale.US, "%.1f kHz", sr / 1000f)
+        }
+        val aDecName = activeAudioDecoderName ?: if (audioFormat == null) "None" else "Initializing..."
+        val aDecBadge = if (activeAudioDecoderName != null) {
+            classifyDecoderBadge(activeAudioDecoderName, isVideo = false)
+        } else {
+            "--"
+        }
+
+        val bufferedAheadMs = if (player != null) {
+            (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val speed = player?.playbackParameters?.speed ?: _playbackSpeed.value
+
+        return PlayerStatsSnapshot(
+            videoCodecLabel = videoCodecLabel,
+            videoResolution = resolutionLabel,
+            videoFps = fps,
+            videoBitrateFormatted = videoBitrateFormatted,
+            dynamicRangeLabel = dynamicRangeLabel,
+            videoDecoderBadge = vDecBadge,
+            videoDecoderName = vDecName,
+            audioCodecLabel = audioCodecLabel,
+            audioChannelLayout = audioChannelLayout,
+            audioSampleRateLabel = audioSampleRateLabel,
+            audioDecoderBadge = aDecBadge,
+            audioDecoderName = aDecName,
+            droppedVideoFrames = totalDroppedVideoFrames,
+            playbackSpeed = speed,
+            bufferedAheadMs = bufferedAheadMs
+        )
+    }
+
+    private fun findSelectedTrackFormat(player: ExoPlayer?, trackType: Int): Format? {
+        val tracks = player?.currentTracks ?: return null
+        for (group in tracks.groups) {
+            if (group.type == trackType) {
+                for (i in 0 until group.length) {
+                    if (group.isTrackSelected(i)) {
+                        return group.getTrackFormat(i)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun formatVideoCodecLabel(sampleMimeType: String?, codecs: String?): String {
+        val mime = sampleMimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val codecStr = codecs?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return when {
+            mime == MimeTypes.VIDEO_DOLBY_VISION ||
+                codecStr.startsWith("dvhe") || codecStr.startsWith("dvh1") ||
+                codecStr.startsWith("dvav") || codecStr.startsWith("dva1") -> "Dolby Vision"
+            mime == MimeTypes.VIDEO_H265 || codecStr.startsWith("hvc1") || codecStr.startsWith("hev1") -> "HEVC"
+            mime == MimeTypes.VIDEO_H264 || codecStr.startsWith("avc1") || codecStr.startsWith("avc3") -> "H.264"
+            mime == MimeTypes.VIDEO_AV1 || codecStr.startsWith("av01") -> "AV1"
+            mime == MimeTypes.VIDEO_VP9 || codecStr.startsWith("vp09") -> "VP9"
+            mime == MimeTypes.VIDEO_VP8 -> "VP8"
+            mime == MimeTypes.VIDEO_MP4V -> "MPEG-4"
+            mime == MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
+            mime == MimeTypes.VIDEO_MPEG -> "MPEG-1"
+            mime == MimeTypes.VIDEO_H263 -> "H.263"
+            mime.isNotEmpty() -> mime.substringAfter('/').removePrefix("x-").uppercase(Locale.ROOT)
+            else -> "--"
+        }
+    }
+
+    private fun resolveDynamicRangeLabel(format: Format?): String {
+        if (format == null) return "SDR"
+        val mime = format.sampleMimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val codecs = format.codecs?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (mime == MimeTypes.VIDEO_DOLBY_VISION ||
+            codecs.contains("dvhe") || codecs.contains("dvh1") ||
+            codecs.contains("dvav") || codecs.contains("dva1") ||
+            codecs.contains("dav1")
+        ) {
+            return "Dolby Vision"
+        }
+        val colorInfo = format.colorInfo
+        return when (colorInfo?.colorTransfer) {
+            C.COLOR_TRANSFER_ST2084 -> "HDR10 / PQ"
+            C.COLOR_TRANSFER_HLG -> "HLG HDR"
+            else -> "SDR"
+        }
+    }
+
+    private fun classifyDecoderBadge(decoderName: String?, isVideo: Boolean): String {
+        if (decoderName.isNullOrBlank()) {
+            return if (isVideo && _activeDecoder.value == DecoderMode.SW) "SW (NextLib)" else "HW"
+        }
+        val lower = decoderName.lowercase(Locale.ROOT)
+        return when {
+            lower.contains("ffmpeg") || lower.contains("dav1d") || lower.contains("nextlib") -> "SW (NextLib)"
+            lower.contains("c2.android") || lower.contains("omx.google") ||
+                lower.contains("software") || lower.contains(".sw.") -> "SW"
+            else -> "HW"
+        }
+    }
+
+    private fun extractChaptersFromTracks(tracks: Tracks, durationMs: Long) {
+        data class RawChapter(
+            val startMs: Long,
+            val rawEndMs: Long,
+            val title: String?
+        )
+
+        val candidates = mutableListOf<RawChapter>()
+        for (group in tracks.groups) {
+            for (trackIdx in 0 until group.length) {
+                val metadata = group.getTrackFormat(trackIdx).metadata ?: continue
+                for (i in 0 until metadata.length()) {
+                    val entry = metadata.get(i)
+                    if (entry is Chapter) {
+                        if (entry !is ChapterFrame && entry.isHidden) continue
+                        val startMs = entry.startTimeMs
+                        if (startMs == C.TIME_UNSET || startMs < 0L) continue
+                        val rawEndMs = entry.endTimeMs.takeIf { it != C.TIME_UNSET && it > startMs }
+                            ?: C.TIME_UNSET
+                        var title = entry.title?.value?.trim()?.takeIf { it.isNotEmpty() }
+                        if (title == null && entry is ChapterFrame) {
+                            var fallbackSubTitle: String? = null
+                            for (subIdx in 0 until entry.subFrameCount) {
+                                val subFrame = entry.getSubFrame(subIdx)
+                                if (subFrame is TextInformationFrame) {
+                                    val candidateText = subFrame.values.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                                    if (candidateText != null) {
+                                        if (subFrame.id.equals("TIT2", ignoreCase = true)) {
+                                            title = candidateText
+                                            break
+                                        } else if (fallbackSubTitle == null) {
+                                            fallbackSubTitle = candidateText
+                                        }
+                                    }
+                                }
+                            }
+                            if (title == null) {
+                                title = fallbackSubTitle ?: entry.chapterId.trim()
+                                    .takeIf { it.isNotEmpty() && !it.startsWith("chp", ignoreCase = true) }
+                            }
+                        }
+                        candidates.add(RawChapter(startMs = startMs, rawEndMs = rawEndMs, title = title))
+                    }
+                }
+            }
+        }
+
+        if (candidates.isEmpty()) return
+
+        val sorted = candidates.sortedBy { it.startMs }
+        val deduped = mutableListOf<RawChapter>()
+        for (candidate in sorted) {
+            val prev = deduped.lastOrNull()
+            if (prev != null && kotlin.math.abs(candidate.startMs - prev.startMs) <= 50L) {
+                val mergedTitle = prev.title ?: candidate.title
+                val mergedEnd = if (prev.rawEndMs != C.TIME_UNSET) prev.rawEndMs else candidate.rawEndMs
+                deduped[deduped.lastIndex] = prev.copy(rawEndMs = mergedEnd, title = mergedTitle)
+            } else {
+                deduped.add(candidate)
+            }
+        }
+
+        val resolvedDuration = durationMs.takeIf { it > 0L } ?: _durationMs.value.takeIf { it > 0L } ?: 0L
+        val finalChapters = deduped.mapIndexed { idx, raw ->
+            val nextStartMs = deduped.getOrNull(idx + 1)?.startMs
+            val computedEndMs = when {
+                raw.rawEndMs != C.TIME_UNSET && raw.rawEndMs > raw.startMs -> {
+                    if (nextStartMs != null && raw.rawEndMs > nextStartMs) nextStartMs else raw.rawEndMs
+                }
+                nextStartMs != null && nextStartMs > raw.startMs -> nextStartMs
+                resolvedDuration > raw.startMs -> resolvedDuration
+                else -> raw.startMs
+            }
+            val indexOneBased = idx + 1
+            VideoChapter(
+                index = indexOneBased,
+                title = raw.title ?: "Chapter $indexOneBased",
+                startMs = raw.startMs,
+                endMs = computedEndMs
+            )
+        }
+
+        if (_chapters.value != finalChapters) {
+            _chapters.value = finalChapters
+        }
+    }
+
     private fun formatAudioCodecLabel(sampleMimeType: String?): String {
         val normalized = sampleMimeType?.trim()?.lowercase(Locale.ROOT) ?: return "AAC"
         return when {
@@ -4028,6 +4412,8 @@ class PlayerEngineManager(
         warmLoadedVideoUri = null
         activeVideoDecoderName = null
         activeAudioDecoderName = null
+        totalDroppedVideoFrames = 0L
+        _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
@@ -4041,6 +4427,8 @@ class PlayerEngineManager(
         saveCurrentProgressSnapshot()
         sleepTimerJob?.cancel()
         toastDismissJob?.cancel()
+        statsPollerJob?.cancel()
+        statsPollerJob = null
         releasePlayerInternal()
     }
 }

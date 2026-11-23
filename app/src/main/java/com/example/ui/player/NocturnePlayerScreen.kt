@@ -219,6 +219,7 @@ import com.example.model.QuickActionItem
 import com.example.model.ScreenRotationMode
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
+import com.example.model.VideoChapter
 import com.example.model.formatDuration
 import com.example.player.resolveLanguageName
 import kotlin.math.PI
@@ -329,6 +330,8 @@ fun NocturnePlayerScreen(
 
     val rawAudioTracks by playerEngine.audioTracks.collectAsState()
     val rawSubtitleTracks by playerEngine.subtitleTracks.collectAsState()
+    val statsForNerdsEnabled by playerEngine.statsForNerdsEnabled.collectAsState()
+    val chapters by playerEngine.chapters.collectAsState()
 
     // Point 3.2: Pre-compute & remember Audio Track and Subtitle Track lists outside composition scroll frames
     val audioTracks = remember(rawAudioTracks) {
@@ -1639,6 +1642,22 @@ fun NocturnePlayerScreen(
             )
         }
 
+        // 3B. STATS FOR NERDS / CODEC TELEMETRY FLOATING GLASS HUD (SURFACEVIEW-SAFE, TOP-LEFT SAFE AREA)
+        StatsForNerdsOverlayLeaf(
+            playerEngine = playerEngine,
+            visible = statsForNerdsEnabled && !isSystemPipMode,
+            onDismiss = { playerEngine.setStatsForNerdsEnabled(false) },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .zIndex(14f)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(
+                    top = if (showFullHud) 116.dp else 14.dp,
+                    start = 16.dp,
+                    end = 16.dp
+                )
+        )
+
         // HUD-Aware Smooth Dynamic Sizing for Vertical Volume (left) & Brightness (right) Slider Pills
         // Hoisted outside meter visibility blocks so pills appear pre-sized on Frame 1 with zero pop-in
         val originalPillHeightDp = defaultVerticalMeterHeightDp(globalSettings.playerControlsTheme)
@@ -2508,6 +2527,20 @@ fun NocturnePlayerScreen(
                     },
                     accentColor = onyxTheme.cinemaSafeAccent,
                     showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
+                    chapters = chapters,
+                    onPreviousChapter = {
+                        playerEngine.seekToPreviousChapter()?.let { target ->
+                            lockTimelineSeek(target.startMs)
+                        }
+                    },
+                    onNextChapter = {
+                        playerEngine.seekToNextChapter()?.let { target ->
+                            lockTimelineSeek(target.startMs)
+                        }
+                    },
+                    onOpenChaptersDrawer = {
+                        activeRightDrawer = ActiveRightDrawer.CHAPTERS
+                    },
                     onToggleRemainingTime = {
                         viewModel.updateVideoDisplaySettings {
                             it.copy(showRemainingTimeOnTimeline = !it.showRemainingTimeOnTimeline)
@@ -3077,6 +3110,8 @@ fun NocturnePlayerScreen(
                         longPressSpeedMultiplier = gestureConfig.longPressSpeedMultiplier,
                         displaySettings = displaySettings,
                         bookmarkCount = currentBookmarks.size,
+                        chapterCount = chapters.size,
+                        statsForNerdsEnabled = statsForNerdsEnabled,
                         isBackgroundPlay = isBackgroundPlay,
                         onSelectDecoder = { playerEngine.switchDecoder(it) },
                         onCycleAspectRatio = { playerEngine.cycleAspectRatio() },
@@ -3093,6 +3128,10 @@ fun NocturnePlayerScreen(
                         },
                         onOpenEqualizer = { activeRightDrawer = ActiveRightDrawer.PRO_EQUALIZER },
                         onOpenSubtitleStyle = { activeRightDrawer = ActiveRightDrawer.SUBTITLE },
+                        onOpenChapters = { activeRightDrawer = ActiveRightDrawer.CHAPTERS },
+                        onToggleStatsForNerds = { enabled ->
+                            playerEngine.setStatsForNerdsEnabled(enabled)
+                        },
                         onOpenSleepTimer = {
                             activeRightDrawer = ActiveRightDrawer.NONE
                             activeModal = ActivePlayerModal.SLEEP_TIMER
@@ -3242,6 +3281,24 @@ fun NocturnePlayerScreen(
                             playerEngine.setVirtualVolume(vol)
                         },
                         onReset = { playerEngine.resetEqualizer() },
+                        onClose = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        }
+                    )
+                }
+
+                ActiveRightDrawer.CHAPTERS -> {
+                    ChaptersRightDrawer(
+                        chapters = chapters,
+                        currentPositionMs = timelineClock.positionMs,
+                        accentColor = onyxTheme.cinemaSafeAccent,
+                        onSelectChapter = { chapter ->
+                            lockTimelineSeek(chapter.startMs)
+                            playerEngine.seekToChapter(chapter)
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        },
                         onClose = {
                             activeRightDrawer = ActiveRightDrawer.NONE
                             lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
@@ -3807,6 +3864,10 @@ fun IsolatedBottomTimelineBar(
     onScrubMove: (Long) -> Unit,
     onScrubEnd: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
+    chapters: List<VideoChapter> = emptyList(),
+    onPreviousChapter: () -> Unit = {},
+    onNextChapter: () -> Unit = {},
+    onOpenChaptersDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val safeDur = maxOf(fallbackDurationMs, timelineClock.durationMs, 1L)
@@ -3821,57 +3882,76 @@ fun IsolatedBottomTimelineBar(
         (activePositionMs + calibrationOffsetMs).coerceIn(0L, safeDur)
     }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = formatDuration(displayedPositionMs),
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            color = TextPrimary
-        )
+    val timelineRow: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = formatDuration(displayedPositionMs),
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                color = TextPrimary
+            )
 
-        OnyxCapsuleTimelineScrubber(
-            currentPositionMs = activePositionMs,
-            durationMs = safeDur,
-            sliderTheme = sliderTheme,
-            isPlaying = isPlaying,
-            playedTrackColor = playedTrackColor,
-            accentColor = accentColor,
-            onScrubStart = onScrubStart,
-            onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
-            onScrubEnd = { finalMs ->
-                timelineClock.positionMs = finalMs
-                onScrubEnd(finalMs)
-            },
-            onSeekTo = { targetMs ->
-                timelineClock.positionMs = targetMs
-                onSeekTo(targetMs)
-            },
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-        )
+            OnyxCapsuleTimelineScrubber(
+                currentPositionMs = activePositionMs,
+                durationMs = safeDur,
+                sliderTheme = sliderTheme,
+                isPlaying = isPlaying,
+                playedTrackColor = playedTrackColor,
+                accentColor = accentColor,
+                chapters = chapters,
+                onScrubStart = onScrubStart,
+                onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
+                onScrubEnd = { finalMs ->
+                    timelineClock.positionMs = finalMs
+                    onScrubEnd(finalMs)
+                },
+                onSeekTo = { targetMs ->
+                    timelineClock.positionMs = targetMs
+                    onSeekTo(targetMs)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+            )
 
-        val rightTimeText = if (showRemainingTimeOnTimeline) {
-            formatDuration((safeDur - displayedPositionMs).coerceAtLeast(0L), prefixNegative = true)
-        } else {
-            formatDuration(safeDur)
+            val rightTimeText = if (showRemainingTimeOnTimeline) {
+                formatDuration((safeDur - displayedPositionMs).coerceAtLeast(0L), prefixNegative = true)
+            } else {
+                formatDuration(safeDur)
+            }
+            Text(
+                text = rightTimeText,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                color = TextSecondary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onToggleRemainingTime)
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .testTag("toggle_remaining_time")
+            )
         }
-        Text(
-            text = rightTimeText,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            color = TextSecondary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onToggleRemainingTime)
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .testTag("toggle_remaining_time")
-        )
+    }
+
+    if (chapters.isEmpty()) {
+        timelineRow()
+    } else {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            ActiveChapterIndicatorBar(
+                chapters = chapters,
+                currentPositionMs = activePositionMs,
+                accentColor = accentColor,
+                onPreviousChapter = onPreviousChapter,
+                onNextChapter = onNextChapter,
+                onOpenChaptersDrawer = onOpenChaptersDrawer
+            )
+            timelineRow()
+        }
     }
 }
 
@@ -4366,6 +4446,7 @@ private fun OnyxCapsuleTimelineScrubber(
     isPlaying: Boolean = false,
     playedTrackColor: Color,
     accentColor: Color = Color.White,
+    chapters: List<VideoChapter> = emptyList(),
     onScrubStart: (Long) -> Unit = {},
     onScrubMove: (Long, Boolean) -> Unit = { _, _ -> },
     onScrubEnd: (Long) -> Unit = {},
@@ -4758,6 +4839,34 @@ private fun OnyxCapsuleTimelineScrubber(
                         topLeft = Offset(clampedX - gw / 2f, centerY - gh / 2f),
                         size = Size(gw, gh),
                         cornerRadius = CornerRadius(gh / 2f, gh / 2f)
+                    )
+                }
+            }
+
+            // Native MKV/MP4 Chapter Divider Ticks (drawn only when chapters are present, works across all 7 slider styles)
+            if (chapters.isNotEmpty() && safeDur > 1L) {
+                val tickOuterW = 3.dp.toPx()
+                val tickInnerW = 1.6.dp.toPx()
+                val tickHalfH = 5.dp.toPx()
+                val thumbClearancePx = 4.dp.toPx()
+                for (ch in chapters) {
+                    if (ch.startMs <= 0L || ch.startMs >= safeDur) continue
+                    val frac = (ch.startMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                    val tickX = frac * totalW
+                    if (kotlin.math.abs(tickX - thumbX) < thumbClearancePx) continue
+                    drawLine(
+                        color = Color(0xB8000000),
+                        start = Offset(tickX, centerY - tickHalfH),
+                        end = Offset(tickX, centerY + tickHalfH),
+                        strokeWidth = tickOuterW,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.88f),
+                        start = Offset(tickX, centerY - tickHalfH + 0.6.dp.toPx()),
+                        end = Offset(tickX, centerY + tickHalfH - 0.6.dp.toPx()),
+                        strokeWidth = tickInnerW,
+                        cap = StrokeCap.Round
                     )
                 }
             }

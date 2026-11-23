@@ -706,6 +706,31 @@ data class LiveDecoderTelemetry(
     val ramAllocatedMb: Int = 68
 )
 
+data class PlayerStatsSnapshot(
+    val videoCodecLabel: String = "--",
+    val videoResolution: String = "--",
+    val videoFps: Float = 0f,
+    val videoBitrateFormatted: String = "--",
+    val dynamicRangeLabel: String = "SDR",
+    val videoDecoderBadge: String = "HW",
+    val videoDecoderName: String = "Initializing...",
+    val audioCodecLabel: String = "--",
+    val audioChannelLayout: String = "--",
+    val audioSampleRateLabel: String = "--",
+    val audioDecoderBadge: String = "--",
+    val audioDecoderName: String = "--",
+    val droppedVideoFrames: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
+    val bufferedAheadMs: Long = 0L
+)
+
+data class VideoChapter(
+    val index: Int,
+    val title: String,
+    val startMs: Long,
+    val endMs: Long
+)
+
 data class ExternalLaunchRequest(
     val launchId: Long,
     val uri: Uri,

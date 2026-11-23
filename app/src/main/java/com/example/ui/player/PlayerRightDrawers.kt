@@ -95,6 +95,7 @@ enum class ActiveRightDrawer {
     DISPLAY_SETTINGS,
     PLAYLISTS,
     BOOKMARKS,
+    CHAPTERS,
     MEDIA_INFO,
     CONTROLS_GESTURES,
     PRO_EQUALIZER
