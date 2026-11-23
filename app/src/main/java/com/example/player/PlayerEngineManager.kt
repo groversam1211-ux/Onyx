@@ -87,6 +87,7 @@ import com.example.model.SubtitleCue
 import com.example.model.TrackItem
 import com.example.model.VideoChapter
 import com.example.model.VideoItem
+import com.example.model.formatDuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -602,11 +603,19 @@ class PlayerEngineManager(
     private val _subtitleTracks = MutableStateFlow<List<TrackItem>>(emptyList())
     val subtitleTracks: StateFlow<List<TrackItem>> = _subtitleTracks.asStateFlow()
 
-    private val _abPointAMs = MutableStateFlow<Long?>(null)
-    val abPointAMs: StateFlow<Long?> = _abPointAMs.asStateFlow()
+    private val _abLoopStartMs = MutableStateFlow<Long?>(null)
+    val abLoopStartMs: StateFlow<Long?> = _abLoopStartMs.asStateFlow()
+    val abPointAMs: StateFlow<Long?> = abLoopStartMs
 
-    private val _abPointBMs = MutableStateFlow<Long?>(null)
-    val abPointBMs: StateFlow<Long?> = _abPointBMs.asStateFlow()
+    private val _abLoopEndMs = MutableStateFlow<Long?>(null)
+    val abLoopEndMs: StateFlow<Long?> = _abLoopEndMs.asStateFlow()
+    val abPointBMs: StateFlow<Long?> = abLoopEndMs
+
+    private val _isAbLoopActive = MutableStateFlow(false)
+    val isAbLoopActive: StateFlow<Boolean> = _isAbLoopActive.asStateFlow()
+
+    private var abLoopPollerJob: Job? = null
+    private var lastAbLoopJumpRealtimeMs: Long = 0L
 
     private val _sleepTimerRemainingSec = MutableStateFlow<Int?>(null)
     val sleepTimerRemainingSec: StateFlow<Int?> = _sleepTimerRemainingSec.asStateFlow()
@@ -839,6 +848,12 @@ class PlayerEngineManager(
                 extractChaptersFromTracks(player.currentTracks, _durationMs.value)
                 refreshPlayerStatsSnapshotNow()
             } else if (playbackState == Player.STATE_ENDED) {
+                val abStart = _abLoopStartMs.value
+                val abEnd = _abLoopEndMs.value
+                if (abStart != null && abEnd != null && abEnd > abStart) {
+                    executeAbLoopJumpToStart(player, abStart, forcePlay = true)
+                    return
+                }
                 handlePlaybackEnded()
             }
         }
@@ -1305,16 +1320,8 @@ class PlayerEngineManager(
             _isMuted.value = false
         }
 
-        // 9. A-B Repeat (per video URI)
-        if (rem.abRepeat) {
-            val savedA = prefs.getVideoAbPointA(videoUriStr)
-            val savedB = prefs.getVideoAbPointB(videoUriStr)
-            _abPointAMs.value = savedA
-            _abPointBMs.value = if (savedA != null && savedB != null && savedB > savedA + 300L) savedB else null
-        } else {
-            _abPointAMs.value = null
-            _abPointBMs.value = null
-        }
+        // 9. A-B Loop: always auto-clear when a new video loads
+        clearAbRepeat(showToast = false)
 
         // 10. Equalizer
         if (rem.equalizer) {
@@ -1363,7 +1370,7 @@ class PlayerEngineManager(
             }
         }
         if (config.abRepeat && current != null) {
-            prefs.saveVideoAbPoints(current.uri.toString(), _abPointAMs.value, _abPointBMs.value)
+            prefs.saveVideoAbPoints(current.uri.toString(), _abLoopStartMs.value, _abLoopEndMs.value)
         }
     }
 
@@ -1392,6 +1399,7 @@ class PlayerEngineManager(
         activeVideoDecoderName = null
         activeAudioDecoderName = null
         totalDroppedVideoFrames = 0L
+        clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _playbackErrorMessage.value = null
@@ -1466,6 +1474,7 @@ class PlayerEngineManager(
         }
         lastVideoUsedSwDecoder = false
         totalDroppedVideoFrames = 0L
+        clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _playbackErrorMessage.value = null
@@ -1500,6 +1509,7 @@ class PlayerEngineManager(
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         totalDroppedVideoFrames = 0L
+        clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _externalSubtitleName.value = null
@@ -1581,6 +1591,7 @@ class PlayerEngineManager(
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         totalDroppedVideoFrames = 0L
+        clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
         _externalSubtitleName.value = null
@@ -2409,6 +2420,7 @@ class PlayerEngineManager(
 
     fun stopAndClearAfterExit() {
         stopPositionPolling()
+        clearAbRepeat(showToast = false)
         stopExternalAudioFallback()
         isUserScrubbing = false
         lastContinuousSeekRealtimeMs = 0L
@@ -3494,54 +3506,198 @@ class PlayerEngineManager(
         }
     }
 
-    fun setAbPointA() {
-        _abPointAMs.value = _currentPositionMs.value
-        val b = _abPointBMs.value
-        if (b != null && b <= (_abPointAMs.value ?: 0L)) {
-            _abPointBMs.value = null
-        }
-        if (prefs.globalSettings.rememberState.abRepeat) {
-            _currentVideo.value?.uri?.toString()?.let { uriStr ->
-                prefs.saveVideoAbPoints(uriStr, _abPointAMs.value, _abPointBMs.value)
+    private fun currentLivePlayerPositionMs(): Long {
+        val player = _exoPlayerFlow.value
+        val livePos = player?.currentPosition?.takeIf { it != C.TIME_UNSET && it >= 0L }
+            ?: _currentPositionMs.value
+        val dur = _durationMs.value
+        return if (dur > 0L) livePos.coerceIn(0L, dur) else livePos.coerceAtLeast(0L)
+    }
+
+    private fun executeAbLoopJumpToStart(
+        player: ExoPlayer,
+        startMs: Long,
+        forcePlay: Boolean
+    ) {
+        lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
+        val previousSeekParams = player.seekParameters
+        player.setSeekParameters(SeekParameters.EXACT)
+        player.seekTo(startMs)
+        if (forcePlay) {
+            player.playWhenReady = true
+            if (player.playbackState == Player.STATE_ENDED) {
+                player.play()
             }
+        }
+        val restoredParams = if (previousSeekParams == SeekParameters.EXACT) {
+            SeekParameters.PREVIOUS_SYNC
+        } else {
+            previousSeekParams
+        }
+        player.setSeekParameters(restoredParams)
+        syncExternalAudioSeek(startMs)
+        _currentPositionMs.value = startMs
+    }
+
+    private fun ensureAbLoopPollerState() {
+        val startMs = _abLoopStartMs.value
+        val endMs = _abLoopEndMs.value
+        val active = startMs != null && endMs != null && endMs > startMs
+        _isAbLoopActive.value = active
+        if (!active) {
+            abLoopPollerJob?.cancel()
+            abLoopPollerJob = null
+            lastAbLoopJumpRealtimeMs = 0L
+            return
+        }
+        if (abLoopPollerJob?.isActive == true) return
+        abLoopPollerJob = scope.launch {
+            while (true) {
+                val a = _abLoopStartMs.value
+                val b = _abLoopEndMs.value
+                if (a == null || b == null || b <= a) {
+                    _isAbLoopActive.value = false
+                    break
+                }
+                val player = _exoPlayerFlow.value
+                if (player != null && !isUserScrubbing) {
+                    val state = player.playbackState
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    val cooldownElapsed = (nowMs - lastAbLoopJumpRealtimeMs) >= 350L
+                    if (state == Player.STATE_ENDED && cooldownElapsed) {
+                        executeAbLoopJumpToStart(player, a, forcePlay = true)
+                    } else if (state == Player.STATE_READY && (player.isPlaying || player.playWhenReady)) {
+                        val pos = player.currentPosition.coerceAtLeast(0L)
+                        if (pos >= b && cooldownElapsed) {
+                            executeAbLoopJumpToStart(player, a, forcePlay = true)
+                        }
+                    }
+                }
+                delay(85L)
+            }
+        }
+    }
+
+    fun setAbPointA() {
+        val currentPos = currentLivePlayerPositionMs()
+        val existingEnd = _abLoopEndMs.value
+        if (existingEnd != null) {
+            if (kotlin.math.abs(existingEnd - currentPos) >= 500L) {
+                val start = minOf(currentPos, existingEnd)
+                val end = maxOf(currentPos, existingEnd)
+                _abLoopStartMs.value = start
+                _abLoopEndMs.value = end
+                lastAbLoopJumpRealtimeMs = 0L
+                ensureAbLoopPollerState()
+                showGlassToast(
+                    "A-B Loop active: ${formatDuration(start)} → ${formatDuration(end)}",
+                    isCritical = true
+                )
+            } else {
+                _abLoopStartMs.value = currentPos
+                _abLoopEndMs.value = null
+                ensureAbLoopPollerState()
+                showGlassToast(
+                    "A-B Loop: Point A set at ${formatDuration(currentPos)}",
+                    isCritical = true
+                )
+            }
+        } else {
+            _abLoopStartMs.value = currentPos
+            _abLoopEndMs.value = null
+            ensureAbLoopPollerState()
+            showGlassToast(
+                "A-B Loop: Point A set at ${formatDuration(currentPos)}",
+                isCritical = true
+            )
         }
     }
 
     fun setAbPointB() {
-        val current = _currentPositionMs.value
-        val a = _abPointAMs.value ?: 0L
-        if (current > a + 300L) {
-            _abPointBMs.value = current
-            if (prefs.globalSettings.rememberState.abRepeat) {
-                _currentVideo.value?.uri?.toString()?.let { uriStr ->
-                    prefs.saveVideoAbPoints(uriStr, _abPointAMs.value, _abPointBMs.value)
-                }
+        val currentPos = currentLivePlayerPositionMs()
+        val a = _abLoopStartMs.value
+        if (a == null) {
+            _abLoopStartMs.value = currentPos
+            _abLoopEndMs.value = null
+            ensureAbLoopPollerState()
+            showGlassToast(
+                "A-B Loop: Point A set at ${formatDuration(currentPos)}",
+                isCritical = true
+            )
+            return
+        }
+        if (kotlin.math.abs(currentPos - a) >= 500L) {
+            val start = minOf(a, currentPos)
+            val end = maxOf(a, currentPos)
+            _abLoopStartMs.value = start
+            _abLoopEndMs.value = end
+            lastAbLoopJumpRealtimeMs = 0L
+            ensureAbLoopPollerState()
+            showGlassToast(
+                "A-B Loop active: ${formatDuration(start)} → ${formatDuration(end)}",
+                isCritical = true
+            )
+            val player = _exoPlayerFlow.value
+            if (player != null && (player.isPlaying || player.playWhenReady) && currentPos >= end) {
+                executeAbLoopJumpToStart(player, start, forcePlay = true)
             }
+        } else {
+            showGlassToast("Move at least 1s from Point A to set Point B", isCritical = true)
         }
     }
 
-    fun clearAbRepeat() {
-        _abPointAMs.value = null
-        _abPointBMs.value = null
-        if (prefs.globalSettings.rememberState.abRepeat) {
-            _currentVideo.value?.uri?.toString()?.let { uriStr ->
-                prefs.saveVideoAbPoints(uriStr, null, null)
-            }
+    fun clearAbRepeat(showToast: Boolean = false) {
+        val hadAny = _abLoopStartMs.value != null || _abLoopEndMs.value != null
+        _abLoopStartMs.value = null
+        _abLoopEndMs.value = null
+        _isAbLoopActive.value = false
+        abLoopPollerJob?.cancel()
+        abLoopPollerJob = null
+        lastAbLoopJumpRealtimeMs = 0L
+        if (showToast && hadAny) {
+            showGlassToast("A-B Loop cleared", isCritical = true)
         }
     }
 
     fun cycleAbRepeatQuickAction(): Boolean {
+        val a = _abLoopStartMs.value
+        val b = _abLoopEndMs.value
         return when {
-            _abPointAMs.value == null -> {
-                setAbPointA()
+            a == null -> {
+                val currentPos = currentLivePlayerPositionMs()
+                _abLoopStartMs.value = currentPos
+                _abLoopEndMs.value = null
+                ensureAbLoopPollerState()
+                showGlassToast(
+                    "A-B Loop: Point A set at ${formatDuration(currentPos)}",
+                    isCritical = true
+                )
                 true
             }
-            _abPointBMs.value == null -> {
-                setAbPointB()
+            b == null -> {
+                val currentPos = currentLivePlayerPositionMs()
+                if (kotlin.math.abs(currentPos - a) >= 500L) {
+                    val start = minOf(a, currentPos)
+                    val end = maxOf(a, currentPos)
+                    _abLoopStartMs.value = start
+                    _abLoopEndMs.value = end
+                    lastAbLoopJumpRealtimeMs = 0L
+                    ensureAbLoopPollerState()
+                    showGlassToast(
+                        "A-B Loop active: ${formatDuration(start)} → ${formatDuration(end)}",
+                        isCritical = true
+                    )
+                    val player = _exoPlayerFlow.value
+                    if (player != null && (player.isPlaying || player.playWhenReady) && currentPos >= end) {
+                        executeAbLoopJumpToStart(player, start, forcePlay = true)
+                    }
+                } else {
+                    showGlassToast("Move at least 1s from Point A to set Point B", isCritical = true)
+                }
                 true
             }
             else -> {
-                clearAbRepeat()
+                clearAbRepeat(showToast = true)
                 false
             }
         }
@@ -4379,15 +4535,6 @@ class PlayerEngineManager(
         if (parsedExternalSubtitles.isNotEmpty() || exoNativeCueText != null) {
             updateActiveSubtitleCue(clampedPos)
         }
-
-        val a = _abPointAMs.value
-        val b = _abPointBMs.value
-        if (a != null && b != null && b > a && pos >= b) {
-            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
-            player.seekTo(a)
-            syncExternalAudioSeek(a)
-            _currentPositionMs.value = a
-        }
     }
 
     private fun startPositionPolling() {
@@ -4398,10 +4545,9 @@ class PlayerEngineManager(
                 val player = _exoPlayerFlow.value
                 val playing = player?.isPlaying == true
                 val hasExternalSubtitles = parsedExternalSubtitles.isNotEmpty() && _subtitlesEnabled.value
-                val hasAbLoop = _abPointAMs.value != null && _abPointBMs.value != null
 
                 if (playing && !isUserScrubbing && !isOverlayMenuOpen) {
-                    if (hasExternalSubtitles || hasAbLoop || exoNativeCueText != null) {
+                    if (hasExternalSubtitles || exoNativeCueText != null) {
                         syncFramePositionFromUi()
                     }
                     val now = android.os.SystemClock.elapsedRealtime()
@@ -4417,7 +4563,6 @@ class PlayerEngineManager(
                 val nextDelayMs = when {
                     !playing || isUserScrubbing || isOverlayMenuOpen -> 250L
                     hasExternalSubtitles -> 66L
-                    hasAbLoop -> 100L
                     else -> 1_000L
                 }
                 delay(nextDelayMs)
@@ -4542,6 +4687,7 @@ class PlayerEngineManager(
 
     fun release() {
         saveCurrentProgressSnapshot()
+        clearAbRepeat(showToast = false)
         sleepTimerJob?.cancel()
         toastDismissJob?.cancel()
         statsPollerJob?.cancel()

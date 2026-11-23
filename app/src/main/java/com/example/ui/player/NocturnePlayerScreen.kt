@@ -368,8 +368,13 @@ fun NocturnePlayerScreen(
         }
     }
 
-    val abPointAMs by playerEngine.abPointAMs.collectAsState()
-    val abPointBMs by playerEngine.abPointBMs.collectAsState()
+    val abPointAMs by playerEngine.abLoopStartMs.collectAsState()
+    val abPointBMs by playerEngine.abLoopEndMs.collectAsState()
+    val abLoopVisualState = when {
+        abPointAMs == null -> 0
+        abPointBMs == null -> 1
+        else -> 2
+    }
     val sleepTimerRemainingSec by playerEngine.sleepTimerRemainingSec.collectAsState()
     val sleepAtEndOfVideo by playerEngine.sleepAtEndOfVideo.collectAsState()
     val toastMessage by playerEngine.toastMessage.collectAsState()
@@ -505,6 +510,7 @@ fun NocturnePlayerScreen(
         timelineClock.seekLockUntilRealtimeMs = 0L
         activeRightDrawer = ActiveRightDrawer.NONE
         activeModal = ActivePlayerModal.NONE
+        showAbControls = false
         val activeVid = currentVideo
         if (activeVid != null) {
             val needsDeferredPrepare = playerEngine.hasStagedVideoLaunchFor(activeVid.uri) ||
@@ -2142,11 +2148,12 @@ fun NocturnePlayerScreen(
                                 isShuffle = isShuffleEnabled,
                                 isMuted = isMuted,
                                 sleepActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
-                                abActive = abPointAMs != null,
+                                abActive = abLoopVisualState == 2,
                                 eqEnabled = eqEnabled,
                                 audioDrawerOpen = activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK || virtualVolume > 1f,
                                 subtitleDrawerOpen = activeRightDrawer == ActiveRightDrawer.SUBTITLE || subtitlesEnabled
                             ),
+                            abLoopState = abLoopVisualState,
                             buttonSize = 38.dp,
                             iconSize = 19.dp,
                             onBoundsChanged = { rect -> hudSlotBounds[slotPos] = rect },
@@ -2337,7 +2344,7 @@ fun NocturnePlayerScreen(
                                     isShuffle = isShuffleEnabled,
                                     isMuted = isMuted,
                                     sleepActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo,
-                                    abActive = abPointAMs != null,
+                                    abActive = abLoopVisualState == 2,
                                     eqEnabled = eqEnabled,
                                     audioDrawerOpen = activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK,
                                     subtitleDrawerOpen = activeRightDrawer == ActiveRightDrawer.SUBTITLE || subtitlesEnabled
@@ -2354,6 +2361,7 @@ fun NocturnePlayerScreen(
                                     activeDecoderBadge = activeDecoder.badge,
                                     loopMode = loopMode,
                                     isMuted = isMuted,
+                                    abLoopState = abLoopVisualState,
                                     onClick = {
                                         if (item == QuickActionItem.CUSTOMISE_ITEMS) {
                                             draftHudSlots = hudSlotAssignments
@@ -2456,7 +2464,13 @@ fun NocturnePlayerScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (abPointAMs != null) NocturneViolet else Color.White.copy(alpha = 0.12f))
+                                .background(
+                                    when (abLoopVisualState) {
+                                        1 -> NocturneAmber.copy(alpha = 0.85f)
+                                        2 -> NocturneViolet
+                                        else -> Color.White.copy(alpha = 0.12f)
+                                    }
+                                )
                                 .clickable { playerEngine.setAbPointA() }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
@@ -2464,7 +2478,7 @@ fun NocturnePlayerScreen(
                                 text = abPointAMs?.let { "A: ${formatDuration(it)}" } ?: "Set A",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = TextPrimary
+                                color = if (abLoopVisualState == 1) Color(0xFF0A0C10) else TextPrimary
                             )
                         }
                         Box(
@@ -2486,7 +2500,7 @@ fun NocturnePlayerScreen(
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.12f))
                                 .clickable {
-                                    playerEngine.clearAbRepeat()
+                                    playerEngine.clearAbRepeat(showToast = true)
                                     showAbControls = false
                                 }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -2557,6 +2571,8 @@ fun NocturnePlayerScreen(
                     accentColor = onyxTheme.cinemaSafeAccent,
                     showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
                     chapters = chapters,
+                    abLoopStartMs = abPointAMs,
+                    abLoopEndMs = abPointBMs,
                     onPreviousChapter = {
                         playerEngine.seekToPreviousChapter()?.let { target ->
                             lockTimelineSeek(target.startMs)
@@ -3235,8 +3251,8 @@ fun NocturnePlayerScreen(
                         },
                         onOpenControlsGestures = { activeRightDrawer = ActiveRightDrawer.CONTROLS_GESTURES },
                         onToggleAbRepeat = {
-                            showAbControls = !showAbControls
-                            if (!showAbControls) playerEngine.clearAbRepeat()
+                            val active = playerEngine.cycleAbRepeatQuickAction()
+                            showAbControls = active
                             activeRightDrawer = ActiveRightDrawer.NONE
                             lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
                         },
@@ -3922,6 +3938,8 @@ fun IsolatedBottomTimelineBar(
     onScrubEnd: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
     chapters: List<VideoChapter> = emptyList(),
+    abLoopStartMs: Long? = null,
+    abLoopEndMs: Long? = null,
     onPreviousChapter: () -> Unit = {},
     onNextChapter: () -> Unit = {},
     onOpenChaptersDrawer: () -> Unit = {},
@@ -3960,6 +3978,8 @@ fun IsolatedBottomTimelineBar(
                 playedTrackColor = playedTrackColor,
                 accentColor = accentColor,
                 chapters = chapters,
+                abLoopStartMs = abLoopStartMs,
+                abLoopEndMs = abLoopEndMs,
                 onScrubStart = onScrubStart,
                 onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
                 onScrubEnd = { finalMs ->
@@ -4504,6 +4524,8 @@ private fun OnyxCapsuleTimelineScrubber(
     playedTrackColor: Color,
     accentColor: Color = Color.White,
     chapters: List<VideoChapter> = emptyList(),
+    abLoopStartMs: Long? = null,
+    abLoopEndMs: Long? = null,
     onScrubStart: (Long) -> Unit = {},
     onScrubMove: (Long, Boolean) -> Unit = { _, _ -> },
     onScrubEnd: (Long) -> Unit = {},
@@ -4593,6 +4615,8 @@ private fun OnyxCapsuleTimelineScrubber(
             }
             .testTag("custom_capsule_scrubber")
     ) {
+        val abActiveTickColor = NocturneCyan
+        val abPendingTickColor = NocturneAmber
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4927,6 +4951,80 @@ private fun OnyxCapsuleTimelineScrubber(
                     )
                 }
             }
+
+            // A-B Loop soft tinted span and subtle A / B vertical ticks (non-interactive Canvas overlay)
+            if (abLoopStartMs != null && safeDur > 1L) {
+                val aFrac = (abLoopStartMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                val aX = aFrac * totalW
+                val hasB = abLoopEndMs != null && abLoopEndMs > abLoopStartMs
+                val bX = if (hasB) {
+                    ((abLoopEndMs!!.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)) * totalW
+                } else {
+                    aX
+                }
+
+                if (hasB) {
+                    val spanH = 8.dp.toPx()
+                    val spanW = (bX - aX).coerceAtLeast(2.dp.toPx())
+                    drawRoundRect(
+                        color = abActiveTickColor.copy(alpha = 0.28f),
+                        topLeft = Offset(aX, centerY - spanH / 2f),
+                        size = Size(spanW, spanH),
+                        cornerRadius = CornerRadius(spanH / 2f, spanH / 2f)
+                    )
+                }
+
+                val abOuterW = 3.4.dp.toPx()
+                val abInnerW = 1.9.dp.toPx()
+                val abHalfH = 7.dp.toPx()
+                val dotOffsetY = centerY - abHalfH - 3.dp.toPx()
+                val dotRadius = 2.dp.toPx()
+                val aTickColor = if (hasB) abActiveTickColor else abPendingTickColor
+
+                // Point A vertical tick
+                drawLine(
+                    color = Color(0xC0000000),
+                    start = Offset(aX, centerY - abHalfH),
+                    end = Offset(aX, centerY + abHalfH),
+                    strokeWidth = abOuterW,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = aTickColor,
+                    start = Offset(aX, centerY - abHalfH + 0.5.dp.toPx()),
+                    end = Offset(aX, centerY + abHalfH - 0.5.dp.toPx()),
+                    strokeWidth = abInnerW,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = aTickColor,
+                    radius = dotRadius,
+                    center = Offset(aX, dotOffsetY)
+                )
+
+                // Point B vertical tick
+                if (hasB) {
+                    drawLine(
+                        color = Color(0xC0000000),
+                        start = Offset(bX, centerY - abHalfH),
+                        end = Offset(bX, centerY + abHalfH),
+                        strokeWidth = abOuterW,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = abActiveTickColor,
+                        start = Offset(bX, centerY - abHalfH + 0.5.dp.toPx()),
+                        end = Offset(bX, centerY + abHalfH - 0.5.dp.toPx()),
+                        strokeWidth = abInnerW,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = abActiveTickColor,
+                        radius = dotRadius,
+                        center = Offset(bX, dotOffsetY)
+                    )
+                }
+            }
         }
     }
 }
@@ -4947,11 +5045,14 @@ private fun ContinuousRibbonToolItem(
     activeDecoderBadge: String,
     loopMode: LoopMode,
     isMuted: Boolean,
+    abLoopState: Int = 0,
     onClick: () -> Unit,
     onDiscPositioned: ((LayoutCoordinates) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isLit = isActive || isAccentHighlighted
+    val isAbPendingA = item == QuickActionItem.AB_REPEAT && abLoopState == 1
+    val isAbLoopActiveItem = item == QuickActionItem.AB_REPEAT && abLoopState == 2
+    val isLit = isActive || isAccentHighlighted || isAbLoopActiveItem
 
     val isRoundedRect = controlsTheme == PlayerControlsTheme.FROSTED_SQUIRCLE ||
         controlsTheme == PlayerControlsTheme.SEGMENTED_PILL
@@ -4965,7 +5066,9 @@ private fun ContinuousRibbonToolItem(
 
     // Points 2 & 4: Theme-aware styling across all 7 PlayerControlsTheme styles with
     // 100% uniform crisp inactive visibility and strictly inset active rims (ZERO top clipping & ZERO shift).
-    val targetCoreFill = when (controlsTheme) {
+    val targetCoreFill = if (isAbPendingA) {
+        NocturneAmber.copy(alpha = 0.24f)
+    } else when (controlsTheme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
             if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
         PlayerControlsTheme.FROSTED_SQUIRCLE ->
@@ -4982,24 +5085,30 @@ private fun ContinuousRibbonToolItem(
             if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
     }
 
-    val targetRimColor = when (controlsTheme) {
-        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
-            if (isLit) Color(0x52FFFFFF) else Color(0x2EFFFFFF)
-        PlayerControlsTheme.FROSTED_SQUIRCLE ->
-            if (isLit) Color(0x55FFFFFF) else Color(0x45FFFFFF)
-        PlayerControlsTheme.MINIMAL_WIREFRAME ->
-            Color(0xCCFFFFFF)
-        PlayerControlsTheme.CINEMA_DOCK ->
-            if (isLit) Color(0x66FFFFFF) else Color(0x3DFFFFFF)
-        PlayerControlsTheme.SEGMENTED_PILL ->
-            if (isLit) Color(0x4DFFFFFF) else Color(0x30FFFFFF)
-        PlayerControlsTheme.TACTILE_MATTE ->
-            if (isLit) Color(0x66D0D6E0) else Color(0x38FFFFFF)
-        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
-            if (isLit) userAccentColor else userAccentColor.copy(alpha = 0.65f)
+    val targetRimColor = when {
+        isAbPendingA -> NocturneAmber
+        isAbLoopActiveItem -> NocturneCyan
+        else -> when (controlsTheme) {
+            PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
+                if (isLit) Color(0x52FFFFFF) else Color(0x2EFFFFFF)
+            PlayerControlsTheme.FROSTED_SQUIRCLE ->
+                if (isLit) Color(0x55FFFFFF) else Color(0x45FFFFFF)
+            PlayerControlsTheme.MINIMAL_WIREFRAME ->
+                Color(0xCCFFFFFF)
+            PlayerControlsTheme.CINEMA_DOCK ->
+                if (isLit) Color(0x66FFFFFF) else Color(0x3DFFFFFF)
+            PlayerControlsTheme.SEGMENTED_PILL ->
+                if (isLit) Color(0x4DFFFFFF) else Color(0x30FFFFFF)
+            PlayerControlsTheme.TACTILE_MATTE ->
+                if (isLit) Color(0x66D0D6E0) else Color(0x38FFFFFF)
+            PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
+                if (isLit) userAccentColor else userAccentColor.copy(alpha = 0.65f)
+        }
     }
 
-    val targetIconTint = when (controlsTheme) {
+    val targetIconTint = if (isAbPendingA) {
+        NocturneAmber
+    } else when (controlsTheme) {
         PlayerControlsTheme.MINIMAL_WIREFRAME ->
             if (isLit) Color(0xFF0A0C10) else Color.White
         PlayerControlsTheme.TACTILE_MATTE ->
@@ -5008,9 +5117,16 @@ private fun ContinuousRibbonToolItem(
             if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
     }
 
-    val targetLabelColor = if (isLit) Color.White else Color(0xFFD8DCE6)
+    val targetLabelColor = when {
+        isAbPendingA -> NocturneAmber
+        isAbLoopActiveItem -> NocturneCyan
+        isLit -> Color.White
+        else -> Color(0xFFD8DCE6)
+    }
 
-    val rimWidthDp = when (controlsTheme) {
+    val rimWidthDp = if (isAbPendingA || isAbLoopActiveItem) {
+        1.6.dp
+    } else when (controlsTheme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> if (isLit) 1.5.dp else 1.dp
         PlayerControlsTheme.FROSTED_SQUIRCLE -> if (isLit) 1.5.dp else 1.1.dp
         PlayerControlsTheme.MINIMAL_WIREFRAME -> if (isLit) 1.dp else 1.2.dp
@@ -5021,7 +5137,7 @@ private fun ContinuousRibbonToolItem(
     }
 
     // Active solid white core is strictly inset inside the fixed buttonSize so total outer diameter never grows
-    val coreInsetDp = if (isLit) rimWidthDp else 0.5.dp
+    val coreInsetDp = if (isLit || isAbPendingA) rimWidthDp else 0.5.dp
 
     val coreFillColor by animateColorAsState(
         targetValue = targetCoreFill,
@@ -5159,6 +5275,7 @@ private fun ContinuousRibbonToolItem(
                         item = item,
                         loopMode = loopMode,
                         isMuted = isMuted,
+                        abLoopState = abLoopState,
                         tint = iconTintColor,
                         modifier = Modifier.size(if (item == QuickActionItem.AB_REPEAT) 22.dp else 18.dp)
                     )
@@ -5176,9 +5293,17 @@ private fun ContinuousRibbonToolItem(
         ) {
             Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = shortRibbonLabel(item),
+                text = if (item == QuickActionItem.AB_REPEAT) {
+                    when (abLoopState) {
+                        1 -> "A set"
+                        2 -> "A↔B"
+                        else -> "A-B"
+                    }
+                } else {
+                    shortRibbonLabel(item)
+                },
                 fontFamily = InterFontFamily,
-                fontWeight = if (isLit) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (isLit || isAbPendingA) FontWeight.SemiBold else FontWeight.Medium,
                 fontSize = 10.sp,
                 color = labelColor,
                 maxLines = 1,
@@ -5249,6 +5374,7 @@ private fun CustomizableHudSlotView(
     loopMode: LoopMode,
     isMuted: Boolean,
     isHighlighted: Boolean,
+    abLoopState: Int = 0,
     buttonSize: androidx.compose.ui.unit.Dp,
     iconSize: androidx.compose.ui.unit.Dp,
     onBoundsChanged: (Rect) -> Unit = {},
@@ -5455,7 +5581,13 @@ private fun CustomizableHudSlotView(
                     item = assignedItem,
                     loopMode = loopMode,
                     isMuted = isMuted,
-                    tint = if (isHighlighted) Color.White else Color(0xFFE0E0E6),
+                    abLoopState = abLoopState,
+                    tint = when {
+                        assignedItem == QuickActionItem.AB_REPEAT && abLoopState == 1 -> NocturneAmber
+                        assignedItem == QuickActionItem.AB_REPEAT && abLoopState == 2 -> NocturneCyan
+                        isHighlighted -> Color.White
+                        else -> Color(0xFFE0E0E6)
+                    },
                     modifier = Modifier.size(if (assignedItem == QuickActionItem.AB_REPEAT) 22.dp else iconSize)
                 )
             }
@@ -6188,11 +6320,18 @@ private fun LiveSubtitleOverlayCueBox(
 @Composable
 private fun AbRepeatGlyphIcon(
     tint: Color,
+    abLoopState: Int = 0,
     modifier: Modifier = Modifier.size(22.dp)
 ) {
+    val isPendingA = abLoopState == 1
+    val letterBTint = if (isPendingA) Color.White.copy(alpha = 0.35f) else tint
     Canvas(
         modifier = modifier.semantics {
-            contentDescription = "A-B Repeat"
+            contentDescription = when (abLoopState) {
+                1 -> "A-B Repeat: Point A set"
+                2 -> "A-B Repeat: Active"
+                else -> "A-B Repeat"
+            }
         }
     ) {
         val w = size.width
@@ -6252,7 +6391,7 @@ private fun AbRepeatGlyphIcon(
             )
             lineTo(w * 0.58f, h * 0.88f)
         }
-        drawPath(path = letterBPath, color = tint, style = stroke)
+        drawPath(path = letterBPath, color = letterBTint, style = stroke)
     }
 }
 
@@ -6262,11 +6401,13 @@ private fun QuickActionIconGraphic(
     loopMode: LoopMode,
     isMuted: Boolean,
     tint: Color,
+    abLoopState: Int = 0,
     modifier: Modifier = Modifier
 ) {
     if (item == QuickActionItem.AB_REPEAT) {
         AbRepeatGlyphIcon(
             tint = tint,
+            abLoopState = abLoopState,
             modifier = modifier
         )
     } else {
