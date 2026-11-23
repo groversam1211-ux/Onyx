@@ -20,9 +20,7 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# Media3 FFmpeg Audio Decoder (reflection lookup + native JNI bindings)
+# NextLib Media3 Extension & FFmpeg Decoders (reflection lookup + native JNI bindings)
+-keep class io.github.anilbeesetti.nextlib.** { *; }
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
--keep class org.jellyfin.media3.** { *; }
--keep class io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer { *; }
--keep class io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary { *; }
 
