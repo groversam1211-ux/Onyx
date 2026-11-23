@@ -562,6 +562,60 @@ class NocturnePrefs(context: Context) {
             .apply()
     }
 
+    var openSubtitlesApiKey: String
+        get() = prefs.getString("os_api_key", "")?.trim() ?: ""
+        set(value) = prefs.edit().putString("os_api_key", value.trim()).apply()
+
+    var openSubtitlesDefaultLanguage: String
+        get() = prefs.getString("os_default_lang", "en") ?: "en"
+        set(value) = prefs.edit().putString("os_default_lang", value.trim()).apply()
+
+    var openSubtitlesUsername: String
+        get() = prefs.getString("os_username", "")?.trim() ?: ""
+        set(value) = prefs.edit().putString("os_username", value.trim()).apply()
+
+    var openSubtitlesPassword: String
+        get() = prefs.getString("os_password", "") ?: ""
+        set(value) = prefs.edit().putString("os_password", value).apply()
+
+    var openSubtitlesJwtToken: String
+        get() = prefs.getString("os_jwt_token", "")?.trim() ?: ""
+        set(value) = prefs.edit().putString("os_jwt_token", value.trim()).apply()
+
+    var openSubtitlesBaseUrl: String
+        get() = prefs.getString("os_base_url", "api.opensubtitles.com")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: "api.opensubtitles.com"
+        set(value) = prefs.edit().putString("os_base_url", value.trim()).apply()
+
+    var openSubtitlesAllowedDownloads: Int
+        get() = prefs.getInt("os_allowed_downloads", -1)
+        set(value) = prefs.edit().putInt("os_allowed_downloads", value).apply()
+
+    var openSubtitlesRemainingDownloads: Int
+        get() = prefs.getInt("os_remaining_downloads", -1)
+        set(value) = prefs.edit().putInt("os_remaining_downloads", value).apply()
+
+    var openSubtitlesResetTimeUtc: String
+        get() = prefs.getString("os_reset_time_utc", "") ?: ""
+        set(value) = prefs.edit().putString("os_reset_time_utc", value).apply()
+
+    var openSubtitlesUserLevel: String
+        get() = prefs.getString("os_user_level", "") ?: ""
+        set(value) = prefs.edit().putString("os_user_level", value).apply()
+
+    fun clearOpenSubtitlesSession() {
+        prefs.edit()
+            .remove("os_password")
+            .remove("os_jwt_token")
+            .remove("os_base_url")
+            .remove("os_allowed_downloads")
+            .remove("os_remaining_downloads")
+            .remove("os_reset_time_utc")
+            .remove("os_user_level")
+            .apply()
+    }
+
     var videoDisplaySettings: VideoDisplaySettings
         get() = VideoDisplaySettings(
             brightnessOffset = prefs.getFloat("stage2_disp_brightness", 0f),

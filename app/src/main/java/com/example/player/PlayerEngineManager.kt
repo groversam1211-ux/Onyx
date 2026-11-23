@@ -3022,7 +3022,96 @@ class PlayerEngineManager(
         }
     }
 
+    /**
+     * Hot-attaches a downloaded online subtitle (.srt) as a MediaItem.SubtitleConfiguration on the
+     * active MediaItem (preserving any existing external subtitle configurations), seamlessly
+     * re-preparing at the exact current playback position and play/pause state, and persisting the
+     * subtitle in the video's remembered subtitle preference.
+     */
+    fun attachOnlineSubtitleFile(
+        uri: Uri,
+        displayLabel: String,
+        language: String? = null,
+        persistSelection: Boolean = true
+    ) {
+        val cleanLabel = displayLabel.trim().ifEmpty {
+            uri.lastPathSegment?.substringAfterLast('/') ?: "Online Subtitle.srt"
+        }
+        val cleanLang = language?.trim()?.takeIf { it.isNotEmpty() }
+        val targetVideoUri = _currentVideo.value?.uri
+
+        currentExternalSubtitleUriString = uri.toString()
+        _externalSubtitleName.value = cleanLabel
+        _subtitlesEnabled.value = true
+
+        if (persistSelection) {
+            hasRestoredSubtitlesForCurrentVideo = true
+            val videoKey = _currentVideo.value?.uri?.toString()
+            if (!videoKey.isNullOrBlank()) {
+                val pref = SavedVideoSubtitlePreference(
+                    enabled = true,
+                    mode = SavedSubtitleMode.EXTERNAL,
+                    trackLang = cleanLang,
+                    trackLabel = cleanLabel,
+                    externalUri = uri.toString()
+                )
+                pendingSavedSubtitlePref = pref
+                prefs.saveVideoSubtitlePreference(videoKey, pref)
+            }
+        }
+
+        scope.launch(Dispatchers.IO) {
+            val normalizedUri = normalizeSubtitleToUtf8Uri(context, uri)
+            val cues = parseSrtOrVttSubtitleFile(normalizedUri)
+            withContext(Dispatchers.Main) {
+                if (targetVideoUri != null && _currentVideo.value?.uri != targetVideoUri) return@withContext
+                parsedExternalSubtitles = cues
+                if (cues.isNotEmpty()) {
+                    _activeBitmapCues.value = emptyList()
+                }
+
+                val player = _exoPlayerFlow.value
+                val currentMediaItem = player?.currentMediaItem
+                if (player != null && currentMediaItem != null) {
+                    val resumePos = player.currentPosition.coerceAtLeast(0L)
+                    val wasPlaying = player.playWhenReady
+                    val subConfig = buildSubtitleConfigurationForUri(
+                        uri = normalizedUri,
+                        overrideLabel = cleanLabel,
+                        overrideLanguage = cleanLang
+                    )
+                    val existingConfigs = currentMediaItem.localConfiguration?.subtitleConfigurations
+                        .orEmpty()
+                        .filterNot { it.uri == normalizedUri || it.uri == uri }
+                    val mergedConfigs = existingConfigs + subConfig
+                    val updatedItem = currentMediaItem.buildUpon()
+                        .setSubtitleConfigurations(mergedConfigs)
+                        .build()
+
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
+                    player.setMediaItem(updatedItem, resumePos)
+                    player.prepare()
+                    player.playWhenReady = wasPlaying
+                    _currentPositionMs.value = resumePos
+                    updateActiveSubtitleCue(resumePos)
+                } else {
+                    updateActiveSubtitleCue(_currentPositionMs.value)
+                }
+                showGlassToast("Subtitle loaded")
+            }
+        }
+    }
+
     private fun canReadContentUri(uri: Uri): Boolean {
+        if (uri.scheme.equals("file", ignoreCase = true)) {
+            val path = uri.path ?: return false
+            val f = File(path)
+            return f.exists() && f.canRead()
+        }
         return try {
             context.contentResolver.openInputStream(uri)?.use { true } ?: false
         } catch (_: Exception) {
@@ -3030,19 +3119,28 @@ class PlayerEngineManager(
         }
     }
 
-    private fun buildSubtitleConfigurationForUri(uri: Uri): MediaItem.SubtitleConfiguration {
+    private fun buildSubtitleConfigurationForUri(
+        uri: Uri,
+        overrideLabel: String? = null,
+        overrideLanguage: String? = null
+    ): MediaItem.SubtitleConfiguration {
         val path = uri.toString().lowercase()
         val mimeType = when {
             path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
             path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
             else -> MimeTypes.APPLICATION_SUBRIP
         }
-        val label = uri.lastPathSegment?.substringAfterLast('/') ?: "External Subtitle"
-        return MediaItem.SubtitleConfiguration.Builder(uri)
+        val label = overrideLabel?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "External Subtitle"
+        val builder = MediaItem.SubtitleConfiguration.Builder(uri)
             .setMimeType(mimeType)
             .setLabel(label)
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-            .build()
+        if (!overrideLanguage.isNullOrBlank()) {
+            builder.setLanguage(overrideLanguage)
+        }
+        return builder.build()
     }
 
     private fun maybeRestoreSavedSubtitleTrack(tracks: Tracks) {

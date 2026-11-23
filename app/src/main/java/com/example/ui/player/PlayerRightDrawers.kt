@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
@@ -91,6 +92,7 @@ enum class ActiveRightDrawer {
     NONE,
     AUDIO_TRACK,
     SUBTITLE,
+    ONLINE_SUBTITLE_SEARCH,
     MORE_POWER_GRID,
     DISPLAY_SETTINGS,
     PLAYLISTS,
@@ -687,6 +689,7 @@ fun SubtitleRightDrawer(
     onToggleSubtitles: (Boolean) -> Unit,
     onSelectTrack: (TrackItem) -> Unit,
     onOpenExternalSubtitle: () -> Unit,
+    onOpenOnlineSubtitleSearch: () -> Unit = {},
     onAdjustSubtitleSync: (Long) -> Unit,
     onResetSubtitleSync: () -> Unit,
     onSubtitleSpeedChange: (Float) -> Unit,
@@ -844,6 +847,38 @@ fun SubtitleRightDrawer(
                 imageVector = Icons.Default.FolderOpen,
                 contentDescription = "Open Subtitle",
                 tint = Color.White.copy(alpha = 0.75f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        // 2B. Search Online (Built-in OpenSubtitles search & one-tap download)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenOnlineSubtitleSearch() }
+                .padding(vertical = 14.dp)
+                .testTag("open_online_subtitle_search_button")
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Search Online",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    color = Color.White
+                )
+                Text(
+                    text = "Find & download via OpenSubtitles",
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.55f)
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.CloudDownload,
+                contentDescription = "Search Online Subtitles",
+                tint = Color.White.copy(alpha = 0.80f),
                 modifier = Modifier.size(18.dp)
             )
         }

@@ -1,0 +1,727 @@
+package com.example.player
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import com.example.data.NocturnePrefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.URLEncoder
+import java.net.UnknownHostException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+
+data class OnlineSubtitleLanguageOption(
+    val code: String,
+    val displayName: String,
+    val shortLabel: String
+)
+
+data class OnlineSubtitleResult(
+    val subtitleId: String,
+    val fileId: Int,
+    val fileName: String,
+    val release: String,
+    val language: String,
+    val downloadCount: Int,
+    val rating: Double,
+    val isHashMatch: Boolean,
+    val hearingImpaired: Boolean,
+    val fps: Double
+)
+
+data class OnlineSubtitleSearchResponse(
+    val results: List<OnlineSubtitleResult>,
+    val movieHash: String?,
+    val queryUsed: String
+)
+
+data class OnlineSubtitleDownloadResult(
+    val localFile: File,
+    val localUri: Uri,
+    val fileName: String,
+    val language: String,
+    val remaining: Int?,
+    val resetTimeUtc: String?
+)
+
+data class OpenSubtitlesLoginInfo(
+    val token: String,
+    val baseUrl: String,
+    val allowedDownloads: Int,
+    val userLevel: String,
+    val username: String
+)
+
+sealed class OnlineSubtitleOutcome<out T> {
+    data class Success<T>(val data: T) : OnlineSubtitleOutcome<T>()
+    data class Error(val message: String, val statusCode: Int? = null) : OnlineSubtitleOutcome<Nothing>()
+}
+
+/**
+ * Self-contained OpenSubtitles REST API v1 client + 64-bit Movie Hash calculator + Smart Filename Cleaner.
+ * Uses only built-in HttpURLConnection, org.json, and Kotlin Coroutines on Dispatchers.IO.
+ * Zero hardcoded API keys — uses the user's configured OpenSubtitles API key from NocturnePrefs.
+ */
+class OnlineSubtitleManager(
+    private val context: Context,
+    private val prefs: NocturnePrefs
+) {
+    companion object {
+        private const val DEFAULT_API_HOST = "api.opensubtitles.com"
+        private const val USER_AGENT = "OnyxPlayer v1.0.0"
+        private const val HASH_CHUNK_BYTES = 65_536 // 64 KB
+        private const val MIN_HASH_FILE_SIZE = 131_072L // 128 KB
+        private const val CONNECT_TIMEOUT_MS = 12_000
+        private const val READ_TIMEOUT_MS = 18_000
+        private const val MAX_SUBTITLE_DOWNLOAD_BYTES = 8 * 1024 * 1024 // 8 MB safety cap
+
+        val SUPPORTED_LANGUAGES: List<OnlineSubtitleLanguageOption> = listOf(
+            OnlineSubtitleLanguageOption("en", "English", "EN"),
+            OnlineSubtitleLanguageOption("hi", "Hindi", "HI"),
+            OnlineSubtitleLanguageOption("es", "Spanish", "ES"),
+            OnlineSubtitleLanguageOption("fr", "French", "FR"),
+            OnlineSubtitleLanguageOption("de", "German", "DE"),
+            OnlineSubtitleLanguageOption("ja", "Japanese", "JA"),
+            OnlineSubtitleLanguageOption("ko", "Korean", "KO"),
+            OnlineSubtitleLanguageOption("ar", "Arabic", "AR"),
+            OnlineSubtitleLanguageOption("pt-pt,pt-br", "Portuguese", "PT"),
+            OnlineSubtitleLanguageOption("ru", "Russian", "RU"),
+            OnlineSubtitleLanguageOption("id", "Indonesian", "ID"),
+            OnlineSubtitleLanguageOption("it", "Italian", "IT"),
+            OnlineSubtitleLanguageOption("zh-cn", "Chinese", "ZH"),
+            OnlineSubtitleLanguageOption("", "All Languages", "ALL")
+        )
+
+        fun languageOptionForCode(code: String): OnlineSubtitleLanguageOption {
+            val normalized = code.trim().lowercase(Locale.ROOT)
+            return SUPPORTED_LANGUAGES.firstOrNull { it.code.equals(normalized, ignoreCase = true) }
+                ?: SUPPORTED_LANGUAGES.first()
+        }
+
+        private val VIDEO_EXTENSION_REGEX = Regex(
+            "\\.(mkv|mp4|avi|mov|m4v|webm|ts|m2ts|wmv|flv|3gp|mpg|mpeg|ogm|vob)$",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val RELEASE_TAG_REGEX = Regex(
+            "(?i)(?:^|\\b)(" +
+                "2160p|1080p|1080i|720p|576p|480p|360p|4k|8k|uhd|fhd|hd|sd|" +
+                "bluray|blu-ray|bdrip|brrip|bdremux|remux|web-dl|webdl|webrip|web|hdrip|hdtv|dvdrip|dvdscr|camrip|hdcam|ts|telesync|" +
+                "x264|x265|h\\.?264|h\\.?265|hevc|avc|av1|vp9|xvid|divx|mpeg2|" +
+                "hdr10\\+|hdr10plus|hdr10|hdr|dovi|dv|dolby\\s*vision|hlg|sdr|" +
+                "10bit|10-bit|8bit|8-bit|hi10p|hi10|" +
+                "dts-hd|dtshd|dts-x|dtsx|dts|truehd|atmos|ddp5\\.1|ddp5|ddp|dd5\\.1|dd5|dd\\+|eac3|e-ac3|ac3|aac|flac|alac|opus|mp3|lpcm|pcm|" +
+                "5\\.1|7\\.1|2\\.0|6ch|8ch|2ch|" +
+                "repack|proper|rerip|internal|extended|unrated|theatrical|imax|hybrid|open\\s*matte|" +
+                "dual\\s*audio|multi|eng|esub|esubs|hc|subbed|dubbed|" +
+                "amzn|nf|netflix|dsnp|hmax|atvp|hulu|pcok|pmtp|ma|" +
+                "yts|yify|rarbg|sparks|geckos|fgt|evo|psa|qxr|tigole|pahe|galaxyrg|cmrg|ntb|flux|bone|successfulcrab|playweb|framestor|epsilon|ctrlhd|don" +
+                ")(?:\\b|$)"
+        )
+
+        private val TRAILING_GROUP_REGEX = Regex("-[A-Za-z0-9]{2,14}$")
+        private val MULTI_SPACE_REGEX = Regex("\\s+")
+        private val NON_ALNUM_FILE_REGEX = Regex("[^A-Za-z0-9_-]")
+    }
+
+    fun hasConfiguredApiKey(): Boolean = prefs.openSubtitlesApiKey.isNotBlank()
+
+    fun isLoggedIn(): Boolean = prefs.openSubtitlesJwtToken.isNotBlank() && prefs.openSubtitlesUsername.isNotBlank()
+
+    /**
+     * Cleans raw video filenames into a focused OpenSubtitles search query while preserving
+     * S01E02 season/episode markers and 4-digit release years.
+     */
+    fun cleanFilenameForSearch(rawName: String): String {
+        val base = rawName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .trim()
+            .replace(VIDEO_EXTENSION_REGEX, "")
+            .trim()
+        if (base.isEmpty()) return ""
+
+        // Strip trailing release group suffix like "-SPARKS" or "-RARBG" before replacing punctuation
+        val withoutTrailingGroup = base.replace(TRAILING_GROUP_REGEX, "")
+        // Replace dots, underscores, brackets with spaces
+        val spaced = withoutTrailingGroup
+            .replace('.', ' ')
+            .replace('_', ' ')
+            .replace('[', ' ')
+            .replace(']', ' ')
+            .replace('(', ' ')
+            .replace(')', ' ')
+            .replace('{', ' ')
+            .replace('}', ' ')
+            .replace(" - ", " ")
+
+        val cleaned = spaced
+            .replace(RELEASE_TAG_REGEX, " ")
+            .replace(Regex("\\b(?:ma|hd)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+
+        return cleaned.ifBlank {
+            base.replace('.', ' ').replace('_', ' ').replace(MULTI_SPACE_REGEX, " ").trim()
+        }
+    }
+
+    /**
+     * Standard OpenSubtitles 64-bit Movie Hash calculator:
+     * hash = fileSize + sum(first 64KB as little-endian 64-bit longs) + sum(last 64KB as little-endian 64-bit longs)
+     * formatted as 16-char lowercase hex ("%016x").
+     * Returns null safely if URI is non-seekable, inaccessible, or smaller than 128 KB.
+     */
+    suspend fun computeOpenSubtitlesHash(videoUri: Uri?): String? = withContext(Dispatchers.IO) {
+        if (videoUri == null) return@withContext null
+        val scheme = videoUri.scheme?.lowercase(Locale.ROOT)
+        if (scheme == "http" || scheme == "https" || scheme == "rtsp") return@withContext null
+
+        var pfd: ParcelFileDescriptor? = null
+        try {
+            pfd = if (scheme == "file" && !videoUri.path.isNullOrBlank()) {
+                val file = File(videoUri.path!!)
+                if (!file.exists() || !file.canRead()) return@withContext null
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            } else {
+                context.contentResolver.openFileDescriptor(videoUri, "r")
+            } ?: return@withContext null
+
+            FileInputStream(pfd.fileDescriptor).use { fis ->
+                val channel = fis.channel
+                val fileSize = channel.size()
+                if (fileSize < MIN_HASH_FILE_SIZE) return@withContext null
+
+                var hash: Long = fileSize
+                val headBuf = readExactly(channel, 0L, HASH_CHUNK_BYTES) ?: return@withContext null
+                hash += sumLittleEndianLongs(headBuf)
+
+                val tailBuf = readExactly(channel, fileSize - HASH_CHUNK_BYTES, HASH_CHUNK_BYTES)
+                    ?: return@withContext null
+                hash += sumLittleEndianLongs(tailBuf)
+
+                String.format(Locale.US, "%016x", hash)
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { pfd?.close() }
+        }
+    }
+
+    private fun readExactly(channel: FileChannel, offset: Long, byteCount: Int): ByteBuffer? {
+        channel.position(offset)
+        val buffer = ByteBuffer.allocate(byteCount).order(ByteOrder.LITTLE_ENDIAN)
+        while (buffer.hasRemaining()) {
+            val read = channel.read(buffer)
+            if (read <= 0) return null
+        }
+        buffer.flip()
+        return buffer
+    }
+
+    private fun sumLittleEndianLongs(buffer: ByteBuffer): Long {
+        var sum = 0L
+        val longCount = buffer.remaining() / 8
+        for (i in 0 until longCount) {
+            sum += buffer.long
+        }
+        return sum
+    }
+
+    /**
+     * Searches OpenSubtitles REST API v1 using cleaned query + language + optional 64-bit moviehash.
+     */
+    suspend fun searchSubtitles(
+        query: String,
+        languageCode: String,
+        videoUri: Uri? = null,
+        explicitApiKey: String? = null
+    ): OnlineSubtitleOutcome<OnlineSubtitleSearchResponse> = withContext(Dispatchers.IO) {
+        val apiKey = (explicitApiKey ?: prefs.openSubtitlesApiKey).trim()
+        if (apiKey.isEmpty()) {
+            return@withContext OnlineSubtitleOutcome.Error(
+                "No OpenSubtitles API key configured. Add a free key in Settings -> Subtitles or enter it above."
+            )
+        }
+
+        val cleanedQuery = query.trim()
+        val movieHash = computeOpenSubtitlesHash(videoUri)
+        if (cleanedQuery.isEmpty() && movieHash.isNullOrEmpty()) {
+            return@withContext OnlineSubtitleOutcome.Error("Enter a movie or episode title to search.")
+        }
+
+        val params = mutableListOf<String>()
+        if (cleanedQuery.isNotEmpty()) {
+            params.add("query=${URLEncoder.encode(cleanedQuery, "UTF-8")}")
+        }
+        val cleanLang = languageCode.trim().lowercase(Locale.ROOT)
+        if (cleanLang.isNotEmpty()) {
+            params.add("languages=${URLEncoder.encode(cleanLang, "UTF-8")}")
+        }
+        if (!movieHash.isNullOrEmpty()) {
+            params.add("moviehash=$movieHash")
+        }
+
+        val endpoint = "https://$DEFAULT_API_HOST/api/v1/subtitles?${params.joinToString("&")}"
+        val httpResp = executeJsonRequest(
+            urlString = endpoint,
+            method = "GET",
+            apiKey = apiKey,
+            bearerToken = null,
+            jsonBody = null
+        )
+
+        if (httpResp.exception != null) {
+            return@withContext OnlineSubtitleOutcome.Error(mapNetworkException(httpResp.exception))
+        }
+
+        if (httpResp.statusCode !in 200..299) {
+            return@withContext OnlineSubtitleOutcome.Error(
+                message = mapHttpError(httpResp.statusCode, httpResp.body),
+                statusCode = httpResp.statusCode
+            )
+        }
+
+        return@withContext try {
+            val root = JSONObject(httpResp.body)
+            val dataArray = root.optJSONArray("data")
+            val parsed = mutableListOf<OnlineSubtitleResult>()
+            if (dataArray != null) {
+                for (i in 0 until dataArray.length()) {
+                    val item = dataArray.optJSONObject(i) ?: continue
+                    val attrs = item.optJSONObject("attributes") ?: continue
+                    val files = attrs.optJSONArray("files")
+                    val firstFile = files?.optJSONObject(0) ?: continue
+                    val fileId = firstFile.optInt("file_id", -1)
+                    if (fileId <= 0) continue
+
+                    val release = attrs.optString("release", "").trim()
+                    val fileName = firstFile.optString("file_name", "").trim()
+                        .ifEmpty { release.ifEmpty { "Subtitle_$fileId.srt" } }
+                    val lang = attrs.optString("language", cleanLang.ifEmpty { "und" }).trim()
+                    val downloadCount = attrs.optInt("download_count", 0)
+                    val rating = attrs.optDouble("ratings", 0.0).takeIf { !it.isNaN() } ?: 0.0
+                    val isHashMatch = attrs.optBoolean("moviehash_match", false)
+                    val hearingImpaired = attrs.optBoolean("hearing_impaired", false)
+                    val fps = attrs.optDouble("fps", 0.0).takeIf { !it.isNaN() } ?: 0.0
+
+                    parsed.add(
+                        OnlineSubtitleResult(
+                            subtitleId = item.optString("id", fileId.toString()),
+                            fileId = fileId,
+                            fileName = fileName,
+                            release = release.ifEmpty { fileName },
+                            language = lang,
+                            downloadCount = downloadCount,
+                            rating = rating,
+                            isHashMatch = isHashMatch,
+                            hearingImpaired = hearingImpaired,
+                            fps = fps
+                        )
+                    )
+                }
+            }
+
+            val sorted = parsed.sortedWith(
+                compareByDescending<OnlineSubtitleResult> { it.isHashMatch }
+                    .thenByDescending { it.downloadCount }
+            )
+
+            OnlineSubtitleOutcome.Success(
+                OnlineSubtitleSearchResponse(
+                    results = sorted,
+                    movieHash = movieHash,
+                    queryUsed = cleanedQuery
+                )
+            )
+        } catch (e: Exception) {
+            OnlineSubtitleOutcome.Error("Could not parse OpenSubtitles response: ${e.localizedMessage ?: "Invalid JSON"}")
+        }
+    }
+
+    /**
+     * Optional login for 20/day free account or VIP quota.
+     * Caches JWT token, base_url, and allowed_downloads in NocturnePrefs.
+     */
+    suspend fun login(
+        username: String,
+        password: String,
+        explicitApiKey: String? = null
+    ): OnlineSubtitleOutcome<OpenSubtitlesLoginInfo> = withContext(Dispatchers.IO) {
+        val apiKey = (explicitApiKey ?: prefs.openSubtitlesApiKey).trim()
+        if (apiKey.isEmpty()) {
+            return@withContext OnlineSubtitleOutcome.Error(
+                "Please enter and save your OpenSubtitles API key before signing in."
+            )
+        }
+        val cleanUser = username.trim()
+        if (cleanUser.isEmpty() || password.isEmpty()) {
+            return@withContext OnlineSubtitleOutcome.Error("Enter both username and password.")
+        }
+
+        val payload = JSONObject()
+            .put("username", cleanUser)
+            .put("password", password)
+            .toString()
+
+        val httpResp = executeJsonRequest(
+            urlString = "https://$DEFAULT_API_HOST/api/v1/login",
+            method = "POST",
+            apiKey = apiKey,
+            bearerToken = null,
+            jsonBody = payload
+        )
+
+        if (httpResp.exception != null) {
+            return@withContext OnlineSubtitleOutcome.Error(mapNetworkException(httpResp.exception))
+        }
+
+        if (httpResp.statusCode !in 200..299) {
+            return@withContext OnlineSubtitleOutcome.Error(
+                message = mapHttpError(httpResp.statusCode, httpResp.body, isLogin = true),
+                statusCode = httpResp.statusCode
+            )
+        }
+
+        return@withContext try {
+            val root = JSONObject(httpResp.body)
+            val token = root.optString("token", "").trim()
+            if (token.isEmpty()) {
+                return@withContext OnlineSubtitleOutcome.Error("Login succeeded without a session token.")
+            }
+            val rawBaseUrl = root.optString("base_url", DEFAULT_API_HOST).trim()
+            val normalizedHost = normalizeHost(rawBaseUrl)
+            val userObj = root.optJSONObject("user")
+            val allowed = userObj?.optInt("allowed_downloads", 20) ?: 20
+            val level = userObj?.optString("level", "Sub leecher")?.trim().orEmpty()
+
+            prefs.openSubtitlesUsername = cleanUser
+            prefs.openSubtitlesPassword = password
+            prefs.openSubtitlesJwtToken = token
+            prefs.openSubtitlesBaseUrl = normalizedHost
+            prefs.openSubtitlesAllowedDownloads = allowed
+            prefs.openSubtitlesUserLevel = level
+
+            OnlineSubtitleOutcome.Success(
+                OpenSubtitlesLoginInfo(
+                    token = token,
+                    baseUrl = normalizedHost,
+                    allowedDownloads = allowed,
+                    userLevel = level,
+                    username = cleanUser
+                )
+            )
+        } catch (e: Exception) {
+            OnlineSubtitleOutcome.Error("Login response error: ${e.localizedMessage ?: "Invalid JSON"}")
+        }
+    }
+
+    fun signOut() {
+        prefs.clearOpenSubtitlesSession()
+    }
+
+    /**
+     * Requests a download link from OpenSubtitles REST API v1, silently re-authenticates once on 401
+     * if saved credentials exist, downloads the subtitle file, and stores it cleanly inside
+     * context.filesDir/online_subtitles/<sanitizedVideoKey>_<lang>_<fileId>.srt.
+     */
+    suspend fun downloadSubtitle(
+        result: OnlineSubtitleResult,
+        videoKey: String
+    ): OnlineSubtitleOutcome<OnlineSubtitleDownloadResult> = withContext(Dispatchers.IO) {
+        val apiKey = prefs.openSubtitlesApiKey.trim()
+        if (apiKey.isEmpty()) {
+            return@withContext OnlineSubtitleOutcome.Error(
+                "No OpenSubtitles API key configured. Add a free key in Settings -> Subtitles."
+            )
+        }
+
+        val payload = JSONObject().put("file_id", result.fileId).toString()
+        var token = prefs.openSubtitlesJwtToken.takeIf { it.isNotBlank() }
+        var host = normalizeHost(prefs.openSubtitlesBaseUrl)
+
+        var linkResp = executeJsonRequest(
+            urlString = "https://$host/api/v1/download",
+            method = "POST",
+            apiKey = apiKey,
+            bearerToken = token,
+            jsonBody = payload
+        )
+
+        // Silently re-login once on 401 if account credentials are saved
+        if (linkResp.exception == null &&
+            linkResp.statusCode == 401 &&
+            prefs.openSubtitlesUsername.isNotBlank() &&
+            prefs.openSubtitlesPassword.isNotBlank()
+        ) {
+            val relogin = login(prefs.openSubtitlesUsername, prefs.openSubtitlesPassword, apiKey)
+            if (relogin is OnlineSubtitleOutcome.Success) {
+                token = relogin.data.token
+                host = relogin.data.baseUrl
+                linkResp = executeJsonRequest(
+                    urlString = "https://$host/api/v1/download",
+                    method = "POST",
+                    apiKey = apiKey,
+                    bearerToken = token,
+                    jsonBody = payload
+                )
+            }
+        }
+
+        if (linkResp.exception != null) {
+            return@withContext OnlineSubtitleOutcome.Error(mapNetworkException(linkResp.exception))
+        }
+
+        if (linkResp.statusCode !in 200..299) {
+            updateQuotaFromErrorBody(linkResp.body)
+            return@withContext OnlineSubtitleOutcome.Error(
+                message = mapHttpError(linkResp.statusCode, linkResp.body),
+                statusCode = linkResp.statusCode
+            )
+        }
+
+        val downloadLink: String
+        val serverFileName: String
+        val remaining: Int?
+        val resetTimeUtc: String?
+        try {
+            val root = JSONObject(linkResp.body)
+            downloadLink = root.optString("link", "").trim()
+            serverFileName = root.optString("file_name", result.fileName).trim()
+                .ifEmpty { result.fileName }
+            remaining = if (root.has("remaining") && !root.isNull("remaining")) {
+                root.optInt("remaining", -1).takeIf { it >= 0 }
+            } else {
+                null
+            }
+            resetTimeUtc = root.optString("reset_time_utc", "").trim().takeIf { it.isNotEmpty() }
+                ?: root.optString("reset_time", "").trim().takeIf { it.isNotEmpty() }
+
+            if (remaining != null) {
+                prefs.openSubtitlesRemainingDownloads = remaining
+            }
+            if (resetTimeUtc != null) {
+                prefs.openSubtitlesResetTimeUtc = resetTimeUtc
+            }
+            if (downloadLink.isEmpty()) {
+                return@withContext OnlineSubtitleOutcome.Error("OpenSubtitles did not return a download link.")
+            }
+        } catch (e: Exception) {
+            return@withContext OnlineSubtitleOutcome.Error(
+                "Invalid download response: ${e.localizedMessage ?: "Parse error"}"
+            )
+        }
+
+        val subtitleBytes = downloadBinaryFile(downloadLink)
+            ?: return@withContext OnlineSubtitleOutcome.Error(
+                "Failed to download subtitle file from server. Check your internet connection."
+            )
+
+        if (subtitleBytes.isEmpty()) {
+            return@withContext OnlineSubtitleOutcome.Error("Downloaded subtitle file was empty.")
+        }
+
+        return@withContext try {
+            val outDir = File(context.filesDir, "online_subtitles").apply { mkdirs() }
+            val sanitizedVideoKey = sanitizeKey(videoKey)
+            val sanitizedLang = sanitizeKey(result.language.ifBlank { "und" }).take(10)
+            val outFile = File(outDir, "${sanitizedVideoKey}_${sanitizedLang}_${result.fileId}.srt")
+            outFile.writeBytes(subtitleBytes)
+
+            OnlineSubtitleOutcome.Success(
+                OnlineSubtitleDownloadResult(
+                    localFile = outFile,
+                    localUri = Uri.fromFile(outFile),
+                    fileName = serverFileName,
+                    language = result.language,
+                    remaining = remaining,
+                    resetTimeUtc = resetTimeUtc
+                )
+            )
+        } catch (e: Exception) {
+            OnlineSubtitleOutcome.Error("Could not save subtitle locally: ${e.localizedMessage ?: "Storage error"}")
+        }
+    }
+
+    private data class RawHttpResponse(
+        val statusCode: Int,
+        val body: String,
+        val exception: Throwable? = null
+    )
+
+    private fun executeJsonRequest(
+        urlString: String,
+        method: String,
+        apiKey: String,
+        bearerToken: String?,
+        jsonBody: String?
+    ): RawHttpResponse {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                instanceFollowRedirects = true
+                setRequestProperty("Api-Key", apiKey)
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept", "application/json")
+                if (!bearerToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
+                if (method == "POST") {
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+            }
+
+            if (method == "POST" && jsonBody != null) {
+                connection.outputStream.use { os ->
+                    os.write(jsonBody.toByteArray(StandardCharsets.UTF_8))
+                    os.flush()
+                }
+            }
+
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val bodyText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+            RawHttpResponse(statusCode = code, body = bodyText)
+        } catch (t: Throwable) {
+            RawHttpResponse(statusCode = -1, body = "", exception = t)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun downloadBinaryFile(downloadUrl: String): ByteArray? {
+        var currentUrl = downloadUrl
+        for (hop in 0..4) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", "*/*")
+                }
+                val code = conn.responseCode
+                if (code in 301..308) {
+                    val loc = conn.getHeaderField("Location")?.trim()
+                    if (!loc.isNullOrEmpty()) {
+                        currentUrl = loc
+                        continue
+                    }
+                }
+                if (code !in 200..299) return null
+                BufferedInputStream(conn.inputStream).use { bis ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val n = bis.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > MAX_SUBTITLE_DOWNLOAD_BYTES) break
+                        out.write(buf, 0, n)
+                    }
+                    return out.toByteArray()
+                }
+            } catch (_: Throwable) {
+                return null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return null
+    }
+
+    private fun normalizeHost(rawHost: String?): String {
+        val cleaned = rawHost?.trim().orEmpty()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .substringBefore('/')
+            .trim()
+        return cleaned.ifEmpty { DEFAULT_API_HOST }
+    }
+
+    private fun sanitizeKey(raw: String): String {
+        val trimmed = raw.trim()
+        val tail = trimmed.substringAfterLast('/').substringAfterLast('\\')
+        val clean = tail.replace(NON_ALNUM_FILE_REGEX, "_").trim('_')
+        val hashSuffix = (trimmed.hashCode().toUInt()).toString(16)
+        return if (clean.isNotEmpty()) "${clean.take(28)}_$hashSuffix" else "vid_$hashSuffix"
+    }
+
+    private fun updateQuotaFromErrorBody(body: String) {
+        runCatching {
+            if (body.isBlank()) return
+            val obj = JSONObject(body)
+            if (obj.has("remaining") && !obj.isNull("remaining")) {
+                val rem = obj.optInt("remaining", -1)
+                if (rem >= 0) prefs.openSubtitlesRemainingDownloads = rem
+            }
+            val reset = obj.optString("reset_time_utc", "").trim()
+                .ifEmpty { obj.optString("reset_time", "").trim() }
+            if (reset.isNotEmpty()) {
+                prefs.openSubtitlesResetTimeUtc = reset
+            }
+        }
+    }
+
+    private fun mapHttpError(statusCode: Int, body: String, isLogin: Boolean = false): String {
+        val serverMsg = runCatching {
+            val obj = JSONObject(body)
+            obj.optString("message", "").trim()
+        }.getOrDefault("")
+        val resetInfo = runCatching {
+            val obj = JSONObject(body)
+            obj.optString("reset_time_utc", "").trim()
+                .ifEmpty { obj.optString("reset_time", "").trim() }
+        }.getOrDefault("")
+
+        return when (statusCode) {
+            401 -> if (isLogin) {
+                serverMsg.ifEmpty { "Invalid OpenSubtitles username, password, or API key (401)." }
+            } else {
+                "Unauthorized (401): Check your API key or enable \"Allow anonymous downloads\" in your OpenSubtitles key settings (or sign in under Settings -> Subtitles)."
+            }
+            403 -> "Access denied (403). Please verify your OpenSubtitles API key."
+            406 -> buildString {
+                append("Download quota reached (406).")
+                if (resetInfo.isNotEmpty()) {
+                    append(" Quota resets at $resetInfo.")
+                } else if (serverMsg.isNotEmpty()) {
+                    append(" $serverMsg")
+                }
+            }
+            429 -> "Rate limit reached (429). Please wait a moment and try again."
+            in 500..599 -> "OpenSubtitles service is temporarily unavailable ($statusCode). Try again shortly."
+            else -> serverMsg.ifEmpty { "OpenSubtitles request failed (HTTP $statusCode)." }
+        }
+    }
+
+    private fun mapNetworkException(t: Throwable): String {
+        return when (t) {
+            is UnknownHostException -> "Offline: Unable to reach api.opensubtitles.com. Check your internet connection."
+            is SocketTimeoutException -> "Request timed out while contacting OpenSubtitles. Please try again."
+            is IOException -> "Network error: ${t.localizedMessage ?: "Check your internet connection."}"
+            else -> "Unexpected error: ${t.localizedMessage ?: "Please try again."}"
+        }
+    }
+}

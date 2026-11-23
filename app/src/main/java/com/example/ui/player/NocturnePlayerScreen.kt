@@ -3091,10 +3091,38 @@ fun NocturnePlayerScreen(
                         onToggleSubtitles = { playerEngine.toggleSubtitlesEnabled(it) },
                         onSelectTrack = { playerEngine.selectTrack(it) },
                         onOpenExternalSubtitle = { externalSubtitleLauncher.launch(arrayOf("*/*")) },
+                        onOpenOnlineSubtitleSearch = {
+                            activeRightDrawer = ActiveRightDrawer.ONLINE_SUBTITLE_SEARCH
+                        },
                         onAdjustSubtitleSync = { playerEngine.adjustSubtitleSyncOffset(it) },
                         onResetSubtitleSync = { playerEngine.resetSubtitleSyncOffset() },
                         onSubtitleSpeedChange = { playerEngine.setSubtitleSpeedMultiplier(it) },
                         onUpdateCustomization = { viewModel.updateSubtitleCustomization(it) },
+                        onClose = {
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        }
+                    )
+                }
+
+                ActiveRightDrawer.ONLINE_SUBTITLE_SEARCH -> {
+                    OnlineSubtitleSearchRightDrawer(
+                        videoTitle = currentVideo?.displayName?.takeIf { it.isNotBlank() }
+                            ?: currentVideo?.title.orEmpty(),
+                        videoUri = currentVideo?.uri,
+                        accentColor = onyxTheme.cinemaSafeAccent,
+                        prefs = viewModel.prefs,
+                        onlineSubtitleManager = viewModel.onlineSubtitleManager,
+                        onSubtitleDownloaded = { downloaded ->
+                            playerEngine.attachOnlineSubtitleFile(
+                                uri = downloaded.localUri,
+                                displayLabel = downloaded.fileName,
+                                language = downloaded.language,
+                                persistSelection = true
+                            )
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        },
                         onClose = {
                             activeRightDrawer = ActiveRightDrawer.NONE
                             lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()

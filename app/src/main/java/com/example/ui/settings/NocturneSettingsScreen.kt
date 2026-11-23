@@ -350,6 +350,8 @@ fun NocturneSettingsScreen(
                     settings = globalSettings,
                     subtitleCustomization = subtitleCustomization,
                     accentColor = accentColor,
+                    prefs = viewModel.prefs,
+                    onlineSubtitleManager = viewModel.onlineSubtitleManager,
                     onUpdateGlobal = { viewModel.updateGlobalSettings(it) },
                     onUpdateSub = { viewModel.updateSubtitleCustomization(it) }
                 )
@@ -2753,6 +2755,8 @@ private fun SubtitleSettingsSubScreen(
     settings: NocturneGlobalSettings,
     subtitleCustomization: com.example.model.SubtitleCustomization,
     accentColor: Color,
+    prefs: com.example.data.NocturnePrefs,
+    onlineSubtitleManager: com.example.player.OnlineSubtitleManager,
     onUpdateGlobal: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onUpdateSub: ((com.example.model.SubtitleCustomization) -> com.example.model.SubtitleCustomization) -> Unit
 ) {
@@ -2949,6 +2953,16 @@ private fun SubtitleSettingsSubScreen(
                         onUpdateGlobal { it.copy(autoLoadMatchingSrt = checked) }
                     },
                     testTag = "setting_autoload_matching_srt"
+                )
+            }
+        }
+
+        item {
+            SettingsSectionCard(title = "ONLINE SUBTITLES (OPENSUBTITLES)") {
+                OnlineSubtitlesSettingsContent(
+                    prefs = prefs,
+                    onlineSubtitleManager = onlineSubtitleManager,
+                    accentColor = accentColor
                 )
             }
         }

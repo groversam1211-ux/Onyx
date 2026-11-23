@@ -62,6 +62,7 @@ import com.example.model.VideoPlaylist
 import com.example.model.ViewMode
 import com.example.model.WatchStatus
 import com.example.model.formatDuration
+import com.example.player.OnlineSubtitleManager
 import com.example.player.PlayerEngineManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -393,6 +394,7 @@ class NocturneViewModel @JvmOverloads constructor(
     val isExternalPlayerOnly: Boolean = false
 ) : AndroidViewModel(application) {
     val prefs = NocturnePrefs(application)
+    val onlineSubtitleManager = OnlineSubtitleManager(application, prefs)
     private val scanner = VideoLibraryScanner(application, prefs)
 
     val playerEngine = PlayerEngineManager(
