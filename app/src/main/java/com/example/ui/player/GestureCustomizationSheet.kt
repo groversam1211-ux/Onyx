@@ -458,9 +458,38 @@ fun GestureCustomizationContent(
             onCheckedChange = { v -> onUpdateConfig { it.copy(horizontalSeekEnabled = v) } }
         )
         ToggleSettingRow(
-            label = "Two-Finger Pinch Zoom & Pan",
-            checked = config.pinchZoomPanEnabled,
-            onCheckedChange = { v -> onUpdateConfig { it.copy(pinchZoomPanEnabled = v) } }
+            label = "Pinch to Zoom",
+            checked = config.pinchZoomEnabled,
+            testTag = "toggle_pinch_to_zoom",
+            onCheckedChange = { enabled ->
+                onUpdateConfig { current ->
+                    if (enabled) {
+                        current.copy(pinchZoomEnabled = true)
+                    } else {
+                        current.copy(
+                            pinchZoomEnabled = false,
+                            pinchZoomAndPanEnabled = false
+                        )
+                    }
+                }
+            }
+        )
+        ToggleSettingRow(
+            label = "Zoom & Pan",
+            checked = config.pinchZoomEnabled && config.pinchZoomAndPanEnabled,
+            testTag = "toggle_zoom_and_pan",
+            onCheckedChange = { enabled ->
+                onUpdateConfig { current ->
+                    if (enabled) {
+                        current.copy(
+                            pinchZoomEnabled = true,
+                            pinchZoomAndPanEnabled = true
+                        )
+                    } else {
+                        current.copy(pinchZoomAndPanEnabled = false)
+                    }
+                }
+            }
         )
     }
 
@@ -526,6 +555,7 @@ private fun SectionTitle(text: String) {
 private fun ToggleSettingRow(
     label: String,
     checked: Boolean,
+    testTag: String? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -533,6 +563,7 @@ private fun ToggleSettingRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .padding(vertical = 2.dp)
     ) {
         Text(

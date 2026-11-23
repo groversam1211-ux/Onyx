@@ -350,7 +350,8 @@ data class GestureCustomizationConfig(
     val volumeSwipeEnabled: Boolean = true,
     val brightnessSwipeEnabled: Boolean = true,
     val horizontalSeekEnabled: Boolean = true,
-    val pinchZoomPanEnabled: Boolean = true,
+    val pinchZoomEnabled: Boolean = true,
+    val pinchZoomAndPanEnabled: Boolean = true,
     val hudAutoHideDelay: HudAutoHideDelay = HudAutoHideDelay.THREE_HALF_SEC,
     val doubleTapBackToExit: Boolean = true
 )

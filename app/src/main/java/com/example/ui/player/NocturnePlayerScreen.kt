@@ -145,6 +145,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -276,6 +277,12 @@ private fun createConfiguredPlayerView(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
+        clipChildren = false
+        clipToPadding = false
+        (videoSurfaceView?.parent as? ViewGroup)?.apply {
+            clipChildren = false
+            clipToPadding = false
+        }
         useController = false
         subtitleView?.visibility = View.GONE
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -453,6 +460,17 @@ fun NocturnePlayerScreen(
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var zoomOffsetX by remember { mutableFloatStateOf(0f) }
     var zoomOffsetY by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(gestureConfig.pinchZoomEnabled, gestureConfig.pinchZoomAndPanEnabled) {
+        if (!gestureConfig.pinchZoomEnabled) {
+            zoomScale = 1.0f
+            zoomOffsetX = 0f
+            zoomOffsetY = 0f
+        } else if (!gestureConfig.pinchZoomAndPanEnabled) {
+            zoomOffsetX = 0f
+            zoomOffsetY = 0f
+        }
+    }
 
     // Point 1A & 1B: Dedicated @Stable TimelineClockState — NEVER read timelineClock.positionMs inside NocturnePlayerScreen!
     val uiScope = rememberCoroutineScope()
@@ -1352,6 +1370,7 @@ fun NocturnePlayerScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .clipToBounds()
             .onSizeChanged { size ->
                 if (size.height > 0) {
                     rootHeightPx = size.height
@@ -1736,9 +1755,19 @@ fun NocturnePlayerScreen(
             zoomOffsetX = zoomOffsetX,
             zoomOffsetY = zoomOffsetY,
             onZoomChange = { scale, offX, offY ->
-                zoomScale = scale
-                zoomOffsetX = offX
-                zoomOffsetY = offY
+                if (!gestureConfig.pinchZoomEnabled) {
+                    zoomScale = 1.0f
+                    zoomOffsetX = 0f
+                    zoomOffsetY = 0f
+                } else if (!gestureConfig.pinchZoomAndPanEnabled) {
+                    zoomScale = scale.coerceIn(1.0f, 8.0f)
+                    zoomOffsetX = 0f
+                    zoomOffsetY = 0f
+                } else {
+                    zoomScale = scale.coerceIn(1.0f, 8.0f)
+                    zoomOffsetX = offX
+                    zoomOffsetY = offY
+                }
             },
             onResetZoom = {
                 zoomScale = 1.0f

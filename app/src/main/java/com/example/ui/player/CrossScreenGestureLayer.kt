@@ -320,7 +320,7 @@ fun CrossScreenGestureLayer(
                                     onQuickLockScreen()
                                 }
                                 LongPressAction.DISABLED -> {
-                                    if (quickZoomState) {
+                                    if (quickZoomState && cfg.pinchZoomEnabled) {
                                         isOneFingerQuickZoom = true
                                         initialQuickZoomScale = localScale
                                         state = GestureState.ZOOM_PAN
@@ -349,8 +349,8 @@ fun CrossScreenGestureLayer(
 
                             val cfg = configState
 
-                            // 1. Two-Finger Pinch-to-Zoom & Pan
-                            if (pressedChanges.size >= 2 && (cfg.pinchZoomPanEnabled || quickZoomState)) {
+                            // 1. Two-Finger Pinch-to-Zoom & Pan (100% disabled when pinchZoomEnabled == false)
+                            if (pressedChanges.size >= 2 && cfg.pinchZoomEnabled) {
                                 longPressJob.cancel()
                                 singleTapJob?.cancel()
                                 if (state == GestureState.LONG_PRESS_SPEED) {
@@ -369,22 +369,40 @@ fun CrossScreenGestureLayer(
                                 val centroid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
 
                                 if (prevPinchDist > 0f && prevCentroid != null) {
-                                    // Point 5: Apply user-configured Pinch-to-Zoom Sensitivity (0.5x .. 2.0x)
                                     val pinchSens = cfg.pinchZoomSensitivity.coerceIn(0.5f, 2.0f)
-                                    val rawZoomDelta = (dist / prevPinchDist) - 1f
+                                    val distRatio = (dist / prevPinchDist).coerceIn(0.5f, 2.0f)
+                                    val rawZoomDelta = distRatio - 1f
                                     val scaledZoomFactor = (1f + rawZoomDelta * pinchSens).coerceIn(0.5f, 2.0f)
-                                    val rawScale = (localScale * scaledZoomFactor).coerceIn(0.5f, 3.0f)
-                                    localScale = if (abs(rawScale - 1.0f) < 0.03f) 1.0f else rawScale
+                                    val prevScale = localScale.coerceIn(1.0f, 8.0f)
+                                    val candidateScale = (prevScale * scaledZoomFactor).coerceIn(1.0f, 8.0f)
+                                    val newScale = if (candidateScale <= 1.01f) 1.0f else candidateScale
 
-                                    val panDelta = centroid - prevCentroid!!
-                                    if (localScale > 1.0f) {
-                                        val maxPanX = (screenW * (localScale - 1f)) * 0.5f
-                                        val maxPanY = (screenH * (localScale - 1f)) * 0.5f
-                                        localOffX = (localOffX + panDelta.x).coerceIn(-maxPanX, maxPanX)
-                                        localOffY = (localOffY + panDelta.y).coerceIn(-maxPanY, maxPanY)
-                                    } else {
+                                    if (!cfg.pinchZoomAndPanEnabled) {
+                                        // Zoom ONLY mode: strictly locked to exact center (zero panning)
+                                        localScale = newScale
                                         localOffX = 0f
                                         localOffY = 0f
+                                    } else if (newScale <= 1.0f) {
+                                        localScale = 1.0f
+                                        localOffX = 0f
+                                        localOffY = 0f
+                                    } else {
+                                        // Zoom & Pan mode: zoom toward pinch midpoint + 2-finger pan clamped to viewport edges
+                                        val centerX = screenW * 0.5f
+                                        val centerY = screenH * 0.5f
+                                        val prevC = prevCentroid!!
+                                        val d0x = prevC.x - centerX
+                                        val d0y = prevC.y - centerY
+                                        val d1x = centroid.x - centerX
+                                        val d1y = centroid.y - centerY
+                                        val scaleRatio = newScale / prevScale
+                                        val rawOffX = d1x - (d0x - localOffX) * scaleRatio
+                                        val rawOffY = d1y - (d0y - localOffY) * scaleRatio
+                                        val maxPanX = (screenW * (newScale - 1f)) * 0.5f
+                                        val maxPanY = (screenH * (newScale - 1f)) * 0.5f
+                                        localScale = newScale
+                                        localOffX = rawOffX.coerceIn(-maxPanX, maxPanX)
+                                        localOffY = rawOffY.coerceIn(-maxPanY, maxPanY)
                                     }
                                     onZoomChange(localScale, localOffX, localOffY)
                                 }
@@ -498,19 +516,33 @@ fun CrossScreenGestureLayer(
 
                                 GestureState.LONG_PRESS_SPEED -> {
                                     change.consume()
-                                    if (quickZoomState && abs(delta.y) > 0.5f) {
-                                        val zoomDelta = (-delta.y / screenH) * 1.8f
-                                        localScale = (localScale + zoomDelta).coerceIn(1.0f, 3.0f)
+                                    if (quickZoomState && cfg.pinchZoomEnabled && abs(delta.y) > 0.5f) {
+                                        val zoomDelta = (-delta.y / screenH) * 2.5f
+                                        localScale = (localScale + zoomDelta).coerceIn(1.0f, 8.0f)
+                                        if (localScale <= 1.01f) {
+                                            localScale = 1.0f
+                                            localOffX = 0f
+                                            localOffY = 0f
+                                        }
                                         onZoomChange(localScale, localOffX, localOffY)
                                     }
                                 }
 
                                 GestureState.ZOOM_PAN -> {
-                                    if (isOneFingerQuickZoom) {
+                                    if (isOneFingerQuickZoom && cfg.pinchZoomEnabled) {
                                         change.consume()
-                                        val zoomDelta = (-delta.y / screenH) * 2.0f
-                                        localScale = (localScale + zoomDelta).coerceIn(0.8f, 3.0f)
+                                        val zoomDelta = (-delta.y / screenH) * 2.5f
+                                        localScale = (localScale + zoomDelta).coerceIn(1.0f, 8.0f)
+                                        if (localScale <= 1.01f) {
+                                            localScale = 1.0f
+                                            localOffX = 0f
+                                            localOffY = 0f
+                                        }
                                         onZoomChange(localScale, localOffX, localOffY)
+                                    } else if (!isOneFingerQuickZoom) {
+                                        prevPinchDist = 0f
+                                        prevCentroid = null
+                                        change.consume()
                                     }
                                 }
 
@@ -556,10 +588,19 @@ fun CrossScreenGestureLayer(
                         GestureState.ZOOM_PAN -> {
                             if (isOneFingerQuickZoom) {
                                 onZoomChange(initialQuickZoomScale, 0f, 0f)
+                                showZoomPill = false
+                            } else if (localScale > 1.01f) {
+                                zoomPillHideJob?.cancel()
+                                showZoomPill = true
+                                zoomPillHideJob = scope.launch {
+                                    delay(800L)
+                                    showZoomPill = false
+                                }
+                            } else {
+                                zoomPillHideJob?.cancel()
+                                showZoomPill = false
                             }
                             activeGesture = GestureState.IDLE
-                            zoomPillHideJob?.cancel()
-                            showZoomPill = false
                         }
 
                         GestureState.IDLE -> {

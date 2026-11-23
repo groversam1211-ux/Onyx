@@ -653,6 +653,19 @@ class NocturnePrefs(context: Context) {
             val scrubRaw = prefs.getString("stage2_gest_h_scrub", HorizontalScrubSensitivity.BALANCED.name)
             val hideRaw = prefs.getString("stage2_gest_hud_delay", HudAutoHideDelay.THREE_HALF_SEC.name)
 
+            val legacyPinchZoom = prefs.getBoolean("stage2_gest_pinch_zoom", true)
+            val pinchZoomEnabled = if (prefs.contains("stage2_gest_pinch_zoom_enabled")) {
+                prefs.getBoolean("stage2_gest_pinch_zoom_enabled", legacyPinchZoom)
+            } else {
+                legacyPinchZoom
+            }
+            val rawPinchZoomAndPan = if (prefs.contains("stage2_gest_pinch_zoom_and_pan_enabled")) {
+                prefs.getBoolean("stage2_gest_pinch_zoom_and_pan_enabled", legacyPinchZoom)
+            } else {
+                legacyPinchZoom
+            }
+            val pinchZoomAndPanEnabled = if (pinchZoomEnabled) rawPinchZoomAndPan else false
+
             return GestureCustomizationConfig(
                 doubleTapSkipSec = doubleTapSkipSeconds,
                 centerDoubleTapAction = CenterDoubleTapAction.entries.find { it.name == centerRaw }
@@ -677,7 +690,8 @@ class NocturnePrefs(context: Context) {
                 volumeSwipeEnabled = prefs.getBoolean("stage2_gest_vol_swipe", true),
                 brightnessSwipeEnabled = prefs.getBoolean("stage2_gest_bright_swipe", true),
                 horizontalSeekEnabled = prefs.getBoolean("stage2_gest_h_seek", true),
-                pinchZoomPanEnabled = prefs.getBoolean("stage2_gest_pinch_zoom", true),
+                pinchZoomEnabled = pinchZoomEnabled,
+                pinchZoomAndPanEnabled = pinchZoomAndPanEnabled,
                 hudAutoHideDelay = HudAutoHideDelay.entries.find { it.name == hideRaw }
                     ?: HudAutoHideDelay.THREE_HALF_SEC,
                 doubleTapBackToExit = prefs.getBoolean("stage2_gest_dt_back_exit", true)
@@ -685,6 +699,8 @@ class NocturnePrefs(context: Context) {
         }
         set(value) {
             doubleTapSkipSeconds = value.doubleTapSkipSec
+            val effectivePinchZoom = value.pinchZoomEnabled
+            val effectiveZoomAndPan = if (effectivePinchZoom) value.pinchZoomAndPanEnabled else false
             prefs.edit()
                 .putString("stage2_gest_center_dt", value.centerDoubleTapAction.name)
                 .putBoolean("stage2_gest_dt_lr_seek", value.doubleTapLeftRightSeekEnabled)
@@ -703,7 +719,9 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("stage2_gest_vol_swipe", value.volumeSwipeEnabled)
                 .putBoolean("stage2_gest_bright_swipe", value.brightnessSwipeEnabled)
                 .putBoolean("stage2_gest_h_seek", value.horizontalSeekEnabled)
-                .putBoolean("stage2_gest_pinch_zoom", value.pinchZoomPanEnabled)
+                .putBoolean("stage2_gest_pinch_zoom_enabled", effectivePinchZoom)
+                .putBoolean("stage2_gest_pinch_zoom_and_pan_enabled", effectiveZoomAndPan)
+                .putBoolean("stage2_gest_pinch_zoom", effectivePinchZoom)
                 .putString("stage2_gest_hud_delay", value.hudAutoHideDelay.name)
                 .putBoolean("stage2_gest_dt_back_exit", value.doubleTapBackToExit)
                 .apply()
