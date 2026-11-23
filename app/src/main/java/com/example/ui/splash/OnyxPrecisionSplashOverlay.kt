@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -102,6 +103,12 @@ fun OnyxKineticSplashOverlay(
 ) {
     val fallbackPainter: Painter = painterResource(id = R.drawable.ic_launcher_foreground)
 
+    val currentOnReadyToRemoveSystemSplash by rememberUpdatedState(onReadyToRemoveSystemSplash)
+    val currentOnDissolveStarted by rememberUpdatedState(onDissolveStarted)
+    val currentOnSplashFinished by rememberUpdatedState(onSplashFinished)
+    var hasNotifiedDissolve by remember { mutableStateOf(false) }
+    var hasNotifiedFinished by remember { mutableStateOf(false) }
+
     // Safety release in case an OEM skips setOnExitAnimationListener on Android 12+
     var fallbackGateReleased by remember { mutableStateOf(isReadyToAnimate) }
     LaunchedEffect(isReadyToAnimate) {
@@ -114,13 +121,20 @@ fun OnyxKineticSplashOverlay(
     }
     val effectiveReady = isReadyToAnimate || fallbackGateReleased
 
-    // Absolute anti-hang watchdog: guarantees Onyx can never freeze permanently on the splash screen
-    // even if an unusual orientation/recents transition fails to deliver an exit callback.
+    // Unconditional anti-hang wall-clock watchdog: guarantees Onyx can NEVER freeze on the splash screen
+    // even if a landscape/Home/Recents transition pauses the frame clock or drops an exit callback.
     LaunchedEffect(Unit) {
-        delay(scaledDelayMs(2400L))
-        onReadyToRemoveSystemSplash()
-        onDissolveStarted()
-        onSplashFinished()
+        val maxWatchdogDelayMs = scaledMs(1850).toLong() + 500L
+        delay(maxWatchdogDelayMs)
+        currentOnReadyToRemoveSystemSplash()
+        if (!hasNotifiedDissolve) {
+            hasNotifiedDissolve = true
+            currentOnDissolveStarted()
+        }
+        if (!hasNotifiedFinished) {
+            hasNotifiedFinished = true
+            currentOnSplashFinished()
+        }
     }
 
     // Track this overlay's window origin (always (0, 0) in edge-to-edge, guarded for all OEMs)
@@ -137,15 +151,14 @@ fun OnyxKineticSplashOverlay(
             withFrameNanos { }
         }
         // Only now remove the system SplashScreenView so handoff has 0 frames of flash or jump
-        onReadyToRemoveSystemSplash()
+        currentOnReadyToRemoveSystemSplash()
 
         val totalDurationMs = scaledMs(1850).toFloat()
         val dissolveStartMs = scaledMs(1550).toFloat()
         var currentMs = 0f
         var lastFrameNanos = 0L
-        var dissolveNotified = false
 
-        while (currentMs < totalDurationMs) {
+        while (currentMs < totalDurationMs && !hasNotifiedFinished) {
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos == 0L) {
                     lastFrameNanos = frameNanos
@@ -157,15 +170,20 @@ fun OnyxKineticSplashOverlay(
                     elapsedMs = currentMs
                 }
             }
-            if (!dissolveNotified && elapsedMs >= dissolveStartMs) {
-                dissolveNotified = true
-                onDissolveStarted()
+            if (!hasNotifiedDissolve && elapsedMs >= dissolveStartMs) {
+                hasNotifiedDissolve = true
+                currentOnDissolveStarted()
             }
         }
-        if (!dissolveNotified) {
-            onDissolveStarted()
+        currentOnReadyToRemoveSystemSplash()
+        if (!hasNotifiedDissolve) {
+            hasNotifiedDissolve = true
+            currentOnDissolveStarted()
         }
-        onSplashFinished()
+        if (!hasNotifiedFinished) {
+            hasNotifiedFinished = true
+            currentOnSplashFinished()
+        }
     }
 
     // 1. Rotating Squircle Ring Timeline (0ms – scaledMs(1550))

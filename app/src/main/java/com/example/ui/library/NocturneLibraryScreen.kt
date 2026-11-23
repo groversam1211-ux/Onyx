@@ -155,6 +155,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -781,88 +782,102 @@ fun NocturneLibraryScreen(
             )
         }
 
-        // 3. BOTTOM AREA: FLOATING RESUME BUTTON (FAB) + MULTI-SELECT BATCH BAR + 4-TAB BITCHORD BOTTOM NAVIGATION PILL
-        // Outer wrapper is transparent so showing/hiding the FAB never stretches or shifts the bottom dock scrim gradient
-        Column(
+        // 3A. FLOATING BOTTOM NAVIGATION BAR — Independent sibling pinned at Alignment.BottomCenter
+        // Fixed-height bottom navigation dock container (16dp horizontal margin aligns with thumbnails and chevrons)
+        // For the 3 new backdrop glass styles: ZERO opaque footer, ZERO backing strip, ZERO dark bottom gradient scrim.
+        // For the 4 original styles: exact existing bottom vertical gradient scrim preserved untouched.
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-        ) {
-            // Point 5: Bottom-Right Floating Resume Button (FAB) — Strictly on Home & History Tabs Only
-            val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
-            val isVaultScreenOpen = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT
-            val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
-                val uriStr = video.uri.toString()
-                !video.isExternalIntent &&
-                    !video.isSampleStream &&
-                    !uriStr.startsWith("http://", ignoreCase = true) &&
-                    !uriStr.startsWith("https://", ignoreCase = true) &&
-                    !uriStr.contains("/.onyx_vault/") &&
-                    video.bucketId != "network_stream_transient" &&
-                    uriStr !in viewModel.lockedVaultUris.value
-            }
-            val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
-            val showResumeFab = globalSettings.showFloatingResumeMiniBar &&
-                resumeTarget != null &&
-                !isPlayerOpen &&
-                !isMultiSelectActive &&
-                !isInAppPipActive &&
-                !isVaultScreenOpen &&
-                (activeTab == BottomTab.HOME || activeTab == BottomTab.HISTORY)
-
-            if (showResumeFab && resumeTarget != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    val liveProgress = run {
-                        val pos = if (localCurrentEngineVideo?.uri == resumeTarget.uri) {
-                            currentEnginePosMs
-                        } else {
-                            resumeTarget.lastPositionMs
-                        }
-                        if (resumeTarget.durationMs > 0L) {
-                            (pos.toFloat() / resumeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
-                    }
-
-                    OnyxFloatingResumeFab(
-                        progressFraction = liveProgress,
-                        onClick = {
-                            // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
-                            viewModel.reopenActivePlayer()
-                        },
-                        modifier = Modifier.align(Alignment.CenterEnd)
-                    )
-                }
-            }
-
-            // Fixed-height bottom navigation dock container (16dp horizontal margin aligns with thumbnails and chevrons)
-            // For the 3 new backdrop glass styles: ZERO opaque footer, ZERO backing strip, ZERO dark bottom gradient scrim.
-            // For the 4 original styles: exact existing bottom vertical gradient scrim preserved untouched.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (isBackdropGlass) {
-                            Modifier
-                        } else {
-                            Modifier.background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
-                                        onyxTheme.appThemePalette.canvasGradientBottom
-                                    )
+                .then(
+                    if (isBackdropGlass) {
+                        Modifier
+                    } else {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
+                                    onyxTheme.appThemePalette.canvasGradientBottom
                                 )
                             )
-                        }
-                    )
+                        )
+                    }
+                )
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            // 4-Tab Bitchord Bottom Navigation Pill (70dp height, 16dp horizontal margin, vertical icon-over-text stack)
+            // Point 6: Preserves remembered sub-screen when switching tabs; re-tapping active tab returns to root / scrolls to top
+            OnyxBottomNavigationPill(
+                activeTab = activeTab,
+                onSelectTab = { tab ->
+                    viewModel.onBottomTabClicked(tab)
+                }
+            )
+        }
+
+        // 3B. FLOATING RESUME FAB — Independent sibling strictly pinned at its exact resting coordinates
+        // (Alignment.BottomEnd, end = 16dp, bottom = 94dp above navigationBars: 12dp + 70dp pill + 12dp)
+        // on lower zIndex(1f) with ZERO slide/drop/scale animation so Multi-Select Batch Bar NEVER shifts it.
+        val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
+        val isVaultScreenOpen = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT
+        val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
+            val uriStr = video.uri.toString()
+            !video.isExternalIntent &&
+                !video.isSampleStream &&
+                !uriStr.startsWith("http://", ignoreCase = true) &&
+                !uriStr.startsWith("https://", ignoreCase = true) &&
+                !uriStr.contains("/.onyx_vault/") &&
+                video.bucketId != "network_stream_transient" &&
+                uriStr !in viewModel.lockedVaultUris.value
+        }
+        val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
+        val showResumeFab = globalSettings.showFloatingResumeMiniBar &&
+            resumeTarget != null &&
+            !isPlayerOpen &&
+            !isMultiSelectActive &&
+            !isInAppPipActive &&
+            !isVaultScreenOpen &&
+            (activeTab == BottomTab.HOME || activeTab == BottomTab.HISTORY)
+
+        if (showResumeFab && resumeTarget != null) {
+            val liveProgress = run {
+                val pos = if (localCurrentEngineVideo?.uri == resumeTarget.uri) {
+                    currentEnginePosMs
+                } else {
+                    resumeTarget.lastPositionMs
+                }
+                if (resumeTarget.durationMs > 0L) {
+                    (pos.toFloat() / resumeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+            }
+
+            OnyxFloatingResumeFab(
+                progressFraction = liveProgress,
+                onClick = {
+                    // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
+                    viewModel.reopenActivePlayer()
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .zIndex(1f)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-            // Multi-select batch action bar (when active)
+                    .padding(end = 16.dp, bottom = 94.dp)
+            )
+        }
+
+        // 3C. MULTI-SELECT BATCH ACTION BAR — Independent sibling pinned at Alignment.BottomCenter above bottom nav
+        // (bottom = 92dp above navigationBars: 12dp + 70dp pill + 10dp gap) on higher zIndex(2f).
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(2f)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 16.dp, end = 16.dp, bottom = 92.dp)
+        ) {
             AnimatedVisibility(
                 visible = isMultiSelectActive,
                 enter = slideInVertically { it } + fadeIn(),
@@ -875,44 +890,31 @@ fun NocturneLibraryScreen(
                 }
                 val allSelectedAreWatched = selectedItems.isNotEmpty() &&
                     selectedItems.all { it.watchStatus == WatchStatus.WATCHED }
-                Column {
-                    MultiSelectBatchActionBar(
-                        selectedCount = selectedVideoUris.size,
-                        accentColor = accentColor,
-                        onPlaySelected = { viewModel.batchPlaySelected(contextVideos) },
-                        onAddToPlaylist = {
-                            pendingPlaylistAddUris = selectedVideoUris.toList()
-                        },
-                        onRenameSelected = {
-                            val singleTarget = selectedItems.firstOrNull()
-                            if (singleTarget != null) {
-                                videoToRename = singleTarget
-                            }
-                        },
-                        onMoveToVault = { viewModel.batchMoveSelectedToVault() },
-                        onDeleteSelected = {
-                            if (selectedItems.isNotEmpty()) {
-                                videosToDelete = selectedItems
-                            }
-                        },
-                        onMarkWatched = {
-                            viewModel.batchMarkSelectedWatched(!allSelectedAreWatched)
-                        },
-                        onSelectAllOrClear = { viewModel.selectAllVideosInList(contextVideos) },
-                        onClearSelection = { viewModel.clearMultiSelection() }
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-            }
-
-            // 4-Tab Bitchord Bottom Navigation Pill (70dp height, 16dp horizontal margin, vertical icon-over-text stack)
-            // Point 6: Preserves remembered sub-screen when switching tabs; re-tapping active tab returns to root / scrolls to top
-            OnyxBottomNavigationPill(
-                activeTab = activeTab,
-                onSelectTab = { tab ->
-                    viewModel.onBottomTabClicked(tab)
-                }
-            )
+                MultiSelectBatchActionBar(
+                    selectedCount = selectedVideoUris.size,
+                    accentColor = accentColor,
+                    onPlaySelected = { viewModel.batchPlaySelected(contextVideos) },
+                    onAddToPlaylist = {
+                        pendingPlaylistAddUris = selectedVideoUris.toList()
+                    },
+                    onRenameSelected = {
+                        val singleTarget = selectedItems.firstOrNull()
+                        if (singleTarget != null) {
+                            videoToRename = singleTarget
+                        }
+                    },
+                    onMoveToVault = { viewModel.batchMoveSelectedToVault() },
+                    onDeleteSelected = {
+                        if (selectedItems.isNotEmpty()) {
+                            videosToDelete = selectedItems
+                        }
+                    },
+                    onMarkWatched = {
+                        viewModel.batchMarkSelectedWatched(!allSelectedAreWatched)
+                    },
+                    onSelectAllOrClear = { viewModel.selectAllVideosInList(contextVideos) },
+                    onClearSelection = { viewModel.clearMultiSelection() }
+                )
             }
         }
 

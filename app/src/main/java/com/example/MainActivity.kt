@@ -192,6 +192,11 @@ class MainActivity : ComponentActivity() {
     private var hasSplashDissolveStartedState by mutableStateOf(false)
     private var shouldRestoreActivePlayerFlag: Boolean = false
     private var pendingSystemSplashRemover: (() -> Unit)? = null
+    @Volatile
+    private var hasOverlayRequestedSystemSplashRemoval: Boolean = false
+    private val splashFailSafeHandler = Handler(Looper.getMainLooper())
+    private var pendingSystemSplashFailSafeRunnable: Runnable? = null
+    private var pendingOverlayWatchdogRunnable: Runnable? = null
 
     private fun getActiveDisplayCompat(): android.view.Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -245,22 +250,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun cancelSystemSplashFailSafe() {
+        pendingSystemSplashFailSafeRunnable?.let { splashFailSafeHandler.removeCallbacks(it) }
+        pendingSystemSplashFailSafeRunnable = null
+    }
+
+    private fun cancelOverlayWatchdog() {
+        pendingOverlayWatchdogRunnable?.let { splashFailSafeHandler.removeCallbacks(it) }
+        pendingOverlayWatchdogRunnable = null
+    }
+
+    private fun scheduleSystemSplashFailSafeRemoval() {
+        cancelSystemSplashFailSafe()
+        val runnable = Runnable {
+            pendingSystemSplashFailSafeRunnable = null
+            removePendingSystemSplash()
+        }
+        pendingSystemSplashFailSafeRunnable = runnable
+        splashFailSafeHandler.postDelayed(runnable, SYSTEM_SPLASH_FAILSAFE_MS)
+    }
+
     private fun removePendingSystemSplash() {
+        cancelSystemSplashFailSafe()
         val remover = pendingSystemSplashRemover ?: return
         pendingSystemSplashRemover = null
         try {
             remover()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
+    }
+
+    private fun forceDismissAllSplashOverlays() {
+        cancelOverlayWatchdog()
+        hasOverlayRequestedSystemSplashRemoval = true
+        removePendingSystemSplash()
+        hasSystemSplashHandedOff = true
+        isSplashFinishedState = true
+        hasSplashDissolveStartedState = true
+        runCatching { viewModel.setSplashVisible(false) }
     }
 
     private fun clearLingeringSplashIfPlayerActive() {
         if (shouldRestoreActivePlayerFlag || viewModel.isPlayerFullScreenOpen.value) {
-            removePendingSystemSplash()
-            hasSystemSplashHandedOff = true
-            isSplashFinishedState = true
-            hasSplashDissolveStartedState = true
-            viewModel.setSplashVisible(false)
+            forceDismissAllSplashOverlays()
         }
     }
 
@@ -375,10 +407,32 @@ class MainActivity : ComponentActivity() {
         OnyxCrashLogger.install(applicationContext)
         window.setBackgroundDrawableResource(android.R.color.black)
 
+        // Guard against Android spawning a duplicate launcher MainActivity on top of an existing task
+        // when the user switches away (e.g., to YouTube) and taps the Onyx launcher icon from Home.
+        if (!isTaskRoot &&
+            intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true &&
+            intent?.action == Intent.ACTION_MAIN
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                splashScreen.setOnExitAnimationListener { splashScreenView ->
+                    try {
+                        splashScreenView.remove()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            super.onCreate(savedInstanceState)
+            finish()
+            return
+        }
+
         if (isActionableExternalVideoIntent(intent)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 splashScreen.setOnExitAnimationListener { splashScreenView ->
-                    splashScreenView.remove()
+                    try {
+                        splashScreenView.remove()
+                    } catch (_: Throwable) {
+                    }
                 }
             }
             super.onCreate(savedInstanceState)
@@ -396,18 +450,22 @@ class MainActivity : ComponentActivity() {
         val restorePlayerTitle = savedInstanceState?.getString(STATE_PLAYER_TITLE).orEmpty()
         val restorePlayerPosMs = savedInstanceState?.getLong(STATE_PLAYER_POS_MS, 0L) ?: 0L
         val shouldRestoreActivePlayer = restorePlayerOpen && !restorePlayerUri.isNullOrBlank()
+        val launchedFromHistory = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         shouldRestoreActivePlayerFlag = shouldRestoreActivePlayer
         val bypassSplashAnimation = (savedInstanceState != null) ||
             hasCompletedColdProcessSplash ||
             !isStartupAnimationEnabled ||
-            shouldRestoreActivePlayer
+            shouldRestoreActivePlayer ||
+            launchedFromHistory
         hasCompletedColdProcessSplash = true
 
         if (bypassSplashAnimation) {
+            hasOverlayRequestedSystemSplashRemoval = true
             hasSystemSplashHandedOff = true
             isSplashFinishedState = true
             hasSplashDissolveStartedState = true
         } else {
+            hasOverlayRequestedSystemSplashRemoval = false
             isSplashFinishedState = false
             hasSplashDissolveStartedState = false
         }
@@ -417,36 +475,68 @@ class MainActivity : ComponentActivity() {
                 // Returning from Recents after OS process death, warm recreation, active player restore,
                 // or Startup Animation disabled -> dismiss system splash immediately with zero wait.
                 splashScreen.setOnExitAnimationListener { splashScreenView ->
-                    splashScreenView.remove()
+                    try {
+                        splashScreenView.remove()
+                    } catch (_: Throwable) {
+                    }
                 }
                 hasSystemSplashHandedOff = true
             } else {
-                // Normal fresh cold-start launch: exact untouched 1:1 zero-flash splash handoff
+                // Normal fresh cold-start launch: exact untouched 1:1 zero-flash splash handoff with
+                // deadlock-proof immediate removal if overlay already signaled ready or splash finished,
+                // plus an unconditional hard fail-safe timeout so SplashScreenView can NEVER freeze.
                 splashScreen.setOnExitAnimationListener { splashScreenView ->
-                    val iconView = splashScreenView.iconView
-                    if (iconView != null && iconView.width > 0 && iconView.height > 0) {
-                        val loc = IntArray(2)
-                        iconView.getLocationInWindow(loc)
-                        val iconW = iconView.width
-                        val iconH = iconView.height
-                        val androidBitmap = try {
-                            iconView.drawToBitmap()
-                        } catch (_: Exception) {
-                            null
+                    var removedImmediately = false
+                    try {
+                        if (isFinishing ||
+                            isDestroyed ||
+                            isSplashFinishedState ||
+                            hasOverlayRequestedSystemSplashRemoval ||
+                            shouldRestoreActivePlayerFlag
+                        ) {
+                            splashScreenView.remove()
+                            removedImmediately = true
+                        } else {
+                            val iconView = splashScreenView.iconView
+                            if (iconView != null && iconView.width > 0 && iconView.height > 0) {
+                                val loc = IntArray(2)
+                                iconView.getLocationInWindow(loc)
+                                val iconW = iconView.width
+                                val iconH = iconView.height
+                                val androidBitmap = try {
+                                    iconView.drawToBitmap()
+                                } catch (_: Throwable) {
+                                    null
+                                }
+                                if (androidBitmap != null) {
+                                    capturedSplashMetrics = measureVisibleSquircleBounds(
+                                        bitmap = androidBitmap,
+                                        windowLeftPx = loc[0],
+                                        windowTopPx = loc[1],
+                                        iconWidthPx = iconW,
+                                        iconHeightPx = iconH
+                                    )
+                                }
+                            }
+                            // Hold SplashScreenView until OnyxKineticSplashOverlay commits its first 2 frames underneath
+                            pendingSystemSplashRemover = {
+                                try {
+                                    splashScreenView.remove()
+                                } catch (_: Throwable) {
+                                }
+                            }
+                            scheduleSystemSplashFailSafeRemoval()
                         }
-                        if (androidBitmap != null) {
-                            capturedSplashMetrics = measureVisibleSquircleBounds(
-                                bitmap = androidBitmap,
-                                windowLeftPx = loc[0],
-                                windowTopPx = loc[1],
-                                iconWidthPx = iconW,
-                                iconHeightPx = iconH
-                            )
+                    } catch (_: Throwable) {
+                        if (!removedImmediately) {
+                            try {
+                                splashScreenView.remove()
+                            } catch (_: Throwable) {
+                            }
                         }
+                    } finally {
+                        hasSystemSplashHandedOff = true
                     }
-                    // Hold SplashScreenView until OnyxKineticSplashOverlay commits its first 2 frames underneath
-                    pendingSystemSplashRemover = { splashScreenView.remove() }
-                    hasSystemSplashHandedOff = true
                 }
             }
         }
@@ -457,6 +547,21 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         OnyxPlayerCoordinator.registerMainActivity(this)
+
+        if (viewModel.isPlayerFullScreenOpen.value) {
+            forceDismissAllSplashOverlays()
+        } else if (!bypassSplashAnimation) {
+            // Activity-level unconditional fail-safe watchdog in case Compose frame clock pauses mid-splash
+            val watchdog = Runnable {
+                pendingOverlayWatchdogRunnable = null
+                if (!isFinishing && !isDestroyed && !isSplashFinishedState) {
+                    forceDismissAllSplashOverlays()
+                    viewModel.onSplashAnimationFinished()
+                }
+            }
+            pendingOverlayWatchdogRunnable = watchdog
+            splashFailSafeHandler.postDelayed(watchdog, ACTIVITY_SPLASH_WATCHDOG_MS)
+        }
 
         // Universal Native-Resolution Peak Refresh Rate Controller (60Hz - 165Hz + LTPO & Battery Saver safe)
         applyAdaptivePeakRefreshRate()
@@ -723,11 +828,19 @@ class MainActivity : ComponentActivity() {
                         OnyxKineticSplashOverlay(
                             capturedMetrics = capturedSplashMetrics,
                             isReadyToAnimate = hasSystemSplashHandedOff,
-                            onReadyToRemoveSystemSplash = { removePendingSystemSplash() },
+                            onReadyToRemoveSystemSplash = {
+                                hasOverlayRequestedSystemSplashRemoval = true
+                                removePendingSystemSplash()
+                            },
                             onDissolveStarted = {
+                                hasOverlayRequestedSystemSplashRemoval = true
+                                removePendingSystemSplash()
                                 hasSplashDissolveStartedState = true
                             },
                             onSplashFinished = {
+                                cancelOverlayWatchdog()
+                                hasOverlayRequestedSystemSplashRemoval = true
+                                removePendingSystemSplash()
                                 hasSplashDissolveStartedState = true
                                 isSplashFinishedState = true
                                 viewModel.onSplashAnimationFinished()
@@ -752,6 +865,14 @@ class MainActivity : ComponentActivity() {
         if (isActionableExternalVideoIntent(intent)) {
             forwardExternalVideoToPlayerActivity(intent, finishSelfAfterForward = false)
             return
+        }
+        // Tapping the Onyx launcher icon while MainActivity is already alive (singleTop):
+        // Never re-trigger splash or reset active playback; guarantee any lingering splash overlay is gone.
+        forceDismissAllSplashOverlays()
+        if (!viewModel.isPlayerFullScreenOpen.value) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            WindowInsetsControllerCompat(window, window.decorView)
+                .show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -819,6 +940,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelSystemSplashFailSafe()
+        cancelOverlayWatchdog()
         OnyxPlayerCoordinator.unregisterMainActivity(this)
         displayListener?.let { listener ->
             try {
@@ -835,6 +958,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         @Volatile
         private var hasCompletedColdProcessSplash: Boolean = false
+        private const val SYSTEM_SPLASH_FAILSAFE_MS = 450L
+        private const val ACTIVITY_SPLASH_WATCHDOG_MS = 2500L
         private const val STATE_PLAYER_OPEN = "state_player_open"
         private const val STATE_PLAYER_URI = "state_player_uri"
         private const val STATE_PLAYER_TITLE = "state_player_title"
