@@ -56,6 +56,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.metadata.Chapter
 import androidx.media3.extractor.metadata.id3.ChapterFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
@@ -1169,8 +1170,8 @@ class PlayerEngineManager(
         return renderersFactory
     }
 
-    private fun buildExtractorsFactory(): DefaultExtractorsFactory {
-        return DefaultExtractorsFactory()
+    private fun buildExtractorsFactory(): ExtractorsFactory {
+        val baseFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setConstantBitrateSeekingAlwaysEnabled(false)
             .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
@@ -1179,6 +1180,7 @@ class PlayerEngineManager(
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
             )
             .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
+        return SeekableMkvExtractorsFactory(context, baseFactory)
     }
 
     /**
@@ -2539,10 +2541,25 @@ class PlayerEngineManager(
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
-            val seekParams = if (preferPreviousSync) {
-                SeekParameters.PREVIOUS_SYNC
-            } else {
-                SeekParameters.CLOSEST_SYNC
+            val liveCurrentPosMs = player.currentPosition.coerceAtLeast(0L)
+            val seekParams = when {
+                preferPreviousSync -> SeekParameters.PREVIOUS_SYNC
+                clamped > liveCurrentPosMs -> {
+                    // Forward discrete skip guard (+5s/+10s/+15s/tap): pick the closest keyframe
+                    // strictly ahead of liveCurrentPosMs (behaving like CLOSEST_SYNC on normal GOPs
+                    // and falling forward like NEXT_SYNC on long-GOP HEVC files so a forward tap
+                    // never snaps backward behind currentPos).
+                    val maxBeforeMs = (clamped - liveCurrentPosMs - 500L).coerceAtLeast(0L)
+                    if (maxBeforeMs == 0L) {
+                        SeekParameters.NEXT_SYNC
+                    } else {
+                        SeekParameters(
+                            maxBeforeMs.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L,
+                            Long.MAX_VALUE
+                        )
+                    }
+                }
+                else -> SeekParameters.CLOSEST_SYNC
             }
             player.setSeekParameters(seekParams)
             player.seekTo(clamped)
@@ -2551,8 +2568,10 @@ class PlayerEngineManager(
     }
 
     fun seekRelative(deltaMs: Long) {
+        val basePosMs = _exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L }
+            ?: _currentPositionMs.value
         seekTo(
-            positionMs = _currentPositionMs.value + deltaMs,
+            positionMs = basePosMs + deltaMs,
             preferPreviousSync = deltaMs < 0L
         )
     }
