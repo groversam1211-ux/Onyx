@@ -12,7 +12,9 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.SystemClock
+import android.view.SurfaceView
 import android.webkit.CookieManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -28,14 +30,19 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -51,6 +58,9 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
+import io.github.anilbeesetti.nextlib.media3ext.renderer.subtitleDelayMilliseconds
+import io.github.anilbeesetti.nextlib.media3ext.renderer.subtitleSpeed
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.model.AspectRatioMode
@@ -84,6 +94,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -572,6 +583,12 @@ class PlayerEngineManager(
     private val _activeSubtitleText = MutableStateFlow<String?>(null)
     val activeSubtitleText: StateFlow<String?> = _activeSubtitleText.asStateFlow()
 
+    private val _activeBitmapCues = MutableStateFlow<List<Cue>>(emptyList())
+    val activeBitmapCues: StateFlow<List<Cue>> = _activeBitmapCues.asStateFlow()
+
+    private val _surfaceResetGeneration = MutableStateFlow(0L)
+    val surfaceResetGeneration: StateFlow<Long> = _surfaceResetGeneration.asStateFlow()
+
     private val _audioTracks = MutableStateFlow<List<TrackItem>>(emptyList())
     val audioTracks: StateFlow<List<TrackItem>> = _audioTracks.asStateFlow()
 
@@ -669,6 +686,63 @@ class PlayerEngineManager(
     private var pendingSavedAudioPref: SavedVideoAudioPreference? = null
     private var pendingRestorePreviousSyncAfterReady: Boolean = false
     private var hasAttemptedCodecReclamationRecovery: Boolean = false
+    private var hasAutoFallenBackToSwForCurrentVideo: Boolean = false
+    private var sessionAutoSwFallbackActive: Boolean = false
+    private var lastVideoUsedSwDecoder: Boolean = false
+    private var activeVideoDecoderName: String? = null
+    private var activeAudioDecoderName: String? = null
+    private var boundSurfaceViewRef: WeakReference<SurfaceView>? = null
+
+    fun registerBoundSurfaceView(surfaceView: SurfaceView?) {
+        boundSurfaceViewRef = surfaceView?.let { WeakReference(it) }
+    }
+
+    private fun detachSurfaceFromPlayer(player: ExoPlayer?) {
+        if (player == null) return
+        val sv = boundSurfaceViewRef?.get()
+        if (sv != null) {
+            runCatching { player.clearVideoSurfaceView(sv) }
+        }
+        runCatching { player.clearVideoSurface() }
+    }
+
+    private fun applyNativeSubtitleTimingToPlayer(player: ExoPlayer?) {
+        if (player == null) return
+        runCatching { player.subtitleDelayMilliseconds = _subtitleSyncOffsetMs.value }
+        runCatching { player.subtitleSpeed = _subtitleSpeedMultiplier.value }
+    }
+
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+            activeVideoDecoderName = decoderName
+            val lower = decoderName.lowercase(Locale.ROOT)
+            lastVideoUsedSwDecoder = lower.contains("ffmpeg") ||
+                lower.contains("dav1d") ||
+                lower.startsWith("c2.android.") ||
+                lower.startsWith("omx.google.") ||
+                lower.contains(".sw.")
+            _liveTelemetry.value = _liveTelemetry.value.copy(
+                videoCodecName = "$decoderName (${_activeDecoder.value.badge})"
+            )
+        }
+
+        override fun onAudioDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+            activeAudioDecoderName = decoderName
+            _liveTelemetry.value = _liveTelemetry.value.copy(
+                audioCodecName = decoderName
+            )
+        }
+    }
 
     private fun updateEffectivePlayingState(player: ExoPlayer?) {
         if (player == null) {
@@ -774,6 +848,12 @@ class PlayerEngineManager(
         }
 
         override fun onCues(cueGroup: CueGroup) {
+            val bitmapCues = cueGroup.cues.filter { it.bitmap != null }
+            _activeBitmapCues.value = if (_subtitlesEnabled.value && parsedExternalSubtitles.isEmpty()) {
+                bitmapCues
+            } else {
+                emptyList()
+            }
             val joined = cueGroup.cues.mapNotNull { cue ->
                 cue.text?.toString()
                     ?.replace(Regex("\\{\\\\[^}]*\\}"), "")
@@ -819,6 +899,27 @@ class PlayerEngineManager(
                 }
             }
 
+            // One-shot automatic runtime fallback for Hi10P anime / unsupported hardware video profiles:
+            // If HW / HW+ fails with video decoder init or decoding error, switch this session once
+            // to NextLib SW decoding (EXTENSION_RENDERER_MODE_PREFER) at the exact current position.
+            if ((_activeDecoder.value == DecoderMode.HW || _activeDecoder.value == DecoderMode.HW_PLUS) &&
+                isVideoDecoderFailure(error) &&
+                !hasAutoFallenBackToSwForCurrentVideo
+            ) {
+                hasAutoFallenBackToSwForCurrentVideo = true
+                sessionAutoSwFallbackActive = true
+                _playbackErrorMessage.value = null
+                _activeDecoder.value = DecoderMode.SW
+                rebuildPlayerAndResume(
+                    video = current,
+                    positionMs = currentPos,
+                    playWhenReady = _playWhenReady.value || _isPlaying.value,
+                    forceFreshSurfaceView = true
+                )
+                showGlassToast("Switched to SW decoder for compatibility", isCritical = true)
+                return
+            }
+
             // Hardware MediaCodec reclamation recovery (e.g., returning from YouTube after OS reclaimed codec):
             // Perform ONE clean release-and-recreate of ExoPlayer at the exact last known position
             // preserving current hardware decoder mode before attempting decoder-mode fallback or surfacing error.
@@ -829,7 +930,7 @@ class PlayerEngineManager(
                 return
             }
 
-            if (fallbackRetryCount < 2) {
+            if (fallbackRetryCount < 2 && !hasAutoFallenBackToSwForCurrentVideo) {
                 fallbackRetryCount++
                 val nextMode = when (_activeDecoder.value) {
                     DecoderMode.HW_PLUS -> DecoderMode.HW
@@ -837,7 +938,12 @@ class PlayerEngineManager(
                     DecoderMode.SW -> DecoderMode.HW_PLUS
                 }
                 _activeDecoder.value = nextMode
-                rebuildPlayerAndResume(current, currentPos, _playWhenReady.value || _isPlaying.value)
+                rebuildPlayerAndResume(
+                    video = current,
+                    positionMs = currentPos,
+                    playWhenReady = _playWhenReady.value || _isPlaying.value,
+                    forceFreshSurfaceView = true
+                )
             } else {
                 _playbackErrorMessage.value = formattedError
                 showGlassToast(
@@ -846,6 +952,20 @@ class PlayerEngineManager(
                 )
             }
         }
+    }
+
+    private fun isVideoDecoderFailure(error: PlaybackException): Boolean {
+        val isDecoderErrorCode = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+        if (!isDecoderErrorCode) return false
+        val exoError = error as? ExoPlaybackException ?: return true
+        if (exoError.type != ExoPlaybackException.TYPE_RENDERER) return false
+        val mime = exoError.rendererFormat?.sampleMimeType?.lowercase(Locale.ROOT)
+        if (mime != null) {
+            return mime.startsWith("video/")
+        }
+        val rendererName = exoError.rendererName?.lowercase(Locale.ROOT) ?: return true
+        return !rendererName.contains("audio") && !rendererName.contains("text")
     }
 
     private fun isHardwareCodecReclamationError(error: PlaybackException): Boolean {
@@ -901,12 +1021,17 @@ class PlayerEngineManager(
     }
 
     /**
-     * Hardware-First Video + Universal FFmpeg Audio RenderersFactory:
-     * - Video stays strictly on hardware MediaCodec + SurfaceView (preserving 10-bit HDR / DV & 4K HW decode).
-     * - Audio uses EXTENSION_RENDERER_MODE_ON in HW/HW+ (platform decoders first, FfmpegAudioRenderer
-     *   seamlessly handles DTS, DTS-HD, Dolby TrueHD, AC-3, E-AC-3, MLP, FLAC, ALAC, Opus, Vorbis)
-     *   and EXTENSION_RENDERER_MODE_PREFER in SW or when SW Audio is toggled ON.
-     * - DefaultAudioSink downmixes 5.1/7.1 multichannel PCM cleanly to stereo PCM on phone speakers/headphones.
+     * Hardware-First NextLib RenderersFactory:
+     * - HW / HW+ (Default): EXTENSION_RENDERER_MODE_ON + setEnableDecoderFallback(true).
+     *   Standard H.264, 4K 10-bit HEVC HDR10, and Dolby Vision remain strictly on hardware
+     *   MediaCodec + SurfaceView at full native HDR luminance. NextLib's FfmpegAudioRenderer
+     *   handles DTS, DTS-HD, Dolby TrueHD, AC-3, E-AC-3, MLP, FLAC, ALAC, Opus, and Vorbis
+     *   automatically, while FfmpegVideoRenderer (Hi10P, HEVC fallback, VP8/VP9, dav1d AV1)
+     *   stays dormant unless hardware MediaCodec cannot decode the track.
+     * - SW: EXTENSION_RENDERER_MODE_PREFER + setEnableDecoderFallback(true) forces NextLib
+     *   software video & audio decoding.
+     * - Preserves Onyx's custom DefaultAudioSink (MultichannelStereoDownmixProcessor, Audio Sync,
+     *   Equalizer, LoudnessEnhancer, Volume Boost) and async MediaCodec queueing on API 23+.
      */
     private fun buildRenderersFactory(mode: DecoderMode): DefaultRenderersFactory {
         val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
@@ -937,13 +1062,41 @@ class PlayerEngineManager(
             }
         }
 
-        val extensionRendererMode = if (mode == DecoderMode.SW || _swAudioPreferred.value) {
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-        } else {
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        val extensionRendererMode = when (mode) {
+            DecoderMode.SW -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            DecoderMode.HW, DecoderMode.HW_PLUS -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
         }
 
-        val renderersFactory = object : DefaultRenderersFactory(context) {
+        val preferSwAudioOnly = _swAudioPreferred.value
+
+        val renderersFactory = object : NextRenderersFactory(context) {
+            override fun buildAudioRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                audioSink: AudioSink,
+                eventHandler: Handler,
+                eventListener: AudioRendererEventListener,
+                out: ArrayList<Renderer>
+            ) {
+                val effectiveAudioExtMode = if (preferSwAudioOnly) {
+                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                } else {
+                    extensionRendererMode
+                }
+                super.buildAudioRenderers(
+                    context,
+                    effectiveAudioExtMode,
+                    mediaCodecSelector,
+                    enableDecoderFallback,
+                    audioSink,
+                    eventHandler,
+                    eventListener,
+                    out
+                )
+            }
+
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
@@ -1037,6 +1190,8 @@ class PlayerEngineManager(
         }
 
         player.addListener(playerListener)
+        player.addAnalyticsListener(analyticsListener)
+        applyNativeSubtitleTimingToPlayer(player)
         _exoPlayerFlow.value = player
     }
 
@@ -1177,6 +1332,15 @@ class PlayerEngineManager(
         stagedVideoLaunch = null
         saveCurrentProgressSnapshot()
         releasePlayerInternal()
+        hasAutoFallenBackToSwForCurrentVideo = false
+        if (sessionAutoSwFallbackActive) {
+            sessionAutoSwFallbackActive = false
+            _activeDecoder.value = prefs.defaultDecoderMode
+        }
+        lastVideoUsedSwDecoder = false
+        activeVideoDecoderName = null
+        activeAudioDecoderName = null
+        _activeBitmapCues.value = emptyList()
         _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
@@ -1202,8 +1366,10 @@ class PlayerEngineManager(
     ) {
         releaseAndResetForFreshExternalSession()
         fallbackRetryCount = 0
+        hasAutoFallenBackToSwForCurrentVideo = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        _activeBitmapCues.value = emptyList()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
@@ -1240,6 +1406,13 @@ class PlayerEngineManager(
         stagedVideoLaunch = null
         saveCurrentProgressSnapshot()
         releasePlayerInternal()
+        hasAutoFallenBackToSwForCurrentVideo = false
+        if (sessionAutoSwFallbackActive) {
+            sessionAutoSwFallbackActive = false
+            _activeDecoder.value = prefs.defaultDecoderMode
+        }
+        lastVideoUsedSwDecoder = false
+        _activeBitmapCues.value = emptyList()
         _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
@@ -1268,8 +1441,10 @@ class PlayerEngineManager(
         stopExternalAudioFallback()
         isUserScrubbing = false
         fallbackRetryCount = 0
+        hasAutoFallenBackToSwForCurrentVideo = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        _activeBitmapCues.value = emptyList()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
@@ -1282,11 +1457,11 @@ class PlayerEngineManager(
         _isEffectivelyPlaying.value = false
 
         _exoPlayerFlow.value?.let { player ->
+            detachSurfaceFromPlayer(player)
             player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
             player.stop()
             player.clearMediaItems()
-            player.clearVideoSurface()
         }
         warmLoadedVideoUri = null
 
@@ -1345,8 +1520,10 @@ class PlayerEngineManager(
         stopExternalAudioFallback()
         fallbackRetryCount = 0
         hasAttemptedCodecReclamationRecovery = false
+        hasAutoFallenBackToSwForCurrentVideo = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        _activeBitmapCues.value = emptyList()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
@@ -1354,6 +1531,12 @@ class PlayerEngineManager(
         _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
+
+        val previousUsedSwVideo = lastVideoUsedSwDecoder || _activeDecoder.value == DecoderMode.SW
+        if (overrideDecoder == null && sessionAutoSwFallbackActive) {
+            sessionAutoSwFallbackActive = false
+            _activeDecoder.value = prefs.defaultDecoderMode
+        }
 
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = isNewPlayerSession)
 
@@ -1372,9 +1555,27 @@ class PlayerEngineManager(
         }
 
         val targetDecoder = overrideDecoder ?: _activeDecoder.value
-        if (_exoPlayerFlow.value == null || _activeDecoder.value != targetDecoder) {
+        val decoderChanged = _activeDecoder.value != targetDecoder
+        val needsFreshSurfaceBufferQueue = previousUsedSwVideo || decoderChanged
+        lastVideoUsedSwDecoder = false
+        activeVideoDecoderName = null
+        activeAudioDecoderName = null
+
+        val existingPlayer = _exoPlayerFlow.value
+        if (existingPlayer != null) {
+            detachSurfaceFromPlayer(existingPlayer)
+        }
+
+        if (existingPlayer == null || decoderChanged) {
             _activeDecoder.value = targetDecoder
             initializeExoPlayer(targetDecoder)
+            if (needsFreshSurfaceBufferQueue) {
+                _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
+            }
+        } else if (needsFreshSurfaceBufferQueue) {
+            // Transitioning away from an FFmpeg SW-decoded video (e.g., Hi10P anime -> 4K HDR movie):
+            // detach & recreate SurfaceView BufferQueue so MediaCodec never collides with a CPU-connected Surface.
+            _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
         }
 
         val player = _exoPlayerFlow.value ?: return
@@ -1410,6 +1611,12 @@ class PlayerEngineManager(
         // instance before binding the new MediaItem to eliminate 4-5s MediaCodec release contention.
         player.stop()
         player.clearMediaItems()
+        if (!needsFreshSurfaceBufferQueue) {
+            val sv = boundSurfaceViewRef?.get()
+            if (sv != null && sv.holder.surface?.isValid == true) {
+                runCatching { player.setVideoSurfaceView(sv) }
+            }
+        }
 
         // Single-Pass Fast Seek with PREVIOUS_SYNC so video & audio start in lockstep (~0.3-0.8s)
         // from the nearest preceding keyframe without double-decoding from 0:00 or long-GOP EXACT stalls.
@@ -1615,8 +1822,12 @@ class PlayerEngineManager(
         stopExternalAudioFallback()
         isUserScrubbing = false
         fallbackRetryCount = 0
+        if (warmLoadedVideoUri != video.uri) {
+            hasAutoFallenBackToSwForCurrentVideo = false
+        }
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        _activeBitmapCues.value = emptyList()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
@@ -1770,6 +1981,9 @@ class PlayerEngineManager(
         surfaceView: android.view.SurfaceView?
     ) {
         if (stagedVideoLaunch != null) return
+        if (surfaceView != null) {
+            registerBoundSurfaceView(surfaceView)
+        }
         val player = _exoPlayerFlow.value
         val hasPlayerError = player?.playerError != null
         val needsRePrepare = player == null ||
@@ -1814,6 +2028,9 @@ class PlayerEngineManager(
      * (e.g., after YouTube took fullscreen) so a recreated SurfaceView immediately renders frames.
      */
     fun rebindSurfaceViewAfterForegroundResume(surfaceView: android.view.SurfaceView?) {
+        if (surfaceView != null) {
+            registerBoundSurfaceView(surfaceView)
+        }
         val player = _exoPlayerFlow.value ?: return
         if (surfaceView != null && surfaceView.holder.surface?.isValid == true) {
             player.clearVideoSurfaceView(surfaceView)
@@ -1826,6 +2043,7 @@ class PlayerEngineManager(
      * so a paused ExoPlayer immediately paints its keyframe onto the newly attached Surface.
      */
     fun refreshPausedSurfaceFrameIfNeeded(surfaceView: android.view.SurfaceView) {
+        registerBoundSurfaceView(surfaceView)
         val player = _exoPlayerFlow.value ?: return
         player.setVideoSurfaceView(surfaceView)
         if (!player.isPlaying &&
@@ -1855,11 +2073,11 @@ class PlayerEngineManager(
         _playbackState.value = Player.STATE_IDLE
         _playWhenReady.value = false
         _exoPlayerFlow.value?.let { player ->
+            detachSurfaceFromPlayer(player)
             player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
             player.stop()
             player.clearMediaItems()
-            player.clearVideoSurface()
         }
         warmLoadedVideoUri = null
         _isPlaying.value = false
@@ -1871,15 +2089,22 @@ class PlayerEngineManager(
         stopPositionPolling()
         stopExternalAudioFallback()
         isUserScrubbing = false
+        hasAutoFallenBackToSwForCurrentVideo = false
+        if (sessionAutoSwFallbackActive) {
+            sessionAutoSwFallbackActive = false
+            _activeDecoder.value = prefs.defaultDecoderMode
+        }
+        lastVideoUsedSwDecoder = false
+        _activeBitmapCues.value = emptyList()
         _hasRenderedFirstFrame.value = false
         _playbackState.value = Player.STATE_IDLE
         _playWhenReady.value = false
         _exoPlayerFlow.value?.let { player ->
+            detachSurfaceFromPlayer(player)
             player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
             player.stop()
             player.clearMediaItems()
-            player.clearVideoSurface()
         }
         warmLoadedVideoUri = null
         _isPlaying.value = false
@@ -1969,10 +2194,33 @@ class PlayerEngineManager(
             .createMediaSource(MediaItem.fromUri(videoUrl))
     }
 
-    private fun rebuildPlayerAndResume(video: VideoItem, positionMs: Long, playWhenReady: Boolean) {
+    private fun rebuildPlayerAndResume(
+        video: VideoItem,
+        positionMs: Long,
+        playWhenReady: Boolean,
+        forceFreshSurfaceView: Boolean = false
+    ) {
+        val shouldResetSurfaceView = forceFreshSurfaceView ||
+            lastVideoUsedSwDecoder ||
+            _activeDecoder.value == DecoderMode.SW
+        lastVideoUsedSwDecoder = false
+        activeVideoDecoderName = null
+        activeAudioDecoderName = null
         _hasRenderedFirstFrame.value = false
+        // Explicitly detach the current SurfaceView before releasing/rebuilding so Android's
+        // Surface BufferQueue never hits a CPU/MediaCodec ownership conflict.
+        detachSurfaceFromPlayer(_exoPlayerFlow.value)
         initializeExoPlayer(_activeDecoder.value)
+        if (shouldResetSurfaceView) {
+            _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
+        }
         val player = _exoPlayerFlow.value ?: return
+        if (!shouldResetSurfaceView) {
+            val sv = boundSurfaceViewRef?.get()
+            if (sv != null && sv.holder.surface?.isValid == true) {
+                runCatching { player.setVideoSurfaceView(sv) }
+            }
+        }
         val safePos = positionMs.coerceAtLeast(0L)
         player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         val source = buildMediaSourceForVideo(video, activeStreamQuality)
@@ -1985,6 +2233,7 @@ class PlayerEngineManager(
                 .build()
             player.setMediaItem(mediaItem, safePos)
         }
+        warmLoadedVideoUri = video.uri
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
@@ -1996,12 +2245,19 @@ class PlayerEngineManager(
     }
 
     fun switchDecoder(newMode: DecoderMode) {
+        sessionAutoSwFallbackActive = false
+        hasAutoFallenBackToSwForCurrentVideo = false
         _activeDecoder.value = newMode
         prefs.defaultDecoderMode = newMode
         val current = _currentVideo.value ?: return
         val pos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: 0L
         val wasPlaying = _isPlaying.value
-        rebuildPlayerAndResume(current, pos, wasPlaying)
+        rebuildPlayerAndResume(
+            video = current,
+            positionMs = pos,
+            playWhenReady = wasPlaying,
+            forceFreshSurfaceView = true
+        )
     }
 
     fun setMusicOnlyMode(enabled: Boolean) {
@@ -2493,6 +2749,9 @@ class PlayerEngineManager(
 
     fun toggleSubtitlesEnabled(enabled: Boolean) {
         _subtitlesEnabled.value = enabled
+        if (!enabled) {
+            _activeBitmapCues.value = emptyList()
+        }
         hasRestoredSubtitlesForCurrentVideo = true
         val player = _exoPlayerFlow.value
         if (player != null) {
@@ -2610,6 +2869,9 @@ class PlayerEngineManager(
             withContext(Dispatchers.Main) {
                 if (targetVideoUri != null && _currentVideo.value?.uri != targetVideoUri) return@withContext
                 parsedExternalSubtitles = cues
+                if (cues.isNotEmpty()) {
+                    _activeBitmapCues.value = emptyList()
+                }
                 if (cues.isEmpty() || isAssFormat) {
                     val player = _exoPlayerFlow.value
                     val currentMediaItem = player?.currentMediaItem
@@ -2787,9 +3049,11 @@ class PlayerEngineManager(
     private fun updateActiveSubtitleCue(positionMs: Long) {
         if (!_subtitlesEnabled.value) {
             _activeSubtitleText.value = null
+            _activeBitmapCues.value = emptyList()
             return
         }
         if (parsedExternalSubtitles.isNotEmpty()) {
+            _activeBitmapCues.value = emptyList()
             val effectiveMs = ((positionMs - _subtitleSyncOffsetMs.value) * _subtitleSpeedMultiplier.value).toLong()
             val match = parsedExternalSubtitles.firstOrNull {
                 effectiveMs in it.startTimeMs..it.endTimeMs
@@ -2804,12 +3068,14 @@ class PlayerEngineManager(
         val next = (_subtitleSyncOffsetMs.value + deltaMs).coerceIn(-10_000L, 10_000L)
         _subtitleSyncOffsetMs.value = next
         prefs.subtitleSyncOffsetMs = next
+        applyNativeSubtitleTimingToPlayer(_exoPlayerFlow.value)
         updateActiveSubtitleCue(_currentPositionMs.value)
     }
 
     fun resetSubtitleSyncOffset() {
         _subtitleSyncOffsetMs.value = 0L
         prefs.subtitleSyncOffsetMs = 0L
+        applyNativeSubtitleTimingToPlayer(_exoPlayerFlow.value)
         updateActiveSubtitleCue(_currentPositionMs.value)
     }
 
@@ -2817,6 +3083,7 @@ class PlayerEngineManager(
         val clamped = multiplier.coerceIn(0.5f, 2.0f)
         _subtitleSpeedMultiplier.value = clamped
         prefs.subtitleSpeedMultiplier = clamped
+        applyNativeSubtitleTimingToPlayer(_exoPlayerFlow.value)
         updateActiveSubtitleCue(_currentPositionMs.value)
     }
 
@@ -2833,6 +3100,9 @@ class PlayerEngineManager(
         if (isSub) {
             _subtitlesEnabled.value = true
             parsedExternalSubtitles = emptyList()
+            exoNativeCueText = null
+            _activeSubtitleText.value = null
+            _activeBitmapCues.value = emptyList()
             _externalSubtitleName.value = null
             currentExternalSubtitleUriString = null
             hasRestoredSubtitlesForCurrentVideo = true
@@ -3329,7 +3599,7 @@ class PlayerEngineManager(
                             else -> "Subtitle $subIndexNumber"
                         }
                         val lang = langName ?: (format.language?.trim()?.takeIf { it.isNotEmpty() } ?: "und")
-                        val codec = format.sampleMimeType?.substringAfter('/')?.uppercase() ?: "SRT"
+                        val codec = formatSubtitleCodecLabel(format.sampleMimeType)
                         val textSeqIndex = subList.size
                         subList.add(
                             TrackItem(
@@ -3355,8 +3625,8 @@ class PlayerEngineManager(
         _subtitleTracks.value = subList
         _liveTelemetry.value = _liveTelemetry.value.copy(
             fps = detectedFps,
-            videoCodecName = videoCodecLabel,
-            audioCodecName = audioCodecLabel,
+            videoCodecName = activeVideoDecoderName?.let { "$it (${_activeDecoder.value.badge})" } ?: videoCodecLabel,
+            audioCodecName = activeAudioDecoderName ?: audioCodecLabel,
             videoBitrateKbps = detectedBitrateKbps
         )
     }
@@ -3376,6 +3646,7 @@ class PlayerEngineManager(
             normalized == MimeTypes.AUDIO_AC3 -> "AC-3"
             normalized == MimeTypes.AUDIO_E_AC3 -> "E-AC-3"
             normalized == MimeTypes.AUDIO_E_AC3_JOC -> "E-AC-3 Atmos"
+            normalized == MimeTypes.AUDIO_AC4 -> "AC-4"
             normalized == MimeTypes.AUDIO_TRUEHD -> "TrueHD"
             normalized == MimeTypes.AUDIO_DTS -> "DTS"
             normalized == MimeTypes.AUDIO_DTS_HD -> "DTS-HD"
@@ -3388,7 +3659,26 @@ class PlayerEngineManager(
             normalized == MimeTypes.AUDIO_VORBIS -> "Vorbis"
             normalized == MimeTypes.AUDIO_AAC -> "AAC"
             normalized == MimeTypes.AUDIO_MPEG -> "MP3"
+            normalized == MimeTypes.AUDIO_MPEG_L2 -> "MP2"
+            normalized == MimeTypes.AUDIO_RAW -> "PCM"
             else -> normalized.substringAfter('/').uppercase(Locale.ROOT)
+        }
+    }
+
+    private fun formatSubtitleCodecLabel(sampleMimeType: String?): String {
+        val normalized = sampleMimeType?.trim()?.lowercase(Locale.ROOT) ?: return "SRT"
+        return when (normalized) {
+            MimeTypes.TEXT_SSA -> "ASS/SSA"
+            MimeTypes.APPLICATION_PGS -> "PGS"
+            MimeTypes.APPLICATION_VOBSUB -> "VobSub"
+            MimeTypes.APPLICATION_DVBSUBS -> "DVB"
+            MimeTypes.APPLICATION_SUBRIP -> "SRT"
+            MimeTypes.TEXT_VTT -> "WebVTT"
+            MimeTypes.APPLICATION_TTML -> "TTML"
+            MimeTypes.APPLICATION_TX3G -> "TX3G"
+            MimeTypes.APPLICATION_CEA608 -> "CEA-608"
+            MimeTypes.APPLICATION_CEA708 -> "CEA-708"
+            else -> normalized.substringAfter('/').removePrefix("x-").uppercase(Locale.ROOT)
         }
     }
 
@@ -3712,6 +4002,11 @@ class PlayerEngineManager(
         val oldPlayer = _exoPlayerFlow.value
         _exoPlayerFlow.value = null
         if (oldPlayer != null) {
+            detachSurfaceFromPlayer(oldPlayer)
+            try {
+                oldPlayer.removeAnalyticsListener(analyticsListener)
+            } catch (_: Exception) {
+            }
             try {
                 oldPlayer.removeListener(playerListener)
             } catch (_: Exception) {
@@ -3725,16 +4020,15 @@ class PlayerEngineManager(
             } catch (_: Exception) {
             }
             try {
-                oldPlayer.clearVideoSurface()
-            } catch (_: Exception) {
-            }
-            try {
                 oldPlayer.release()
             } catch (_: Exception) {
             }
         }
         OnyxPlayerCoordinator.unregisterActivePlayer(this)
         warmLoadedVideoUri = null
+        activeVideoDecoderName = null
+        activeAudioDecoderName = null
+        _activeBitmapCues.value = emptyList()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE

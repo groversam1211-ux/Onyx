@@ -45,6 +45,7 @@ import android.view.WindowManager
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -158,6 +159,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -170,6 +172,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -241,7 +244,9 @@ import com.example.ui.theme.onyxPlayerGlassSurface
 import com.example.ui.vault.VaultPinPadLockView
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
@@ -385,6 +390,7 @@ fun NocturnePlayerScreen(
     var hasUserAdjustedBrightness by remember(playerSessionId) { mutableStateOf(false) }
     val activeLaunchId by viewModel.activeLaunchId.collectAsState()
     val surfaceGeneration by viewModel.surfaceGeneration.collectAsState()
+    val surfaceResetGeneration by playerEngine.surfaceResetGeneration.collectAsState()
     val hasRenderedFirstFrame by playerEngine.hasRenderedFirstFrame.collectAsState()
     val hasVideoTrack by playerEngine.hasVideoTrack.collectAsState()
     val playbackState by playerEngine.playbackState.collectAsState()
@@ -669,11 +675,28 @@ fun NocturnePlayerScreen(
     val exoPlayerState by rememberUpdatedState(exoPlayer)
     val activeLaunchIdState by rememberUpdatedState(activeLaunchId)
 
-    LaunchedEffect(exoPlayer, currentVideo?.uri, activeLaunchId, playerSessionId, surfaceGeneration, useTextureViewFallback, playerViewRef) {
+    LaunchedEffect(
+        exoPlayer,
+        currentVideo?.uri,
+        activeLaunchId,
+        playerSessionId,
+        surfaceGeneration,
+        surfaceResetGeneration,
+        useTextureViewFallback,
+        playerViewRef
+    ) {
         val pv = playerViewRef
         val player = exoPlayer
         if (pv != null && player != null && pv.player !== player) {
+            val sv = pv.videoSurfaceView as? SurfaceView
+            if (sv != null) {
+                runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+            }
+            pv.player = null
             pv.player = player
+            if (sv != null) {
+                playerEngine.registerBoundSurfaceView(sv)
+            }
             pv.onResume()
         }
     }
@@ -1433,16 +1456,18 @@ fun NocturnePlayerScreen(
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
                 // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding (zero conflicting SurfaceHolder.Callback).
                 // Defaults to hardware SurfaceView and automatically falls back to TextureView XML if OEM SurfaceView fails to draw Frame 1 within 500ms.
-                key(playerSessionId, surfaceGeneration, useTextureViewFallback) {
+                key(playerSessionId, surfaceGeneration, surfaceResetGeneration, useTextureViewFallback) {
                     AndroidView(
                         factory = { ctx ->
                             createConfiguredPlayerView(
                                 context = ctx,
                                 useTextureViewFallback = useTextureViewFallback
                             ).apply {
+                                val sv = videoSurfaceView as? SurfaceView
                                 player = exoPlayer
                                 onResume()
-                                activeVideoSurfaceView = videoSurfaceView as? SurfaceView
+                                activeVideoSurfaceView = sv
+                                playerEngine.registerBoundSurfaceView(sv)
                                 playerViewRef = this
                             }
                         },
@@ -1452,15 +1477,24 @@ fun NocturnePlayerScreen(
                             @Suppress("UNUSED_VARIABLE")
                             val activeUri = currentVideo?.uri
                             val currentPlayer = exoPlayer
+                            val sv = pv.videoSurfaceView as? SurfaceView
                             if (pv.player !== currentPlayer) {
+                                if (sv != null) {
+                                    runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+                                }
+                                pv.player = null
                                 pv.player = currentPlayer
                                 pv.onResume()
                             }
-                            activeVideoSurfaceView = pv.videoSurfaceView as? SurfaceView
+                            activeVideoSurfaceView = sv
+                            playerEngine.registerBoundSurfaceView(sv)
                             playerViewRef = pv
                         },
                         onRelease = { pv ->
                             val sv = pv.videoSurfaceView as? SurfaceView
+                            if (sv != null) {
+                                runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+                            }
                             pv.player = null
                             pv.onPause()
                             if (playerViewRef === pv) {
@@ -1468,6 +1502,7 @@ fun NocturnePlayerScreen(
                             }
                             if (activeVideoSurfaceView === sv) {
                                 activeVideoSurfaceView = null
+                                playerEngine.registerBoundSurfaceView(null)
                             }
                         },
                         modifier = Modifier.fillMaxSize()
@@ -1580,6 +1615,12 @@ fun NocturnePlayerScreen(
         // Z-Order: zIndex(10f) stays strictly ABOVE bottom dark HUD scrim (zIndex 5f),
         // and strictly BELOW notification pills (zIndex 15f), right-side menus (zIndex 20f), and Customization modal (zIndex 25f).
         if (subtitlesEnabled && !isSystemPipMode) {
+            BitmapSubtitleOverlayLeaf(
+                playerEngine = playerEngine,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(9f)
+            )
             LiveSubtitleOverlayLeaf(
                 playerEngine = playerEngine,
                 customization = subtitleCustomization,
@@ -3637,6 +3678,69 @@ fun NocturnePlayerScreen(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun BitmapSubtitleOverlayLeaf(
+    playerEngine: com.example.player.PlayerEngineManager,
+    modifier: Modifier = Modifier
+) {
+    val bitmapCues by playerEngine.activeBitmapCues.collectAsState()
+    if (bitmapCues.isEmpty()) return
+    BoxWithConstraints(modifier = modifier) {
+        val containerWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val containerHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val density = LocalDensity.current
+        bitmapCues.forEach { cue ->
+            val bmp = cue.bitmap ?: return@forEach
+            val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+            val widthFraction = if (cue.size != Cue.DIMEN_UNSET && cue.size > 0f) {
+                cue.size.coerceIn(0.05f, 1.0f)
+            } else {
+                (bmp.width.toFloat() / containerWidthPx).coerceIn(0.1f, 0.92f)
+            }
+            val heightFraction = if (cue.bitmapHeight != Cue.DIMEN_UNSET && cue.bitmapHeight > 0f) {
+                cue.bitmapHeight.coerceIn(0.02f, 1.0f)
+            } else {
+                val aspect = if (bmp.width > 0) bmp.height.toFloat() / bmp.width.toFloat() else 0.15f
+                ((widthFraction * containerWidthPx * aspect) / containerHeightPx).coerceIn(0.02f, 0.85f)
+            }
+            val cueWidthPx = widthFraction * containerWidthPx
+            val cueHeightPx = heightFraction * containerHeightPx
+            val posX = if (cue.position != Cue.DIMEN_UNSET) {
+                val anchorX = cue.position.coerceIn(0f, 1f) * containerWidthPx
+                when (cue.positionAnchor) {
+                    Cue.ANCHOR_TYPE_MIDDLE -> anchorX - cueWidthPx * 0.5f
+                    Cue.ANCHOR_TYPE_END -> anchorX - cueWidthPx
+                    else -> anchorX
+                }
+            } else {
+                (containerWidthPx - cueWidthPx) * 0.5f
+            }.coerceIn(0f, (containerWidthPx - cueWidthPx).coerceAtLeast(0f))
+            val posY = if (cue.line != Cue.DIMEN_UNSET && cue.lineType == Cue.LINE_TYPE_FRACTION) {
+                val anchorY = cue.line.coerceIn(0f, 1f) * containerHeightPx
+                when (cue.lineAnchor) {
+                    Cue.ANCHOR_TYPE_MIDDLE -> anchorY - cueHeightPx * 0.5f
+                    Cue.ANCHOR_TYPE_END -> anchorY - cueHeightPx
+                    else -> anchorY
+                }
+            } else {
+                (containerHeightPx - cueHeightPx) * 0.90f
+            }.coerceIn(0f, (containerHeightPx - cueHeightPx).coerceAtLeast(0f))
+
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
+                    .size(
+                        width = with(density) { cueWidthPx.toDp() },
+                        height = with(density) { cueHeightPx.toDp() }
+                    )
+            )
+        }
     }
 }
 
