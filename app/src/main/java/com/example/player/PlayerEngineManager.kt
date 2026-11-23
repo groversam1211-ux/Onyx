@@ -834,7 +834,7 @@ class PlayerEngineManager(
             if (playbackState == Player.STATE_READY) {
                 if (pendingRestorePreviousSyncAfterReady) {
                     pendingRestorePreviousSyncAfterReady = false
-                    player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 }
                 val dur = player.duration
                 if (dur != C.TIME_UNSET && dur > 0L) {
@@ -2471,7 +2471,7 @@ class PlayerEngineManager(
                 playWhenReadyBeforeScrub = player.playWhenReady
             }
             scrubStartPositionMs = player.currentPosition.coerceAtLeast(0L)
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             if (!player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(true)
             }
@@ -2488,8 +2488,10 @@ class PlayerEngineManager(
         if (shouldHardwareSeek) {
             val nowMs = android.os.SystemClock.elapsedRealtime()
             val enoughTimeElapsed = (lastContinuousSeekRealtimeMs == 0L) ||
-                ((nowMs - lastContinuousSeekRealtimeMs) >= 120L)
-            if (enoughTimeElapsed && clamped != lastScrubHardwareSeekTargetMs) {
+                ((nowMs - lastContinuousSeekRealtimeMs) >= 150L)
+            val enoughPositionDelta = (lastScrubHardwareSeekTargetMs < 0L) ||
+                (kotlin.math.abs(clamped - lastScrubHardwareSeekTargetMs) >= 400L)
+            if (enoughTimeElapsed && enoughPositionDelta) {
                 val player = _exoPlayerFlow.value
                 if (player != null) {
                     if (playWhenReadyBeforeScrub == null) {
@@ -2499,7 +2501,7 @@ class PlayerEngineManager(
                     if (!player.isScrubbingModeEnabled) {
                         player.setScrubbingModeEnabled(true)
                     }
-                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                    player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
                     player.seekTo(clamped)
                     lastContinuousSeekRealtimeMs = nowMs
                     lastScrubHardwareSeekTargetMs = clamped
@@ -2553,25 +2555,10 @@ class PlayerEngineManager(
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
-            val liveCurrentPosMs = player.currentPosition.coerceAtLeast(0L)
-            val seekParams = when {
-                preferPreviousSync -> SeekParameters.PREVIOUS_SYNC
-                clamped > liveCurrentPosMs -> {
-                    // Forward discrete skip guard (+5s/+10s/+15s/tap): pick the closest keyframe
-                    // strictly ahead of liveCurrentPosMs (behaving like CLOSEST_SYNC on normal GOPs
-                    // and falling forward like NEXT_SYNC on long-GOP HEVC files so a forward tap
-                    // never snaps backward behind currentPos).
-                    val maxBeforeMs = (clamped - liveCurrentPosMs - 500L).coerceAtLeast(0L)
-                    if (maxBeforeMs == 0L) {
-                        SeekParameters.NEXT_SYNC
-                    } else {
-                        SeekParameters(
-                            maxBeforeMs.coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L,
-                            Long.MAX_VALUE
-                        )
-                    }
-                }
-                else -> SeekParameters.CLOSEST_SYNC
+            val seekParams = if (preferPreviousSync) {
+                SeekParameters.PREVIOUS_SYNC
+            } else {
+                SeekParameters.CLOSEST_SYNC
             }
             player.setSeekParameters(seekParams)
             player.seekTo(clamped)
@@ -3520,7 +3507,6 @@ class PlayerEngineManager(
         forcePlay: Boolean
     ) {
         lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
-        val previousSeekParams = player.seekParameters
         player.setSeekParameters(SeekParameters.EXACT)
         player.seekTo(startMs)
         if (forcePlay) {
@@ -3529,12 +3515,7 @@ class PlayerEngineManager(
                 player.play()
             }
         }
-        val restoredParams = if (previousSeekParams == SeekParameters.EXACT) {
-            SeekParameters.PREVIOUS_SYNC
-        } else {
-            previousSeekParams
-        }
-        player.setSeekParameters(restoredParams)
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         syncExternalAudioSeek(startMs)
         _currentPositionMs.value = startMs
     }
