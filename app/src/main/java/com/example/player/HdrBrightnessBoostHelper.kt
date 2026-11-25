@@ -25,7 +25,8 @@ class HdrBrightnessBoostHelper {
         surfaceView: SurfaceView?,
         brightnessBoostEnabled: Boolean,
         isCurrentVideoHdr: Boolean,
-        boostFactor: Float
+        boostFactor: Float,
+        forceReapply: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
 
@@ -42,7 +43,7 @@ class HdrBrightnessBoostHelper {
             return
         }
 
-        applyInternalApi34(activity, surfaceView, clampedFactor)
+        applyInternalApi34(activity, surfaceView, clampedFactor, forceReapply)
     }
 
     fun reset(activity: Activity?, surfaceView: SurfaceView?) {
@@ -55,7 +56,8 @@ class HdrBrightnessBoostHelper {
     private fun applyInternalApi34(
         activity: Activity?,
         surfaceView: SurfaceView?,
-        boostFactor: Float
+        boostFactor: Float,
+        forceReapply: Boolean
     ) {
         runCatching {
             val display = activity?.display ?: surfaceView?.display
@@ -71,7 +73,7 @@ class HdrBrightnessBoostHelper {
                 }
                 return
             }
-            if (hasAppliedHeadroom && abs(targetRatio - lastAppliedRatio) < 0.003f) {
+            if (!forceReapply && hasAppliedHeadroom && abs(targetRatio - lastAppliedRatio) < 0.003f) {
                 return
             }
 

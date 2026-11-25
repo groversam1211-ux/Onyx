@@ -73,11 +73,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -257,6 +261,59 @@ fun CrossScreenGestureLayer(
         }
     }
 
+    val hostView = LocalView.current
+    val windowInfo = LocalWindowInfo.current
+    var activePreDragBrightness by remember { mutableFloatStateOf(virtualBrightness) }
+    var activeBrightnessDragStartMs by remember { mutableLongStateOf(0L) }
+
+    // If Android SystemUI steals window focus within ~250ms of a brightness drag starting
+    // (e.g., notification/Quick Settings shade pull-down), immediately roll back the aborted drag.
+    LaunchedEffect(windowInfo.isWindowFocused) {
+        if (!windowInfo.isWindowFocused && isBrightnessDragging) {
+            val elapsedMs = android.os.SystemClock.elapsedRealtime() - activeBrightnessDragStartMs
+            if (elapsedMs in 0L..250L) {
+                val restored = activePreDragBrightness
+                continuousBrightnessFloat = restored
+                onBrightnessChangeState(restored)
+                isBrightnessDragging = false
+                if (activeGesture == GestureState.VERTICAL_BRIGHTNESS) {
+                    activeGesture = GestureState.IDLE
+                }
+            }
+        }
+    }
+
+    val statusBarHeightPx = remember(hostView, density) {
+        val rootInsets = hostView.rootWindowInsets?.let {
+            WindowInsetsCompat.toWindowInsetsCompat(it, hostView)
+        }
+        val fromInsets = rootInsets?.getInsetsIgnoringVisibility(
+            WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+        )?.top ?: 0
+        val fromRes = runCatching {
+            val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+            if (resId != 0) context.resources.getDimensionPixelSize(resId) else 0
+        }.getOrDefault(0)
+        maxOf(fromInsets, fromRes).toFloat()
+    }
+    val navBarHeightPx = remember(hostView, density) {
+        val rootInsets = hostView.rootWindowInsets?.let {
+            WindowInsetsCompat.toWindowInsetsCompat(it, hostView)
+        }
+        val fromInsets = rootInsets?.getInsetsIgnoringVisibility(
+            WindowInsetsCompat.Type.navigationBars()
+        )?.bottom ?: 0
+        val fromRes = runCatching {
+            val resId = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            if (resId != 0) context.resources.getDimensionPixelSize(resId) else 0
+        }.getOrDefault(0)
+        maxOf(fromInsets, fromRes).toFloat()
+    }
+    val minSystemVerticalEdgePx = with(density) { 48.dp.toPx() }
+    val minSystemHorizontalEdgePx = with(density) { 24.dp.toPx() }
+    val topSystemEdgePxState by rememberUpdatedState(maxOf(statusBarHeightPx, minSystemVerticalEdgePx))
+    val bottomSystemEdgePxState by rememberUpdatedState(maxOf(navBarHeightPx, minSystemVerticalEdgePx))
+
     val edgeVerticalPx = with(density) { 36.dp.toPx() }
     val ribbonZoneTopPx = with(density) { 56.dp.toPx() }
     val ribbonZoneBottomPx = with(density) { 124.dp.toPx() }
@@ -273,8 +330,9 @@ fun CrossScreenGestureLayer(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val screenW = size.width.toFloat().coerceAtLeast(1f)
                     val screenH = size.height.toFloat().coerceAtLeast(1f)
-                    val startX = down.position.x
-                    val startY = down.position.y
+                    val downPos = down.position
+                    val startX = downPos.x
+                    val startY = downPos.y
 
                     val activeRibbonRightLimitPx = if (isRibbonExpandedState) {
                         screenW
@@ -312,8 +370,16 @@ fun CrossScreenGestureLayer(
                     val dynamicEdgeHorizontalPx = with(density) {
                         configState.edgeSwipeDeadZoneDp.coerceIn(16, 44).dp.toPx()
                     }
+                    val verticalSideEdgePx = maxOf(dynamicEdgeHorizontalPx, minSystemHorizontalEdgePx)
+                    val topSystemEdgePx = topSystemEdgePxState
+                    val bottomSystemEdgePx = bottomSystemEdgePxState
                     val isInsideSafeZone = startX in dynamicEdgeHorizontalPx..(screenW - dynamicEdgeHorizontalPx) &&
                         startY in edgeVerticalPx..(screenH - edgeVerticalPx)
+                    val isInsideVerticalSwipeSafeZone =
+                        downPos.y > topSystemEdgePx &&
+                        downPos.y < (screenH - bottomSystemEdgePx) &&
+                        downPos.x > verticalSideEdgePx &&
+                        downPos.x < (screenW - verticalSideEdgePx)
 
                     var state = GestureState.IDLE
                     var gestureWasDragOrPinch = false
@@ -323,6 +389,9 @@ fun CrossScreenGestureLayer(
                     var lastPreviewSeekRealtimeMs = 0L
                     var localVirtualVol = virtualVolState
                     var localVirtualBright = virtualBrightState
+                    var preDragBrightness = virtualBrightState
+                    var brightnessDragStartRealtimeMs = 0L
+                    var brightnessDragEndedByNormalLift = false
                     var brightnessDetentAccumPx = 0f
                     var brightnessBoostUnlockedInGesture = false
                     var localScale = zoomScaleState
@@ -375,6 +444,12 @@ fun CrossScreenGestureLayer(
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val pressedChanges = event.changes.filter { it.pressed }
                             if (pressedChanges.isEmpty()) {
+                                val isNormalPointerLift =
+                                    event.type == PointerEventType.Release &&
+                                        event.changes.none { it.isConsumed }
+                                if (state == GestureState.VERTICAL_BRIGHTNESS && isNormalPointerLift) {
+                                    brightnessDragEndedByNormalLift = true
+                                }
                                 if (state != GestureState.IDLE || gestureWasDragOrPinch) {
                                     event.changes.forEach { it.consume() }
                                 }
@@ -480,7 +555,7 @@ fun CrossScreenGestureLayer(
                                         lastPreviewSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
                                         onScrubStart(initialPos)
                                         totalDx = 0f
-                                    } else if (abs(totalDy) > abs(totalDx) * 1.2f) {
+                                    } else if (abs(totalDy) > abs(totalDx) * 1.2f && isInsideVerticalSwipeSafeZone) {
                                         if (startX > screenW * 0.5f && cfg.volumeSwipeEnabled) {
                                             state = GestureState.VERTICAL_VOLUME
                                             gestureWasDragOrPinch = true
@@ -513,6 +588,11 @@ fun CrossScreenGestureLayer(
                                             } else {
                                                 virtualBrightState.coerceIn(0f, 1.0f)
                                             }
+                                            preDragBrightness = localVirtualBright
+                                            brightnessDragStartRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                                            brightnessDragEndedByNormalLift = false
+                                            activePreDragBrightness = preDragBrightness
+                                            activeBrightnessDragStartMs = brightnessDragStartRealtimeMs
                                             brightnessDetentAccumPx = 0f
                                             brightnessBoostUnlockedInGesture = canBoostBright && localVirtualBright > 1.0f
                                             continuousBrightnessFloat = localVirtualBright
@@ -665,6 +745,15 @@ fun CrossScreenGestureLayer(
                         }
                     } finally {
                         longPressJob.cancel()
+                        if (state == GestureState.VERTICAL_BRIGHTNESS && !brightnessDragEndedByNormalLift) {
+                            val elapsedMs = android.os.SystemClock.elapsedRealtime() - brightnessDragStartRealtimeMs
+                            if (elapsedMs in 0L..250L) {
+                                localVirtualBright = preDragBrightness
+                                continuousBrightnessFloat = preDragBrightness
+                                onBrightnessChangeState(preDragBrightness)
+                            }
+                            activeGesture = GestureState.IDLE
+                        }
                         if (state == GestureState.HORIZONTAL_SEEK) {
                             onScrubEnd(seekTargetPosMs)
                             activeGesture = GestureState.IDLE
@@ -979,7 +1068,6 @@ fun CrossScreenGestureLayer(
                 accentColor = accentColor,
                 isOverdrive = isBrightBoostActive,
                 isBrightness = true,
-                microLabel = if (isBrightBoostActive) "BOOST" else null,
                 meterHeightDp = verticalMeterHeightDp
             )
         }
@@ -1442,7 +1530,6 @@ private fun ThemedVerticalGestureMeter(
     accentColor: Color,
     isOverdrive: Boolean,
     isBrightness: Boolean,
-    microLabel: String? = null,
     meterHeightDp: Dp = defaultVerticalMeterHeightDp(theme)
 ) {
     val activeFillColor = when {
@@ -1451,6 +1538,7 @@ private fun ThemedVerticalGestureMeter(
         else -> accentColor
     }
     val readoutFontSize = if (readoutText.length >= 4) 10.sp else 11.sp
+    val readoutLineHeight = 14.sp
     val isCompacted = meterHeightDp < defaultVerticalMeterHeightDp(theme) - 0.5.dp
     val verticalPadDp = if (isCompacted) 8.dp else 10.dp
 
@@ -1459,7 +1547,7 @@ private fun ThemedVerticalGestureMeter(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(if (microLabel != null) 44.dp else 38.dp)
+                    .width(38.dp)
                     .height(meterHeightDp)
                     .clip(RoundedCornerShape(19.dp))
                     .background(NocturneGlassStrong)
@@ -1468,29 +1556,18 @@ private fun ThemedVerticalGestureMeter(
                         color = if (isOverdrive) NocturneAmber.copy(alpha = 0.75f) else NocturneBorderHighlight,
                         shape = RoundedCornerShape(19.dp)
                     )
-                    .padding(vertical = verticalPadDp, horizontal = 4.dp)
+                    .padding(vertical = verticalPadDp, horizontal = 3.dp)
             ) {
                 Text(
                     text = readoutText,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = readoutFontSize,
+                    lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
                     color = if (isOverdrive) NocturneAmber else TextPrimary
                 )
-                if (microLabel != null) {
-                    Text(
-                        text = microLabel,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 7.sp,
-                        letterSpacing = 0.4.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = NocturneAmber
-                    )
-                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
@@ -1566,29 +1643,16 @@ private fun ThemedVerticalGestureMeter(
                         .fillMaxSize()
                         .padding(vertical = verticalPadDp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = readoutText,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = readoutFontSize,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = if (isOverdrive) NocturneAmber else Color.White
-                        )
-                        if (microLabel != null) {
-                            Text(
-                                text = microLabel,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 7.sp,
-                                letterSpacing = 0.4.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = NocturneAmber
-                            )
-                        }
-                    }
+                    Text(
+                        text = readoutText,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = readoutFontSize,
+                        lineHeight = readoutLineHeight,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = if (isOverdrive) NocturneAmber else Color.White
+                    )
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
@@ -1606,8 +1670,8 @@ private fun ThemedVerticalGestureMeter(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.height(meterHeightDp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xCC0A0A0E))
@@ -1619,22 +1683,11 @@ private fun ThemedVerticalGestureMeter(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = readoutFontSize,
+                        lineHeight = readoutLineHeight,
                         maxLines = 1,
                         softWrap = false,
                         color = activeFillColor
                     )
-                    if (microLabel != null) {
-                        Text(
-                            text = microLabel,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 7.sp,
-                            letterSpacing = 0.4.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = NocturneAmber
-                        )
-                    }
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1677,29 +1730,18 @@ private fun ThemedVerticalGestureMeter(
                     .clip(RoundedCornerShape(21.dp))
                     .background(Color(0xEE14151C))
                     .border(1.dp, activeFillColor.copy(alpha = 0.45f), RoundedCornerShape(21.dp))
-                    .padding(vertical = verticalPadDp, horizontal = 6.dp)
+                    .padding(vertical = verticalPadDp, horizontal = 5.dp)
             ) {
                 Text(
                     text = readoutText,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = readoutFontSize,
+                    lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
                     color = if (isOverdrive) NocturneAmber else Color.White
                 )
-                if (microLabel != null) {
-                    Text(
-                        text = microLabel,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 7.sp,
-                        letterSpacing = 0.4.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = NocturneAmber
-                    )
-                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Canvas(
                     modifier = Modifier
@@ -1743,34 +1785,21 @@ private fun ThemedVerticalGestureMeter(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(if (microLabel != null) 42.dp else 36.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(Color(0xEE181A22))
                         .border(1.dp, activeFillColor.copy(alpha = 0.7f), CircleShape)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = readoutText,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = readoutFontSize,
-                            maxLines = 1,
-                            softWrap = false,
-                            color = if (isOverdrive) NocturneAmber else Color.White
-                        )
-                        if (microLabel != null) {
-                            Text(
-                                text = microLabel,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 6.5.sp,
-                                letterSpacing = 0.3.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = NocturneAmber
-                            )
-                        }
-                    }
+                    Text(
+                        text = readoutText,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = readoutFontSize,
+                        lineHeight = readoutLineHeight,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = if (isOverdrive) NocturneAmber else Color.White
+                    )
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1828,22 +1857,11 @@ private fun ThemedVerticalGestureMeter(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = readoutFontSize,
+                    lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
                     color = activeFillColor
                 )
-                if (microLabel != null) {
-                    Text(
-                        text = microLabel,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 7.sp,
-                        letterSpacing = 0.4.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = NocturneAmber
-                    )
-                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Canvas(
                     modifier = Modifier
@@ -1903,7 +1921,7 @@ private fun ThemedVerticalGestureMeter(
                         ambientColor = activeFillColor,
                         spotColor = activeFillColor
                     )
-                    .width(if (microLabel != null) 44.dp else 40.dp)
+                    .width(40.dp)
                     .height(meterHeightDp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(
@@ -1915,29 +1933,18 @@ private fun ThemedVerticalGestureMeter(
                         )
                     )
                     .border(1.3.dp, activeFillColor.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
-                    .padding(vertical = verticalPadDp, horizontal = 4.dp)
+                    .padding(vertical = verticalPadDp, horizontal = 3.dp)
             ) {
                 Text(
                     text = readoutText,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = readoutFontSize,
+                    lineHeight = readoutLineHeight,
                     maxLines = 1,
                     softWrap = false,
                     color = activeFillColor
                 )
-                if (microLabel != null) {
-                    Text(
-                        text = microLabel,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 7.sp,
-                        letterSpacing = 0.4.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = NocturneAmber
-                    )
-                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
