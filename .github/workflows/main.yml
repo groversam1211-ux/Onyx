@@ -37,6 +37,8 @@ jobs:
           fi
 
       - name: Build Signed Release APK
+        env:
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
         run: |
           gradle wrapper --gradle-version 9.3.1
           chmod +x gradlew

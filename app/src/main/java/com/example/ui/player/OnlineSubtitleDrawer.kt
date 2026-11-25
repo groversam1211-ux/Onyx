@@ -78,6 +78,7 @@ import com.example.ui.theme.NocturneEmerald
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.contrastContentColor
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -145,9 +146,11 @@ fun OnlineSubtitleSearchRightDrawer(
         }
     }
 
-    // Auto-run initial search immediately when API key is already configured
+    // Auto-run initial search immediately when an effective API key (custom or built-in) is available
     LaunchedEffect(videoTitle, videoUri) {
-        if (onlineSubtitleManager.hasConfiguredApiKey()) {
+        val effectiveKeyAvailable = onlineSubtitleManager.hasConfiguredApiKey()
+        hasApiKey = effectiveKeyAvailable
+        if (effectiveKeyAvailable) {
             triggerSearch(initialQuery, selectedLangCode)
         }
     }
@@ -423,6 +426,9 @@ fun OnlineSubtitleSearchRightDrawer(
                         .fillMaxWidth()
                         .testTag("online_sub_inline_api_key_input")
                 )
+                val canSaveKey = inlineApiKeyInput.trim().isNotEmpty()
+                val enabledLabelColor = contrastContentColor(accentColor)
+                val disabledLabelColor = Color.White.copy(alpha = 0.88f)
                 Button(
                     onClick = {
                         val trimmed = inlineApiKeyInput.trim()
@@ -432,10 +438,12 @@ fun OnlineSubtitleSearchRightDrawer(
                             triggerSearch(searchQuery, selectedLangCode)
                         }
                     },
-                    enabled = inlineApiKeyInput.trim().isNotEmpty(),
+                    enabled = canSaveKey,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accentColor,
-                        contentColor = Color.Black
+                        contentColor = enabledLabelColor,
+                        disabledContainerColor = Color.White.copy(alpha = 0.16f),
+                        disabledContentColor = disabledLabelColor
                     ),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
@@ -443,10 +451,11 @@ fun OnlineSubtitleSearchRightDrawer(
                         .testTag("online_sub_save_and_search_button")
                 ) {
                     Text(
-                        text = "Save Key & Search",
+                        text = "Save & Search",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
+                        color = if (canSaveKey) enabledLabelColor else disabledLabelColor
                     )
                 }
             }

@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -21,6 +22,37 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val openSubtitlesApiKey = run {
+      val fromEnv = System.getenv("OPENSUBTITLES_API_KEY")?.trim().orEmpty()
+      if (fromEnv.isNotEmpty()) {
+        fromEnv
+      } else {
+        val fromLocalProps = rootProject.file("local.properties").takeIf { it.isFile }?.let { propsFile ->
+          Properties().apply {
+            propsFile.inputStream().use { load(it) }
+          }.getProperty("OPENSUBTITLES_API_KEY")?.trim().orEmpty()
+        }.orEmpty()
+        if (fromLocalProps.isNotEmpty()) {
+          fromLocalProps
+        } else {
+          rootProject.file(".env").takeIf { it.isFile }?.let { envFile ->
+            Properties().apply {
+              envFile.inputStream().use { load(it) }
+            }.getProperty("OPENSUBTITLES_API_KEY")?.trim()
+              ?.removeSurrounding("\"")
+              ?.removeSurrounding("'")
+              .orEmpty()
+          }.orEmpty()
+        }
+      }
+    }
+    val escapedOpenSubtitlesApiKey = openSubtitlesApiKey
+      .replace("\\", "\\\\")
+      .replace("\"", "\\\"")
+      .replace("\r", "")
+      .replace("\n", "")
+    buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$escapedOpenSubtitlesApiKey\"")
   }
 
   signingConfigs {
@@ -61,6 +93,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("OPENSUBTITLES_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

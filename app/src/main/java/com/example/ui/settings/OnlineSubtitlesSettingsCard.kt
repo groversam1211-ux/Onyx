@@ -118,7 +118,8 @@ fun OnlineSubtitlesSettingsContent(
             .fillMaxWidth()
             .testTag("settings_online_subtitles_card")
     ) {
-        // 1. OpenSubtitles API Key
+        // 1. Custom OpenSubtitles API Key (optional override when built-in key is present)
+        val hasBuiltInKey = remember { onlineSubtitleManager.hasBuiltInApiKey() }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -136,7 +137,7 @@ fun OnlineSubtitlesSettingsContent(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "OpenSubtitles API Key",
+                        text = "Custom OpenSubtitles API Key",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
@@ -146,6 +147,14 @@ fun OnlineSubtitlesSettingsContent(
                 if (apiKeySavedNotice) {
                     Text(
                         text = "Saved",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = NocturneEmerald
+                    )
+                } else if (hasBuiltInKey && apiKey.trim().isEmpty()) {
+                    Text(
+                        text = "Built-in Active",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -164,7 +173,11 @@ fun OnlineSubtitlesSettingsContent(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = "Enter your OpenSubtitles API Key",
+                        text = if (hasBuiltInKey) {
+                            "Optional — leave blank to use built-in key"
+                        } else {
+                            "Enter your OpenSubtitles API Key"
+                        },
                         fontSize = 13.sp,
                         color = secondaryTextColor.copy(alpha = 0.7f)
                     )
@@ -206,7 +219,11 @@ fun OnlineSubtitlesSettingsContent(
             )
 
             Text(
-                text = "Free key from opensubtitles.com -> API Consumers; enable Anonymous Downloads for 5/day without login.",
+                text = if (hasBuiltInKey) {
+                    "Built-in OpenSubtitles key is active. Optionally enter your own key from opensubtitles.com -> API Consumers to override it."
+                } else {
+                    "Free key from opensubtitles.com -> API Consumers; enable Anonymous Downloads for 5/day without login."
+                },
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = secondaryTextColor
@@ -515,7 +532,11 @@ fun OnlineSubtitlesSettingsContent(
                             isSigningIn = true
                             authStatusMessage = null
                             authIsError = false
-                            when (val res = onlineSubtitleManager.login(username, password, apiKey.trim())) {
+                            when (val res = onlineSubtitleManager.login(
+                                username = username,
+                                password = password,
+                                explicitApiKey = apiKey.trim().ifEmpty { null }
+                            )) {
                                 is OnlineSubtitleOutcome.Success -> {
                                     isLoggedIn = true
                                     password = ""
