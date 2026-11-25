@@ -49,7 +49,19 @@ data class OnlineSubtitleResult(
     val rating: Double,
     val isHashMatch: Boolean,
     val hearingImpaired: Boolean,
-    val fps: Double
+    val fps: Double,
+    val featureTitle: String = "",
+    val parentTitle: String = "",
+    val featureYear: Int? = null,
+    val relevanceTier: Int = 1,
+    val tokenScore: Double = 0.0
+)
+
+data class ParsedSubtitleQuery(
+    val titleOnly: String,
+    val year: Int?,
+    val seasonNumber: Int?,
+    val episodeNumber: Int?
 )
 
 data class OnlineSubtitleSearchResponse(
@@ -227,6 +239,20 @@ class OnlineSubtitleManager(
         private val MULTI_SPACE_REGEX: Regex? by lazy { safeRegex("\\s+") }
         private val NON_ALNUM_FILE_REGEX: Regex? by lazy { safeRegex("[^A-Za-z0-9_-]") }
 
+        // Android ICU-safe lazy regexes for structured title/year/season-episode query parsing & relevance scoring
+        private val SEASON_EPISODE_SXXEXX_REGEX: Regex? by lazy {
+            safeRegex("\\bS(\\d{1,2})\\s*E(\\d{1,3})\\b", ignoreCase = true)
+        }
+        private val SEASON_EPISODE_NXNN_REGEX: Regex? by lazy {
+            safeRegex("\\b(\\d{1,2})x(\\d{2,3})\\b", ignoreCase = true)
+        }
+        private val YEAR_TOKEN_REGEX: Regex? by lazy {
+            safeRegex("\\b((?:19|20)\\d{2})\\b")
+        }
+        private val WORD_TOKEN_REGEX: Regex? by lazy {
+            safeRegex("[a-z0-9]+")
+        }
+
         private fun sanitizeHeaderValue(raw: String): String =
             raw.trim().filter { it >= ' ' && it != '\u007F' }
     }
@@ -392,13 +418,219 @@ class OnlineSubtitleManager(
     }
 
     /**
-     * Searches OpenSubtitles REST API v1 using cleaned query + language + optional 64-bit moviehash.
+     * Parses a cleaned search query (and optional original filename fallback) into structured
+     * OpenSubtitles REST fields: titleOnly, year (1900..2099), seasonNumber, and episodeNumber.
+     * Example: "Lust Stories 2 2023" -> titleOnly = "Lust Stories 2", year = 2023.
+     */
+    fun parseSearchQuery(query: String, originalFilename: String? = null): ParsedSubtitleQuery = runCatching {
+        var working = query.trim()
+        var seasonNumber: Int? = null
+        var episodeNumber: Int? = null
+
+        fun extractSeasonEpisode(source: String): Triple<Int, Int, IntRange>? {
+            val sxe = SEASON_EPISODE_SXXEXX_REGEX?.find(source)
+            if (sxe != null) {
+                val s = sxe.groupValues.getOrNull(1)?.toIntOrNull()
+                val e = sxe.groupValues.getOrNull(2)?.toIntOrNull()
+                if (s != null && e != null) return Triple(s, e, sxe.range)
+            }
+            val nxn = SEASON_EPISODE_NXNN_REGEX?.find(source)
+            if (nxn != null) {
+                val s = nxn.groupValues.getOrNull(1)?.toIntOrNull()
+                val e = nxn.groupValues.getOrNull(2)?.toIntOrNull()
+                if (s != null && e != null) return Triple(s, e, nxn.range)
+            }
+            return null
+        }
+
+        val querySe = extractSeasonEpisode(working)
+        if (querySe != null) {
+            seasonNumber = querySe.first
+            episodeNumber = querySe.second
+            working = working.removeRange(querySe.third).trim()
+        } else if (!originalFilename.isNullOrBlank()) {
+            val fileSe = extractSeasonEpisode(originalFilename)
+            if (fileSe != null) {
+                seasonNumber = fileSe.first
+                episodeNumber = fileSe.second
+            }
+        }
+
+        var year: Int? = null
+        val yearMatches = YEAR_TOKEN_REGEX?.findAll(working)?.toList().orEmpty()
+        if (yearMatches.isNotEmpty()) {
+            // Prefer the last 4-digit year token so titles containing years (e.g., "Blade Runner 2049 2017")
+            // preserve the title and extract the release year cleanly.
+            val candidateMatch = yearMatches.last()
+            val candidateYear = candidateMatch.groupValues.getOrNull(1)?.toIntOrNull()
+            val stripped = working.removeRange(candidateMatch.range)
+                .replaceIfRegex(DANGLING_HYPHEN_REGEX, " ")
+                .replaceIfRegex(MULTI_SPACE_REGEX, " ")
+                .trim()
+            if (candidateYear != null && candidateYear in 1900..2099 && stripped.isNotEmpty()) {
+                year = candidateYear
+                working = stripped
+            }
+        }
+
+        val titleOnly = working
+            .replaceIfRegex(DANGLING_HYPHEN_REGEX, " ")
+            .replaceIfRegex(MULTI_SPACE_REGEX, " ")
+            .trim()
+            .ifEmpty { query.trim() }
+
+        ParsedSubtitleQuery(
+            titleOnly = titleOnly,
+            year = year,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber
+        )
+    }.getOrElse {
+        ParsedSubtitleQuery(
+            titleOnly = query.trim(),
+            year = null,
+            seasonNumber = null,
+            episodeNumber = null
+        )
+    }
+
+    private fun tokenizeForMatch(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        val lower = text.lowercase(Locale.ROOT)
+        val regex = WORD_TOKEN_REGEX
+        return if (regex != null) {
+            runCatching { regex.findAll(lower).map { it.value }.toList() }.getOrDefault(emptyList())
+        } else {
+            lower.split(' ', '.', '_', '-', ':', '/', '(', ')', '[', ']')
+                .map { token -> token.filter { ch -> ch.isLetterOrDigit() } }
+                .filter { it.isNotEmpty() }
+        }
+    }
+
+    private fun computeTokenCoverage(queryTokens: Set<String>, candidateText: String): Double {
+        if (queryTokens.isEmpty()) return 1.0
+        if (candidateText.isBlank()) return 0.0
+        val candidateTokens = tokenizeForMatch(candidateText).toSet()
+        if (candidateTokens.isEmpty()) return 0.0
+        val matched = queryTokens.count { it in candidateTokens }
+        return matched.toDouble() / queryTokens.size.toDouble()
+    }
+
+    private fun parseAndRankResults(
+        responseBody: String,
+        cleanLang: String,
+        parsedQuery: ParsedSubtitleQuery
+    ): List<OnlineSubtitleResult> {
+        val root = JSONObject(responseBody)
+        val dataArray = root.optJSONArray("data") ?: return emptyList()
+        val queryTokens = tokenizeForMatch(parsedQuery.titleOnly).toSet()
+
+        val scored = mutableListOf<OnlineSubtitleResult>()
+        for (i in 0 until dataArray.length()) {
+            val item = dataArray.optJSONObject(i) ?: continue
+            val attrs = item.optJSONObject("attributes") ?: continue
+            val files = attrs.optJSONArray("files")
+            val firstFile = files?.optJSONObject(0) ?: continue
+            val fileId = firstFile.optInt("file_id", -1)
+            if (fileId <= 0) continue
+
+            val release = attrs.optString("release", "").trim()
+            val fileName = firstFile.optString("file_name", "").trim()
+                .ifEmpty { release.ifEmpty { "Subtitle_$fileId.srt" } }
+            val lang = attrs.optString("language", cleanLang.ifEmpty { "und" }).trim()
+            val downloadCount = attrs.optInt("download_count", 0)
+            val rating = attrs.optDouble("ratings", 0.0).takeIf { !it.isNaN() } ?: 0.0
+            val isHashMatch = attrs.optBoolean("moviehash_match", false)
+            val hearingImpaired = attrs.optBoolean("hearing_impaired", false)
+            val fps = attrs.optDouble("fps", 0.0).takeIf { !it.isNaN() } ?: 0.0
+
+            val featureDetails = attrs.optJSONObject("feature_details")
+            val featureTitle = featureDetails?.optString("title", "")?.trim().orEmpty()
+            val parentTitle = featureDetails?.optString("parent_title", "")?.trim().orEmpty()
+            val featureYear = featureDetails?.let { fd ->
+                if (fd.has("year") && !fd.isNull("year")) {
+                    fd.optInt("year", -1).takeIf { it in 1900..2099 }
+                } else {
+                    null
+                }
+            }
+
+            val combinedFeatureTitle = listOf(parentTitle, featureTitle)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+            val featureCoverage = maxOf(
+                computeTokenCoverage(queryTokens, featureTitle),
+                computeTokenCoverage(queryTokens, parentTitle),
+                computeTokenCoverage(queryTokens, combinedFeatureTitle)
+            )
+            val releaseCoverage = maxOf(
+                computeTokenCoverage(queryTokens, release),
+                computeTokenCoverage(queryTokens, fileName)
+            )
+            val bestCoverage = maxOf(featureCoverage, releaseCoverage)
+            val effectiveFeatureCoverage = if (featureTitle.isBlank() && parentTitle.isBlank()) {
+                releaseCoverage
+            } else {
+                featureCoverage
+            }
+            val yearMatches = parsedQuery.year == null || featureYear == null || featureYear == parsedQuery.year
+
+            val tier = when {
+                isHashMatch -> 3
+                effectiveFeatureCoverage >= 0.80 && yearMatches -> 2
+                bestCoverage >= 0.60 -> 1
+                else -> 0
+            }
+
+            scored.add(
+                OnlineSubtitleResult(
+                    subtitleId = item.optString("id", fileId.toString()),
+                    fileId = fileId,
+                    fileName = fileName,
+                    release = release.ifEmpty { fileName },
+                    language = lang,
+                    downloadCount = downloadCount,
+                    rating = rating,
+                    isHashMatch = isHashMatch,
+                    hearingImpaired = hearingImpaired,
+                    fps = fps,
+                    featureTitle = featureTitle,
+                    parentTitle = parentTitle,
+                    featureYear = featureYear,
+                    relevanceTier = tier,
+                    tokenScore = bestCoverage
+                )
+            )
+        }
+
+        // Filter out Tier 0 unrelated junk (< 50% / below Tier 1) whenever at least 1 Tier 1-3 match exists
+        val qualified = scored.filter { it.relevanceTier >= 1 }
+        val finalPool = if (qualified.isNotEmpty()) {
+            qualified
+        } else {
+            val nonJunk = scored.filter { it.tokenScore >= 0.50 }
+            if (nonJunk.isNotEmpty()) nonJunk else scored
+        }
+
+        return finalPool.sortedWith(
+            compareByDescending<OnlineSubtitleResult> { it.relevanceTier }
+                .thenByDescending { it.tokenScore }
+                .thenByDescending { it.downloadCount }
+        )
+    }
+
+    /**
+     * Searches OpenSubtitles REST API v1 using structured query parsing (titleOnly, year,
+     * season_number, episode_number, type), alphabetically sorted parameters, automatic
+     * no-year fallback, and 4-tier client-side relevance scoring.
      */
     suspend fun searchSubtitles(
         query: String,
         languageCode: String,
         videoUri: Uri? = null,
-        explicitApiKey: String? = null
+        explicitApiKey: String? = null,
+        includeMovieHash: Boolean = true,
+        originalFilename: String? = null
     ): OnlineSubtitleOutcome<OnlineSubtitleSearchResponse> = withContext(Dispatchers.IO) {
         val apiKey = resolveEffectiveApiKey(explicitApiKey)
         if (apiKey.isEmpty()) {
@@ -408,31 +640,50 @@ class OnlineSubtitleManager(
         }
 
         val cleanedQuery = query.trim()
-        val movieHash = computeOpenSubtitlesHash(videoUri)
+        val movieHash = if (includeMovieHash) computeOpenSubtitlesHash(videoUri) else null
         if (cleanedQuery.isEmpty() && movieHash.isNullOrEmpty()) {
             return@withContext OnlineSubtitleOutcome.Error("Enter a movie or episode title to search.")
         }
 
-        // Sort OpenSubtitles /subtitles query parameters alphabetically in lowercase
-        // (languages, moviehash, query) to prevent 301 canonicalization redirects.
-        val sortedParams = sortedMapOf<String, String>()
+        val parsedQuery = parseSearchQuery(
+            query = cleanedQuery,
+            originalFilename = if (includeMovieHash) originalFilename else null
+        )
         val cleanLang = languageCode.trim().lowercase(Locale.ROOT)
-        if (cleanLang.isNotEmpty()) {
-            sortedParams["languages"] = cleanLang
-        }
-        if (!movieHash.isNullOrEmpty()) {
-            sortedParams["moviehash"] = movieHash.lowercase(Locale.ROOT)
-        }
-        if (cleanedQuery.isNotEmpty()) {
-            sortedParams["query"] = cleanedQuery.lowercase(Locale.ROOT)
+
+        fun buildSearchEndpoint(includeYear: Boolean): String {
+            // Strictly alphabetical lowercase query keys to prevent OpenSubtitles 301 redirects
+            val sortedParams = sortedMapOf<String, String>()
+            if (parsedQuery.episodeNumber != null) {
+                sortedParams["episode_number"] = parsedQuery.episodeNumber.toString()
+            }
+            if (cleanLang.isNotEmpty()) {
+                sortedParams["languages"] = cleanLang
+            }
+            if (!movieHash.isNullOrEmpty()) {
+                sortedParams["moviehash"] = movieHash.lowercase(Locale.ROOT)
+            }
+            if (parsedQuery.titleOnly.isNotEmpty()) {
+                sortedParams["query"] = parsedQuery.titleOnly.lowercase(Locale.ROOT)
+            }
+            if (parsedQuery.seasonNumber != null) {
+                sortedParams["season_number"] = parsedQuery.seasonNumber.toString()
+            }
+            if (parsedQuery.seasonNumber != null && parsedQuery.episodeNumber != null) {
+                sortedParams["type"] = "episode"
+            }
+            if (includeYear && parsedQuery.year != null) {
+                sortedParams["year"] = parsedQuery.year.toString()
+            }
+            val queryString = sortedParams.entries.joinToString("&") { (key, value) ->
+                "${key.lowercase(Locale.ROOT)}=${URLEncoder.encode(value, "UTF-8")}"
+            }
+            return "${resolveBaseUrl()}/subtitles?$queryString"
         }
 
-        val queryString = sortedParams.entries.joinToString("&") { (key, value) ->
-            "${key.lowercase(Locale.ROOT)}=${URLEncoder.encode(value, "UTF-8")}"
-        }
-        val endpoint = "${resolveBaseUrl()}/subtitles?$queryString"
-        val httpResp = executeJsonRequest(
-            urlString = endpoint,
+        val searchedWithYear = parsedQuery.year != null
+        var httpResp = executeJsonRequest(
+            urlString = buildSearchEndpoint(includeYear = searchedWithYear),
             method = "GET",
             apiKey = apiKey,
             bearerToken = null,
@@ -451,53 +702,26 @@ class OnlineSubtitleManager(
         }
 
         return@withContext try {
-            val root = JSONObject(httpResp.body)
-            val dataArray = root.optJSONArray("data")
-            val parsed = mutableListOf<OnlineSubtitleResult>()
-            if (dataArray != null) {
-                for (i in 0 until dataArray.length()) {
-                    val item = dataArray.optJSONObject(i) ?: continue
-                    val attrs = item.optJSONObject("attributes") ?: continue
-                    val files = attrs.optJSONArray("files")
-                    val firstFile = files?.optJSONObject(0) ?: continue
-                    val fileId = firstFile.optInt("file_id", -1)
-                    if (fileId <= 0) continue
+            var ranked = parseAndRankResults(httpResp.body, cleanLang, parsedQuery)
 
-                    val release = attrs.optString("release", "").trim()
-                    val fileName = firstFile.optString("file_name", "").trim()
-                        .ifEmpty { release.ifEmpty { "Subtitle_$fileId.srt" } }
-                    val lang = attrs.optString("language", cleanLang.ifEmpty { "und" }).trim()
-                    val downloadCount = attrs.optInt("download_count", 0)
-                    val rating = attrs.optDouble("ratings", 0.0).takeIf { !it.isNaN() } ?: 0.0
-                    val isHashMatch = attrs.optBoolean("moviehash_match", false)
-                    val hearingImpaired = attrs.optBoolean("hearing_impaired", false)
-                    val fps = attrs.optDouble("fps", 0.0).takeIf { !it.isNaN() } ?: 0.0
-
-                    parsed.add(
-                        OnlineSubtitleResult(
-                            subtitleId = item.optString("id", fileId.toString()),
-                            fileId = fileId,
-                            fileName = fileName,
-                            release = release.ifEmpty { fileName },
-                            language = lang,
-                            downloadCount = downloadCount,
-                            rating = rating,
-                            isHashMatch = isHashMatch,
-                            hearingImpaired = hearingImpaired,
-                            fps = fps
-                        )
-                    )
+            // Automatic fallback: if a search WITH year returns 0 results, retry ONCE without year
+            // (in case OpenSubtitles catalogs the title under year +/- 1).
+            if (ranked.isEmpty() && searchedWithYear) {
+                val fallbackResp = executeJsonRequest(
+                    urlString = buildSearchEndpoint(includeYear = false),
+                    method = "GET",
+                    apiKey = apiKey,
+                    bearerToken = null,
+                    jsonBody = null
+                )
+                if (fallbackResp.exception == null && fallbackResp.statusCode in 200..299) {
+                    ranked = parseAndRankResults(fallbackResp.body, cleanLang, parsedQuery)
                 }
             }
 
-            val sorted = parsed.sortedWith(
-                compareByDescending<OnlineSubtitleResult> { it.isHashMatch }
-                    .thenByDescending { it.downloadCount }
-            )
-
             OnlineSubtitleOutcome.Success(
                 OnlineSubtitleSearchResponse(
-                    results = sorted,
+                    results = ranked,
                     movieHash = movieHash,
                     queryUsed = cleanedQuery
                 )

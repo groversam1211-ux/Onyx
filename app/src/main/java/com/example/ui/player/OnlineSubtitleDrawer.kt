@@ -117,7 +117,11 @@ fun OnlineSubtitleSearchRightDrawer(
     var downloadingFileId by remember { mutableStateOf<Int?>(null) }
     var remainingDownloads by remember { mutableIntStateOf(prefs.openSubtitlesRemainingDownloads) }
 
-    fun triggerSearch(overrideQuery: String = searchQuery, overrideLang: String = selectedLangCode) {
+    fun triggerSearch(
+        overrideQuery: String = searchQuery,
+        overrideLang: String = selectedLangCode,
+        includeMovieHash: Boolean = overrideQuery.trim().equals(initialQuery.trim(), ignoreCase = true)
+    ) {
         if (!onlineSubtitleManager.hasConfiguredApiKey()) {
             hasApiKey = false
             return
@@ -130,7 +134,9 @@ fun OnlineSubtitleSearchRightDrawer(
             when (val outcome = onlineSubtitleManager.searchSubtitles(
                 query = overrideQuery,
                 languageCode = overrideLang,
-                videoUri = videoUri
+                videoUri = videoUri,
+                includeMovieHash = includeMovieHash,
+                originalFilename = videoTitle
             )) {
                 is OnlineSubtitleOutcome.Success -> {
                     results = outcome.data.results
@@ -151,7 +157,7 @@ fun OnlineSubtitleSearchRightDrawer(
         val effectiveKeyAvailable = onlineSubtitleManager.hasConfiguredApiKey()
         hasApiKey = effectiveKeyAvailable
         if (effectiveKeyAvailable) {
-            triggerSearch(initialQuery, selectedLangCode)
+            triggerSearch(initialQuery, selectedLangCode, includeMovieHash = true)
         }
     }
 
