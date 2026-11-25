@@ -112,83 +112,120 @@ class OnlineSubtitleManager(
                 ?: SUPPORTED_LANGUAGES.first()
         }
 
-        private val VIDEO_EXTENSION_REGEX = Regex(
-            "\\.(mkv|mp4|avi|mov|m4v|webm|ts|m2ts|wmv|flv|3gp|mpg|mpeg|ogm|vob|rmvb)$",
-            RegexOption.IGNORE_CASE
-        )
+        private fun safeRegex(pattern: String, ignoreCase: Boolean = false): Regex? = runCatching {
+            if (ignoreCase) Regex(pattern, RegexOption.IGNORE_CASE) else Regex(pattern)
+        }.getOrNull()
 
-        private val BRACKET_YEAR_REGEX = Regex("[\\[(]\\s*((?:19|20)\\d{2})\\s*[\\])]")
-        private val BRACKET_EPISODE_REGEX = Regex(
-            "[\\[(]\\s*(S\\d{1,2}E\\d{1,3}(?:-?E\\d{1,3})?)\\s*[\\])]",
-            RegexOption.IGNORE_CASE
-        )
-        private val BRACKET_BLOCK_REGEX = Regex("\\[[^\\]]*]|\\([^)]*\\)|\\{[^}]*}")
+        private fun String.replaceIfRegex(regex: Regex?, replacement: String): String {
+            return if (regex != null) {
+                runCatching { this.replace(regex, replacement) }.getOrDefault(this)
+            } else {
+                this
+            }
+        }
+
+        private val VIDEO_EXTENSION_REGEX: Regex? by lazy {
+            safeRegex(
+                "\\.(mkv|mp4|avi|mov|m4v|webm|ts|m2ts|wmv|flv|3gp|mpg|mpeg|ogm|vob|rmvb)$",
+                ignoreCase = true
+            )
+        }
+
+        // Android ICU-safe bracket patterns: every literal [, ], (, ), {, } is explicitly escaped
+        private val BRACKET_YEAR_REGEX: Regex? by lazy {
+            safeRegex("(?:\\[|\\()\\s*((?:19|20)\\d{2})\\s*(?:\\]|\\))")
+        }
+        private val BRACKET_EPISODE_REGEX: Regex? by lazy {
+            safeRegex(
+                "(?:\\[|\\()\\s*(S\\d{1,2}E\\d{1,3}(?:-?E\\d{1,3})?)\\s*(?:\\]|\\))",
+                ignoreCase = true
+            )
+        }
+        private val BRACKET_BLOCK_REGEX: Regex? by lazy {
+            safeRegex("\\[[^\\]]*\\]|\\([^\\)]*\\)|\\{[^\\}]*\\}")
+        }
 
         // Strip trailing release group / piracy site domain suffixes like "-HDHub4u.Ms", "-YTS.MX", "-SPARKS"
-        private val TRAILING_SITE_GROUP_REGEX = Regex(
-            "-[A-Za-z0-9]+(?:\\.[A-Za-z0-9]{1,8})+$",
-            RegexOption.IGNORE_CASE
-        )
-        private val TRAILING_TAG_GROUP_REGEX = Regex(
-            "(\\b(?:2160p|1080p|1080i|720p|576p|480p|360p|4k|8k|uhd|hdr10\\+?|hdr|sdr|dovi|dv|" +
-                "web-?dl|webrip|bluray|blu-?ray|bdrip|brrip|remux|hdtv|dvdrip|hdrip|" +
-                "hevc|avc|av1|x265|x264|h\\.?265|h\\.?264|10-?bit|8-?bit|" +
-                "aac\\d{0,2}(?:\\.\\d)?|ac3|e-?ac3|ddp\\d{0,2}(?:\\.\\d)?|dd\\d{0,2}(?:\\.\\d)?|dts(?:-?hd)?|atmos|truehd|" +
-                "esubs?|hindi|english|dual|multi))-[A-Za-z0-9._]{2,24}$",
-            RegexOption.IGNORE_CASE
-        )
-        private val KNOWN_SITE_TOKEN_REGEX = Regex(
-            "(?i)(?:^|\\b)(?:www\\.)?(?:hdhub4u|vegamovies|moviesmod|filmyzilla|filmywap|katmoviehd|" +
-                "mkvcinemas|bollyflix|pagalworld|mp4moviez|tamilmv|tamilrockers|yts|yify|rarbg|" +
-                "torrentgalaxy|1337x|eztv)(?:\\.[a-z0-9]{2,6})?(?:\\b|$)"
-        )
+        private val TRAILING_SITE_GROUP_REGEX: Regex? by lazy {
+            safeRegex("-[A-Za-z0-9]+(?:\\.[A-Za-z0-9]{1,8})+$", ignoreCase = true)
+        }
+        private val TRAILING_TAG_GROUP_REGEX: Regex? by lazy {
+            safeRegex(
+                "(\\b(?:2160p|1080p|1080i|720p|576p|480p|360p|4k|8k|uhd|hdr10\\+?|hdr|sdr|dovi|dv|" +
+                    "web-?dl|webrip|bluray|blu-?ray|bdrip|brrip|remux|hdtv|dvdrip|hdrip|" +
+                    "hevc|avc|av1|x265|x264|h\\.?265|h\\.?264|10-?bit|8-?bit|" +
+                    "aac\\d{0,2}(?:\\.\\d)?|ac3|e-?ac3|ddp\\d{0,2}(?:\\.\\d)?|dd\\d{0,2}(?:\\.\\d)?|dts(?:-?hd)?|atmos|truehd|" +
+                    "esubs?|hindi|english|dual|multi))-[A-Za-z0-9._]{2,24}$",
+                ignoreCase = true
+            )
+        }
+        private val KNOWN_SITE_TOKEN_REGEX: Regex? by lazy {
+            safeRegex(
+                "(?:^|\\b)(?:www\\.)?(?:hdhub4u|vegamovies|moviesmod|filmyzilla|filmywap|katmoviehd|" +
+                    "mkvcinemas|bollyflix|pagalworld|mp4moviez|tamilmv|tamilrockers|yts|yify|rarbg|" +
+                    "torrentgalaxy|1337x|eztv)(?:\\.[a-z0-9]{2,6})?(?:\\b|$)",
+                ignoreCase = true
+            )
+        }
 
         // Strip dot/hyphen compound specs BEFORE converting dots to spaces (e.g., DDP5.1, H.264, 4K-2160p, 5.1)
-        private val PRE_SPLIT_SPEC_REGEX = Regex(
-            "(?i)(?:^|\\b)(" +
-                "(?:4k|8k|uhd)[-_. ]?(?:2160p|4320p)|" +
-                "(?:ddp|dd\\+|dd|e-?ac3|ac3|aac|dts(?:-?hd)?(?:\\s*ma)?|truehd|atmos|flac|opus)\\s*[257]\\.[01](?:\\.[24])?|" +
-                "[257]\\.[01](?:\\.[24])?|" +
-                "[hx]\\.?26[45]|" +
-                "web-?dl|blu-?ray|dts-?hd|dts-?x|e-?ac3|10-?bit|8-?bit|hdr10\\+" +
-                ")(?:\\b|$)"
-        )
+        private val PRE_SPLIT_SPEC_REGEX: Regex? by lazy {
+            safeRegex(
+                "(?:^|\\b)(" +
+                    "(?:4k|8k|uhd)[-_. ]?(?:2160p|4320p)|" +
+                    "(?:ddp|dd\\+|dd|e-?ac3|ac3|aac|dts(?:-?hd)?(?:\\s*ma)?|truehd|atmos|flac|opus)\\s*[257]\\.[01](?:\\.[24])?|" +
+                    "[257]\\.[01](?:\\.[24])?|" +
+                    "[hx]\\.?26[45]|" +
+                    "web-?dl|blu-?ray|dts-?hd|dts-?x|e-?ac3|10-?bit|8-?bit|hdr10\\+" +
+                    ")(?:\\b|$)",
+                ignoreCase = true
+            )
+        }
 
-        private val RELEASE_TAG_REGEX = Regex(
-            "(?i)(?:^|\\b)(" +
-                "4320p|2160p|1080p|1080i|720p|576p|480p|360p|4k|8k|uhd|fhd|hd|sd|" +
-                "bluray|blu-ray|bdrip|brrip|bdremux|remux|web-dl|webdl|webrip|web|hdrip|hdtv|dvdrip|dvdscr|camrip|hdcam|telesync|" +
-                "x264|x265|h264|h265|hevc|avc|av1|vp9|xvid|divx|mpeg2|" +
-                "hdr10plus|hdr10|hdr|dovi|dv|dolby\\s*vision|hlg|sdr|" +
-                "10bit|8bit|hi10p|hi10|" +
-                "dtshd|dtsx|dts|truehd|atmos|ddp5|ddp|dd5|dd\\+|eac3|ac3|aac|flac|alac|opus|mp3|lpcm|pcm|" +
-                "6ch|8ch|2ch|" +
-                "repack|proper|rerip|internal|extended(?:\\s*cut)?|director'?s?\\s*cut|unrated|theatrical|uncut|imax|hybrid|open\\s*matte|" +
-                "dual\\s*audio|multi\\s*audio|dual|audio|multi|esubs?|msubs?|hc|subbed|dubbed|subs?|" +
-                "amzn|amazon|nf|netflix|dsnp|disney\\+?|hmax|atvp|hulu|pcok|pmtp|jc|jiocinema|zee5|sonyliv|hotstar|ma|" +
-                "sparks|geckos|fgt|evo|psa|qxr|tigole|pahe|galaxyrg|cmrg|ntb|flux|bone|successfulcrab|playweb|framestor|epsilon|ctrlhd|don" +
-                ")(?:\\b|$)"
-        )
+        private val RELEASE_TAG_REGEX: Regex? by lazy {
+            safeRegex(
+                "(?:^|\\b)(" +
+                    "4320p|2160p|1080p|1080i|720p|576p|480p|360p|4k|8k|uhd|fhd|hd|sd|" +
+                    "bluray|blu-ray|bdrip|brrip|bdremux|remux|web-dl|webdl|webrip|web|hdrip|hdtv|dvdrip|dvdscr|camrip|hdcam|telesync|" +
+                    "x264|x265|h264|h265|hevc|avc|av1|vp9|xvid|divx|mpeg2|" +
+                    "hdr10plus|hdr10|hdr|dovi|dv|dolby\\s*vision|hlg|sdr|" +
+                    "10bit|8bit|hi10p|hi10|" +
+                    "dtshd|dtsx|dts|truehd|atmos|ddp5|ddp|dd5|dd\\+|eac3|ac3|aac|flac|alac|opus|mp3|lpcm|pcm|" +
+                    "6ch|8ch|2ch|" +
+                    "repack|proper|rerip|internal|extended(?:\\s*cut)?|director'?s?\\s*cut|unrated|theatrical|uncut|imax|hybrid|open\\s*matte|" +
+                    "dual\\s*audio|multi\\s*audio|dual|audio|multi|esubs?|msubs?|hc|subbed|dubbed|subs?|" +
+                    "amzn|amazon|nf|netflix|dsnp|disney\\+?|hmax|atvp|hulu|pcok|pmtp|jc|jiocinema|zee5|sonyliv|hotstar|ma|" +
+                    "sparks|geckos|fgt|evo|psa|qxr|tigole|pahe|galaxyrg|cmrg|ntb|flux|bone|successfulcrab|playweb|framestor|epsilon|ctrlhd|don" +
+                    ")(?:\\b|$)",
+                ignoreCase = true
+            )
+        }
 
-        // Language tags stripped when not the leading word of the title (protects e.g. "English Vinglish")
-        private val TRAILING_LANGUAGE_TAG_REGEX = Regex(
-            "(?i)(?<=\\s)(?:hindi|english|eng|hin|tamil|telugu|malayalam|kannada|bengali|punjabi|marathi|" +
-                "korean|japanese|spanish|french|german|italian|russian|arabic|chinese)(?:\\b|$)"
-        )
+        // Language tags stripped when not the leading word of the title (no lookbehind; captures preceding space)
+        private val TRAILING_LANGUAGE_TAG_REGEX: Regex? by lazy {
+            safeRegex(
+                "(\\s+)(?:hindi|english|eng|hin|tamil|telugu|malayalam|kannada|bengali|punjabi|marathi|" +
+                    "korean|japanese|spanish|french|german|italian|russian|arabic|chinese)(?:\\b|$)",
+                ignoreCase = true
+            )
+        }
         private val PROTECTED_NUMBER_PREFIXES = setOf(
             "part", "pt", "vol", "volume", "season", "episode", "chapter", "book", "act", "phase", "round", "stage"
         )
-        private val DANGLING_HYPHEN_REGEX = Regex("(?:^|\\s)-+(?:\\s|$)|-+$")
-        private val MULTI_SPACE_REGEX = Regex("\\s+")
-        private val NON_ALNUM_FILE_REGEX = Regex("[^A-Za-z0-9_-]")
+        private val DANGLING_HYPHEN_REGEX: Regex? by lazy { safeRegex("(?:^|\\s)-+(?:\\s|$)|-+$") }
+        private val MULTI_SPACE_REGEX: Regex? by lazy { safeRegex("\\s+") }
+        private val NON_ALNUM_FILE_REGEX: Regex? by lazy { safeRegex("[^A-Za-z0-9_-]") }
+
+        private fun sanitizeHeaderValue(raw: String): String =
+            raw.trim().filter { it >= ' ' && it != '\u007F' }
     }
 
-    fun hasBuiltInApiKey(): Boolean = BuildConfig.OPENSUBTITLES_API_KEY.isNotBlank()
+    fun hasBuiltInApiKey(): Boolean = sanitizeHeaderValue(BuildConfig.OPENSUBTITLES_API_KEY).isNotEmpty()
 
     fun resolveEffectiveApiKey(explicitApiKey: String? = null): String {
-        val userSavedApiKey = (explicitApiKey ?: prefs.openSubtitlesApiKey).trim()
+        val userSavedApiKey = sanitizeHeaderValue(explicitApiKey ?: prefs.openSubtitlesApiKey)
         return userSavedApiKey.takeIf { it.isNotBlank() }
-            ?: BuildConfig.OPENSUBTITLES_API_KEY.trim()
+            ?: sanitizeHeaderValue(BuildConfig.OPENSUBTITLES_API_KEY)
     }
 
     fun hasConfiguredApiKey(): Boolean = resolveEffectiveApiKey().isNotBlank()
@@ -199,32 +236,32 @@ class OnlineSubtitleManager(
      * Cleans raw video filenames into a focused OpenSubtitles search query while preserving
      * clean title, 4-digit release years, and SxxExx season/episode markers.
      */
-    fun cleanFilenameForSearch(rawName: String): String {
+    fun cleanFilenameForSearch(rawName: String): String = runCatching {
         val base = rawName
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .trim()
-            .replace(VIDEO_EXTENSION_REGEX, "")
+            .replaceIfRegex(VIDEO_EXTENSION_REGEX, "")
             .trim()
-        if (base.isEmpty()) return ""
+        if (base.isEmpty()) return@runCatching ""
 
         // Preserve bracketed release years "(2023)" / "[2023]" and episode markers "(S01E02)"
         // before stripping all remaining [...] and (...) blocks.
         var working = base
-            .replace(BRACKET_YEAR_REGEX, " $1 ")
-            .replace(BRACKET_EPISODE_REGEX, " $1 ")
-            .replace(BRACKET_BLOCK_REGEX, " ")
+            .replaceIfRegex(BRACKET_YEAR_REGEX, " $1 ")
+            .replaceIfRegex(BRACKET_EPISODE_REGEX, " $1 ")
+            .replaceIfRegex(BRACKET_BLOCK_REGEX, " ")
             .trim()
 
         // Strip trailing release-group / site suffixes (e.g. "-HDHub4u.Ms", "-YTS.MX", "-SPARKS")
         working = working
-            .replace(TRAILING_SITE_GROUP_REGEX, "")
-            .replace(TRAILING_TAG_GROUP_REGEX, "$1")
-            .replace(KNOWN_SITE_TOKEN_REGEX, " ")
+            .replaceIfRegex(TRAILING_SITE_GROUP_REGEX, "")
+            .replaceIfRegex(TRAILING_TAG_GROUP_REGEX, "$1")
+            .replaceIfRegex(KNOWN_SITE_TOKEN_REGEX, " ")
 
         // Strip dot/hyphen compound codec/audio/resolution tags before turning dots into spaces
         // (prevents "DDP5.1" from leaving a stray "1" or "4K-2160p" from leaving a stray "-")
-        working = working.replace(PRE_SPLIT_SPEC_REGEX, " ")
+        working = working.replaceIfRegex(PRE_SPLIT_SPEC_REGEX, " ")
 
         // Convert dots, underscores, and spaced hyphens to spaces
         working = working
@@ -234,13 +271,13 @@ class OnlineSubtitleManager(
 
         val beforeTagStrip = working
         working = working
-            .replace(RELEASE_TAG_REGEX, " ")
-            .replace(TRAILING_LANGUAGE_TAG_REGEX, " ")
-            .replace(DANGLING_HYPHEN_REGEX, " ")
-            .replace(MULTI_SPACE_REGEX, " ")
+            .replaceIfRegex(RELEASE_TAG_REGEX, " ")
+            .replaceIfRegex(TRAILING_LANGUAGE_TAG_REGEX, "$1")
+            .replaceIfRegex(DANGLING_HYPHEN_REGEX, " ")
+            .replaceIfRegex(MULTI_SPACE_REGEX, " ")
             .trim()
 
-        val hadMetadataStripped = working != beforeTagStrip.replace(MULTI_SPACE_REGEX, " ").trim() ||
+        val hadMetadataStripped = working != beforeTagStrip.replaceIfRegex(MULTI_SPACE_REGEX, " ").trim() ||
             working != base
         if (hadMetadataStripped) {
             val tokens = working.split(' ').filter { it.isNotEmpty() }.toMutableList()
@@ -254,14 +291,16 @@ class OnlineSubtitleManager(
                 }
             }
             working = tokens.joinToString(" ")
-                .replace(DANGLING_HYPHEN_REGEX, " ")
-                .replace(MULTI_SPACE_REGEX, " ")
+                .replaceIfRegex(DANGLING_HYPHEN_REGEX, " ")
+                .replaceIfRegex(MULTI_SPACE_REGEX, " ")
                 .trim()
         }
 
-        return working.ifBlank {
-            base.replace('.', ' ').replace('_', ' ').replace(MULTI_SPACE_REGEX, " ").trim()
+        working.ifBlank {
+            base.replace('.', ' ').replace('_', ' ').replaceIfRegex(MULTI_SPACE_REGEX, " ").trim()
         }
+    }.getOrElse {
+        rawName.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').replace('.', ' ').trim()
     }
 
     /**
@@ -657,16 +696,18 @@ class OnlineSubtitleManager(
     ): RawHttpResponse {
         var connection: HttpURLConnection? = null
         return try {
+            val cleanApiKey = sanitizeHeaderValue(apiKey)
+            val cleanBearer = bearerToken?.let { sanitizeHeaderValue(it) }
             connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = true
-                setRequestProperty("Api-Key", apiKey)
+                setRequestProperty("Api-Key", cleanApiKey)
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "application/json")
-                if (!bearerToken.isNullOrBlank()) {
-                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                if (!cleanBearer.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $cleanBearer")
                 }
                 if (method == "POST") {
                     setRequestProperty("Content-Type", "application/json")
@@ -748,7 +789,7 @@ class OnlineSubtitleManager(
     private fun sanitizeKey(raw: String): String {
         val trimmed = raw.trim()
         val tail = trimmed.substringAfterLast('/').substringAfterLast('\\')
-        val clean = tail.replace(NON_ALNUM_FILE_REGEX, "_").trim('_')
+        val clean = tail.replaceIfRegex(NON_ALNUM_FILE_REGEX, "_").trim('_')
         val hashSuffix = (trimmed.hashCode().toUInt()).toString(16)
         return if (clean.isNotEmpty()) "${clean.take(28)}_$hashSuffix" else "vid_$hashSuffix"
     }

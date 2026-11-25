@@ -48,10 +48,12 @@ android {
       }
     }
     val escapedOpenSubtitlesApiKey = openSubtitlesApiKey
-      .replace("\\", "\\\\")
-      .replace("\"", "\\\"")
       .replace("\r", "")
       .replace("\n", "")
+      .trim()
+      .filter { it >= ' ' && it != '\u007F' }
+      .replace("\\", "\\\\")
+      .replace("\"", "\\\"")
     buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$escapedOpenSubtitlesApiKey\"")
   }
 
