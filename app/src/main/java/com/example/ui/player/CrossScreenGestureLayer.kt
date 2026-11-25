@@ -136,9 +136,12 @@ fun CrossScreenGestureLayer(
     viewportHeightPx: Float = 0f,
     videoDisplayWidthPx: Float = 0f,
     videoDisplayHeightPx: Float = 0f,
+    fitVideoDisplayWidthPx: Float = 0f,
+    fitVideoDisplayHeightPx: Float = 0f,
     zoomScale: Float,
     zoomOffsetX: Float,
     zoomOffsetY: Float,
+    onBeginPinchZoom: () -> Float = { zoomScale },
     onZoomChange: (scale: Float, offsetX: Float, offsetY: Float) -> Unit,
     onResetZoom: () -> Unit,
     onToggleFitCropZoom: () -> Unit,
@@ -173,9 +176,12 @@ fun CrossScreenGestureLayer(
     val viewportHeightPxState by rememberUpdatedState(viewportHeightPx)
     val videoDisplayWidthPxState by rememberUpdatedState(videoDisplayWidthPx)
     val videoDisplayHeightPxState by rememberUpdatedState(videoDisplayHeightPx)
+    val fitVideoDisplayWidthPxState by rememberUpdatedState(fitVideoDisplayWidthPx)
+    val fitVideoDisplayHeightPxState by rememberUpdatedState(fitVideoDisplayHeightPx)
     val zoomScaleState by rememberUpdatedState(zoomScale)
     val zoomOffsetXState by rememberUpdatedState(zoomOffsetX)
     val zoomOffsetYState by rememberUpdatedState(zoomOffsetY)
+    val onBeginPinchZoomState by rememberUpdatedState(onBeginPinchZoom)
     val isRibbonZoneActiveState by rememberUpdatedState(isRibbonZoneActive)
     val isRibbonExpandedState by rememberUpdatedState(isRibbonExpanded)
     val collapsedRibbonMaxWidthPxState by rememberUpdatedState(collapsedRibbonMaxWidthPx)
@@ -303,6 +309,7 @@ fun CrossScreenGestureLayer(
                     var localScale = zoomScaleState
                     var localOffX = zoomOffsetXState
                     var localOffY = zoomOffsetYState
+                    var pinchSessionPrepared = false
                     var prevPinchDist = 0f
                     var prevCentroid: Offset? = null
                     var isOneFingerQuickZoom = false
@@ -364,6 +371,14 @@ fun CrossScreenGestureLayer(
                                 if (state == GestureState.LONG_PRESS_SPEED) {
                                     onSpeedHoldChange(false, cfg.longPressSpeedMultiplier)
                                 }
+                                if (!pinchSessionPrepared) {
+                                    pinchSessionPrepared = true
+                                    localScale = onBeginPinchZoomState().coerceIn(0.25f, 8.0f)
+                                    if (localScale <= 1.0f || !cfg.pinchZoomAndPanEnabled) {
+                                        localOffX = 0f
+                                        localOffY = 0f
+                                    }
+                                }
                                 state = GestureState.ZOOM_PAN
                                 gestureWasDragOrPinch = true
                                 isPinching = true
@@ -381,26 +396,21 @@ fun CrossScreenGestureLayer(
                                     val distRatio = (dist / prevPinchDist).coerceIn(0.5f, 2.0f)
                                     val rawZoomDelta = distRatio - 1f
                                     val scaledZoomFactor = (1f + rawZoomDelta * pinchSens).coerceIn(0.5f, 2.0f)
-                                    val prevScale = localScale.coerceIn(1.0f, 8.0f)
-                                    val candidateScale = (prevScale * scaledZoomFactor).coerceIn(1.0f, 8.0f)
-                                    val newScale = if (candidateScale <= 1.01f) 1.0f else candidateScale
+                                    val prevScale = localScale.coerceIn(0.25f, 8.0f)
+                                    val newScale = (prevScale * scaledZoomFactor).coerceIn(0.25f, 8.0f)
 
-                                    if (!cfg.pinchZoomAndPanEnabled) {
-                                        // Zoom ONLY mode: strictly locked to exact center (zero panning)
+                                    if (!cfg.pinchZoomAndPanEnabled || newScale <= 1.0f) {
+                                        // Zoom-only mode or zoomed out (<= 100%): keep cleanly centered with zero drift
                                         localScale = newScale
                                         localOffX = 0f
                                         localOffY = 0f
-                                    } else if (newScale <= 1.0f) {
-                                        localScale = 1.0f
-                                        localOffX = 0f
-                                        localOffY = 0f
                                     } else {
-                                        // Zoom & Pan mode: zoom toward pinch midpoint + 2-finger pan clamped
-                                        // strictly to the ACTUAL scaled video bounds vs live viewport dimensions
+                                        // Zoom & Pan mode (> 100%): zoom toward pinch midpoint + 2-finger pan clamped
+                                        // strictly to the ACTUAL scaled FIT video bounds vs live viewport dimensions
                                         val liveW = (if (viewportWidthPxState > 1f) viewportWidthPxState else size.width.toFloat()).coerceAtLeast(1f)
                                         val liveH = (if (viewportHeightPxState > 1f) viewportHeightPxState else size.height.toFloat()).coerceAtLeast(1f)
-                                        val vidW = (if (videoDisplayWidthPxState > 1f) videoDisplayWidthPxState else liveW).coerceAtLeast(1f)
-                                        val vidH = (if (videoDisplayHeightPxState > 1f) videoDisplayHeightPxState else liveH).coerceAtLeast(1f)
+                                        val vidW = (if (fitVideoDisplayWidthPxState > 1f) fitVideoDisplayWidthPxState else if (videoDisplayWidthPxState > 1f) videoDisplayWidthPxState else liveW).coerceAtLeast(1f)
+                                        val vidH = (if (fitVideoDisplayHeightPxState > 1f) fitVideoDisplayHeightPxState else if (videoDisplayHeightPxState > 1f) videoDisplayHeightPxState else liveH).coerceAtLeast(1f)
                                         val centerX = liveW * 0.5f
                                         val centerY = liveH * 0.5f
                                         val prevC = prevCentroid!!
@@ -530,17 +540,20 @@ fun CrossScreenGestureLayer(
                                 GestureState.LONG_PRESS_SPEED -> {
                                     change.consume()
                                     if (quickZoomState && cfg.pinchZoomEnabled && abs(delta.y) > 0.5f) {
+                                        if (!pinchSessionPrepared) {
+                                            pinchSessionPrepared = true
+                                            localScale = onBeginPinchZoomState().coerceIn(0.25f, 8.0f)
+                                        }
                                         val zoomDelta = (-delta.y / screenH) * 2.5f
-                                        localScale = (localScale + zoomDelta).coerceIn(1.0f, 8.0f)
-                                        if (localScale <= 1.01f || !cfg.pinchZoomAndPanEnabled) {
-                                            if (localScale <= 1.01f) localScale = 1.0f
+                                        localScale = (localScale + zoomDelta).coerceIn(0.25f, 8.0f)
+                                        if (localScale <= 1.0f || !cfg.pinchZoomAndPanEnabled) {
                                             localOffX = 0f
                                             localOffY = 0f
                                         } else {
                                             val liveW = (if (viewportWidthPxState > 1f) viewportWidthPxState else size.width.toFloat()).coerceAtLeast(1f)
                                             val liveH = (if (viewportHeightPxState > 1f) viewportHeightPxState else size.height.toFloat()).coerceAtLeast(1f)
-                                            val vidW = (if (videoDisplayWidthPxState > 1f) videoDisplayWidthPxState else liveW).coerceAtLeast(1f)
-                                            val vidH = (if (videoDisplayHeightPxState > 1f) videoDisplayHeightPxState else liveH).coerceAtLeast(1f)
+                                            val vidW = (if (fitVideoDisplayWidthPxState > 1f) fitVideoDisplayWidthPxState else if (videoDisplayWidthPxState > 1f) videoDisplayWidthPxState else liveW).coerceAtLeast(1f)
+                                            val vidH = (if (fitVideoDisplayHeightPxState > 1f) fitVideoDisplayHeightPxState else if (videoDisplayHeightPxState > 1f) videoDisplayHeightPxState else liveH).coerceAtLeast(1f)
                                             val maxPanX = ((vidW * localScale - liveW) * 0.5f).coerceAtLeast(0f)
                                             val maxPanY = ((vidH * localScale - liveH) * 0.5f).coerceAtLeast(0f)
                                             localOffX = localOffX.coerceIn(-maxPanX, maxPanX)
@@ -553,17 +566,20 @@ fun CrossScreenGestureLayer(
                                 GestureState.ZOOM_PAN -> {
                                     if (isOneFingerQuickZoom && cfg.pinchZoomEnabled) {
                                         change.consume()
+                                        if (!pinchSessionPrepared) {
+                                            pinchSessionPrepared = true
+                                            localScale = onBeginPinchZoomState().coerceIn(0.25f, 8.0f)
+                                        }
                                         val zoomDelta = (-delta.y / screenH) * 2.5f
-                                        localScale = (localScale + zoomDelta).coerceIn(1.0f, 8.0f)
-                                        if (localScale <= 1.01f || !cfg.pinchZoomAndPanEnabled) {
-                                            if (localScale <= 1.01f) localScale = 1.0f
+                                        localScale = (localScale + zoomDelta).coerceIn(0.25f, 8.0f)
+                                        if (localScale <= 1.0f || !cfg.pinchZoomAndPanEnabled) {
                                             localOffX = 0f
                                             localOffY = 0f
                                         } else {
                                             val liveW = (if (viewportWidthPxState > 1f) viewportWidthPxState else size.width.toFloat()).coerceAtLeast(1f)
                                             val liveH = (if (viewportHeightPxState > 1f) viewportHeightPxState else size.height.toFloat()).coerceAtLeast(1f)
-                                            val vidW = (if (videoDisplayWidthPxState > 1f) videoDisplayWidthPxState else liveW).coerceAtLeast(1f)
-                                            val vidH = (if (videoDisplayHeightPxState > 1f) videoDisplayHeightPxState else liveH).coerceAtLeast(1f)
+                                            val vidW = (if (fitVideoDisplayWidthPxState > 1f) fitVideoDisplayWidthPxState else if (videoDisplayWidthPxState > 1f) videoDisplayWidthPxState else liveW).coerceAtLeast(1f)
+                                            val vidH = (if (fitVideoDisplayHeightPxState > 1f) fitVideoDisplayHeightPxState else if (videoDisplayHeightPxState > 1f) videoDisplayHeightPxState else liveH).coerceAtLeast(1f)
                                             val maxPanX = ((vidW * localScale - liveW) * 0.5f).coerceAtLeast(0f)
                                             val maxPanY = ((vidH * localScale - liveH) * 0.5f).coerceAtLeast(0f)
                                             localOffX = localOffX.coerceIn(-maxPanX, maxPanX)

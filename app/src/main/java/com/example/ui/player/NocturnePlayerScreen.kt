@@ -1466,6 +1466,45 @@ fun NocturnePlayerScreen(
             }
         }
 
+        val (fitScaleX, fitScaleY) = remember(
+            containerRatio,
+            safeVideoRatio,
+            videoWidth,
+            videoHeight
+        ) {
+            if (videoWidth <= 0 || videoHeight <= 0 || !containerRatio.isFinite() || containerRatio <= 0.05f) {
+                1f to 1f
+            } else {
+                val (rawX, rawY) = if (containerRatio > safeVideoRatio) {
+                    (safeVideoRatio / containerRatio) to 1f
+                } else {
+                    1f to (containerRatio / safeVideoRatio)
+                }
+                if (!rawX.isFinite() || !rawY.isFinite() || rawX <= 0.05f || rawY <= 0.05f) {
+                    1f to 1f
+                } else {
+                    rawX to rawY
+                }
+            }
+        }
+
+        val (rawFitVideoDisplayW, rawFitVideoDisplayH) = remember(
+            liveViewportWf,
+            liveViewportHf,
+            containerRatio,
+            safeVideoRatio,
+            videoWidth,
+            videoHeight
+        ) {
+            if (videoWidth <= 0 || videoHeight <= 0 || !containerRatio.isFinite() || containerRatio <= 0.05f) {
+                liveViewportWf to liveViewportHf
+            } else if (safeVideoRatio > containerRatio) {
+                liveViewportWf to (liveViewportWf / safeVideoRatio)
+            } else {
+                (liveViewportHf * safeVideoRatio) to liveViewportHf
+            }
+        }
+
         val (rawVideoDisplayW, rawVideoDisplayH) = remember(
             aspectRatioMode,
             liveViewportWf,
@@ -1503,6 +1542,8 @@ fun NocturnePlayerScreen(
         val isQuarterTurnRotated = (displaySettings.canvasRotationDeg % 180) != 0
         val videoDisplayW = if (isQuarterTurnRotated) rawVideoDisplayH else rawVideoDisplayW
         val videoDisplayH = if (isQuarterTurnRotated) rawVideoDisplayW else rawVideoDisplayH
+        val fitVideoDisplayW = if (isQuarterTurnRotated) rawFitVideoDisplayH else rawFitVideoDisplayW
+        val fitVideoDisplayH = if (isQuarterTurnRotated) rawFitVideoDisplayW else rawFitVideoDisplayH
 
         // Automatically re-clamp pan offsets whenever orientation / viewport / video bounds change
         LaunchedEffect(
@@ -1852,23 +1893,47 @@ fun NocturnePlayerScreen(
             viewportHeightPx = liveViewportHf,
             videoDisplayWidthPx = videoDisplayW,
             videoDisplayHeightPx = videoDisplayH,
+            fitVideoDisplayWidthPx = fitVideoDisplayW,
+            fitVideoDisplayHeightPx = fitVideoDisplayH,
             zoomScale = zoomScale,
             zoomOffsetX = zoomOffsetX,
             zoomOffsetY = zoomOffsetY,
+            onBeginPinchZoom = {
+                if (aspectRatioMode != AspectRatioMode.FIT) {
+                    val ratioX = if (fitScaleX > 0.05f) aspectScaleX / fitScaleX else 1f
+                    val ratioY = if (fitScaleY > 0.05f) aspectScaleY / fitScaleY else 1f
+                    val relativeVisualScale = kotlin.math.sqrt((ratioX * ratioY).coerceAtLeast(0.01f))
+                    val handoffScale = (zoomScale * relativeVisualScale).coerceIn(0.25f, 8.0f)
+                    playerEngine.setAspectRatioMode(
+                        mode = AspectRatioMode.FIT,
+                        isLandscape = liveViewportW > liveViewportH
+                    )
+                    zoomScale = handoffScale
+                    if (handoffScale <= 1.0f || !gestureConfig.pinchZoomAndPanEnabled) {
+                        zoomOffsetX = 0f
+                        zoomOffsetY = 0f
+                    }
+                    handoffScale
+                } else {
+                    zoomScale.coerceIn(0.25f, 8.0f)
+                }
+            },
             onZoomChange = { scale, offX, offY ->
                 if (!gestureConfig.pinchZoomEnabled) {
                     zoomScale = 1.0f
                     zoomOffsetX = 0f
                     zoomOffsetY = 0f
                 } else {
-                    val clampedScale = scale.coerceIn(1.0f, 8.0f)
+                    val clampedScale = scale.coerceIn(0.25f, 8.0f)
                     zoomScale = clampedScale
                     if (!gestureConfig.pinchZoomAndPanEnabled || clampedScale <= 1.0f) {
                         zoomOffsetX = 0f
                         zoomOffsetY = 0f
                     } else {
-                        val maxPanX = ((videoDisplayW * clampedScale - liveViewportWf) * 0.5f).coerceAtLeast(0f)
-                        val maxPanY = ((videoDisplayH * clampedScale - liveViewportHf) * 0.5f).coerceAtLeast(0f)
+                        val panBaseW = if (aspectRatioMode == AspectRatioMode.FIT) videoDisplayW else fitVideoDisplayW
+                        val panBaseH = if (aspectRatioMode == AspectRatioMode.FIT) videoDisplayH else fitVideoDisplayH
+                        val maxPanX = ((panBaseW * clampedScale - liveViewportWf) * 0.5f).coerceAtLeast(0f)
+                        val maxPanY = ((panBaseH * clampedScale - liveViewportHf) * 0.5f).coerceAtLeast(0f)
                         zoomOffsetX = offX.coerceIn(-maxPanX, maxPanX)
                         zoomOffsetY = offY.coerceIn(-maxPanY, maxPanY)
                     }
@@ -2670,8 +2735,6 @@ fun NocturnePlayerScreen(
                     accentColor = onyxTheme.cinemaSafeAccent,
                     showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
                     chapters = chapters,
-                    abLoopStartMs = abPointAMs,
-                    abLoopEndMs = abPointBMs,
                     onPreviousChapter = {
                         playerEngine.seekToPreviousChapter()?.let { target ->
                             lockTimelineSeek(target.startMs)
@@ -4037,8 +4100,6 @@ fun IsolatedBottomTimelineBar(
     onScrubEnd: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
     chapters: List<VideoChapter> = emptyList(),
-    abLoopStartMs: Long? = null,
-    abLoopEndMs: Long? = null,
     onPreviousChapter: () -> Unit = {},
     onNextChapter: () -> Unit = {},
     onOpenChaptersDrawer: () -> Unit = {},
@@ -4077,8 +4138,6 @@ fun IsolatedBottomTimelineBar(
                 playedTrackColor = playedTrackColor,
                 accentColor = accentColor,
                 chapters = chapters,
-                abLoopStartMs = abLoopStartMs,
-                abLoopEndMs = abLoopEndMs,
                 onScrubStart = onScrubStart,
                 onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
                 onScrubEnd = { finalMs ->
@@ -4623,8 +4682,6 @@ private fun OnyxCapsuleTimelineScrubber(
     playedTrackColor: Color,
     accentColor: Color = Color.White,
     chapters: List<VideoChapter> = emptyList(),
-    abLoopStartMs: Long? = null,
-    abLoopEndMs: Long? = null,
     onScrubStart: (Long) -> Unit = {},
     onScrubMove: (Long, Boolean) -> Unit = { _, _ -> },
     onScrubEnd: (Long) -> Unit = {},
@@ -4714,8 +4771,6 @@ private fun OnyxCapsuleTimelineScrubber(
             }
             .testTag("custom_capsule_scrubber")
     ) {
-        val abActiveTickColor = NocturneCyan
-        val abPendingTickColor = NocturneAmber
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -5051,79 +5106,7 @@ private fun OnyxCapsuleTimelineScrubber(
                 }
             }
 
-            // A-B Loop soft tinted span and subtle A / B vertical ticks (non-interactive Canvas overlay)
-            if (abLoopStartMs != null && safeDur > 1L) {
-                val aFrac = (abLoopStartMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
-                val aX = aFrac * totalW
-                val hasB = abLoopEndMs != null && abLoopEndMs > abLoopStartMs
-                val bX = if (hasB) {
-                    ((abLoopEndMs!!.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)) * totalW
-                } else {
-                    aX
-                }
-
-                if (hasB) {
-                    val spanH = 8.dp.toPx()
-                    val spanW = (bX - aX).coerceAtLeast(2.dp.toPx())
-                    drawRoundRect(
-                        color = abActiveTickColor.copy(alpha = 0.28f),
-                        topLeft = Offset(aX, centerY - spanH / 2f),
-                        size = Size(spanW, spanH),
-                        cornerRadius = CornerRadius(spanH / 2f, spanH / 2f)
-                    )
-                }
-
-                val abOuterW = 3.4.dp.toPx()
-                val abInnerW = 1.9.dp.toPx()
-                val abHalfH = 7.dp.toPx()
-                val dotOffsetY = centerY - abHalfH - 3.dp.toPx()
-                val dotRadius = 2.dp.toPx()
-                val aTickColor = if (hasB) abActiveTickColor else abPendingTickColor
-
-                // Point A vertical tick
-                drawLine(
-                    color = Color(0xC0000000),
-                    start = Offset(aX, centerY - abHalfH),
-                    end = Offset(aX, centerY + abHalfH),
-                    strokeWidth = abOuterW,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = aTickColor,
-                    start = Offset(aX, centerY - abHalfH + 0.5.dp.toPx()),
-                    end = Offset(aX, centerY + abHalfH - 0.5.dp.toPx()),
-                    strokeWidth = abInnerW,
-                    cap = StrokeCap.Round
-                )
-                drawCircle(
-                    color = aTickColor,
-                    radius = dotRadius,
-                    center = Offset(aX, dotOffsetY)
-                )
-
-                // Point B vertical tick
-                if (hasB) {
-                    drawLine(
-                        color = Color(0xC0000000),
-                        start = Offset(bX, centerY - abHalfH),
-                        end = Offset(bX, centerY + abHalfH),
-                        strokeWidth = abOuterW,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = abActiveTickColor,
-                        start = Offset(bX, centerY - abHalfH + 0.5.dp.toPx()),
-                        end = Offset(bX, centerY + abHalfH - 0.5.dp.toPx()),
-                        strokeWidth = abInnerW,
-                        cap = StrokeCap.Round
-                    )
-                    drawCircle(
-                        color = abActiveTickColor,
-                        radius = dotRadius,
-                        center = Offset(bX, dotOffsetY)
-                    )
-                }
-            }
+            // PERMANENT DESIGN RULE: Never draw A-B loop markers, pins, ticks, or highlighted A-B range overlays on the timeline slider. Keep the seekbar clean; A-B timestamps are displayed ONLY in the floating A-B Loop pill.
         }
     }
 }

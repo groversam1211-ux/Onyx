@@ -55,6 +55,42 @@ android {
       .replace("\\", "\\\\")
       .replace("\"", "\\\"")
     buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$escapedOpenSubtitlesApiKey\"")
+
+    val openSubtitlesBaseUrl = run {
+      val fromEnv = System.getenv("OPENSUBTITLES_BASE_URL")?.trim().orEmpty()
+      if (fromEnv.isNotEmpty()) {
+        fromEnv
+      } else {
+        val fromLocalProps = rootProject.file("local.properties").takeIf { it.isFile }?.let { propsFile ->
+          Properties().apply {
+            propsFile.inputStream().use { load(it) }
+          }.getProperty("OPENSUBTITLES_BASE_URL")?.trim().orEmpty()
+        }.orEmpty()
+        if (fromLocalProps.isNotEmpty()) {
+          fromLocalProps
+        } else {
+          rootProject.file(".env").takeIf { it.isFile }?.let { envFile ->
+            Properties().apply {
+              envFile.inputStream().use { load(it) }
+            }.getProperty("OPENSUBTITLES_BASE_URL")?.trim()
+              ?.removeSurrounding("\"")
+              ?.removeSurrounding("'")
+              .orEmpty()
+          }.orEmpty()
+        }
+      }
+    }
+    val resolvedOpenSubtitlesBaseUrl = openSubtitlesBaseUrl
+      .replace("\r", "")
+      .replace("\n", "")
+      .trim()
+      .filter { it >= ' ' && it != '\u007F' }
+      .trimEnd('/')
+      .ifEmpty { "https://api.opensubtitles.com/api/v1" }
+    val escapedOpenSubtitlesBaseUrl = resolvedOpenSubtitlesBaseUrl
+      .replace("\\", "\\\\")
+      .replace("\"", "\\\"")
+    buildConfigField("String", "OPENSUBTITLES_BASE_URL", "\"$escapedOpenSubtitlesBaseUrl\"")
   }
 
   signingConfigs {
@@ -96,6 +132,7 @@ secrets {
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
   ignoreList.add("OPENSUBTITLES_API_KEY")
+  ignoreList.add("OPENSUBTITLES_BASE_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

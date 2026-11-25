@@ -10,10 +10,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
@@ -23,6 +29,9 @@ import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocketFactory
 
 data class OnlineSubtitleLanguageOption(
     val code: String,
@@ -82,11 +91,13 @@ class OnlineSubtitleManager(
 ) {
     companion object {
         private const val DEFAULT_API_HOST = "api.opensubtitles.com"
+        private const val DEFAULT_BASE_URL = "https://api.opensubtitles.com/api/v1"
         private const val USER_AGENT = "OnyxPlayer v1.0"
         private const val HASH_CHUNK_BYTES = 65_536 // 64 KB
         private const val MIN_HASH_FILE_SIZE = 131_072L // 128 KB
-        private const val CONNECT_TIMEOUT_MS = 12_000
-        private const val READ_TIMEOUT_MS = 18_000
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 20_000
+        private const val WRITE_TIMEOUT_MS = 15_000
         private const val MAX_SUBTITLE_DOWNLOAD_BYTES = 8 * 1024 * 1024 // 8 MB safety cap
 
         val SUPPORTED_LANGUAGES: List<OnlineSubtitleLanguageOption> = listOf(
@@ -221,6 +232,20 @@ class OnlineSubtitleManager(
     }
 
     fun hasBuiltInApiKey(): Boolean = sanitizeHeaderValue(BuildConfig.OPENSUBTITLES_API_KEY).isNotEmpty()
+
+    fun resolveBaseUrl(): String {
+        val configured = sanitizeHeaderValue(BuildConfig.OPENSUBTITLES_BASE_URL).trimEnd('/')
+        return if (configured.startsWith("https://", ignoreCase = true) ||
+            configured.startsWith("http://", ignoreCase = true)
+        ) {
+            configured
+        } else {
+            DEFAULT_BASE_URL
+        }
+    }
+
+    private fun isUsingCustomProxyBaseUrl(): Boolean =
+        !resolveBaseUrl().equals(DEFAULT_BASE_URL, ignoreCase = true)
 
     fun resolveEffectiveApiKey(explicitApiKey: String? = null): String {
         val userSavedApiKey = sanitizeHeaderValue(explicitApiKey ?: prefs.openSubtitlesApiKey)
@@ -388,19 +413,24 @@ class OnlineSubtitleManager(
             return@withContext OnlineSubtitleOutcome.Error("Enter a movie or episode title to search.")
         }
 
-        val params = mutableListOf<String>()
-        if (cleanedQuery.isNotEmpty()) {
-            params.add("query=${URLEncoder.encode(cleanedQuery, "UTF-8")}")
-        }
+        // Sort OpenSubtitles /subtitles query parameters alphabetically in lowercase
+        // (languages, moviehash, query) to prevent 301 canonicalization redirects.
+        val sortedParams = sortedMapOf<String, String>()
         val cleanLang = languageCode.trim().lowercase(Locale.ROOT)
         if (cleanLang.isNotEmpty()) {
-            params.add("languages=${URLEncoder.encode(cleanLang, "UTF-8")}")
+            sortedParams["languages"] = cleanLang
         }
         if (!movieHash.isNullOrEmpty()) {
-            params.add("moviehash=$movieHash")
+            sortedParams["moviehash"] = movieHash.lowercase(Locale.ROOT)
+        }
+        if (cleanedQuery.isNotEmpty()) {
+            sortedParams["query"] = cleanedQuery.lowercase(Locale.ROOT)
         }
 
-        val endpoint = "https://$DEFAULT_API_HOST/api/v1/subtitles?${params.joinToString("&")}"
+        val queryString = sortedParams.entries.joinToString("&") { (key, value) ->
+            "${key.lowercase(Locale.ROOT)}=${URLEncoder.encode(value, "UTF-8")}"
+        }
+        val endpoint = "${resolveBaseUrl()}/subtitles?$queryString"
         val httpResp = executeJsonRequest(
             urlString = endpoint,
             method = "GET",
@@ -503,7 +533,7 @@ class OnlineSubtitleManager(
             .toString()
 
         val httpResp = executeJsonRequest(
-            urlString = "https://$DEFAULT_API_HOST/api/v1/login",
+            urlString = "${resolveBaseUrl()}/login",
             method = "POST",
             apiKey = apiKey,
             bearerToken = null,
@@ -577,9 +607,13 @@ class OnlineSubtitleManager(
         val payload = JSONObject().put("file_id", result.fileId).toString()
         var token = prefs.openSubtitlesJwtToken.takeIf { it.isNotBlank() }
         var host = normalizeHost(prefs.openSubtitlesBaseUrl)
+        val useProxy = isUsingCustomProxyBaseUrl()
+
+        fun buildDownloadEndpoint(activeHost: String): String =
+            if (useProxy) "${resolveBaseUrl()}/download" else "https://$activeHost/api/v1/download"
 
         var linkResp = executeJsonRequest(
-            urlString = "https://$host/api/v1/download",
+            urlString = buildDownloadEndpoint(host),
             method = "POST",
             apiKey = apiKey,
             bearerToken = token,
@@ -597,7 +631,7 @@ class OnlineSubtitleManager(
                 token = relogin.data.token
                 host = relogin.data.baseUrl
                 linkResp = executeJsonRequest(
-                    urlString = "https://$host/api/v1/download",
+                    urlString = buildDownloadEndpoint(host),
                     method = "POST",
                     apiKey = apiKey,
                     bearerToken = token,
@@ -687,6 +721,83 @@ class OnlineSubtitleManager(
         val exception: Throwable? = null
     )
 
+    /**
+     * IPv4-first SSLSocketFactory that prefers IPv4 DNS records before IPv6 (avoids broken 5G/NAT64 paths),
+     * preserves TLS SNI + hostname verification via createSocket(plainSocket, host, port, true),
+     * enforces explicit connect/read/write socket timeouts, and operates cleanly over HTTP/1.1.
+     */
+    private class Ipv4FirstSslSocketFactory(
+        private val delegate: SSLSocketFactory,
+        private val connectTimeoutMs: Int,
+        private val readTimeoutMs: Int
+    ) : SSLSocketFactory() {
+        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
+
+        private fun createIpv4FirstSocket(host: String, port: Int): Socket {
+            val addresses = runCatching { InetAddress.getAllByName(host) }.getOrNull()
+            val ipv4 = addresses?.firstOrNull { it is Inet4Address }
+            if (ipv4 != null) {
+                val rawSocket = Socket()
+                try {
+                    rawSocket.soTimeout = readTimeoutMs
+                    rawSocket.connect(InetSocketAddress(ipv4, port), connectTimeoutMs)
+                    val sslSocket = delegate.createSocket(rawSocket, host, port, true)
+                    sslSocket.soTimeout = readTimeoutMs
+                    return sslSocket
+                } catch (t: Throwable) {
+                    runCatching { rawSocket.close() }
+                    throw t
+                }
+            }
+            return delegate.createSocket(host, port).apply { soTimeout = readTimeoutMs }
+        }
+
+        override fun createSocket(s: Socket?, host: String?, port: Int, autoClose: Boolean): Socket {
+            if (!host.isNullOrBlank() && s?.inetAddress !is Inet4Address) {
+                val ipv4Socket = runCatching { createIpv4FirstSocket(host, port) }.getOrNull()
+                if (ipv4Socket != null) {
+                    if (autoClose) {
+                        runCatching { s?.close() }
+                    }
+                    return ipv4Socket
+                }
+            }
+            return delegate.createSocket(s, host, port, autoClose).apply { soTimeout = readTimeoutMs }
+        }
+
+        override fun createSocket(host: String, port: Int): Socket =
+            createIpv4FirstSocket(host, port)
+
+        override fun createSocket(host: String, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+            delegate.createSocket(host, port, localHost, localPort).apply { soTimeout = readTimeoutMs }
+
+        override fun createSocket(host: InetAddress, port: Int): Socket =
+            delegate.createSocket(host, port).apply { soTimeout = readTimeoutMs }
+
+        override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress?, localPort: Int): Socket =
+            delegate.createSocket(address, port, localAddress, localPort).apply { soTimeout = readTimeoutMs }
+    }
+
+    private val ipv4SslSocketFactory: SSLSocketFactory by lazy {
+        Ipv4FirstSslSocketFactory(
+            delegate = HttpsURLConnection.getDefaultSSLSocketFactory(),
+            connectTimeoutMs = CONNECT_TIMEOUT_MS,
+            readTimeoutMs = READ_TIMEOUT_MS
+        )
+    }
+
+    private fun isRetryableConnectionReset(t: Throwable): Boolean {
+        if (t is SocketException || t is SSLException || t is EOFException) return true
+        val msg = (t.message ?: t.localizedMessage).orEmpty().lowercase(Locale.ROOT)
+        return msg.contains("connection reset") ||
+            msg.contains("reset by peer") ||
+            msg.contains("econnreset") ||
+            msg.contains("broken pipe") ||
+            msg.contains("unexpected end of stream") ||
+            msg.contains("closed")
+    }
+
     private fun executeJsonRequest(
         urlString: String,
         method: String,
@@ -694,63 +805,149 @@ class OnlineSubtitleManager(
         bearerToken: String?,
         jsonBody: String?
     ): RawHttpResponse {
-        var connection: HttpURLConnection? = null
-        return try {
-            val cleanApiKey = sanitizeHeaderValue(apiKey)
-            val cleanBearer = bearerToken?.let { sanitizeHeaderValue(it) }
-            connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("Api-Key", cleanApiKey)
-                setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", "application/json")
-                if (!cleanBearer.isNullOrBlank()) {
-                    setRequestProperty("Authorization", "Bearer $cleanBearer")
-                }
-                if (method == "POST") {
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
-                }
-            }
-
-            if (method == "POST" && jsonBody != null) {
-                connection.outputStream.use { os ->
-                    os.write(jsonBody.toByteArray(StandardCharsets.UTF_8))
-                    os.flush()
-                }
-            }
-
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val bodyText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-            RawHttpResponse(statusCode = code, body = bodyText)
-        } catch (t: Throwable) {
-            RawHttpResponse(statusCode = -1, body = "", exception = t)
-        } finally {
-            connection?.disconnect()
+        val firstAttempt = executeJsonRequestAttempt(
+            urlString = urlString,
+            method = method,
+            apiKey = apiKey,
+            bearerToken = bearerToken,
+            jsonBody = jsonBody,
+            forceFreshCloseConnection = false,
+            preferIpv4First = false
+        )
+        if (firstAttempt.exception != null && isRetryableConnectionReset(firstAttempt.exception)) {
+            // Single clean retry with a fresh non-pooled HTTP/1.1 connection ("Connection: close")
+            // and IPv4-first DNS lookup to recover from mobile/5G connection resets.
+            return executeJsonRequestAttempt(
+                urlString = urlString,
+                method = method,
+                apiKey = apiKey,
+                bearerToken = bearerToken,
+                jsonBody = jsonBody,
+                forceFreshCloseConnection = true,
+                preferIpv4First = true
+            )
         }
+        return firstAttempt
+    }
+
+    private fun executeJsonRequestAttempt(
+        urlString: String,
+        method: String,
+        apiKey: String,
+        bearerToken: String?,
+        jsonBody: String?,
+        forceFreshCloseConnection: Boolean,
+        preferIpv4First: Boolean
+    ): RawHttpResponse {
+        val cleanApiKey = sanitizeHeaderValue(apiKey)
+        val cleanBearer = bearerToken?.let { sanitizeHeaderValue(it) }
+        var currentUrl = urlString
+        var activeMethod = method
+        val initialHost = runCatching { URL(urlString).host.lowercase(Locale.ROOT) }.getOrDefault("")
+
+        for (hop in 0..4) {
+            var connection: HttpURLConnection? = null
+            try {
+                val parsedUrl = URL(currentUrl)
+                connection = (parsedUrl.openConnection() as HttpURLConnection).apply {
+                    if (this is HttpsURLConnection && preferIpv4First) {
+                        sslSocketFactory = ipv4SslSocketFactory
+                    }
+                    requestMethod = activeMethod
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = if (activeMethod == "POST") maxOf(READ_TIMEOUT_MS, WRITE_TIMEOUT_MS) else READ_TIMEOUT_MS
+                    // Handle redirects manually so Api-Key, User-Agent, and Accept headers are preserved cleanly
+                    instanceFollowRedirects = false
+                    useCaches = false
+                    setRequestProperty("Api-Key", cleanApiKey)
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", "application/json")
+                    if (forceFreshCloseConnection) {
+                        setRequestProperty("Connection", "close")
+                    }
+                    val targetHost = parsedUrl.host.lowercase(Locale.ROOT)
+                    if (!cleanBearer.isNullOrBlank() &&
+                        (targetHost == initialHost || targetHost.endsWith("opensubtitles.com"))
+                    ) {
+                        setRequestProperty("Authorization", "Bearer $cleanBearer")
+                    }
+                    if (activeMethod == "POST") {
+                        setRequestProperty("Content-Type", "application/json")
+                        doOutput = true
+                    }
+                }
+
+                if (activeMethod == "POST" && jsonBody != null) {
+                    connection.outputStream.use { os ->
+                        os.write(jsonBody.toByteArray(StandardCharsets.UTF_8))
+                        os.flush()
+                    }
+                }
+
+                val code = connection.responseCode
+                if (code in 301..308 && code != 304) {
+                    val location = connection.getHeaderField("Location")?.trim()
+                    if (!location.isNullOrEmpty()) {
+                        currentUrl = URL(parsedUrl, location).toString()
+                        if (code == 303 || ((code == 301 || code == 302) && activeMethod == "POST")) {
+                            activeMethod = "GET"
+                        }
+                        continue
+                    }
+                }
+
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val bodyText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+                return RawHttpResponse(statusCode = code, body = bodyText)
+            } catch (t: Throwable) {
+                return RawHttpResponse(statusCode = -1, body = "", exception = t)
+            } finally {
+                connection?.disconnect()
+            }
+        }
+        return RawHttpResponse(
+            statusCode = -1,
+            body = "",
+            exception = IOException("Too many redirects while contacting OpenSubtitles.")
+        )
     }
 
     private fun downloadBinaryFile(downloadUrl: String): ByteArray? {
+        val first = downloadBinaryFileAttempt(downloadUrl, forceFreshClose = false, preferIpv4First = false)
+        if (first != null) return first
+        return downloadBinaryFileAttempt(downloadUrl, forceFreshClose = true, preferIpv4First = true)
+    }
+
+    private fun downloadBinaryFileAttempt(
+        downloadUrl: String,
+        forceFreshClose: Boolean,
+        preferIpv4First: Boolean
+    ): ByteArray? {
         var currentUrl = downloadUrl
         for (hop in 0..4) {
             var conn: HttpURLConnection? = null
             try {
-                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                val parsedUrl = URL(currentUrl)
+                conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
+                    if (this is HttpsURLConnection && preferIpv4First) {
+                        sslSocketFactory = ipv4SslSocketFactory
+                    }
                     requestMethod = "GET"
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
+                    instanceFollowRedirects = false
+                    useCaches = false
                     setRequestProperty("User-Agent", USER_AGENT)
                     setRequestProperty("Accept", "*/*")
+                    if (forceFreshClose) {
+                        setRequestProperty("Connection", "close")
+                    }
                 }
                 val code = conn.responseCode
-                if (code in 301..308) {
+                if (code in 301..308 && code != 304) {
                     val loc = conn.getHeaderField("Location")?.trim()
                     if (!loc.isNullOrEmpty()) {
-                        currentUrl = loc
+                        currentUrl = URL(parsedUrl, loc).toString()
                         continue
                     }
                 }
@@ -843,6 +1040,9 @@ class OnlineSubtitleManager(
     }
 
     private fun mapNetworkException(t: Throwable): String {
+        if (isRetryableConnectionReset(t)) {
+            return "Connection reset by network/ISP (some mobile ISPs block api.opensubtitles.com). Try Wi-Fi, Private DNS, or VPN."
+        }
         return when (t) {
             is UnknownHostException -> "Offline: Unable to reach api.opensubtitles.com. Check your internet connection."
             is SocketTimeoutException -> "Request timed out while contacting OpenSubtitles. Please try again."

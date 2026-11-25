@@ -39,6 +39,7 @@ jobs:
       - name: Build Signed Release APK
         env:
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+          OPENSUBTITLES_BASE_URL: ${{ secrets.OPENSUBTITLES_BASE_URL }}
         run: |
           gradle wrapper --gradle-version 9.3.1
           chmod +x gradlew
