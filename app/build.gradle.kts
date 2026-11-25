@@ -158,6 +158,7 @@ dependencies {
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.session)
+  implementation(libs.androidx.media3.effect)
   implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.17.0")
   implementation("dev.chrisbanes.haze:haze:1.5.4")
   testImplementation(libs.androidx.compose.ui.test.junit4)

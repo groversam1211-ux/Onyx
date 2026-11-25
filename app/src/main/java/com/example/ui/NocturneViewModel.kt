@@ -2815,10 +2815,31 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun setVirtualBrightness(value: Float) {
-        val clamped = value.coerceIn(0f, 1.0f)
+        val maxAllowed = if (playerEngine.isBrightnessBoostEnabled.value && !playerEngine.isCurrentVideoHdr.value) {
+            1.5f
+        } else {
+            1.0f
+        }
+        val clamped = value.coerceIn(0f, maxAllowed)
         _virtualBrightness.value = clamped
         if (_globalSettings.value.rememberState.screenBrightness) {
-            prefs.virtualBrightness = clamped
+            prefs.virtualBrightness = clamped.coerceIn(0f, 1.0f)
+        }
+    }
+
+    fun clampVirtualBrightnessToStandard() {
+        if (_virtualBrightness.value > 1.0f) {
+            _virtualBrightness.value = 1.0f
+            if (_globalSettings.value.rememberState.screenBrightness) {
+                prefs.virtualBrightness = 1.0f
+            }
+        }
+    }
+
+    fun toggleBrightnessBoostEnabled(enabled: Boolean) {
+        playerEngine.toggleBrightnessBoostEnabled(enabled)
+        if (!enabled) {
+            clampVirtualBrightnessToStandard()
         }
     }
 
@@ -3686,6 +3707,7 @@ class NocturneViewModel @JvmOverloads constructor(
         _hudSlotAssignments.value = prefs.getHudSlotAssignments()
         playerEngine.switchDecoder(DecoderMode.HW_PLUS)
         playerEngine.resetEqualizer()
+        toggleBrightnessBoostEnabled(false)
         refreshLibrary()
         playerEngine.showGlassToast("All Settings Reset to Factory Defaults")
     }

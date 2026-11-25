@@ -19,6 +19,7 @@ import android.webkit.CookieManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -653,6 +654,14 @@ class PlayerEngineManager(
     private val _isVolumeBoostEnabled = MutableStateFlow(prefs.volumeBoostEnabled)
     val isVolumeBoostEnabled: StateFlow<Boolean> = _isVolumeBoostEnabled.asStateFlow()
 
+    private val _isBrightnessBoostEnabled = MutableStateFlow(prefs.brightnessBoostEnabled)
+    val isBrightnessBoostEnabled: StateFlow<Boolean> = _isBrightnessBoostEnabled.asStateFlow()
+
+    private val _isCurrentVideoHdr = MutableStateFlow(false)
+    val isCurrentVideoHdr: StateFlow<Boolean> = _isCurrentVideoHdr.asStateFlow()
+
+    private val brightnessBoostEffect = BrightnessBoostEffect()
+
     private val _liveTelemetry = MutableStateFlow(LiveDecoderTelemetry())
     val liveTelemetry: StateFlow<LiveDecoderTelemetry> = _liveTelemetry.asStateFlow()
 
@@ -893,6 +902,7 @@ class PlayerEngineManager(
                     1.0f
                 }
             }
+            updateCurrentVideoHdrState()
         }
 
         override fun onRenderedFirstFrame() {
@@ -905,6 +915,7 @@ class PlayerEngineManager(
 
         override fun onTracksChanged(tracks: Tracks) {
             _hasVideoTrack.value = tracks.containsType(C.TRACK_TYPE_VIDEO)
+            updateCurrentVideoHdrState(tracks)
             parseTracks(tracks)
             extractChaptersFromTracks(tracks, _durationMs.value)
             maybeRestoreSavedSubtitleTrack(tracks)
@@ -1788,6 +1799,9 @@ class PlayerEngineManager(
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
             releaseForCoordinatorHandoff()
         }
+        _isCurrentVideoHdr.value = false
+        brightnessBoostEffect.boostFactor = 0f
+        applyVideoEffectsBeforePrepare(player)
         _playWhenReady.value = true
         player.playWhenReady = true
         player.prepare()
@@ -1821,6 +1835,7 @@ class PlayerEngineManager(
     fun pauseForWarmStandby() {
         stopPositionPolling()
         isUserScrubbing = false
+        brightnessBoostEffect.boostFactor = 0f
         _exoPlayerFlow.value?.let { player ->
             player.setScrubbingModeEnabled(false)
             player.playWhenReady = false
@@ -2020,6 +2035,8 @@ class PlayerEngineManager(
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
             releaseForCoordinatorHandoff()
         }
+        brightnessBoostEffect.boostFactor = 0f
+        applyVideoEffectsBeforePrepare(player)
         player.playWhenReady = false
         player.prepare()
         _currentPositionMs.value = clampedPos
@@ -2313,6 +2330,7 @@ class PlayerEngineManager(
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
             releaseForCoordinatorHandoff()
         }
+        applyVideoEffectsBeforePrepare(player)
         _playWhenReady.value = playWhenReady
         player.playWhenReady = playWhenReady
         player.prepare()
@@ -2836,6 +2854,78 @@ class PlayerEngineManager(
         }
     }
 
+    fun toggleBrightnessBoostEnabled(enabled: Boolean) {
+        val changed = _isBrightnessBoostEnabled.value != enabled
+        _isBrightnessBoostEnabled.value = enabled
+        prefs.brightnessBoostEnabled = enabled
+        if (!enabled) {
+            brightnessBoostEffect.boostFactor = 0f
+            _exoPlayerFlow.value?.let { player ->
+                if (player.playbackState == Player.STATE_IDLE || !player.isPlaying) {
+                    runCatching { player.setVideoEffects(emptyList()) }
+                }
+            }
+        }
+        if (changed) {
+            warmLoadedVideoUri = null
+        }
+    }
+
+    fun setBrightnessBoostFactor(factor: Float) {
+        val effective = if (_isBrightnessBoostEnabled.value && !_isCurrentVideoHdr.value) {
+            factor.coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        brightnessBoostEffect.boostFactor = effective
+    }
+
+    private fun applyVideoEffectsBeforePrepare(player: ExoPlayer) {
+        if (_isBrightnessBoostEnabled.value) {
+            player.setVideoEffects(listOf(brightnessBoostEffect))
+        } else {
+            brightnessBoostEffect.boostFactor = 0f
+            player.setVideoEffects(emptyList())
+        }
+    }
+
+    private fun isFormatNativeHdr(format: Format?): Boolean {
+        if (format == null) return false
+        if (ColorInfo.isTransferHdr(format.colorInfo)) return true
+        val mime = format.sampleMimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val codecs = format.codecs?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return mime == MimeTypes.VIDEO_DOLBY_VISION ||
+            codecs.contains("dvhe") || codecs.contains("dvh1") ||
+            codecs.contains("dvav") || codecs.contains("dva1") ||
+            codecs.contains("dav1")
+    }
+
+    private fun updateCurrentVideoHdrState(tracks: Tracks? = null) {
+        val player = _exoPlayerFlow.value
+        var selectedVideoFormat: Format? = player?.videoFormat
+        if (selectedVideoFormat == null && tracks != null) {
+            for (group in tracks.groups) {
+                if (group.type == C.TRACK_TYPE_VIDEO) {
+                    for (i in 0 until group.length) {
+                        if (group.isTrackSelected(i)) {
+                            selectedVideoFormat = group.getTrackFormat(i)
+                            break
+                        }
+                    }
+                    if (selectedVideoFormat == null && group.length > 0) {
+                        selectedVideoFormat = group.getTrackFormat(0)
+                    }
+                }
+                if (selectedVideoFormat != null) break
+            }
+        }
+        val isHdr = isFormatNativeHdr(selectedVideoFormat)
+        _isCurrentVideoHdr.value = isHdr
+        if (isHdr) {
+            brightnessBoostEffect.boostFactor = 0f
+        }
+    }
+
     fun toggleDialogueDrc(enabled: Boolean) {
         _dialogueDrcEnabled.value = enabled
         prefs.dialogueDrcEnabled = enabled
@@ -3030,6 +3120,7 @@ class PlayerEngineManager(
                         val updatedItem = currentMediaItem.buildUpon()
                             .setSubtitleConfigurations(listOf(subConfig))
                             .build()
+                        applyVideoEffectsBeforePrepare(player)
                         player.setMediaItem(updatedItem, resumePos)
                         player.prepare()
                         player.playWhenReady = wasPlaying
@@ -3111,6 +3202,7 @@ class PlayerEngineManager(
                         .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .build()
+                    applyVideoEffectsBeforePrepare(player)
                     player.setMediaItem(updatedItem, resumePos)
                     player.prepare()
                     player.playWhenReady = wasPlaying
@@ -4661,6 +4753,8 @@ class PlayerEngineManager(
         totalDroppedVideoFrames = 0L
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
+        brightnessBoostEffect.boostFactor = 0f
+        _isCurrentVideoHdr.value = false
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE

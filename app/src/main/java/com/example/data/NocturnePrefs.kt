@@ -147,6 +147,12 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putBoolean(KEY_VOLUME_BOOST_ENABLED, value).apply()
         }
 
+    var brightnessBoostEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BRIGHTNESS_BOOST_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_BRIGHTNESS_BOOST_ENABLED, value).apply()
+        }
+
     var backgroundPlayEnabled: Boolean
         get() = prefs.getBoolean(KEY_BACKGROUND_PLAY, false)
         set(value) {
@@ -1281,6 +1287,7 @@ class NocturnePrefs(context: Context) {
         sortOrder = SortOrder.NEWEST_FIRST
         doubleTapSkipSeconds = 10
         volumeBoostEnabled = true
+        brightnessBoostEnabled = false
         backgroundPlayEnabled = false
         nightModeEnabled = false
         savedLoopMode = LoopMode.OFF
@@ -1791,6 +1798,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_SORT_ORDER = "sort_order"
         private const val KEY_DOUBLE_TAP_SKIP = "double_tap_skip_sec"
         private const val KEY_VOLUME_BOOST_ENABLED = "volume_boost_enabled"
+        private const val KEY_BRIGHTNESS_BOOST_ENABLED = "brightness_boost_enabled"
         private const val KEY_BACKGROUND_PLAY = "background_play_enabled"
         private const val KEY_NIGHT_MODE = "night_mode_enabled"
         private const val KEY_VIRTUAL_BRIGHTNESS = "virtual_brightness"

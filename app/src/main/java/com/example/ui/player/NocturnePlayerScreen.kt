@@ -388,6 +388,9 @@ fun NocturnePlayerScreen(
     val bassBoostStrength by playerEngine.bassBoostStrength.collectAsState()
     val virtualVolume by playerEngine.virtualVolume.collectAsState()
     val isBoostEnabled by playerEngine.isVolumeBoostEnabled.collectAsState()
+    val isBrightnessBoostEnabled by playerEngine.isBrightnessBoostEnabled.collectAsState()
+    val isCurrentVideoHdr by playerEngine.isCurrentVideoHdr.collectAsState()
+    val hdrBrightnessBoostHelper = remember { com.example.player.HdrBrightnessBoostHelper() }
 
     val virtualBrightness by viewModel.virtualBrightness.collectAsState()
     val isBackgroundPlay by viewModel.isBackgroundPlayEnabled.collectAsState()
@@ -747,6 +750,12 @@ fun NocturnePlayerScreen(
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     wasBackgroundedSinceLastResume = true
                     backgroundedLaunchId = viewModel.activeLaunchId.value
+                    playerEngine.setBrightnessBoostFactor(0f)
+                    hdrBrightnessBoostHelper.reset(
+                        activity = activity,
+                        surfaceView = playerViewRefState?.videoSurfaceView as? SurfaceView
+                    )
+                    viewModel.clampVirtualBrightnessToStandard()
                     val activeExo = exoPlayerState
                     val exoPos = activeExo?.currentPosition?.takeIf { it > 0L }
                     val exactPos = (exoPos ?: timelineClock.positionMs).coerceAtLeast(0L)
@@ -869,8 +878,54 @@ fun NocturnePlayerScreen(
         }
     }
 
+    val applyLiveBrightnessBoost: (Float) -> Unit = { bright ->
+        val boostEnabled = playerEngine.isBrightnessBoostEnabled.value
+        val videoHdr = playerEngine.isCurrentVideoHdr.value
+        val canBoost = boostEnabled && !videoHdr
+        val boostFactor = if (canBoost && bright > 1.0f) {
+            ((bright - 1.0f) / 0.5f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        playerEngine.setBrightnessBoostFactor(boostFactor)
+        hdrBrightnessBoostHelper.applyBoost(
+            activity = context as? Activity,
+            surfaceView = playerViewRefState?.videoSurfaceView as? SurfaceView,
+            brightnessBoostEnabled = boostEnabled,
+            isCurrentVideoHdr = videoHdr,
+            boostFactor = boostFactor
+        )
+    }
+
+    LaunchedEffect(virtualBrightness, isBrightnessBoostEnabled, isCurrentVideoHdr, playerViewRef) {
+        val canBoost = isBrightnessBoostEnabled && !isCurrentVideoHdr
+        if (!canBoost && virtualBrightness > 1.0f) {
+            viewModel.clampVirtualBrightnessToStandard()
+        }
+        val effectiveBright = if (canBoost) virtualBrightness else virtualBrightness.coerceAtMost(1.0f)
+        val boostFactor = if (canBoost && effectiveBright > 1.0f) {
+            ((effectiveBright - 1.0f) / 0.5f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        playerEngine.setBrightnessBoostFactor(boostFactor)
+        hdrBrightnessBoostHelper.applyBoost(
+            activity = context as? Activity,
+            surfaceView = playerViewRef?.videoSurfaceView as? SurfaceView,
+            brightnessBoostEnabled = isBrightnessBoostEnabled,
+            isCurrentVideoHdr = isCurrentVideoHdr,
+            boostFactor = boostFactor
+        )
+    }
+
     val restoreSystemBrightness: () -> Unit = {
+        playerEngine.setBrightnessBoostFactor(0f)
         val activity = context as? Activity
+        hdrBrightnessBoostHelper.reset(
+            activity = activity,
+            surfaceView = playerViewRefState?.videoSurfaceView as? SurfaceView
+        )
+        viewModel.clampVirtualBrightnessToStandard()
         activity?.window?.let { win ->
             val lp = win.attributes
             lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -1884,6 +1939,8 @@ fun NocturnePlayerScreen(
             virtualVolume = virtualVolume,
             isBoostEnabled = isBoostEnabled,
             virtualBrightness = virtualBrightness,
+            isBrightnessBoostEnabled = isBrightnessBoostEnabled,
+            isCurrentVideoHdr = isCurrentVideoHdr,
             applyWindowBrightnessOverride = globalSettings.rememberState.screenBrightness || hasUserAdjustedBrightness,
             gestureConfig = gestureConfig,
             playerControlsTheme = globalSettings.playerControlsTheme,
@@ -2010,6 +2067,7 @@ fun NocturnePlayerScreen(
             onBrightnessChange = { bright ->
                 hasUserAdjustedBrightness = true
                 viewModel.setVirtualBrightness(bright)
+                applyLiveBrightnessBoost(bright)
             },
             onSpeedHoldChange = { active, mult ->
                 isSpeedHoldPillVisible = active
