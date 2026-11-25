@@ -279,6 +279,10 @@ private fun createConfiguredPlayerView(
         )
         clipChildren = false
         clipToPadding = false
+        findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
+            clipChildren = false
+            clipToPadding = false
+        }
         (videoSurfaceView?.parent as? ViewGroup)?.apply {
             clipChildren = false
             clipToPadding = false
@@ -661,7 +665,9 @@ fun NocturnePlayerScreen(
     var activeVideoSurfaceView by remember { mutableStateOf<android.view.SurfaceView?>(null) }
     var showScreenshotFlash by remember { mutableStateOf(false) }
 
-    // Points 1 & 2: Exact root height and timeline track center from bottom for tight above-slider subtitle & notification alignment
+    // Points 1 & 2: Exact live viewport size and timeline track center from bottom
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
     var rootHeightPx by remember { mutableIntStateOf(0) }
     var topHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var ribbonDiscRowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -1378,7 +1384,11 @@ fun NocturnePlayerScreen(
             .fillMaxSize()
             .clipToBounds()
             .onSizeChanged { size ->
+                if (size.width > 0) {
+                    viewportWidthPx = size.width
+                }
                 if (size.height > 0) {
+                    viewportHeightPx = size.height
                     rootHeightPx = size.height
                 }
             }
@@ -1387,7 +1397,11 @@ fun NocturnePlayerScreen(
     ) {
         val containerW = maxWidth
         val containerH = maxHeight
-        val containerRatio = if (containerH.value > 0f) containerW.value / containerH.value else 1.77f
+        val liveViewportW = (if (viewportWidthPx > 0) viewportWidthPx else constraints.maxWidth).coerceAtLeast(1)
+        val liveViewportH = (if (viewportHeightPx > 0) viewportHeightPx else constraints.maxHeight).coerceAtLeast(1)
+        val liveViewportWf = liveViewportW.toFloat()
+        val liveViewportHf = liveViewportH.toFloat()
+        val containerRatio = liveViewportWf / liveViewportHf
         val safeVideoRatio = if (videoHeight > 0 && videoWidth > 0) {
             (videoWidth.toFloat() * pixelWidthHeightRatio.coerceAtLeast(0.1f)) / videoHeight.toFloat()
         } else {
@@ -1452,6 +1466,68 @@ fun NocturnePlayerScreen(
             }
         }
 
+        val (rawVideoDisplayW, rawVideoDisplayH) = remember(
+            aspectRatioMode,
+            liveViewportWf,
+            liveViewportHf,
+            containerRatio,
+            safeVideoRatio,
+            aspectScaleX,
+            aspectScaleY,
+            videoWidth,
+            videoHeight
+        ) {
+            if (videoWidth <= 0 || videoHeight <= 0 || !containerRatio.isFinite() || containerRatio <= 0.05f) {
+                liveViewportWf to liveViewportHf
+            } else {
+                when (aspectRatioMode) {
+                    AspectRatioMode.FIT -> {
+                        if (safeVideoRatio > containerRatio) {
+                            liveViewportWf to (liveViewportWf / safeVideoRatio)
+                        } else {
+                            (liveViewportHf * safeVideoRatio) to liveViewportHf
+                        }
+                    }
+                    AspectRatioMode.FILL_CROP -> {
+                        if (safeVideoRatio > containerRatio) {
+                            (liveViewportHf * safeVideoRatio) to liveViewportHf
+                        } else {
+                            liveViewportWf to (liveViewportWf / safeVideoRatio)
+                        }
+                    }
+                    AspectRatioMode.STRETCH -> liveViewportWf to liveViewportHf
+                    else -> (liveViewportWf * aspectScaleX) to (liveViewportHf * aspectScaleY)
+                }
+            }
+        }
+        val isQuarterTurnRotated = (displaySettings.canvasRotationDeg % 180) != 0
+        val videoDisplayW = if (isQuarterTurnRotated) rawVideoDisplayH else rawVideoDisplayW
+        val videoDisplayH = if (isQuarterTurnRotated) rawVideoDisplayW else rawVideoDisplayH
+
+        // Automatically re-clamp pan offsets whenever orientation / viewport / video bounds change
+        LaunchedEffect(
+            liveViewportW,
+            liveViewportH,
+            videoDisplayW,
+            videoDisplayH,
+            gestureConfig.pinchZoomEnabled,
+            gestureConfig.pinchZoomAndPanEnabled
+        ) {
+            if (!gestureConfig.pinchZoomEnabled) {
+                zoomScale = 1.0f
+                zoomOffsetX = 0f
+                zoomOffsetY = 0f
+            } else if (zoomScale <= 1.0f || !gestureConfig.pinchZoomAndPanEnabled) {
+                zoomOffsetX = 0f
+                zoomOffsetY = 0f
+            } else {
+                val maxPanX = ((videoDisplayW * zoomScale - liveViewportWf) * 0.5f).coerceAtLeast(0f)
+                val maxPanY = ((videoDisplayH * zoomScale - liveViewportHf) * 0.5f).coerceAtLeast(0f)
+                zoomOffsetX = zoomOffsetX.coerceIn(-maxPanX, maxPanX)
+                zoomOffsetY = zoomOffsetY.coerceIn(-maxPanY, maxPanY)
+            }
+        }
+
         val mirrorSign = if (displaySettings.mirrorHorizontally) -1f else 1f
         val needsTransformLayer = (aspectScaleX != 1f) ||
             (aspectScaleY != 1f) ||
@@ -1470,6 +1546,7 @@ fun NocturnePlayerScreen(
                 .let { base ->
                     if (needsTransformLayer) {
                         base.graphicsLayer {
+                            clip = false
                             scaleX = aspectScaleX * zoomScale * mirrorSign
                             scaleY = aspectScaleY * zoomScale
                             translationX = zoomOffsetX
@@ -1506,6 +1583,20 @@ fun NocturnePlayerScreen(
                             val activeUri = currentVideo?.uri
                             val currentPlayer = exoPlayer
                             val sv = pv.videoSurfaceView as? SurfaceView
+                            pv.clipChildren = false
+                            pv.clipToPadding = false
+                            pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
+                                clipChildren = false
+                                clipToPadding = false
+                            }
+                            (pv.videoSurfaceView?.parent as? ViewGroup)?.apply {
+                                clipChildren = false
+                                clipToPadding = false
+                            }
+                            (pv.parent as? ViewGroup)?.apply {
+                                clipChildren = false
+                                clipToPadding = false
+                            }
                             if (pv.player !== currentPlayer) {
                                 if (sv != null) {
                                     runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
@@ -1757,6 +1848,10 @@ fun NocturnePlayerScreen(
             playerControlsTheme = globalSettings.playerControlsTheme,
             accentColor = onyxTheme.cinemaSafeAccent,
             quickZoomEnabled = globalSettings.quickZoomEnabled,
+            viewportWidthPx = liveViewportWf,
+            viewportHeightPx = liveViewportHf,
+            videoDisplayWidthPx = videoDisplayW,
+            videoDisplayHeightPx = videoDisplayH,
             zoomScale = zoomScale,
             zoomOffsetX = zoomOffsetX,
             zoomOffsetY = zoomOffsetY,
@@ -1765,14 +1860,18 @@ fun NocturnePlayerScreen(
                     zoomScale = 1.0f
                     zoomOffsetX = 0f
                     zoomOffsetY = 0f
-                } else if (!gestureConfig.pinchZoomAndPanEnabled) {
-                    zoomScale = scale.coerceIn(1.0f, 8.0f)
-                    zoomOffsetX = 0f
-                    zoomOffsetY = 0f
                 } else {
-                    zoomScale = scale.coerceIn(1.0f, 8.0f)
-                    zoomOffsetX = offX
-                    zoomOffsetY = offY
+                    val clampedScale = scale.coerceIn(1.0f, 8.0f)
+                    zoomScale = clampedScale
+                    if (!gestureConfig.pinchZoomAndPanEnabled || clampedScale <= 1.0f) {
+                        zoomOffsetX = 0f
+                        zoomOffsetY = 0f
+                    } else {
+                        val maxPanX = ((videoDisplayW * clampedScale - liveViewportWf) * 0.5f).coerceAtLeast(0f)
+                        val maxPanY = ((videoDisplayH * clampedScale - liveViewportHf) * 0.5f).coerceAtLeast(0f)
+                        zoomOffsetX = offX.coerceIn(-maxPanX, maxPanX)
+                        zoomOffsetY = offY.coerceIn(-maxPanY, maxPanY)
+                    }
                 }
             },
             onResetZoom = {
