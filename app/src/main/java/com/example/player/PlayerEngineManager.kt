@@ -1244,7 +1244,7 @@ class PlayerEngineManager(
                 prefs.globalSettings.pauseOnAudioFocusLoss
             )
             .setHandleAudioBecomingNoisy(prefs.globalSettings.autoPauseOnHeadphoneDisconnect)
-            .setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            .setSeekParameters(SeekParameters.CLOSEST_SYNC)
             .build()
 
         // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode)
@@ -2488,9 +2488,9 @@ class PlayerEngineManager(
         if (shouldHardwareSeek) {
             val nowMs = android.os.SystemClock.elapsedRealtime()
             val enoughTimeElapsed = (lastContinuousSeekRealtimeMs == 0L) ||
-                ((nowMs - lastContinuousSeekRealtimeMs) >= 150L)
+                ((nowMs - lastContinuousSeekRealtimeMs) >= 110L)
             val enoughPositionDelta = (lastScrubHardwareSeekTargetMs < 0L) ||
-                (kotlin.math.abs(clamped - lastScrubHardwareSeekTargetMs) >= 400L)
+                (kotlin.math.abs(clamped - lastScrubHardwareSeekTargetMs) >= 250L)
             if (enoughTimeElapsed && enoughPositionDelta) {
                 val player = _exoPlayerFlow.value
                 if (player != null) {
@@ -3508,14 +3508,17 @@ class PlayerEngineManager(
     ) {
         lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
         player.setSeekParameters(SeekParameters.EXACT)
-        player.seekTo(startMs)
-        if (forcePlay) {
-            player.playWhenReady = true
-            if (player.playbackState == Player.STATE_ENDED) {
-                player.play()
+        try {
+            player.seekTo(startMs)
+            if (forcePlay) {
+                player.playWhenReady = true
+                if (player.playbackState == Player.STATE_ENDED) {
+                    player.play()
+                }
             }
+        } finally {
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         }
-        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         syncExternalAudioSeek(startMs)
         _currentPositionMs.value = startMs
     }

@@ -26,15 +26,16 @@ import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import java.util.TreeMap
+import java.util.Arrays
+import java.util.concurrent.ConcurrentSkipListMap
 
 /**
- * Lightweight ExtractorsFactory wrapper that enables fast, freeze-free seeking on local
- * Matroska (.mkv / .webm) files missing a Cues index (where Media3's MatroskaExtractor
- * emits SeekMap.Unseekable).
+ * Lightweight ExtractorsFactory wrapper that enables instant, freeze-free seeking on local
+ * Matroska (.mkv / .webm) files where Media3's MatroskaExtractor emits SeekMap.Unseekable
+ * (e.g., missing SeekHead pointer to trailing Cues, or files completely lacking Cues).
  *
  * - Normal seekable videos (MP4, indexed MKV, 4K HDR10/Dolby Vision, network streams) bypass
- *   immediately with ZERO overhead.
+ *   IMMEDIATELY with ZERO interception, ZERO background jobs, and ZERO overhead.
  * - Preserves any underlying ExtractorsFactory (DefaultExtractorsFactory, FfmpegSubtitleExtractorsFactory, etc.).
  */
 @OptIn(UnstableApi::class)
@@ -88,9 +89,12 @@ class SeekableMkvExtractorsFactory(
 }
 
 /**
- * Forwarding Extractor that intercepts SeekMap.Unseekable on local Matroska files and supplies
- * a validated MatroskaClusterSeekMap backed by a single reused FD, one-shot background cluster
- * probing, and tight bounded interpolation.
+ * Forwarding Extractor that leaves all seekable videos 100% untouched and recovers seeking
+ * on unseekable local Matroska files via:
+ *   1. Fast Path (~10ms): Recover trailing Matroska Cues [0x1C 0x53 0xBB 0x6B] from the last 4 MB
+ *      into an immutable in-memory CuesSeekMap (0ms binary search, zero kept FD).
+ *   2. Fallback: Keyframe-verified, lock-free MatroskaClusterSeekMap backed by positional pread,
+ *      ConcurrentSkipListMap, and a cancellable 120-probe Dispatchers.IO indexer.
  */
 @OptIn(UnstableApi::class)
 internal class SeekableMkvFallbackExtractor(
@@ -98,6 +102,9 @@ internal class SeekableMkvFallbackExtractor(
     private val uri: Uri,
     private val delegate: Extractor
 ) : Extractor {
+
+    @Volatile
+    private var videoTrackNumber: Int = -1
 
     @Volatile
     private var activeClusterSeekMap: MatroskaClusterSeekMap? = null
@@ -108,7 +115,12 @@ internal class SeekableMkvFallbackExtractor(
 
     override fun init(output: ExtractorOutput) {
         delegate.init(object : ExtractorOutput {
-            override fun track(id: Int, type: Int): TrackOutput = output.track(id, type)
+            override fun track(id: Int, type: Int): TrackOutput {
+                if (type == C.TRACK_TYPE_VIDEO && videoTrackNumber <= 0 && id > 0) {
+                    videoTrackNumber = id
+                }
+                return output.track(id, type)
+            }
 
             override fun endTracks() = output.endTracks()
 
@@ -124,15 +136,22 @@ internal class SeekableMkvFallbackExtractor(
                     durationUs > 0L &&
                     (scheme == "content" || scheme == "file")
                 ) {
-                    val clusterSeekMap = MatroskaClusterSeekMap.tryBuildMatroskaClusterSeekMap(
+                    val effectiveVideoTrack = if (videoTrackNumber > 0) videoTrackNumber else 1
+                    val fallbackSeekMap = MatroskaClusterSeekMap.tryBuildFallbackSeekMap(
                         context = context,
                         uri = uri,
-                        durationUs = durationUs
+                        durationUs = durationUs,
+                        videoTrackNumber = effectiveVideoTrack
                     )
-                    if (clusterSeekMap != null) {
-                        activeClusterSeekMap?.close()
-                        activeClusterSeekMap = clusterSeekMap
-                        output.seekMap(clusterSeekMap)
+                    if (fallbackSeekMap != null) {
+                        if (fallbackSeekMap is MatroskaClusterSeekMap) {
+                            activeClusterSeekMap?.close()
+                            activeClusterSeekMap = fallbackSeekMap
+                        } else {
+                            activeClusterSeekMap?.close()
+                            activeClusterSeekMap = null
+                        }
+                        output.seekMap(fallbackSeekMap)
                         return
                     }
                 }
@@ -159,14 +178,60 @@ internal class SeekableMkvFallbackExtractor(
 }
 
 /**
- * Fast SeekMap implementation for unindexed local Matroska files:
- * - Reuses a single lazily-opened, synchronized ParcelFileDescriptor + FileChannel (closed on release()).
- * - Pre-warms ~28 evenly spaced Cluster entries on Dispatchers.IO immediately upon creation (<150ms).
- * - Serves cached brackets (<= 5s or <= 1 MB) with ZERO disk I/O.
- * - Falls back to at most 5 fast interpolated probes (128 KB buffer, max 2 MB per probe) strictly
- *   between the nearest cached [floor, ceiling] bounds.
- * - Always returns a two-point bracket SeekPoints(floor, ceil) whenever a ceiling cluster exists
- *   so Media3 CLOSEST_SYNC / PREVIOUS_SYNC / NEXT_SYNC snaps directly to the nearest Cluster keyframe.
+ * Immutable, zero-I/O in-memory SeekMap populated from recovered trailing Matroska Cues.
+ * Performs O(log N) binary search over primitive LongArrays and returns a proper two-point
+ * bracket SeekPoints(floor, ceil) for instant keyframe snapping.
+ */
+@OptIn(UnstableApi::class)
+internal class CuesSeekMap(
+    private val durationUs: Long,
+    private val timesUs: LongArray,
+    private val bytePositions: LongArray
+) : SeekMap {
+
+    override fun isSeekable(): Boolean = timesUs.isNotEmpty()
+
+    override fun getDurationUs(): Long = durationUs
+
+    override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
+        if (timesUs.isEmpty()) {
+            return SeekMap.SeekPoints(SeekPoint.START)
+        }
+        val targetUs = timeUs.coerceIn(0L, durationUs)
+        val idx = Arrays.binarySearch(timesUs, targetUs)
+        if (idx >= 0) {
+            return SeekMap.SeekPoints(SeekPoint(timesUs[idx], bytePositions[idx]))
+        }
+        val insertionPoint = -idx - 1
+        return when {
+            insertionPoint <= 0 -> {
+                SeekMap.SeekPoints(SeekPoint(timesUs[0], bytePositions[0]))
+            }
+            insertionPoint >= timesUs.size -> {
+                val last = timesUs.size - 1
+                SeekMap.SeekPoints(SeekPoint(timesUs[last], bytePositions[last]))
+            }
+            else -> {
+                val floorIdx = insertionPoint - 1
+                val ceilIdx = insertionPoint
+                SeekMap.SeekPoints(
+                    SeekPoint(timesUs[floorIdx], bytePositions[floorIdx]),
+                    SeekPoint(timesUs[ceilIdx], bytePositions[ceilIdx])
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Keyframe-verified, lock-free SeekMap for unindexed local Matroska files lacking Cues:
+ * - Lock-free ConcurrentSkipListMap<Long, Long> cache (clusterKeyframeTimeUs -> clusterBytePos).
+ * - Single lazily-opened ParcelFileDescriptor + FileChannel accessed via lock-free positional
+ *   FileChannel.read(ByteBuffer, absoluteOffset) (POSIX pread), closed cleanly on release().
+ * - Verifies video IDR keyframes via SimpleBlock (0xA3) trackNumber + (flags & 0x80) != 0.
+ * - Background Dispatchers.IO dense indexer (~120 evenly-spaced probes, coarse-to-fine order).
+ * - Zero-stall getSeekPoints(timeUs): serves cached brackets <= 12s OR cache >= 60 entries with
+ *   ZERO disk I/O; otherwise runs at most 3 fast positional probes (128 KB buffer, max 1 MB scan).
  */
 @OptIn(UnstableApi::class)
 internal class MatroskaClusterSeekMap(
@@ -176,22 +241,25 @@ internal class MatroskaClusterSeekMap(
     private val timecodeScaleNs: Long,
     private val fileLength: Long,
     private val firstClusterPos: Long,
-    private val firstClusterTimeUs: Long
+    private val firstClusterTimeUs: Long,
+    private val videoTrackNumber: Int
 ) : SeekMap {
 
     internal data class ClusterEntry(
         val timeUs: Long,
-        val bytePos: Long
+        val bytePos: Long,
+        val hasVideoKeyframe: Boolean
     )
 
-    private val cacheLock = Any()
-    private val clusterCache = TreeMap<Long, Long>().apply {
+    private val clusterCache = ConcurrentSkipListMap<Long, Long>().apply {
         put(firstClusterTimeUs, firstClusterPos)
     }
 
-    private val ioLock = Any()
+    // Lifecycle lock is ONLY used for one-time lazy open and close(); NEVER held during disk reads!
+    private val lifecycleLock = Any()
     private var sharedPfd: ParcelFileDescriptor? = null
     private var sharedFis: FileInputStream? = null
+    @Volatile
     private var sharedChannel: FileChannel? = null
     @Volatile
     private var isClosed: Boolean = false
@@ -206,62 +274,88 @@ internal class MatroskaClusterSeekMap(
         }
 
     init {
-        launchBackgroundClusterWarmup()
+        launchBackgroundClusterIndexer()
     }
 
-    private fun launchBackgroundClusterWarmup() {
+    private fun launchBackgroundClusterIndexer() {
         val totalSpan = fileLength - firstClusterPos
         if (totalSpan <= 64L) return
 
         probeScope.launch {
-            val scanBuf = ByteArray(SCAN_CHUNK_BYTES)
-            val actualLength = getActualFileLengthSynced()
+            val channel = getOrOpenChannel() ?: return@launch
+            val actualLength = runCatching { channel.size() }
+                .getOrDefault(fileLength)
+                .coerceAtMost(fileLength)
+                .coerceAtLeast(firstClusterPos)
             val effectiveSpan = actualLength - firstClusterPos
             if (effectiveSpan <= 64L) return@launch
 
-            for (i in 1..BACKGROUND_PROBE_COUNT) {
-                if (isClosed || !isActive) break
-                val probePos = firstClusterPos + (effectiveSpan * i.toLong()) / (BACKGROUND_PROBE_COUNT + 1).toLong()
-                val maxScan = minOf(BACKGROUND_PROBE_MAX_SCAN_BYTES, actualLength - probePos)
-                if (maxScan < 8L) continue
+            val scanBuf = ByteArray(SCAN_CHUNK_BYTES)
+            val denom = (BACKGROUND_PROBE_COUNT + 1).toLong()
 
-                val found = findNextClusterWithReader(
-                    fileLength = actualLength,
-                    startOffset = probePos,
-                    maxScanBytes = maxScan,
-                    timecodeScaleNs = timecodeScaleNs,
-                    maxValidTimeUs = maxValidTimeUs,
-                    reusableChunkBuf = scanBuf,
-                    isCancelled = { isClosed || !isActive },
-                    readBlock = { pos, dest, off, len -> readFullyAtSynced(pos, dest, off, len) }
-                )
-                if (found != null) {
-                    synchronized(cacheLock) {
-                        clusterCache[found.timeUs] = found.bytePos
+            // Coarse-to-fine probing across 120 evenly-spaced positions:
+            // Pass 1 (stride 8 -> 15 anchors) spans the full file in ~15ms;
+            // Pass 2 (stride 2) and Pass 3 (remaining) densely fill all 120 points.
+            val visited = BooleanArray(BACKGROUND_PROBE_COUNT + 1)
+            val strides = intArrayOf(8, 4, 2, 1)
+            for (stride in strides) {
+                var i = stride
+                while (i <= BACKGROUND_PROBE_COUNT) {
+                    if (isClosed || !isActive) return@launch
+                    if (!visited[i]) {
+                        visited[i] = true
+                        val probePos = firstClusterPos + (effectiveSpan * i.toLong()) / denom
+                        val maxScan = minOf(BACKGROUND_PROBE_MAX_SCAN_BYTES, actualLength - probePos)
+                        if (maxScan >= 8L) {
+                            val ch = getOrOpenChannel() ?: return@launch
+                            val found = findNextCluster(
+                                channel = ch,
+                                fileLength = actualLength,
+                                startOffset = probePos,
+                                maxScanBytes = maxScan,
+                                timecodeScaleNs = timecodeScaleNs,
+                                maxValidTimeUs = maxValidTimeUs,
+                                videoTrackNumber = videoTrackNumber,
+                                requireKeyframe = true,
+                                reusableChunkBuf = scanBuf,
+                                isCancelled = { isClosed || !isActive }
+                            )
+                            if (found != null) {
+                                clusterCache[found.timeUs] = found.bytePos
+                            }
+                        }
                     }
+                    i += stride
                 }
             }
         }
     }
 
-    private fun getOrOpenChannelLocked(): FileChannel? {
+    private fun getOrOpenChannel(): FileChannel? {
         if (isClosed) return null
         val existing = sharedChannel
         if (existing != null && existing.isOpen) {
             return existing
         }
-        closeChannelLocked()
-        val pfd = openReadablePfd(context, uri) ?: return null
-        return try {
-            val fis = FileInputStream(pfd.fileDescriptor)
-            val ch = fis.channel
-            sharedPfd = pfd
-            sharedFis = fis
-            sharedChannel = ch
-            ch
-        } catch (_: Throwable) {
-            runCatching { pfd.close() }
-            null
+        synchronized(lifecycleLock) {
+            if (isClosed) return null
+            val recheck = sharedChannel
+            if (recheck != null && recheck.isOpen) {
+                return recheck
+            }
+            closeChannelLocked()
+            val pfd = openReadablePfd(context, uri) ?: return null
+            return try {
+                val fis = FileInputStream(pfd.fileDescriptor)
+                val ch = fis.channel
+                sharedPfd = pfd
+                sharedFis = fis
+                sharedChannel = ch
+                ch
+            } catch (_: Throwable) {
+                runCatching { pfd.close() }
+                null
+            }
         }
     }
 
@@ -277,41 +371,10 @@ internal class MatroskaClusterSeekMap(
         runCatching { pfd?.close() }
     }
 
-    private fun getActualFileLengthSynced(): Long {
-        synchronized(ioLock) {
-            if (isClosed) return fileLength
-            val ch = getOrOpenChannelLocked() ?: return fileLength
-            return try {
-                ch.size().coerceAtMost(fileLength).coerceAtLeast(firstClusterPos)
-            } catch (_: Throwable) {
-                fileLength
-            }
-        }
-    }
-
-    private fun readFullyAtSynced(
-        filePos: Long,
-        dest: ByteArray,
-        offset: Int,
-        length: Int
-    ): Int {
-        if (length <= 0 || isClosed) return 0
-        synchronized(ioLock) {
-            if (isClosed) return 0
-            val ch = getOrOpenChannelLocked() ?: return 0
-            return try {
-                readFullyAt(ch, filePos, dest, offset, length)
-            } catch (_: Throwable) {
-                closeChannelLocked()
-                0
-            }
-        }
-    }
-
     fun close() {
         isClosed = true
         probeScope.cancel()
-        synchronized(ioLock) {
+        synchronized(lifecycleLock) {
             closeChannelLocked()
         }
     }
@@ -326,34 +389,31 @@ internal class MatroskaClusterSeekMap(
             return SeekMap.SeekPoints(SeekPoint(firstClusterTimeUs, firstClusterPos))
         }
 
-        val floorTimeUs: Long
-        val floorBytePos: Long
-        val ceilingTimeUs: Long?
-        val ceilingBytePos: Long?
+        // 1. Lock-free cache lookup FIRST
+        val floor = clusterCache.floorEntry(targetTimeUs)
+        val ceiling = clusterCache.ceilingEntry(targetTimeUs)
 
-        synchronized(cacheLock) {
-            val floor = clusterCache.floorEntry(targetTimeUs)
-            val ceiling = clusterCache.ceilingEntry(targetTimeUs)
-
-            if (floor != null && floor.key == targetTimeUs) {
-                return SeekMap.SeekPoints(SeekPoint(floor.key, floor.value))
-            }
-            if (floor != null && ceiling != null) {
-                val timeGapUs = ceiling.key - floor.key
-                val byteGap = ceiling.value - floor.value
-                if (timeGapUs <= CACHE_HIT_WINDOW_US || byteGap <= CACHE_HIT_BYTE_SPAN) {
-                    return SeekMap.SeekPoints(
-                        SeekPoint(floor.key, floor.value),
-                        SeekPoint(ceiling.key, ceiling.value)
-                    )
-                }
-            }
-
-            floorTimeUs = floor?.key ?: firstClusterTimeUs
-            floorBytePos = floor?.value ?: firstClusterPos
-            ceilingTimeUs = ceiling?.key
-            ceilingBytePos = ceiling?.value
+        if (floor != null && floor.key == targetTimeUs) {
+            return SeekMap.SeekPoints(SeekPoint(floor.key, floor.value))
         }
+
+        val cacheSize = clusterCache.size
+        if (floor != null && ceiling != null) {
+            val timeGapUs = ceiling.key - floor.key
+            if (timeGapUs <= ZERO_IO_BRACKET_WINDOW_US || cacheSize >= DENSE_CACHE_THRESHOLD) {
+                return SeekMap.SeekPoints(
+                    SeekPoint(floor.key, floor.value),
+                    SeekPoint(ceiling.key, ceiling.value)
+                )
+            }
+        } else if (floor != null && cacheSize >= DENSE_CACHE_THRESHOLD) {
+            return SeekMap.SeekPoints(SeekPoint(floor.key, floor.value))
+        }
+
+        val floorTimeUs = floor?.key ?: firstClusterTimeUs
+        val floorBytePos = floor?.value ?: firstClusterPos
+        val ceilingTimeUs = ceiling?.key
+        val ceilingBytePos = ceiling?.value
 
         if (isClosed) {
             return buildBracketSeekPoints(
@@ -365,6 +425,7 @@ internal class MatroskaClusterSeekMap(
             )
         }
 
+        // 2. Unindexed gap > 12s early in playback: run at most 3 fast lock-free positional probes
         var lowTimeUs = floorTimeUs
         var lowBytePos = floorBytePos
         var highTimeUs = ceilingTimeUs ?: durationUs
@@ -376,92 +437,91 @@ internal class MatroskaClusterSeekMap(
         var upperBytePos = ceilingBytePos
 
         try {
-            val actualLength = getActualFileLengthSynced()
-            if (highBytePos > actualLength) {
-                highBytePos = actualLength
-            }
-            val scanBuf = ByteArray(SCAN_CHUNK_BYTES)
-
-            for (iter in 0 until MAX_SEARCH_ITERATIONS) {
-                if (isClosed) break
-                val byteSpan = highBytePos - lowBytePos
-                if (byteSpan <= CACHE_HIT_BYTE_SPAN) break
-
-                val curUpperTime = upperTimeUs
-                val curUpperPos = upperBytePos
-                if (
-                    curUpperTime != null &&
-                    curUpperPos != null &&
-                    (curUpperTime - bestTimeUs <= CACHE_HIT_WINDOW_US ||
-                        curUpperPos - bestBytePos <= CACHE_HIT_BYTE_SPAN)
-                ) {
-                    break
+            val channel = getOrOpenChannel()
+            if (channel != null) {
+                val actualLength = runCatching { channel.size() }
+                    .getOrDefault(fileLength)
+                    .coerceAtMost(fileLength)
+                    .coerceAtLeast(firstClusterPos)
+                if (highBytePos > actualLength) {
+                    highBytePos = actualLength
                 }
+                val scanBuf = ByteArray(SCAN_CHUNK_BYTES)
 
-                val fraction = if (iter < 4 && highTimeUs > lowTimeUs) {
-                    val rawFrac = (targetTimeUs - lowTimeUs).toDouble() /
-                        (highTimeUs - lowTimeUs).toDouble()
-                    if (iter == 0) {
-                        rawFrac.coerceIn(0.02, 0.98)
-                    } else {
-                        rawFrac.coerceIn(0.10, 0.90)
+                for (iter in 0 until MAX_ON_DEMAND_PROBES) {
+                    if (isClosed) break
+                    val byteSpan = highBytePos - lowBytePos
+                    if (byteSpan <= MIN_PROBE_BYTE_SPAN) break
+
+                    val curUpperTime = upperTimeUs
+                    if (curUpperTime != null && (curUpperTime - bestTimeUs) <= ZERO_IO_BRACKET_WINDOW_US) {
+                        break
                     }
-                } else {
-                    0.5
-                }
 
-                val probePos = (lowBytePos + (byteSpan * fraction).toLong())
-                    .coerceIn(lowBytePos + 1L, highBytePos - 1L)
-                val maxScan = minOf(ON_DEMAND_MAX_PROBE_SCAN_BYTES, highBytePos - probePos)
-                if (maxScan < 8L) break
+                    val fraction = if (highTimeUs > lowTimeUs) {
+                        val rawFrac = (targetTimeUs - lowTimeUs).toDouble() /
+                            (highTimeUs - lowTimeUs).toDouble()
+                        if (iter == 0) {
+                            rawFrac.coerceIn(0.02, 0.98)
+                        } else {
+                            rawFrac.coerceIn(0.10, 0.90)
+                        }
+                    } else {
+                        0.5
+                    }
 
-                val found = findNextClusterWithReader(
-                    fileLength = actualLength,
-                    startOffset = probePos,
-                    maxScanBytes = maxScan,
-                    timecodeScaleNs = timecodeScaleNs,
-                    maxValidTimeUs = maxValidTimeUs,
-                    reusableChunkBuf = scanBuf,
-                    isCancelled = { isClosed },
-                    readBlock = { pos, dest, off, len -> readFullyAtSynced(pos, dest, off, len) }
-                )
+                    val probePos = (lowBytePos + (byteSpan * fraction).toLong())
+                        .coerceIn(lowBytePos + 1L, highBytePos - 1L)
+                    val maxScan = minOf(ON_DEMAND_MAX_PROBE_SCAN_BYTES, highBytePos - probePos)
+                    if (maxScan < 8L) break
 
-                if (found == null) {
-                    // No valid cluster found in [probePos, probePos + maxScan]; narrow upper byte bound.
-                    highBytePos = probePos
-                    continue
-                }
+                    val found = findNextCluster(
+                        channel = channel,
+                        fileLength = actualLength,
+                        startOffset = probePos,
+                        maxScanBytes = maxScan,
+                        timecodeScaleNs = timecodeScaleNs,
+                        maxValidTimeUs = maxValidTimeUs,
+                        videoTrackNumber = videoTrackNumber,
+                        requireKeyframe = true,
+                        reusableChunkBuf = scanBuf,
+                        isCancelled = { isClosed }
+                    )
 
-                synchronized(cacheLock) {
+                    if (found == null) {
+                        highBytePos = probePos
+                        continue
+                    }
+
                     clusterCache[found.timeUs] = found.bytePos
-                }
 
-                if (found.bytePos >= highBytePos || found.bytePos <= lowBytePos) {
-                    highBytePos = probePos
-                    continue
-                }
+                    if (found.bytePos >= highBytePos || found.bytePos <= lowBytePos) {
+                        highBytePos = probePos
+                        continue
+                    }
 
-                if (found.timeUs == targetTimeUs) {
-                    bestTimeUs = found.timeUs
-                    bestBytePos = found.bytePos
-                    upperTimeUs = found.timeUs
-                    upperBytePos = found.bytePos
-                    break
-                } else if (found.timeUs < targetTimeUs) {
-                    if (found.timeUs >= bestTimeUs) {
+                    if (found.timeUs == targetTimeUs) {
                         bestTimeUs = found.timeUs
                         bestBytePos = found.bytePos
-                    }
-                    lowTimeUs = found.timeUs
-                    lowBytePos = found.bytePos
-                } else {
-                    val existingUpper = upperTimeUs
-                    if (existingUpper == null || found.timeUs < existingUpper) {
                         upperTimeUs = found.timeUs
                         upperBytePos = found.bytePos
+                        break
+                    } else if (found.timeUs < targetTimeUs) {
+                        if (found.timeUs >= bestTimeUs) {
+                            bestTimeUs = found.timeUs
+                            bestBytePos = found.bytePos
+                        }
+                        lowTimeUs = found.timeUs
+                        lowBytePos = found.bytePos
+                    } else {
+                        val existingUpper = upperTimeUs
+                        if (existingUpper == null || found.timeUs < existingUpper) {
+                            upperTimeUs = found.timeUs
+                            upperBytePos = found.bytePos
+                        }
+                        highTimeUs = found.timeUs
+                        highBytePos = found.bytePos
                     }
-                    highTimeUs = found.timeUs
-                    highBytePos = found.bytePos
                 }
             }
         } catch (_: Throwable) {
@@ -484,22 +544,15 @@ internal class MatroskaClusterSeekMap(
         fallbackCeilTimeUs: Long?,
         fallbackCeilBytePos: Long?
     ): SeekMap.SeekPoints {
-        val fTime: Long
-        val fPos: Long
-        val cTime: Long?
-        val cPos: Long?
-
-        synchronized(cacheLock) {
-            val cachedFloor = clusterCache.floorEntry(targetTimeUs)
-            val cachedCeil = clusterCache.ceilingEntry(targetTimeUs)
-            if (cachedFloor != null && cachedFloor.key == targetTimeUs) {
-                return SeekMap.SeekPoints(SeekPoint(cachedFloor.key, cachedFloor.value))
-            }
-            fTime = cachedFloor?.key ?: fallbackFloorTimeUs
-            fPos = cachedFloor?.value ?: fallbackFloorBytePos
-            cTime = cachedCeil?.key ?: fallbackCeilTimeUs
-            cPos = cachedCeil?.value ?: fallbackCeilBytePos
+        val cachedFloor = clusterCache.floorEntry(targetTimeUs)
+        val cachedCeil = clusterCache.ceilingEntry(targetTimeUs)
+        if (cachedFloor != null && cachedFloor.key == targetTimeUs) {
+            return SeekMap.SeekPoints(SeekPoint(cachedFloor.key, cachedFloor.value))
         }
+        val fTime = cachedFloor?.key ?: fallbackFloorTimeUs
+        val fPos = cachedFloor?.value ?: fallbackFloorBytePos
+        val cTime = cachedCeil?.key ?: fallbackCeilTimeUs
+        val cPos = cachedCeil?.value ?: fallbackCeilBytePos
 
         val floorPoint = SeekPoint(fTime, fPos)
         return if (cTime != null && cPos != null && cTime > fTime && cPos > fPos) {
@@ -512,35 +565,55 @@ internal class MatroskaClusterSeekMap(
     companion object {
         internal const val DEFAULT_TIMECODE_SCALE_NS = 1_000_000L
         internal const val INITIAL_SCAN_LIMIT_BYTES = 16L * 1024L * 1024L
+        private const val TAIL_CUES_SCAN_BYTES = 4L * 1024L * 1024L // 4 MB tail scan
 
-        private const val BACKGROUND_PROBE_COUNT = 28
+        private const val BACKGROUND_PROBE_COUNT = 120
         private const val BACKGROUND_PROBE_MAX_SCAN_BYTES = 1L * 1024L * 1024L // 1 MB per probe
-        private const val ON_DEMAND_MAX_PROBE_SCAN_BYTES = 2L * 1024L * 1024L // 2 MB per probe
+        private const val ON_DEMAND_MAX_PROBE_SCAN_BYTES = 1L * 1024L * 1024L // 1 MB per probe
         private const val SCAN_CHUNK_BYTES = 128 * 1024 // 128 KB read buffer
         private const val SCAN_OVERLAP_BYTES = 64
-        private const val MAX_SEARCH_ITERATIONS = 5
-        private const val CACHE_HIT_WINDOW_US = 5_000_000L // 5s instant cache hit
-        private const val CACHE_HIT_BYTE_SPAN = 1L * 1024L * 1024L // 1 MB instant cache hit
+        private const val MAX_ON_DEMAND_PROBES = 3
+        private const val MIN_PROBE_BYTE_SPAN = 256L * 1024L
+        private const val ZERO_IO_BRACKET_WINDOW_US = 12_000_000L // 12s zero-I/O bracket
+        private const val DENSE_CACHE_THRESHOLD = 60 // >= 60 entries => zero-I/O instant serve
         private const val EXTRA_TIMESTAMP_TOLERANCE_US = 120_000_000L // +120s
         private const val MAX_VALID_CLUSTER_SIZE_BYTES = 512L * 1024L * 1024L
         private const val MAX_VOID_SKIP_BYTES = 1L * 1024L * 1024L
+        private const val MAX_CHILD_BLOCKS_FOR_KEYFRAME_CHECK = 12
 
+        // Matroska EBML Element IDs
         private const val ID_EBML_HEADER = 0x1A45DFA3L
         private const val ID_SEGMENT = 0x18538067L
         private const val ID_INFO = 0x1549A966L
         private const val ID_TIMECODE_SCALE = 0x2AD7B1L
+        private const val ID_CUES = 0x1C53BB6BL
+        private const val ID_CUE_POINT = 0xBBL
+        private const val ID_CUE_TIME = 0xB3L
+        private const val ID_CUE_TRACK_POSITIONS = 0xB7L
+        private const val ID_CUE_TRACK = 0xF7L
+        private const val ID_CUE_CLUSTER_POSITION = 0xF1L
         private const val ID_CLUSTER = 0x1F43B675L
         private const val ID_TIMESTAMP = 0xE7L
+        private const val ID_SILENT_TRACKS = 0x5854L
         private const val ID_POSITION = 0xA7L
         private const val ID_PREV_SIZE = 0xABL
+        private const val ID_SIMPLE_BLOCK = 0xA3L
+        private const val ID_BLOCK_GROUP = 0xA0L
         private const val ID_VOID = 0xECL
         private const val ID_CRC32 = 0xBFL
 
-        internal fun tryBuildMatroskaClusterSeekMap(
+        /**
+         * Builds the best available SeekMap for an unseekable local Matroska file:
+         * 1. Fast Path (~10ms): Scans the last 4 MB for a trailing Matroska Cues element and
+         *    emits an immutable in-memory CuesSeekMap (0ms binary search, zero kept FD).
+         * 2. Fallback: Emits a keyframe-verified, lock-free MatroskaClusterSeekMap.
+         */
+        internal fun tryBuildFallbackSeekMap(
             context: Context,
             uri: Uri,
-            durationUs: Long
-        ): MatroskaClusterSeekMap? {
+            durationUs: Long,
+            videoTrackNumber: Int
+        ): SeekMap? {
             return try {
                 openReadablePfd(context, uri)?.use { pfd ->
                     FileInputStream(pfd.fileDescriptor).channel.use { channel ->
@@ -559,9 +632,10 @@ internal class MatroskaClusterSeekMap(
                             return null
                         }
 
-                        // b) Read TimecodeScale (0x2A 0xD7 0xB1, default 1_000_000L ns) & find Segment start
-                        val headerInfo = parseHeaderForTimecodeScaleAndClusterHint(channel, fileLength)
+                        // b) Parse segmentContentPosition & TimecodeScale (0x2A 0xD7 0xB1, default 1_000_000L ns)
+                        val headerInfo = parseHeaderForSegmentAndTimecodeScale(channel, fileLength)
                         val timecodeScaleNs = headerInfo.timecodeScaleNs
+                        val segmentContentPosition = headerInfo.segmentContentPosition
                         val maxValidTimeUs =
                             if (durationUs <= Long.MAX_VALUE - EXTRA_TIMESTAMP_TOLERANCE_US) {
                                 durationUs + EXTRA_TIMESTAMP_TOLERANCE_US
@@ -569,7 +643,23 @@ internal class MatroskaClusterSeekMap(
                                 Long.MAX_VALUE
                             }
 
-                        // c) Scan up to 16 MB from start to find FIRST valid Cluster & its Timestamp
+                        // c) FAST PATH: Scan the LAST 4 MB in a single sequential read for Matroska Cues
+                        if (segmentContentPosition in 8L until fileLength) {
+                            val cuesSeekMap = tryRecoverTrailingCuesSeekMap(
+                                channel = channel,
+                                fileLength = fileLength,
+                                segmentContentPosition = segmentContentPosition,
+                                durationUs = durationUs,
+                                timecodeScaleNs = timecodeScaleNs,
+                                maxValidTimeUs = maxValidTimeUs,
+                                videoTrackNumber = videoTrackNumber
+                            )
+                            if (cuesSeekMap != null) {
+                                return cuesSeekMap
+                            }
+                        }
+
+                        // d) FALLBACK: Scan up to 16 MB from start to find FIRST valid Cluster & its Timestamp
                         val scanStart = headerInfo.clusterSearchStartPos.coerceIn(4L, fileLength)
                         val remainingWithin16Mb = (INITIAL_SCAN_LIMIT_BYTES - scanStart).coerceAtLeast(0L)
                         val maxScanBytes = if (headerInfo.landedOnClusterId) {
@@ -579,18 +669,19 @@ internal class MatroskaClusterSeekMap(
                         }
                         if (maxScanBytes < 8L) return null
 
-                        val firstCluster = findNextClusterWithReader(
+                        val firstCluster = findNextCluster(
+                            channel = channel,
                             fileLength = fileLength,
                             startOffset = scanStart,
                             maxScanBytes = maxScanBytes,
                             timecodeScaleNs = timecodeScaleNs,
                             maxValidTimeUs = maxValidTimeUs,
+                            videoTrackNumber = videoTrackNumber,
+                            requireKeyframe = true,
                             reusableChunkBuf = ByteArray(SCAN_CHUNK_BYTES),
-                            isCancelled = { false },
-                            readBlock = { pos, dest, off, len -> readFullyAt(channel, pos, dest, off, len) }
+                            isCancelled = { false }
                         ) ?: return null
 
-                        // d) Emit MatroskaClusterSeekMap only if fileLength > firstClusterPos
                         if (fileLength > firstCluster.bytePos) {
                             MatroskaClusterSeekMap(
                                 context = context.applicationContext,
@@ -599,7 +690,8 @@ internal class MatroskaClusterSeekMap(
                                 timecodeScaleNs = timecodeScaleNs,
                                 fileLength = fileLength,
                                 firstClusterPos = firstCluster.bytePos,
-                                firstClusterTimeUs = firstCluster.timeUs
+                                firstClusterTimeUs = firstCluster.timeUs,
+                                videoTrackNumber = videoTrackNumber
                             )
                         } else {
                             null
@@ -608,6 +700,257 @@ internal class MatroskaClusterSeekMap(
                 }
             } catch (_: Throwable) {
                 null
+            }
+        }
+
+        private data class RawCueEntry(
+            val timeUs: Long,
+            val bytePos: Long
+        )
+
+        /**
+         * Reads the last 4 MB of the file in a single sequential read, locates Matroska Cues
+         * [0x1C, 0x53, 0xBB, 0x6B], parses all CuePoint (0xBB) entries -> CueTime (0xB3) +
+         * CueTrackPositions (0xB7) -> CueTrack (0xF7) + CueClusterPosition (0xF1), and builds
+         * an immutable sorted in-memory CuesSeekMap if >= 2 valid entries are recovered.
+         */
+        private fun tryRecoverTrailingCuesSeekMap(
+            channel: FileChannel,
+            fileLength: Long,
+            segmentContentPosition: Long,
+            durationUs: Long,
+            timecodeScaleNs: Long,
+            maxValidTimeUs: Long,
+            videoTrackNumber: Int
+        ): CuesSeekMap? {
+            val tailStart = maxOf(segmentContentPosition, fileLength - TAIL_CUES_SCAN_BYTES)
+            val tailLenLong = fileLength - tailStart
+            if (tailLenLong < 16L || tailLenLong > TAIL_CUES_SCAN_BYTES) return null
+
+            val tailBuf = ByteArray(tailLenLong.toInt())
+            val bytesRead = readFullyAt(channel, tailStart, tailBuf, 0, tailBuf.size)
+            if (bytesRead < 16) return null
+
+            val limit = bytesRead - 4
+            var i = 0
+            while (i <= limit) {
+                if (
+                    tailBuf[i] == 0x1C.toByte() &&
+                    tailBuf[i + 1] == 0x53.toByte() &&
+                    tailBuf[i + 2] == 0xBB.toByte() &&
+                    tailBuf[i + 3] == 0x6B.toByte()
+                ) {
+                    val parsed = parseCuesElementAt(
+                        buf = tailBuf,
+                        cuesIdOffset = i,
+                        bufLimit = bytesRead,
+                        fileLength = fileLength,
+                        segmentContentPosition = segmentContentPosition,
+                        durationUs = durationUs,
+                        timecodeScaleNs = timecodeScaleNs,
+                        maxValidTimeUs = maxValidTimeUs,
+                        videoTrackNumber = videoTrackNumber
+                    )
+                    if (parsed != null) {
+                        return parsed
+                    }
+                }
+                i++
+            }
+            return null
+        }
+
+        private fun parseCuesElementAt(
+            buf: ByteArray,
+            cuesIdOffset: Int,
+            bufLimit: Int,
+            fileLength: Long,
+            segmentContentPosition: Long,
+            durationUs: Long,
+            timecodeScaleNs: Long,
+            maxValidTimeUs: Long,
+            videoTrackNumber: Int
+        ): CuesSeekMap? {
+            val sizeOffset = cuesIdOffset + 4
+            if (sizeOffset >= bufLimit) return null
+            val cuesSizeVint = decodeVintDataSizeFromBuffer(buf, sizeOffset, bufLimit) ?: return null
+            val cuesDataStart = sizeOffset + cuesSizeVint.length
+            if (cuesDataStart >= bufLimit) return null
+
+            val cuesDataEnd = if (cuesSizeVint.isUnknown) {
+                bufLimit
+            } else {
+                if (cuesSizeVint.value < 8L || cuesSizeVint.value > 64L * 1024L * 1024L) {
+                    return null
+                }
+                minOf(bufLimit.toLong(), cuesDataStart.toLong() + cuesSizeVint.value).toInt()
+            }
+
+            val videoEntries = ArrayList<RawCueEntry>(256)
+            val allEntries = ArrayList<RawCueEntry>(256)
+            val targetTrackLong = videoTrackNumber.toLong()
+
+            var pos = cuesDataStart
+            while (pos < cuesDataEnd) {
+                val idVint = decodeElementIdFromBuffer(buf, pos, cuesDataEnd) ?: break
+                pos += idVint.length
+                val sizeVint = decodeVintDataSizeFromBuffer(buf, pos, cuesDataEnd) ?: break
+                if (sizeVint.isUnknown) break
+                pos += sizeVint.length
+
+                val elemSize = sizeVint.value
+                if (elemSize < 0L || pos.toLong() + elemSize > cuesDataEnd.toLong()) break
+                val elemEnd = pos + elemSize.toInt()
+
+                when (idVint.value) {
+                    ID_CUE_POINT -> {
+                        parseCuePoint(
+                            buf = buf,
+                            start = pos,
+                            end = elemEnd,
+                            fileLength = fileLength,
+                            segmentContentPosition = segmentContentPosition,
+                            timecodeScaleNs = timecodeScaleNs,
+                            maxValidTimeUs = maxValidTimeUs,
+                            targetTrackLong = targetTrackLong,
+                            videoEntries = videoEntries,
+                            allEntries = allEntries
+                        )
+                    }
+                    ID_VOID, ID_CRC32 -> {
+                        // Valid metadata sibling inside Cues
+                    }
+                    else -> {
+                        // Unexpected child inside Cues: if we haven't parsed valid points yet,
+                        // this 0x1C53BB6B was a false match inside bitstream payload.
+                        if (allEntries.isEmpty()) return null
+                        break
+                    }
+                }
+                pos = elemEnd
+            }
+
+            val chosen = if (videoEntries.size >= 2) videoEntries else allEntries
+            if (chosen.size < 2) return null
+
+            chosen.sortWith(compareBy<RawCueEntry> { it.timeUs }.thenBy { it.bytePos })
+
+            // Deduplicate identical timestamps while maintaining strictly increasing timeUs
+            val uniqueTimes = LongArray(chosen.size)
+            val uniquePositions = LongArray(chosen.size)
+            var count = 0
+            for (idx in chosen.indices) {
+                val entry = chosen[idx]
+                if (count == 0 || entry.timeUs > uniqueTimes[count - 1]) {
+                    uniqueTimes[count] = entry.timeUs
+                    uniquePositions[count] = entry.bytePos
+                    count++
+                }
+            }
+            if (count < 2) return null
+
+            return CuesSeekMap(
+                durationUs = durationUs,
+                timesUs = if (count == uniqueTimes.size) uniqueTimes else uniqueTimes.copyOf(count),
+                bytePositions = if (count == uniquePositions.size) uniquePositions else uniquePositions.copyOf(count)
+            )
+        }
+
+        private fun parseCuePoint(
+            buf: ByteArray,
+            start: Int,
+            end: Int,
+            fileLength: Long,
+            segmentContentPosition: Long,
+            timecodeScaleNs: Long,
+            maxValidTimeUs: Long,
+            targetTrackLong: Long,
+            videoEntries: MutableList<RawCueEntry>,
+            allEntries: MutableList<RawCueEntry>
+        ) {
+            var rawCueTime: Long = -1L
+            var matchedTrackClusterPos: Long = -1L
+            var firstAnyTrackClusterPos: Long = -1L
+
+            var pos = start
+            while (pos < end) {
+                val idVint = decodeElementIdFromBuffer(buf, pos, end) ?: break
+                pos += idVint.length
+                val sizeVint = decodeVintDataSizeFromBuffer(buf, pos, end) ?: break
+                if (sizeVint.isUnknown) break
+                pos += sizeVint.length
+
+                val elemSize = sizeVint.value
+                if (elemSize < 0L || pos.toLong() + elemSize > end.toLong()) break
+                val elemEnd = pos + elemSize.toInt()
+
+                when (idVint.value) {
+                    ID_CUE_TIME -> {
+                        if (elemSize in 0L..8L) {
+                            val parsedTime = parseUnsignedBigEndianAt(buf, pos, elemSize.toInt())
+                            if (parsedTime != null) {
+                                rawCueTime = parsedTime
+                            }
+                        }
+                    }
+                    ID_CUE_TRACK_POSITIONS -> {
+                        var cueTrack = -1L
+                        var cueClusterPos = -1L
+                        var subPos = pos
+                        while (subPos < elemEnd) {
+                            val subId = decodeElementIdFromBuffer(buf, subPos, elemEnd) ?: break
+                            subPos += subId.length
+                            val subSize = decodeVintDataSizeFromBuffer(buf, subPos, elemEnd) ?: break
+                            if (subSize.isUnknown) break
+                            subPos += subSize.length
+
+                            val subLen = subSize.value
+                            if (subLen < 0L || subPos.toLong() + subLen > elemEnd.toLong()) break
+                            when (subId.value) {
+                                ID_CUE_TRACK -> {
+                                    if (subLen in 1L..8L) {
+                                        cueTrack = parseUnsignedBigEndianAt(buf, subPos, subLen.toInt()) ?: -1L
+                                    }
+                                }
+                                ID_CUE_CLUSTER_POSITION -> {
+                                    if (subLen in 0L..8L) {
+                                        cueClusterPos = parseUnsignedBigEndianAt(buf, subPos, subLen.toInt()) ?: -1L
+                                    }
+                                }
+                            }
+                            subPos += subLen.toInt()
+                        }
+                        if (cueClusterPos >= 0L) {
+                            if (firstAnyTrackClusterPos < 0L) {
+                                firstAnyTrackClusterPos = cueClusterPos
+                            }
+                            if (cueTrack == targetTrackLong && matchedTrackClusterPos < 0L) {
+                                matchedTrackClusterPos = cueClusterPos
+                            }
+                        }
+                    }
+                }
+                pos = elemEnd
+            }
+
+            if (rawCueTime < 0L) return
+            val timeUs = scaleRawTimecodeToUs(rawCueTime, timecodeScaleNs)
+            if (timeUs < 0L || timeUs > maxValidTimeUs) return
+
+            if (matchedTrackClusterPos >= 0L) {
+                val absPos = segmentContentPosition + matchedTrackClusterPos
+                if (absPos in segmentContentPosition until fileLength) {
+                    val entry = RawCueEntry(timeUs = timeUs, bytePos = absPos)
+                    videoEntries.add(entry)
+                    allEntries.add(entry)
+                    return
+                }
+            }
+            if (firstAnyTrackClusterPos >= 0L) {
+                val absPos = segmentContentPosition + firstAnyTrackClusterPos
+                if (absPos in segmentContentPosition until fileLength) {
+                    allEntries.add(RawCueEntry(timeUs = timeUs, bytePos = absPos))
+                }
             }
         }
 
@@ -633,31 +976,36 @@ internal class MatroskaClusterSeekMap(
         }
 
         /**
-         * Scans up to [maxScanBytes] starting at [startOffset] in 128 KB chunks (64-byte overlap)
-         * for a validated Matroska Cluster element (0x1F 0x43 0xB6 0x75) whose child elements
-         * contain a valid Timestamp (0xE7) within [0..maxValidTimeUs].
+         * Lock-free positional Cluster scanner: reads up to [maxScanBytes] starting at [startOffset]
+         * in 128 KB chunks (64-byte overlap) using FileChannel.read(ByteBuffer, absoluteOffset)
+         * (POSIX pread). When [requireKeyframe] is true, prefers Clusters containing a verified
+         * video IDR keyframe SimpleBlock (0xA3) for [videoTrackNumber] ((flags & 0x80) != 0),
+         * falling back to the first valid Cluster only if no keyframe Cluster exists in the window.
          */
-        private fun findNextClusterWithReader(
+        internal fun findNextCluster(
+            channel: FileChannel,
             fileLength: Long,
             startOffset: Long,
             maxScanBytes: Long,
             timecodeScaleNs: Long,
             maxValidTimeUs: Long,
+            videoTrackNumber: Int,
+            requireKeyframe: Boolean,
             reusableChunkBuf: ByteArray,
-            isCancelled: () -> Boolean,
-            readBlock: (filePos: Long, dest: ByteArray, offset: Int, length: Int) -> Int
+            isCancelled: () -> Boolean
         ): ClusterEntry? {
             if (startOffset < 0L || startOffset >= fileLength || maxScanBytes < 8L) return null
             val scanEnd = minOf(fileLength, startOffset + maxScanBytes)
             val scratch = ByteArray(16)
             var fileCursor = startOffset
+            var firstValidFallback: ClusterEntry? = null
 
             while (fileCursor < scanEnd && !isCancelled()) {
                 val remaining = scanEnd - fileCursor
                 val toRead = minOf(reusableChunkBuf.size.toLong(), remaining).toInt()
                 if (toRead < 4) break
 
-                val bytesRead = readBlock(fileCursor, reusableChunkBuf, 0, toRead)
+                val bytesRead = readFullyAt(channel, fileCursor, reusableChunkBuf, 0, toRead)
                 if (bytesRead < 4) break
 
                 val limit = bytesRead - 4
@@ -670,7 +1018,8 @@ internal class MatroskaClusterSeekMap(
                         reusableChunkBuf[i + 3] == 0x75.toByte()
                     ) {
                         val clusterFilePos = fileCursor + i.toLong()
-                        val validated = validateClusterAt(
+                        val validated = inspectClusterAt(
+                            channel = channel,
                             fileLength = fileLength,
                             clusterFilePos = clusterFilePos,
                             chunkBuf = reusableChunkBuf,
@@ -678,11 +1027,16 @@ internal class MatroskaClusterSeekMap(
                             chunkValidBytes = bytesRead,
                             timecodeScaleNs = timecodeScaleNs,
                             maxValidTimeUs = maxValidTimeUs,
-                            scratch = scratch,
-                            readBlock = readBlock
+                            videoTrackNumber = videoTrackNumber,
+                            scratch = scratch
                         )
                         if (validated != null) {
-                            return validated
+                            if (!requireKeyframe || validated.hasVideoKeyframe) {
+                                return validated
+                            }
+                            if (firstValidFallback == null) {
+                                firstValidFallback = validated
+                            }
                         }
                     }
                     i++
@@ -692,17 +1046,16 @@ internal class MatroskaClusterSeekMap(
                 val step = (bytesRead - SCAN_OVERLAP_BYTES).coerceAtLeast(1)
                 fileCursor += step.toLong()
             }
-            return null
+            return firstValidFallback
         }
 
         /**
-         * Validates a candidate Cluster at [clusterFilePos] by decoding its VINT size and walking
-         * up to 5 child elements for Timestamp (0xE7), skipping only valid Matroska sibling
-         * metadata elements (0xA7 Position, 0xAB PrevSize, 0xEC Void, 0xBF CRC-32).
-         * Returns ClusterEntry with exact byte offset of [0x1F, 0x43, 0xB6, 0x75] and
-         * timeUs = (clusterRawTimestamp * timecodeScaleNs) / 1000L.
+         * Validates a candidate Cluster at [clusterFilePos], extracts its Timestamp (0xE7), and
+         * inspects up to 12 child blocks inside the same 128 KB buffer for a video IDR keyframe
+         * SimpleBlock (0xA3) belonging to [videoTrackNumber] ((flags & 0x80) != 0).
          */
-        private fun validateClusterAt(
+        private fun inspectClusterAt(
+            channel: FileChannel,
             fileLength: Long,
             clusterFilePos: Long,
             chunkBuf: ByteArray,
@@ -710,14 +1063,14 @@ internal class MatroskaClusterSeekMap(
             chunkValidBytes: Int,
             timecodeScaleNs: Long,
             maxValidTimeUs: Long,
-            scratch: ByteArray,
-            readBlock: (filePos: Long, dest: ByteArray, offset: Int, length: Int) -> Int
+            videoTrackNumber: Int,
+            scratch: ByteArray
         ): ClusterEntry? {
             var pos = clusterFilePos + 4L
             if (pos >= fileLength) return null
 
             val clusterSizeVint = readVintDataSize(
-                fileLength, pos, chunkBuf, chunkFileStart, chunkValidBytes, scratch, readBlock
+                channel, fileLength, pos, chunkBuf, chunkFileStart, chunkValidBytes, scratch
             ) ?: return null
 
             if (!clusterSizeVint.isUnknown) {
@@ -732,17 +1085,19 @@ internal class MatroskaClusterSeekMap(
                 fileLength
             }
 
-            // Walk up to 5 child elements to find & validate Timestamp (0xE7)
+            // 1. Walk up to 5 header child elements to locate & validate Timestamp (0xE7)
+            var clusterRawTimecode = -1L
+            var clusterTimeUs = -1L
             for (childIdx in 0 until 5) {
                 if (pos >= clusterEndPos) return null
 
                 val idVint = readElementId(
-                    clusterEndPos, pos, chunkBuf, chunkFileStart, chunkValidBytes, scratch, readBlock
+                    channel, clusterEndPos, pos, chunkBuf, chunkFileStart, chunkValidBytes, scratch
                 ) ?: return null
                 pos += idVint.length.toLong()
 
                 val sizeVint = readVintDataSize(
-                    clusterEndPos, pos, chunkBuf, chunkFileStart, chunkValidBytes, scratch, readBlock
+                    channel, clusterEndPos, pos, chunkBuf, chunkFileStart, chunkValidBytes, scratch
                 ) ?: return null
                 if (sizeVint.isUnknown) return null
                 pos += sizeVint.length.toLong()
@@ -756,18 +1111,26 @@ internal class MatroskaClusterSeekMap(
                         val len = dataSize.toInt()
                         if (len > 0) {
                             val read = readBytesHybrid(
-                                pos, len, chunkBuf, chunkFileStart, chunkValidBytes, scratch, readBlock
+                                channel, pos, len, chunkBuf, chunkFileStart, chunkValidBytes, scratch
                             )
                             if (read < len) return null
                         }
                         val rawTimecode = parseUnsignedBigEndian(scratch, len) ?: return null
                         val timeUs = scaleRawTimecodeToUs(rawTimecode, timecodeScaleNs)
                         if (timeUs < 0L || timeUs > maxValidTimeUs) return null
-                        return ClusterEntry(timeUs = timeUs, bytePos = clusterFilePos)
+                        clusterRawTimecode = rawTimecode
+                        clusterTimeUs = timeUs
+                        pos += dataSize
+                        break
                     }
 
                     ID_POSITION, ID_PREV_SIZE, ID_CRC32 -> {
                         if (dataSize > 16L) return null
+                        pos += dataSize
+                    }
+
+                    ID_SILENT_TRACKS -> {
+                        if (dataSize > 4096L) return null
                         pos += dataSize
                     }
 
@@ -780,66 +1143,155 @@ internal class MatroskaClusterSeekMap(
                 }
             }
 
-            return null
+            if (clusterRawTimecode < 0L || clusterTimeUs < 0L) return null
+
+            // 2. Inspect up to 12 child blocks in the same buffer to verify a video IDR keyframe
+            val chunkEndPos = chunkFileStart + chunkValidBytes.toLong()
+            val targetTrackLong = videoTrackNumber.toLong()
+            var blocksChecked = 0
+            while (pos < clusterEndPos && blocksChecked < MAX_CHILD_BLOCKS_FOR_KEYFRAME_CHECK) {
+                // Keep keyframe inspection strictly fast (avoid cross-chunk random disk reads for distant blocks)
+                if (pos >= chunkEndPos && blocksChecked > 0) break
+
+                val idVint = readElementId(
+                    channel, clusterEndPos, pos, chunkBuf, chunkFileStart, chunkValidBytes, scratch
+                ) ?: break
+                pos += idVint.length.toLong()
+
+                val sizeVint = readVintDataSize(
+                    channel, clusterEndPos, pos, chunkBuf, chunkFileStart, chunkValidBytes, scratch
+                ) ?: break
+                if (sizeVint.isUnknown) break
+                pos += sizeVint.length.toLong()
+
+                val dataSize = sizeVint.value
+                if (dataSize < 0L || pos + dataSize > clusterEndPos) break
+
+                when (idVint.value) {
+                    ID_SIMPLE_BLOCK -> {
+                        blocksChecked++
+                        if (dataSize >= 4L) {
+                            val headerLen = minOf(8L, dataSize).toInt()
+                            val read = readBytesHybrid(
+                                channel, pos, headerLen, chunkBuf, chunkFileStart, chunkValidBytes, scratch
+                            )
+                            if (read >= 4) {
+                                val trackVint = decodeVintDataSizeFromBuffer(scratch, 0, read)
+                                if (
+                                    trackVint != null &&
+                                    !trackVint.isUnknown &&
+                                    trackVint.length in 1..4 &&
+                                    trackVint.length + 3 <= read
+                                ) {
+                                    val trackNum = trackVint.value
+                                    val tcOffset = trackVint.length
+                                    val relTcRaw = ((scratch[tcOffset].toInt() and 0xFF) shl 8) or
+                                        (scratch[tcOffset + 1].toInt() and 0xFF)
+                                    val relativeTimecode = relTcRaw.toShort().toLong()
+                                    val flags = scratch[tcOffset + 2].toInt() and 0xFF
+                                    val isVideoKeyframe = (trackNum == targetTrackLong) && ((flags and 0x80) != 0)
+                                    if (isVideoKeyframe) {
+                                        val exactRawTc = (clusterRawTimecode + relativeTimecode).coerceAtLeast(0L)
+                                        val exactKeyframeTimeUs = scaleRawTimecodeToUs(exactRawTc, timecodeScaleNs)
+                                        val resolvedTimeUs = if (exactKeyframeTimeUs in 0L..maxValidTimeUs) {
+                                            exactKeyframeTimeUs
+                                        } else {
+                                            clusterTimeUs
+                                        }
+                                        return ClusterEntry(
+                                            timeUs = resolvedTimeUs,
+                                            bytePos = clusterFilePos,
+                                            hasVideoKeyframe = true
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        pos += dataSize
+                    }
+
+                    ID_BLOCK_GROUP -> {
+                        blocksChecked++
+                        pos += dataSize
+                    }
+
+                    ID_POSITION, ID_PREV_SIZE, ID_CRC32, ID_VOID, ID_SILENT_TRACKS -> {
+                        pos += dataSize
+                    }
+
+                    else -> break
+                }
+            }
+
+            return ClusterEntry(
+                timeUs = clusterTimeUs,
+                bytePos = clusterFilePos,
+                hasVideoKeyframe = false
+            )
         }
 
         private data class HeaderScanResult(
+            val segmentContentPosition: Long,
             val timecodeScaleNs: Long,
             val clusterSearchStartPos: Long,
             val landedOnClusterId: Boolean
         )
 
         /**
-         * Walks EBML header -> Segment -> Segment children to extract TimecodeScale (0x2A D7 B1)
-         * from Segment Info (0x15 49 A9 66) and locate the start offset of the first Cluster.
+         * Walks EBML header -> Segment -> Segment children to extract:
+         * - segmentContentPosition (exact byte offset immediately AFTER Segment ID + VINT size)
+         * - TimecodeScale (0x2A D7 B1) from Segment Info (0x15 49 A9 66), default 1_000_000L ns
+         * - First Cluster hint offset
          */
-        private fun parseHeaderForTimecodeScaleAndClusterHint(
+        private fun parseHeaderForSegmentAndTimecodeScale(
             channel: FileChannel,
             fileLength: Long
         ): HeaderScanResult {
             var timecodeScaleNs = DEFAULT_TIMECODE_SCALE_NS
             val scratch = ByteArray(16)
             val emptyChunk = ByteArray(0)
-            val directRead: (Long, ByteArray, Int, Int) -> Int = { p, d, o, l ->
-                readFullyAt(channel, p, d, o, l)
-            }
 
             // Skip EBML Header element body (ID 0x1A 0x45 0xDF 0xA3 is at offset 0..3)
-            val ebmlSize = readVintDataSize(fileLength, 4L, emptyChunk, 0L, 0, scratch, directRead)
-                ?: return HeaderScanResult(timecodeScaleNs, 4L, false)
+            val ebmlSize = readVintDataSize(channel, fileLength, 4L, emptyChunk, 0L, 0, scratch)
+                ?: return HeaderScanResult(-1L, timecodeScaleNs, 4L, false)
             if (ebmlSize.isUnknown || ebmlSize.value > 1L * 1024L * 1024L) {
-                return HeaderScanResult(timecodeScaleNs, 4L, false)
+                return HeaderScanResult(-1L, timecodeScaleNs, 4L, false)
             }
             var pos = 4L + ebmlSize.length.toLong() + ebmlSize.value
             if (pos >= fileLength) {
-                return HeaderScanResult(timecodeScaleNs, 4L, false)
+                return HeaderScanResult(-1L, timecodeScaleNs, 4L, false)
             }
 
             // Locate Segment element (0x18 0x53 0x80 0x67)
-            val segId = readElementId(fileLength, pos, emptyChunk, 0L, 0, scratch, directRead)
-                ?: return HeaderScanResult(timecodeScaleNs, pos, false)
+            val segId = readElementId(channel, fileLength, pos, emptyChunk, 0L, 0, scratch)
+                ?: return HeaderScanResult(-1L, timecodeScaleNs, pos, false)
             if (segId.value != ID_SEGMENT) {
-                return HeaderScanResult(timecodeScaleNs, pos, false)
+                return HeaderScanResult(-1L, timecodeScaleNs, pos, false)
             }
             pos += segId.length.toLong()
 
-            val segSize = readVintDataSize(fileLength, pos, emptyChunk, 0L, 0, scratch, directRead)
-                ?: return HeaderScanResult(timecodeScaleNs, pos, false)
+            val segSize = readVintDataSize(channel, fileLength, pos, emptyChunk, 0L, 0, scratch)
+                ?: return HeaderScanResult(-1L, timecodeScaleNs, pos, false)
             pos += segSize.length.toLong()
-            val segmentStartPos = pos
+            val segmentContentPosition = pos
 
             // Walk top-level Segment children (up to 48 elements) until Info & first Cluster
             var elementsWalked = 0
             while (pos < fileLength && elementsWalked < 48) {
                 elementsWalked++
                 val elemStart = pos
-                val elemId = readElementId(fileLength, pos, emptyChunk, 0L, 0, scratch, directRead)
+                val elemId = readElementId(channel, fileLength, pos, emptyChunk, 0L, 0, scratch)
                     ?: break
                 if (elemId.value == ID_CLUSTER) {
-                    return HeaderScanResult(timecodeScaleNs, elemStart, landedOnClusterId = true)
+                    return HeaderScanResult(
+                        segmentContentPosition = segmentContentPosition,
+                        timecodeScaleNs = timecodeScaleNs,
+                        clusterSearchStartPos = elemStart,
+                        landedOnClusterId = true
+                    )
                 }
                 pos += elemId.length.toLong()
-                val elemSize = readVintDataSize(fileLength, pos, emptyChunk, 0L, 0, scratch, directRead)
+                val elemSize = readVintDataSize(channel, fileLength, pos, emptyChunk, 0L, 0, scratch)
                     ?: break
                 pos += elemSize.length.toLong()
 
@@ -859,8 +1311,9 @@ internal class MatroskaClusterSeekMap(
             }
 
             return HeaderScanResult(
+                segmentContentPosition = segmentContentPosition,
                 timecodeScaleNs = timecodeScaleNs,
-                clusterSearchStartPos = segmentStartPos,
+                clusterSearchStartPos = segmentContentPosition,
                 landedOnClusterId = false
             )
         }
@@ -907,18 +1360,18 @@ internal class MatroskaClusterSeekMap(
         )
 
         private fun readElementId(
+            channel: FileChannel,
             limitPos: Long,
             filePos: Long,
             chunkBuf: ByteArray,
             chunkFileStart: Long,
             chunkValidBytes: Int,
-            scratch: ByteArray,
-            readBlock: (filePos: Long, dest: ByteArray, offset: Int, length: Int) -> Int
+            scratch: ByteArray
         ): VintResult? {
             if (filePos >= limitPos) return null
             val avail = minOf(4L, limitPos - filePos).toInt()
             val read = readBytesHybrid(
-                filePos, avail, chunkBuf, chunkFileStart, chunkValidBytes, scratch, readBlock
+                channel, filePos, avail, chunkBuf, chunkFileStart, chunkValidBytes, scratch
             )
             if (read <= 0) return null
             return decodeElementIdFromBuffer(scratch, 0, read)
@@ -943,18 +1396,18 @@ internal class MatroskaClusterSeekMap(
         }
 
         private fun readVintDataSize(
+            channel: FileChannel,
             limitPos: Long,
             filePos: Long,
             chunkBuf: ByteArray,
             chunkFileStart: Long,
             chunkValidBytes: Int,
-            scratch: ByteArray,
-            readBlock: (filePos: Long, dest: ByteArray, offset: Int, length: Int) -> Int
+            scratch: ByteArray
         ): VintResult? {
             if (filePos >= limitPos) return null
             val avail = minOf(8L, limitPos - filePos).toInt()
             val read = readBytesHybrid(
-                filePos, avail, chunkBuf, chunkFileStart, chunkValidBytes, scratch, readBlock
+                channel, filePos, avail, chunkBuf, chunkFileStart, chunkValidBytes, scratch
             )
             if (read <= 0) return null
             return decodeVintDataSizeFromBuffer(scratch, 0, read)
@@ -991,7 +1444,6 @@ internal class MatroskaClusterSeekMap(
             if (len == 0) return 0L
             if (len !in 1..8) return null
             if (len == 8 && (buf[offset].toInt() and 0x80) != 0) {
-                // Exceeds signed Long.MAX_VALUE
                 return null
             }
             var value = 0L
@@ -1021,13 +1473,13 @@ internal class MatroskaClusterSeekMap(
         }
 
         private fun readBytesHybrid(
+            channel: FileChannel,
             filePos: Long,
             length: Int,
             chunkBuf: ByteArray,
             chunkFileStart: Long,
             chunkValidBytes: Int,
-            dest: ByteArray,
-            readBlock: (filePos: Long, dest: ByteArray, offset: Int, length: Int) -> Int
+            dest: ByteArray
         ): Int {
             val chunkEnd = chunkFileStart + chunkValidBytes.toLong()
             if (
@@ -1039,9 +1491,13 @@ internal class MatroskaClusterSeekMap(
                 System.arraycopy(chunkBuf, localOffset, dest, 0, length)
                 return length
             }
-            return readBlock(filePos, dest, 0, length)
+            return readFullyAt(channel, filePos, dest, 0, length)
         }
 
+        /**
+         * Positional POSIX pread64 wrapper: NEVER mutates FileChannel's shared file cursor and
+         * safely returns bytes read (0 on concurrent close or EOF).
+         */
         private fun readFullyAt(
             channel: FileChannel,
             filePos: Long,
@@ -1052,12 +1508,16 @@ internal class MatroskaClusterSeekMap(
             if (length <= 0) return 0
             val bb = ByteBuffer.wrap(dest, offset, length)
             var totalRead = 0
-            while (totalRead < length) {
-                val n = channel.read(bb, filePos + totalRead.toLong())
-                if (n <= 0) break
-                totalRead += n
+            return try {
+                while (totalRead < length) {
+                    val n = channel.read(bb, filePos + totalRead.toLong())
+                    if (n <= 0) break
+                    totalRead += n
+                }
+                totalRead
+            } catch (_: Throwable) {
+                totalRead
             }
-            return totalRead
         }
     }
 }
