@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,11 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BottomTab
-import com.example.ui.components.OnyxBottomNavigationPill
 import com.example.ui.components.navIcon
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxDockBottomClearance
@@ -64,18 +61,13 @@ import com.example.ui.theme.onyxGlassSurface
 internal fun NavigationBarSettingsSubScreen(
     activeTabs: List<BottomTab>,
     accentColor: Color,
-    onUpdateTabs: (List<BottomTab>) -> Unit
+    onUpdateTabs: (List<BottomTab>) -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val sanitizedTabs = remember(activeTabs) {
         BottomTab.sanitizeTabs(activeTabs.map { it.name })
-    }
-    var previewSelectedTab by remember { mutableStateOf(sanitizedTabs.first()) }
-    LaunchedEffect(sanitizedTabs) {
-        if (previewSelectedTab !in sanitizedTabs) {
-            previewSelectedTab = sanitizedTabs.first()
-        }
     }
 
     val availableTabs = remember(sanitizedTabs) {
@@ -86,62 +78,19 @@ internal fun NavigationBarSettingsSubScreen(
     val isDefaultConfig = sanitizedTabs == BottomTab.DEFAULT_TABS
 
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
             top = 12.dp,
             bottom = 24.dp + LocalOnyxDockBottomClearance.current
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
             .testTag("navigation_bar_settings_sub_screen")
     ) {
-        // 1. LIVE INTERACTIVE MINI-PREVIEW
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onyxGlassSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        theme = onyxTheme,
-                        useLiveBackdropBlur = false
-                    )
-                    .padding(14.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "LIVE PREVIEW",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp,
-                        letterSpacing = 1.sp,
-                        color = accentColor
-                    )
-                    Text(
-                        text = "Tap tabs to test bounce",
-                        fontSize = 11.sp,
-                        color = TextSecondary
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                OnyxBottomNavigationPill(
-                    tabs = sanitizedTabs,
-                    activeTab = previewSelectedTab,
-                    onSelectTab = { tapped ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        previewSelectedTab = tapped
-                    },
-                    isPreview = true
-                )
-            }
-        }
-
-        // 2. HEADER COUNTER + RESET BUTTON
+        // 1. HEADER COUNTER + RESET BUTTON
         item {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -151,7 +100,7 @@ internal fun NavigationBarSettingsSubScreen(
                     .padding(horizontal = 4.dp)
             ) {
                 Text(
-                    text = "Active Tabs (${sanitizedTabs.size}/${BottomTab.MAX_ACTIVE_TABS}) • Min ${BottomTab.MIN_ACTIVE_TABS}, Max ${BottomTab.MAX_ACTIVE_TABS}",
+                    text = "Active Tabs (${sanitizedTabs.size}/${BottomTab.MAX_ACTIVE_TABS})",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.5.sp,

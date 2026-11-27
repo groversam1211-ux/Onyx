@@ -108,131 +108,21 @@ fun OnlineSubtitlesSettingsContent(
     var authStatusMessage by remember { mutableStateOf<String?>(null) }
     var authIsError by remember { mutableStateOf(false) }
 
+    var isAccountExpanded by remember { mutableStateOf(false) }
+    var isAdvancedExpanded by remember { mutableStateOf(false) }
+
     val selectedLangOption = remember(defaultLangCode) {
         OnlineSubtitleManager.languageOptionForCode(defaultLangCode)
     }
+    val hasBuiltInKey = remember { onlineSubtitleManager.hasBuiltInApiKey() }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("settings_online_subtitles_card")
     ) {
-        // 1. Custom OpenSubtitles API Key (optional override when built-in key is present)
-        val hasBuiltInKey = remember { onlineSubtitleManager.hasBuiltInApiKey() }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Key,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Custom OpenSubtitles API Key",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        color = primaryTextColor
-                    )
-                }
-                if (apiKeySavedNotice) {
-                    Text(
-                        text = "Saved",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = NocturneEmerald
-                    )
-                } else if (hasBuiltInKey && apiKey.trim().isEmpty()) {
-                    Text(
-                        text = "Built-in Active",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = NocturneEmerald
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = { newVal ->
-                    apiKey = newVal
-                    prefs.openSubtitlesApiKey = newVal
-                    apiKeySavedNotice = newVal.trim().isNotEmpty()
-                },
-                singleLine = true,
-                placeholder = {
-                    Text(
-                        text = if (hasBuiltInKey) {
-                            "Optional — leave blank to use built-in key"
-                        } else {
-                            "Enter your OpenSubtitles API Key"
-                        },
-                        fontSize = 13.sp,
-                        color = secondaryTextColor.copy(alpha = 0.7f)
-                    )
-                },
-                visualTransformation = if (showApiKey) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailingIcon = {
-                    IconButton(
-                        onClick = { showApiKey = !showApiKey },
-                        modifier = Modifier.testTag("toggle_os_api_key_visibility")
-                    ) {
-                        Icon(
-                            imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = if (showApiKey) "Hide API Key" else "Show API Key",
-                            tint = secondaryTextColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                },
-                textStyle = TextStyle(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 13.sp,
-                    color = primaryTextColor
-                ),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = fieldBorderColor,
-                    focusedContainerColor = fieldBgColor,
-                    unfocusedContainerColor = fieldBgColor,
-                    cursorColor = accentColor
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_os_api_key_field")
-            )
-
-            Text(
-                text = if (hasBuiltInKey) {
-                    "Built-in OpenSubtitles key is active. Optionally enter your own key from opensubtitles.com -> API Consumers to override it."
-                } else {
-                    "Free key from opensubtitles.com -> API Consumers; enable Anonymous Downloads for 5/day without login."
-                },
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                color = secondaryTextColor
-            )
-        }
-
-        HorizontalDivider(color = fieldBorderColor, thickness = 0.6.dp)
-
-        // 2. Default Online Subtitle Language Selector
+        // 1. Default Online Subtitle Language Selector (always visible at top)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -339,261 +229,453 @@ fun OnlineSubtitlesSettingsContent(
             }
         }
 
-        HorizontalDivider(color = fieldBorderColor, thickness = 0.6.dp)
-
-        // 3. Optional OpenSubtitles Account Section (20/day free or VIP quota)
+        // 2. OpenSubtitles Account (Optional) — collapsed by default
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(fieldBgColor)
+                    .border(0.8.dp, fieldBorderColor, RoundedCornerShape(12.dp))
+                    .clickable { isAccountExpanded = !isAccountExpanded }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("settings_os_account_expand_row")
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (isLoggedIn) Icons.Default.CheckCircle else Icons.Default.Person,
+                        contentDescription = null,
+                        tint = if (isLoggedIn) NocturneEmerald else accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "OpenSubtitles Account (Optional)",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            color = primaryTextColor
+                        )
+                        val accountSummary = if (isLoggedIn) {
+                            "Signed in as ${username.ifBlank { prefs.openSubtitlesUsername }}"
+                        } else {
+                            "Not signed in • Free account increases limit to 20/day"
+                        }
+                        Text(
+                            text = accountSummary,
+                            fontSize = 11.sp,
+                            color = if (isLoggedIn) NocturneEmerald else secondaryTextColor
+                        )
+                    }
+                }
                 Icon(
-                    imageVector = Icons.Default.Person,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "OpenSubtitles Account (Optional)",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = primaryTextColor
+                    imageVector = if (isAccountExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (isAccountExpanded) "Collapse Account" else "Expand Account",
+                    tint = secondaryTextColor,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            if (isLoggedIn) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            AnimatedVisibility(visible = isAccountExpanded) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(NocturneEmerald.copy(alpha = if (onyxTheme.isLightTheme) 0.10f else 0.14f))
-                        .border(0.8.dp, NocturneEmerald.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .testTag("settings_os_signed_in_banner")
+                        .padding(top = 2.dp)
+                ) {
+                    if (isLoggedIn) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(NocturneEmerald.copy(alpha = if (onyxTheme.isLightTheme) 0.10f else 0.14f))
+                                .border(0.8.dp, NocturneEmerald.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("settings_os_signed_in_banner")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Signed In",
+                                    tint = NocturneEmerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Signed in as ${username.ifBlank { prefs.openSubtitlesUsername }}",
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = primaryTextColor
+                                    )
+                                    val quotaLine = buildString {
+                                        if (userLevel.isNotBlank()) {
+                                            append(userLevel)
+                                            append(" • ")
+                                        }
+                                        if (allowedDownloads > 0) {
+                                            append("$allowedDownloads/day quota")
+                                        } else {
+                                            append("Account active")
+                                        }
+                                        if (remainingDownloads >= 0) {
+                                            append(" ($remainingDownloads left)")
+                                        }
+                                    }
+                                    Text(
+                                        text = quotaLine,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 11.sp,
+                                        color = secondaryTextColor
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    onlineSubtitleManager.signOut()
+                                    isLoggedIn = false
+                                    password = ""
+                                    allowedDownloads = -1
+                                    remainingDownloads = -1
+                                    userLevel = ""
+                                    authStatusMessage = "Signed out of OpenSubtitles."
+                                    authIsError = false
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("settings_os_sign_out_button")
+                            ) {
+                                Text(
+                                    text = "Sign Out",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = NocturneCoral
+                                )
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    text = "OpenSubtitles Username",
+                                    fontSize = 13.sp,
+                                    color = secondaryTextColor.copy(alpha = 0.7f)
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            textStyle = TextStyle(
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 13.sp,
+                                color = primaryTextColor
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = accentColor,
+                                unfocusedBorderColor = fieldBorderColor,
+                                focusedContainerColor = fieldBgColor,
+                                unfocusedContainerColor = fieldBgColor,
+                                cursorColor = accentColor
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_os_username_field")
+                        )
+
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    text = "Password",
+                                    fontSize = 13.sp,
+                                    color = secondaryTextColor.copy(alpha = 0.7f)
+                                )
+                            },
+                            visualTransformation = if (showPassword) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (showPassword) "Hide Password" else "Show Password",
+                                        tint = secondaryTextColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            textStyle = TextStyle(
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 13.sp,
+                                color = primaryTextColor
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = accentColor,
+                                unfocusedBorderColor = fieldBorderColor,
+                                focusedContainerColor = fieldBgColor,
+                                unfocusedContainerColor = fieldBgColor,
+                                cursorColor = accentColor
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_os_password_field")
+                        )
+
+                        Button(
+                            onClick = {
+                                prefs.openSubtitlesApiKey = apiKey.trim()
+                                scope.launch {
+                                    isSigningIn = true
+                                    authStatusMessage = null
+                                    authIsError = false
+                                    when (val res = onlineSubtitleManager.login(
+                                        username = username,
+                                        password = password,
+                                        explicitApiKey = apiKey.trim().ifEmpty { null }
+                                    )) {
+                                        is OnlineSubtitleOutcome.Success -> {
+                                            isLoggedIn = true
+                                            password = ""
+                                            allowedDownloads = res.data.allowedDownloads
+                                            userLevel = res.data.userLevel
+                                            authStatusMessage = "Signed in (${res.data.allowedDownloads} downloads/day)."
+                                            authIsError = false
+                                        }
+                                        is OnlineSubtitleOutcome.Error -> {
+                                            authStatusMessage = res.message
+                                            authIsError = true
+                                        }
+                                    }
+                                    isSigningIn = false
+                                }
+                            },
+                            enabled = !isSigningIn && username.trim().isNotEmpty() && password.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = contrastContentColor(accentColor)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_os_sign_in_button")
+                        ) {
+                            if (isSigningIn) {
+                                CircularProgressIndicator(
+                                    color = contrastContentColor(accentColor),
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Signing In...",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            } else {
+                                Text(
+                                    text = "Sign In to OpenSubtitles",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (!authStatusMessage.isNullOrBlank()) {
+                        Text(
+                            text = authStatusMessage.orEmpty(),
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = if (authIsError) NocturneCoral else NocturneEmerald
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Advanced (Custom OpenSubtitles API Key Override) — collapsed by default
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(fieldBgColor)
+                    .border(0.8.dp, fieldBorderColor, RoundedCornerShape(12.dp))
+                    .clickable { isAdvancedExpanded = !isAdvancedExpanded }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("settings_os_advanced_expand_row")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Key,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Advanced",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            color = primaryTextColor
+                        )
+                        val advancedSummary = when {
+                            apiKey.trim().isNotEmpty() -> "Custom API key active • Override configured"
+                            hasBuiltInKey -> "Built-in key active • Custom API key override"
+                            else -> "Custom API key override"
+                        }
+                        Text(
+                            text = advancedSummary,
+                            fontSize = 11.sp,
+                            color = secondaryTextColor
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (isAdvancedExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (isAdvancedExpanded) "Collapse Advanced" else "Expand Advanced",
+                    tint = secondaryTextColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = isAdvancedExpanded) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Signed In",
-                            tint = NocturneEmerald,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Signed in as ${username.ifBlank { prefs.openSubtitlesUsername }}",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = primaryTextColor
-                            )
-                            val quotaLine = buildString {
-                                if (userLevel.isNotBlank()) {
-                                    append(userLevel)
-                                    append(" • ")
-                                }
-                                if (allowedDownloads > 0) {
-                                    append("$allowedDownloads/day quota")
-                                } else {
-                                    append("Account active")
-                                }
-                                if (remainingDownloads >= 0) {
-                                    append(" ($remainingDownloads left)")
-                                }
-                            }
-                            Text(
-                                text = quotaLine,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = secondaryTextColor
-                            )
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            onlineSubtitleManager.signOut()
-                            isLoggedIn = false
-                            password = ""
-                            allowedDownloads = -1
-                            remainingDownloads = -1
-                            userLevel = ""
-                            authStatusMessage = "Signed out of OpenSubtitles."
-                            authIsError = false
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("settings_os_sign_out_button")
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Sign Out",
+                            text = "Custom OpenSubtitles API Key",
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = NocturneCoral
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = "Sign in with a free opensubtitles.com account for 20 downloads/day (or VIP limits).",
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = secondaryTextColor
-                )
-
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = "OpenSubtitles Username",
                             fontSize = 13.sp,
-                            color = secondaryTextColor.copy(alpha = 0.7f)
+                            color = primaryTextColor
                         )
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    textStyle = TextStyle(
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 13.sp,
-                        color = primaryTextColor
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = fieldBorderColor,
-                        focusedContainerColor = fieldBgColor,
-                        unfocusedContainerColor = fieldBgColor,
-                        cursorColor = accentColor
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_os_username_field")
-                )
-
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = "Password",
-                            fontSize = 13.sp,
-                            color = secondaryTextColor.copy(alpha = 0.7f)
-                        )
-                    },
-                    visualTransformation = if (showPassword) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done
-                    ),
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
-                            Icon(
-                                imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showPassword) "Hide Password" else "Show Password",
-                                tint = secondaryTextColor,
-                                modifier = Modifier.size(18.dp)
+                        if (apiKeySavedNotice) {
+                            Text(
+                                text = "Saved",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = NocturneEmerald
+                            )
+                        } else if (hasBuiltInKey && apiKey.trim().isEmpty()) {
+                            Text(
+                                text = "Built-in Active",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = NocturneEmerald
                             )
                         }
-                    },
-                    textStyle = TextStyle(
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 13.sp,
-                        color = primaryTextColor
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = fieldBorderColor,
-                        focusedContainerColor = fieldBgColor,
-                        unfocusedContainerColor = fieldBgColor,
-                        cursorColor = accentColor
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_os_password_field")
-                )
-
-                Button(
-                    onClick = {
-                        prefs.openSubtitlesApiKey = apiKey.trim()
-                        scope.launch {
-                            isSigningIn = true
-                            authStatusMessage = null
-                            authIsError = false
-                            when (val res = onlineSubtitleManager.login(
-                                username = username,
-                                password = password,
-                                explicitApiKey = apiKey.trim().ifEmpty { null }
-                            )) {
-                                is OnlineSubtitleOutcome.Success -> {
-                                    isLoggedIn = true
-                                    password = ""
-                                    allowedDownloads = res.data.allowedDownloads
-                                    userLevel = res.data.userLevel
-                                    authStatusMessage = "Signed in (${res.data.allowedDownloads} downloads/day)."
-                                    authIsError = false
-                                }
-                                is OnlineSubtitleOutcome.Error -> {
-                                    authStatusMessage = res.message
-                                    authIsError = true
-                                }
-                            }
-                            isSigningIn = false
-                        }
-                    },
-                    enabled = !isSigningIn && username.trim().isNotEmpty() && password.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentColor,
-                        contentColor = contrastContentColor(accentColor)
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_os_sign_in_button")
-                ) {
-                    if (isSigningIn) {
-                        CircularProgressIndicator(
-                            color = contrastContentColor(accentColor),
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Signing In...",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                    } else {
-                        Text(
-                            text = "Sign In to OpenSubtitles",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
                     }
-                }
-            }
 
-            if (!authStatusMessage.isNullOrBlank()) {
-                Text(
-                    text = authStatusMessage.orEmpty(),
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = if (authIsError) NocturneCoral else NocturneEmerald
-                )
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { newVal ->
+                            apiKey = newVal
+                            prefs.openSubtitlesApiKey = newVal
+                            apiKeySavedNotice = newVal.trim().isNotEmpty()
+                        },
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                text = if (hasBuiltInKey) {
+                                    "Optional — leave blank to use built-in key"
+                                } else {
+                                    "Enter your OpenSubtitles API Key"
+                                },
+                                fontSize = 13.sp,
+                                color = secondaryTextColor.copy(alpha = 0.7f)
+                            )
+                        },
+                        visualTransformation = if (showApiKey) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showApiKey = !showApiKey },
+                                modifier = Modifier.testTag("toggle_os_api_key_visibility")
+                            ) {
+                                Icon(
+                                    imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showApiKey) "Hide API Key" else "Show API Key",
+                                    tint = secondaryTextColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        },
+                        textStyle = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 13.sp,
+                            color = primaryTextColor
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accentColor,
+                            unfocusedBorderColor = fieldBorderColor,
+                            focusedContainerColor = fieldBgColor,
+                            unfocusedContainerColor = fieldBgColor,
+                            cursorColor = accentColor
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_os_api_key_field")
+                    )
+
+                    Text(
+                        text = if (hasBuiltInKey) {
+                            "Built-in OpenSubtitles key is active. Optionally enter your own key from opensubtitles.com -> API Consumers to override it."
+                        } else {
+                            "Free key from opensubtitles.com -> API Consumers; enable Anonymous Downloads for 5/day without login."
+                        },
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = secondaryTextColor
+                    )
+                }
             }
         }
     }

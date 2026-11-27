@@ -6,6 +6,11 @@ import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,18 +38,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Speed
@@ -56,6 +65,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
@@ -71,6 +81,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,6 +161,7 @@ fun NocturneSettingsScreen(
     viewModel: NocturneViewModel,
     onClose: () -> Unit,
     isEmbeddedTab: Boolean = false,
+    saveableStateHolder: SaveableStateHolder = rememberSaveableStateHolder(),
     onOpenNetworkStream: () -> Unit = {},
     onOpenExternalFilePicker: () -> Unit = {},
     onOpenVault: () -> Unit = {}
@@ -277,33 +290,45 @@ fun NocturneSettingsScreen(
             }
         }
 
-        when (activeCategory) {
-            SettingsCategory.ROOT -> {
-                SettingsRootOverview(
-                    onSelectCategory = { viewModel.openSettingsCategory(it) }
-                )
-            }
+        saveableStateHolder.SaveableStateProvider(key = "settings_category_${activeCategory.name}") {
+            when (activeCategory) {
+                SettingsCategory.ROOT -> {
+                    SettingsRootOverview(
+                        onSelectCategory = { viewModel.openSettingsCategory(it) }
+                    )
+                }
 
-            SettingsCategory.UI_THEMES -> {
-                UiAndThemesSettingsSubScreen(
-                    settings = globalSettings,
-                    accentColor = accentColor,
-                    onUpdate = { viewModel.updateGlobalSettings(it) },
-                    onOpenNavigationBar = {
-                        viewModel.openSettingsCategory(SettingsCategory.NAVIGATION_BAR)
-                    }
-                )
-            }
+                SettingsCategory.UI_THEMES -> {
+                    UiAndThemesSettingsSubScreen(
+                        settings = globalSettings,
+                        accentColor = accentColor,
+                        onUpdate = { viewModel.updateGlobalSettings(it) },
+                        onOpenNavigationBar = {
+                            viewModel.openSettingsCategory(SettingsCategory.NAVIGATION_BAR)
+                        },
+                        onOpenVisualStyling = {
+                            viewModel.openSettingsCategory(SettingsCategory.VISUAL_STYLING)
+                        }
+                    )
+                }
 
-            SettingsCategory.NAVIGATION_BAR -> {
-                NavigationBarSettingsSubScreen(
-                    activeTabs = globalSettings.bottomNavTabs,
-                    accentColor = accentColor,
-                    onUpdateTabs = { newTabs ->
-                        viewModel.updateGlobalSettings { it.copy(bottomNavTabs = newTabs) }
-                    }
-                )
-            }
+                SettingsCategory.NAVIGATION_BAR -> {
+                    NavigationBarSettingsSubScreen(
+                        activeTabs = globalSettings.bottomNavTabs,
+                        accentColor = accentColor,
+                        onUpdateTabs = { newTabs ->
+                            viewModel.updateGlobalSettings { it.copy(bottomNavTabs = newTabs) }
+                        }
+                    )
+                }
+
+                SettingsCategory.VISUAL_STYLING -> {
+                    VisualStylingSettingsSubScreen(
+                        settings = globalSettings,
+                        accentColor = accentColor,
+                        onUpdate = { viewModel.updateGlobalSettings(it) }
+                    )
+                }
 
             SettingsCategory.LIST -> {
                 ListSettingsSubScreen(
@@ -387,10 +412,9 @@ fun NocturneSettingsScreen(
                 )
             }
 
-            SettingsCategory.ABOUT -> {
-                AboutSettingsSubScreen(
-                    settings = globalSettings
-                )
+                SettingsCategory.ABOUT -> {
+                    AboutSettingsSubScreen()
+                }
             }
         }
     }
@@ -627,13 +651,13 @@ private fun SettingsCategoryCard(
 // ============================================================================
 // 0. SETTINGS -> UI & THEMES (DEDICATED FIRST CATEGORY)
 // ============================================================================
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UiAndThemesSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
-    onOpenNavigationBar: () -> Unit
+    onOpenNavigationBar: () -> Unit,
+    onOpenVisualStyling: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     LazyColumn(
@@ -648,67 +672,6 @@ private fun UiAndThemesSettingsSubScreen(
             .fillMaxSize()
             .testTag("ui_themes_sub_screen")
     ) {
-        // 0. NAVIGATION BAR CUSTOMIZATION (MIN 2, MAX 5 TABS)
-        item {
-            val activeTabLabels = remember(settings.bottomNavTabs) {
-                "${settings.bottomNavTabs.size} tabs • ${settings.bottomNavTabs.joinToString(", ") { it.label }}"
-            }
-            SettingsSectionCard(title = "NAVIGATION BAR") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenNavigationBar)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                        .testTag("setting_navigation_bar_button")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(OnyxActivePill)
-                            .border(0.8.dp, onyxTheme.glassBorderColor, RoundedCornerShape(11.dp))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Customize Navigation Bar",
-                            tint = accentColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Navigation Bar",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = activeTabLabels,
-                            fontSize = 12.sp,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = TextMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
         // 1. APP THEME MODE (AMOLED / DARK / LIGHT)
         item {
             SettingsSectionCard(title = "APP THEME MODE (AMOLED / DARK / LIGHT)") {
@@ -809,224 +772,126 @@ private fun UiAndThemesSettingsSubScreen(
             }
         }
 
-        // 3. CURATED ACCENT PALETTE (10 SWATCHES)
+        // 3. NAVIGATION BAR (DIRECTLY BELOW 7 APP THEMES)
         item {
-            SettingsSectionCard(title = "CURATED ACCENT PALETTE (10 SWATCHES)") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    AccentThemeOption.entries.forEach { option ->
-                        val selected = settings.accentTheme == option
-                        val swatchColor = Color(option.hexColor)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (selected) OnyxActivePill else NocturneCardElevated
-                                )
-                                .border(
-                                    width = if (selected) 1.5.dp else 0.8.dp,
-                                    color = if (selected) accentColor else NocturneBorder,
-                                    shape = CircleShape
-                                )
-                                .clickable { onUpdate { it.copy(accentTheme = option) } }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .testTag("accent_swatch_${option.name.lowercase()}")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchColor)
-                                    .border(0.6.dp, TextSecondary.copy(alpha = 0.45f), CircleShape)
-                            ) {
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = option.label,
-                                        tint = if (onyxTheme.isLightTheme) contrastContentColor(swatchColor) else OledBlack,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = option.label,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = TextPrimary
-                            )
-                        }
-                    }
-                }
+            val activeTabLabels = remember(settings.bottomNavTabs) {
+                "${settings.bottomNavTabs.size} tabs • ${settings.bottomNavTabs.joinToString(", ") { it.label }}"
             }
-        }
-
-        // 4. GLASS SURFACE STYLE & BORDER GLOW
-        item {
-            SettingsSectionCard(title = "GLASS SURFACE STYLE & BORDER GLOW") {
-                Text(
-                    text = "Glass Surface Style",
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    HudGlassStyle.entries.chunked(2).forEach { rowStyles ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowStyles.forEach { style ->
-                                val selected = settings.hudGlassStyle == style
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (selected) OnyxActivePill else NocturneCardElevated)
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (selected) accentColor else NocturneBorder,
-                                            shape = RoundedCornerShape(12.dp)
-                                        )
-                                        .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
-                                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                                        .testTag("glass_style_${style.name.lowercase()}")
-                                ) {
-                                    Text(
-                                        text = style.label,
-                                        fontFamily = SpaceGroteskFontFamily,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        color = if (selected) TextPrimary else TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if (rowStyles.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                val safeGlow = settings.glassBorderGlowIntensity.coerceIn(0f, 1f)
+            SettingsSectionCard(title = "NAVIGATION BAR") {
                 Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenNavigationBar)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .testTag("setting_navigation_bar_button")
                 ) {
-                    Text(
-                        text = "Glass Border Glow Intensity",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "${(safeGlow * 100f).roundToInt()}%",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = accentColor
-                    )
-                }
-                Slider(
-                    value = safeGlow,
-                    onValueChange = { glow ->
-                        onUpdate { it.copy(glassBorderGlowIntensity = glow.coerceIn(0f, 1f)) }
-                    },
-                    valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = TextPrimary,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = TextSecondary.copy(alpha = 0.25f)
-                    ),
-                    modifier = Modifier.testTag("slider_glass_border_glow")
-                )
-            }
-        }
-
-        // 5. PLAYER CONTROLS THEME (7 STYLES)
-        item {
-            SettingsSectionCard(title = "PLAYER CONTROLS THEME (7 STYLES)") {
-                val styles = PlayerControlsTheme.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    styles.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { style ->
-                                val selected = settings.playerControlsTheme == style
-                                PlayerControlsThemePreviewCard(
-                                    style = style,
-                                    selected = selected,
-                                    accentColor = accentColor,
-                                    onClick = { onUpdate { it.copy(playerControlsTheme = style) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("player_controls_theme_${style.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(OnyxActivePill)
+                            .border(0.8.dp, onyxTheme.glassBorderColor, RoundedCornerShape(11.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Customize Navigation Bar",
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                }
-            }
-        }
-
-        // 6. PLAYER TIMELINE SLIDER (7 STYLES)
-        item {
-            SettingsSectionCard(title = "PLAYER TIMELINE SLIDER (7 STYLES)") {
-                val sliderStyles = PlayerSliderTheme.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    sliderStyles.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { sliderStyle ->
-                                val selected = settings.playerSliderTheme == sliderStyle
-                                PlayerSliderThemePreviewCard(
-                                    style = sliderStyle,
-                                    selected = selected,
-                                    accentColor = accentColor,
-                                    onClick = { onUpdate { it.copy(playerSliderTheme = sliderStyle) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("player_slider_theme_${sliderStyle.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Navigation Bar",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = activeTabLabels,
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
 
-        // 7. ATMOSPHERIC DEPTH & FLOATING CONTROLS
+        // 4. VISUAL STYLING SUB-SCREEN ENTRY
+        item {
+            SettingsSectionCard(title = "VISUAL STYLING") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenVisualStyling)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .testTag("setting_visual_styling_button")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(OnyxActivePill)
+                            .border(0.8.dp, onyxTheme.glassBorderColor, RoundedCornerShape(11.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Palette,
+                            contentDescription = "Visual Styling",
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Visual Styling",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Accent palette, glass surface & glow, player controls & timeline slider",
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        // 5. ATMOSPHERIC DEPTH & FLOATING CONTROLS
         item {
             SettingsSectionCard(title = "ATMOSPHERIC DEPTH & FLOATING CONTROLS") {
                 SettingsCheckboxRow(
@@ -2386,8 +2251,8 @@ private fun PlayerSettingsSubScreen(
                     testTag = "setting_brightness_boost"
                 )
                 SettingsCheckboxRow(
-                    title = "Seek Previews / Fast Keyframe Scrubbing",
-                    subtitle = "Toggle SeekParameters.CLOSEST_SYNC (fast) vs EXACT frame scrubbing",
+                    title = "Fast Keyframe Scrubbing",
+                    subtitle = "Snap to nearest keyframe for instant scrubbing (turn off for exact frame accuracy)",
                     checked = settings.fastKeyframeScrubbing,
                     accentColor = accentColor,
                     onCheckedChange = { checked ->
@@ -2559,7 +2424,7 @@ private fun PlayerSettingsSubScreen(
                 .joinToString(", ") { it.second }
                 .ifBlank { "Fit (Default)" }
 
-            SettingsSectionCard(title = "VIDEO ASPECT RATIOS") {
+            SettingsSectionCard(title = "ASPECT RATIOS & STATE") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3383,14 +3248,270 @@ private fun GeneralSettingsSubScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AboutSettingsSubScreen(
-    settings: NocturneGlobalSettings
+private fun VisualStylingSettingsSubScreen(
+    settings: NocturneGlobalSettings,
+    accentColor: Color,
+    onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("visual_styling_sub_screen")
+    ) {
+        // 1. CURATED ACCENT PALETTE
+        item {
+            SettingsSectionCard(
+                title = "CURATED ACCENT PALETTE",
+                subtitle = "Primary highlight & active indicator colors"
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AccentThemeOption.entries.forEach { option ->
+                        val selected = settings.accentTheme == option
+                        val swatchColor = Color(option.hexColor)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) OnyxActivePill else NocturneCardElevated
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.8.dp,
+                                    color = if (selected) accentColor else NocturneBorder,
+                                    shape = CircleShape
+                                )
+                                .clickable { onUpdate { it.copy(accentTheme = option) } }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("accent_swatch_${option.name.lowercase()}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(0.6.dp, TextSecondary.copy(alpha = 0.45f), CircleShape)
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = option.label,
+                                        tint = if (onyxTheme.isLightTheme) contrastContentColor(swatchColor) else OledBlack,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = option.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. GLASS SURFACE STYLE & BORDER GLOW
+        item {
+            SettingsSectionCard(
+                title = "GLASS SURFACE STYLE & BORDER GLOW",
+                subtitle = "Translucent card blur, tint & edge sheen"
+            ) {
+                Text(
+                    text = "Glass Surface Style",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    HudGlassStyle.entries.chunked(2).forEach { rowStyles ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowStyles.forEach { style ->
+                                val selected = settings.hudGlassStyle == style
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) OnyxActivePill else NocturneCardElevated)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (selected) accentColor else NocturneBorder,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { onUpdate { it.copy(hudGlassStyle = style) } }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                        .testTag("glass_style_${style.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = style.label,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        color = if (selected) TextPrimary else TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (rowStyles.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                val safeGlow = settings.glassBorderGlowIntensity.coerceIn(0f, 1f)
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Glass Border Glow Intensity",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${(safeGlow * 100f).roundToInt()}%",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = accentColor
+                    )
+                }
+                Slider(
+                    value = safeGlow,
+                    onValueChange = { glow ->
+                        onUpdate { it.copy(glassBorderGlowIntensity = glow.coerceIn(0f, 1f)) }
+                    },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = TextPrimary,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = TextSecondary.copy(alpha = 0.25f)
+                    ),
+                    modifier = Modifier.testTag("slider_glass_border_glow")
+                )
+            }
+        }
+
+        // 3. PLAYER CONTROLS THEME
+        item {
+            SettingsSectionCard(
+                title = "PLAYER CONTROLS THEME",
+                subtitle = "Playback overlay buttons & icon styling"
+            ) {
+                val styles = PlayerControlsTheme.entries
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    styles.chunked(2).forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowItems.forEach { style ->
+                                val selected = settings.playerControlsTheme == style
+                                PlayerControlsThemePreviewCard(
+                                    style = style,
+                                    selected = selected,
+                                    accentColor = accentColor,
+                                    onClick = { onUpdate { it.copy(playerControlsTheme = style) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("player_controls_theme_${style.name.lowercase()}")
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. PLAYER TIMELINE SLIDER
+        item {
+            SettingsSectionCard(
+                title = "PLAYER TIMELINE SLIDER",
+                subtitle = "Seekbar track style, thickness & thumb appearance"
+            ) {
+                val sliderStyles = PlayerSliderTheme.entries
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    sliderStyles.chunked(2).forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowItems.forEach { sliderStyle ->
+                                val selected = settings.playerSliderTheme == sliderStyle
+                                PlayerSliderThemePreviewCard(
+                                    style = sliderStyle,
+                                    selected = selected,
+                                    accentColor = accentColor,
+                                    onClick = { onUpdate { it.copy(playerSliderTheme = sliderStyle) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("player_slider_theme_${sliderStyle.name.lowercase()}")
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutSettingsSubScreen() {
     val context = LocalContext.current
     val onyxTheme = LocalOnyxThemeState.current
+    val accentColor = onyxTheme.accentColor
     var crashLogSnapshot by remember { mutableStateOf(OnyxCrashLogger.readCrashLog(context)) }
-    var isPreviewExpanded by remember { mutableStateOf(false) }
+    var isDiagnosticsExpanded by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
+
+    val formattedVersion = remember {
+        val raw = BuildConfig.VERSION_NAME.trim()
+        if (raw.count { it == '.' } == 1) "$raw.0" else raw.ifBlank { "1.0.0" }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(
@@ -3404,41 +3525,202 @@ private fun AboutSettingsSubScreen(
             .fillMaxSize()
             .testTag("about_settings_screen")
     ) {
-        item(contentType = "about_info_card") {
-            SettingsSectionCard(title = "APPLICATION") {
+        // 1. BRAND HEADER CARD
+        item(contentType = "about_brand_header_card") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onyxGlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false
+                    )
+                    .padding(18.dp)
+                    .testTag("about_brand_header_card")
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        accentColor.copy(alpha = 0.28f),
+                                        onyxTheme.glassElevatedColor
+                                    )
+                                )
+                            )
+                            .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Onyx Video Player",
+                            tint = accentColor,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Onyx Video Player",
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
+                            fontSize = 19.sp,
                             color = TextPrimary
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                            text = "Version $formattedVersion (Build ${BuildConfig.VERSION_CODE})",
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = TextSecondary
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.5.sp,
+                            color = accentColor
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Minimalist native offline video player",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Android ${Build.VERSION.RELEASE} • API ${Build.VERSION.SDK_INT}",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    color = TextMuted
+                )
+            }
+        }
+
+        // 2. ENGINE & ARCHITECTURE CARD
+        item(contentType = "about_engine_architecture_card") {
+            SettingsSectionCard(title = "ENGINE & ARCHITECTURE") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AboutKeyValueRow(
+                        label = "Playback Core",
+                        value = "AndroidX Media3 + NextLib (FFmpeg)"
+                    )
+                    HorizontalDivider(color = onyxTheme.glassBorderColor.copy(alpha = 0.45f), thickness = 0.6.dp)
+                    AboutKeyValueRow(
+                        label = "Video Pipeline",
+                        value = "Hardware Decoding • OpenGL Shaders"
+                    )
+                    HorizontalDivider(color = onyxTheme.glassBorderColor.copy(alpha = 0.45f), thickness = 0.6.dp)
+                    AboutKeyValueRow(
+                        label = "Subtitles",
+                        value = "SRT • ASS/SSA • Embedded & OpenSubtitles"
+                    )
+                }
+            }
+        }
+
+        // 3. OPEN SOURCE & INFO CARD
+        item(contentType = "about_open_source_card") {
+            SettingsSectionCard(title = "OPEN SOURCE & INFO") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .clickable { showLicensesDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .testTag("about_open_source_credits_row")
+                ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(onyxTheme.glassElevatedColor)
-                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .background(OnyxActivePill)
+                            .border(0.8.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Code,
+                            contentDescription = "Open-Source Licenses & Credits",
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${settings.appUiTheme.label} • ${settings.baseThemeMode.label}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
+                            text = "Open-Source Licenses & Credits",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Media3, NextLib/FFmpeg, Compose, Haze & OpenSubtitles",
+                            fontSize = 11.5.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .testTag("about_project_license_row")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(OnyxActivePill)
+                            .border(0.8.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Description,
+                            contentDescription = "Project & License",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Project & License",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Built with Kotlin & Jetpack Compose • Uses open-source libraries under Apache 2.0 & LGPL",
+                            fontSize = 11.5.sp,
                             color = TextSecondary
                         )
                     }
@@ -3446,175 +3728,207 @@ private fun AboutSettingsSubScreen(
             }
         }
 
+        // 4. DIAGNOSTICS & CRASH LOG (COLLAPSED BY DEFAULT)
         item(contentType = "about_diagnostics_card") {
-            SettingsSectionCard(title = "DIAGNOSTICS") {
-                val snapshot = crashLogSnapshot
-                if (snapshot == null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+            val snapshot = crashLogSnapshot
+            val diagnosticsSubtitle = if (snapshot == null) {
+                "No crashes recorded"
+            } else {
+                "Last crash: ${snapshot.lastModifiedFormatted}"
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onyxGlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false
+                    )
+                    .padding(14.dp)
+                    .testTag("about_diagnostics_card")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { isDiagnosticsExpanded = !isDiagnosticsExpanded }
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .testTag("about_diagnostics_expand_row")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(onyxTheme.glassElevatedColor)
-                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 14.dp)
-                            .testTag("about_crash_log_empty_row")
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = "Diagnostics & Crash Log",
+                            tint = if (snapshot != null) NocturneAmber else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Crash Log",
+                            text = "Diagnostics & Crash Log",
                             fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = TextPrimary
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "No crashes recorded",
-                            fontSize = 12.sp,
+                            text = diagnosticsSubtitle,
+                            fontFamily = if (snapshot != null) JetBrainsMonoFontFamily else SpaceGroteskFontFamily,
+                            fontSize = 11.5.sp,
                             color = TextSecondary
                         )
                     }
-                } else {
-                    val copyBg = onyxTheme.accentColor
-                    val copyFg = contrastContentColor(copyBg)
+                    Icon(
+                        imageVector = if (isDiagnosticsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isDiagnosticsExpanded) "Collapse diagnostics" else "Expand diagnostics",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
 
+                AnimatedVisibility(
+                    visible = isDiagnosticsExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(onyxTheme.glassElevatedColor)
-                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                            .padding(14.dp)
-                            .testTag("about_crash_log_card")
+                            .padding(top = 12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { isPreviewExpanded = !isPreviewExpanded }
-                                .padding(vertical = 2.dp)
-                                .testTag("about_crash_log_toggle_preview")
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Last Crash Captured",
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = snapshot.lastModifiedFormatted,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                            Icon(
-                                imageVector = if (isPreviewExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = if (isPreviewExpanded) "Collapse crash log preview" else "Expand crash log preview",
-                                tint = TextSecondary
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(copyBg)
-                                    .clickable {
-                                        try {
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            clipboard?.setPrimaryClip(
-                                                ClipData.newPlainText("Onyx Crash Log", snapshot.content)
-                                            )
-                                            Toast.makeText(context, "Crash log copied", Toast.LENGTH_SHORT).show()
-                                        } catch (_: Exception) {
-                                        }
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp)
-                                    .testTag("about_copy_crash_log_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = null,
-                                    tint = copyFg,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Copy Log",
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = copyFg
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(onyxTheme.glassSurfaceColor)
-                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(50))
-                                    .clickable {
-                                        OnyxCrashLogger.clearCrashLog(context)
-                                        crashLogSnapshot = null
-                                        isPreviewExpanded = false
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 9.dp)
-                                    .testTag("about_clear_crash_log_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Clear",
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    color = TextPrimary
-                                )
-                            }
-                        }
-
-                        if (isPreviewExpanded) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                        if (snapshot == null) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 180.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(onyxTheme.backgroundCanvasColor)
-                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(10.dp)
-                                    .testTag("about_crash_log_preview")
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(onyxTheme.glassElevatedColor)
+                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("about_crash_log_empty_row")
                             ) {
                                 Text(
-                                    text = snapshot.content,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.5.sp,
-                                    lineHeight = 14.5.sp,
+                                    text = "No crashes have been recorded on this device.",
+                                    fontSize = 12.sp,
                                     color = TextSecondary
                                 )
+                            }
+                        } else {
+                            val copyBg = onyxTheme.accentColor
+                            val copyFg = contrastContentColor(copyBg)
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(onyxTheme.glassElevatedColor)
+                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                                    .padding(12.dp)
+                                    .testTag("about_crash_log_card")
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(copyBg)
+                                            .clickable {
+                                                try {
+                                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    clipboard?.setPrimaryClip(
+                                                        ClipData.newPlainText("Onyx Crash Log", snapshot.content)
+                                                    )
+                                                    Toast.makeText(context, "Crash log copied", Toast.LENGTH_SHORT).show()
+                                                } catch (_: Exception) {
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                                            .testTag("about_copy_crash_log_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = null,
+                                            tint = copyFg,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Copy Log",
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = copyFg
+                                        )
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(onyxTheme.glassSurfaceColor)
+                                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(50))
+                                            .clickable {
+                                                OnyxCrashLogger.clearCrashLog(context)
+                                                crashLogSnapshot = null
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                                            .testTag("about_clear_crash_log_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = null,
+                                            tint = TextPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Clear",
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(onyxTheme.backgroundCanvasColor)
+                                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(10.dp)
+                                        .testTag("about_crash_log_preview")
+                                ) {
+                                    Text(
+                                        text = snapshot.content,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.5.sp,
+                                        color = TextSecondary
+                                    )
+                                }
                             }
                         }
                     }
@@ -3622,11 +3936,152 @@ private fun AboutSettingsSubScreen(
             }
         }
     }
+
+    if (showLicensesDialog) {
+        OpenSourceLicensesDialog(
+            accentColor = accentColor,
+            onDismiss = { showLicensesDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun AboutKeyValueRow(
+    label: String,
+    value: String
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = label,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            color = TextPrimary
+        )
+        Text(
+            text = value,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 11.5.sp,
+            color = TextSecondary
+        )
+    }
+}
+
+@Composable
+private fun OpenSourceLicensesDialog(
+    accentColor: Color,
+    onDismiss: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val credits = remember {
+        listOf(
+            Triple(
+                "AndroidX Media3 / ExoPlayer",
+                "Apache License 2.0",
+                "Core adaptive media playback, extraction, and hardware video decoding"
+            ),
+            Triple(
+                "NextLib / FFmpeg",
+                "LGPL v2.1 / Apache License 2.0",
+                "Extended software audio/video decoding and container format support"
+            ),
+            Triple(
+                "Jetpack Compose & Material 3",
+                "Apache License 2.0",
+                "Declarative native Android UI toolkit, animations, and adaptive theming"
+            ),
+            Triple(
+                "Haze Glass Backdrop",
+                "Apache License 2.0",
+                "Real-time frosted glass blur surfaces for floating controls and dock"
+            ),
+            Triple(
+                "OpenSubtitles REST API",
+                "OpenSubtitles API Terms",
+                "Online subtitle search, language matching, and download integration"
+            )
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = onyxTheme.glassElevatedColor,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        title = {
+            Text(
+                text = "Open-Source Licenses & Credits",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                credits.forEach { (name, license, summary) ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(onyxTheme.glassSurfaceColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = name,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = license,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            color = accentColor
+                        )
+                        Text(
+                            text = summary,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.5.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("about_licenses_close_button")
+            ) {
+                Text(
+                    text = "Close",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+            }
+        }
+    )
 }
 
 @Composable
 private fun SettingsSectionCard(
     title: String,
+    subtitle: String? = null,
     content: @Composable () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -3647,6 +4102,14 @@ private fun SettingsSectionCard(
             fontSize = 11.sp,
             color = onyxTheme.accentColor
         )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = TextSecondary
+            )
+        }
         Spacer(modifier = Modifier.height(10.dp))
         content()
     }

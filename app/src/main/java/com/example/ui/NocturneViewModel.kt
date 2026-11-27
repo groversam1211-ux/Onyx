@@ -1343,7 +1343,8 @@ class NocturneViewModel @JvmOverloads constructor(
                 _activeSettingsCategory.value = SettingsCategory.PLAYER
                 true
             }
-            SettingsCategory.NAVIGATION_BAR -> {
+            SettingsCategory.NAVIGATION_BAR,
+            SettingsCategory.VISUAL_STYLING -> {
                 _activeSettingsCategory.value = SettingsCategory.UI_THEMES
                 true
             }

@@ -711,15 +711,16 @@ enum class MediaManagerFilter(val label: String) {
 
 enum class SettingsCategory(val title: String, val subtitle: String) {
     ROOT("Settings", "Global Onyx Configuration"),
-    UI_THEMES("UI & Themes", "7 app themes, accent colors, navigation bar, player controls & slider themes"),
-    NAVIGATION_BAR("Navigation Bar", "Customize bottom dock tabs (Min 2, Max 5)"),
+    UI_THEMES("UI & Themes", "App themes, navigation bar & visual styling"),
+    NAVIGATION_BAR("Navigation Bar", "Customize bottom dock tabs"),
+    VISUAL_STYLING("Visual Styling", "Accent colors, glass surfaces & player HUD appearance"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & scrubbing"),
     GESTURE_SENSITIVITY("Gesture Sensitivity", "Swipe seek, volume, brightness, double-tap & zoom"),
     AUDIO("Audio & Volume Boost", "200% boost limit, output channels, focus & headphone rules"),
     SUBTITLE("Subtitles", "7 Onyx subtitle styles, font size, position & auto-load .srt"),
     GENERAL("General & Tools", "Network stream, external file picker, clear history & telemetry HUD"),
-    ABOUT("About", "App version, diagnostics & local crash log")
+    ABOUT("About", "Version, playback engine, open-source credits & diagnostics")
 }
 
 enum class LibrarySubScreen {

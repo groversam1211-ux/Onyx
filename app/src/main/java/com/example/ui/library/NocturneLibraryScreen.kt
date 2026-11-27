@@ -131,6 +131,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -225,6 +227,9 @@ fun NocturneLibraryScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val tabSaveableStateHolder = rememberSaveableStateHolder()
+    val settingsSaveableStateHolder = rememberSaveableStateHolder()
+    val folderSaveableStateHolder = rememberSaveableStateHolder()
 
     val hasStoragePermission by viewModel.hasStoragePermission.collectAsState()
     val isPartialVideoAccess by viewModel.isPartialVideoAccess.collectAsState()
@@ -615,6 +620,7 @@ fun NocturneLibraryScreen(
                         viewModel = viewModel,
                         onClose = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         isEmbeddedTab = false,
+                        saveableStateHolder = settingsSaveableStateHolder,
                         onOpenNetworkStream = { viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) },
                         onOpenExternalFilePicker = { openDocumentLauncher.launch(arrayOf("video/*")) },
                         onOpenVault = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) }
@@ -694,10 +700,12 @@ fun NocturneLibraryScreen(
                         )
                     }
 
-                    // Dynamic Bottom Navigation Tab Content (8 supported tabs)
-                    when (activeTab) {
-                        BottomTab.HOME -> {
-                            OnyxHomeTabContent(
+                    // Dynamic Bottom Navigation Tab Content (8 supported tabs) with persistent scroll state
+                    tabSaveableStateHolder.SaveableStateProvider(key = "bottom_tab_${activeTab.name}") {
+                        when (activeTab) {
+                            BottomTab.HOME -> {
+                                OnyxHomeTabContent(
+                                    folderSaveableStateHolder = folderSaveableStateHolder,
                                 hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
                                 hasStoragePermission = hasStoragePermission,
                                 isPartialVideoAccess = isPartialVideoAccess,
@@ -800,6 +808,7 @@ fun NocturneLibraryScreen(
                                 viewModel = viewModel,
                                 onClose = { viewModel.selectTab(rootTab) },
                                 isEmbeddedTab = true,
+                                saveableStateHolder = settingsSaveableStateHolder,
                                 onOpenNetworkStream = {
                                     viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
                                 },
@@ -946,6 +955,7 @@ fun NocturneLibraryScreen(
                                     viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
                                 }
                             )
+                        }
                         }
                     }
                 }
@@ -1968,6 +1978,7 @@ private fun OnyxInAppPipFloatingWindow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OnyxHomeTabContent(
+    folderSaveableStateHolder: SaveableStateHolder,
     hasCheckedPermissions: Boolean,
     hasStoragePermission: Boolean,
     isPartialVideoAccess: Boolean = false,
@@ -2121,30 +2132,32 @@ private fun OnyxHomeTabContent(
                 .fillMaxWidth()
                 .testTag("home_pull_to_refresh_box")
         ) {
-        // 2. If inside a specific folder, show its videos
+        // 2. If inside a specific folder, show its videos (scroll persisted per folder)
         if (selectedFolder != null) {
-            val folderVideos = selectedFolder.videos
-            OnyxVideosCollectionContent(
-                videos = folderVideos,
-                layoutMode = layoutMode,
-                globalSettings = globalSettings,
-                lastPlayedVideo = lastPlayedVideo,
-                selectedVideoUris = selectedVideoUris,
-                favoriteVideoUris = favoriteVideoUris,
-                scrollToTopTick = scrollToTopTick,
-                onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
-                onToggleSelectVideo = onToggleSelectVideo,
-                onToggleFavorite = onToggleFavorite,
-                onAddToPlaylist = onAddToPlaylist,
-                onLockInVault = onLockInVault,
-                onToggleWatched = onToggleWatched,
-                onRenameVideo = onRenameVideo,
-                onDeleteVideo = onDeleteVideo,
-                onInspectVideo = onInspectVideo,
-                onRefreshScan = onRefreshScan,
-                onPickExternalVideo = onPickExternalVideo,
-                onOpenNetworkStream = onOpenNetworkStream
-            )
+            folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${selectedFolder.bucketId}") {
+                val folderVideos = selectedFolder.videos
+                OnyxVideosCollectionContent(
+                    videos = folderVideos,
+                    layoutMode = layoutMode,
+                    globalSettings = globalSettings,
+                    lastPlayedVideo = lastPlayedVideo,
+                    selectedVideoUris = selectedVideoUris,
+                    favoriteVideoUris = favoriteVideoUris,
+                    scrollToTopTick = scrollToTopTick,
+                    onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
+                    onToggleSelectVideo = onToggleSelectVideo,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onLockInVault = onLockInVault,
+                    onToggleWatched = onToggleWatched,
+                    onRenameVideo = onRenameVideo,
+                    onDeleteVideo = onDeleteVideo,
+                    onInspectVideo = onInspectVideo,
+                    onRefreshScan = onRefreshScan,
+                    onPickExternalVideo = onPickExternalVideo,
+                    onOpenNetworkStream = onOpenNetworkStream
+                )
+            }
         } else if (hasStoragePermission && isInitialScanComplete && !isScanning && folders.isEmpty() && allVideos.isEmpty()) {
             // 3. Root Home view when genuinely empty after scan completion
             OnyxEmptyStorageScreen(
