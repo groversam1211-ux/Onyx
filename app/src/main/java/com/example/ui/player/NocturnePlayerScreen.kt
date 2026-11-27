@@ -601,10 +601,47 @@ fun NocturnePlayerScreen(
         )
     }
     var isUserScrubbing by remember { mutableStateOf(false) }
+    var isTouchingSeekbar by remember { mutableStateOf(false) }
     var frozenPlayStateDuringScrub by remember { mutableStateOf(false) }
+    var sliderWidthPx by remember { mutableIntStateOf(0) }
+    var controlsInteractionNonce by remember { mutableIntStateOf(0) }
     val displayedIsPlaying = if (isUserScrubbing) frozenPlayStateDuringScrub else isEffectivelyPlaying
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
+
+    // Adaptive dp-based fractionalSeekTolerance for Media3 native ScrubbingModeParameters
+    val scrubDensity = LocalDensity.current
+    LaunchedEffect(exoPlayer, sliderWidthPx, globalSettings.fastKeyframeScrubbing) {
+        if (exoPlayer != null && sliderWidthPx > 0) {
+            val tolerance = if (globalSettings.fastKeyframeScrubbing) {
+                val tolerancePx = with(scrubDensity) { 4.dp.toPx() }
+                (tolerancePx.toDouble() / sliderWidthPx.toDouble()).coerceIn(0.004, 0.05)
+            } else {
+                val tolerancePx = with(scrubDensity) { 2.dp.toPx() }
+                (tolerancePx.toDouble() / sliderWidthPx.toDouble()).coerceIn(0.001, 0.02)
+            }
+            playerEngine.updateScrubbingFractionalTolerance(tolerance)
+        }
+    }
+
+    // Safety cleanup: always disable scrubbing mode on backgrounding or screen dispose & clear fractional tolerance
+    DisposableEffect(exoPlayer, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                isUserScrubbing = false
+                isTouchingSeekbar = false
+                playerEngine.disableScrubbingMode()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            isUserScrubbing = false
+            isTouchingSeekbar = false
+            playerEngine.disableScrubbingMode()
+            playerEngine.updateScrubbingFractionalTolerance(null)
+        }
+    }
 
     // Once video rendering begins, switch shutter to transparent so rapid scrub seeks never flash black frames
     LaunchedEffect(hasRenderedFirstFrame, playerViewRef) {
@@ -856,89 +893,136 @@ fun NocturnePlayerScreen(
         }
     }
 
-    val applyLiveBrightnessBoost: (Float) -> Unit = { bright ->
+    var isBrightnessGestureActive by remember { mutableStateOf(false) }
+
+    // Unified atomic brightness controller: Single Source of Truth for Window brightness,
+    // Media3 BrightnessBoostEffect GL shader uniform, and Android 14+ OLED HDR headroom.
+    val applyBrightnessState: (
+        rawPercent: Float,
+        isDragging: Boolean,
+        isDragEnd: Boolean,
+        forceReapplyHdr: Boolean
+    ) -> Unit = { rawPercent, isDragging, isDragEnd, forceReapplyHdr ->
+        val activity = context as? Activity
+        val pv = playerViewRefState ?: playerViewRef
         val boostEnabled = playerEngine.isBrightnessBoostEnabled.value
         val videoHdr = playerEngine.isCurrentVideoHdr.value
         val canBoost = boostEnabled && !videoHdr
-        val boostFactor = if (canBoost && bright > 1.0f) {
-            ((bright - 1.0f) / 0.5f).coerceIn(0f, 1f)
+        val effectivePercent = rawPercent.coerceIn(0f, if (canBoost) 150f else 100f)
+
+        val shouldOverrideWindow =
+            viewModel.globalSettings.value.rememberState.screenBrightness || hasUserAdjustedBrightness
+        val windowBrightness = if (!shouldOverrideWindow) {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        } else if (effectivePercent <= 100f) {
+            (effectivePercent / 100f).coerceIn(0.01f, 1.0f)
+        } else {
+            1.0f
+        }
+        val boostFactor = if (canBoost && effectivePercent > 100f) {
+            ((effectivePercent - 100f) / 50f).coerceIn(0f, 1f)
         } else {
             0f
         }
-        playerEngine.setBrightnessBoostFactor(boostFactor)
-        hdrBrightnessBoostHelper.applyBoost(
-            activity = context as? Activity,
-            surfaceView = playerViewRefState?.videoSurfaceView as? SurfaceView,
-            brightnessBoostEnabled = boostEnabled,
-            isCurrentVideoHdr = videoHdr,
-            boostFactor = boostFactor
-        )
-    }
 
-    val reapplyActiveBrightness: () -> Unit = {
-        val activity = context as? Activity
-        val bright = viewModel.virtualBrightness.value
-        val shouldOverrideWindow =
-            viewModel.globalSettings.value.rememberState.screenBrightness || hasUserAdjustedBrightness
-        if (activity != null && shouldOverrideWindow) {
+        // 1) Window brightness layer
+        if (activity != null) {
             val lp = activity.window.attributes
-            val targetScreenBrightness = if (bright > 1.0f) {
-                1.0f
-            } else {
-                val brightnessPercent = (bright * 100f).coerceIn(0f, 100f)
-                (0.01f + (brightnessPercent / 100f) * 0.99f).coerceIn(0.01f, 1.0f)
-            }
-            if (lp.screenBrightness != targetScreenBrightness) {
-                lp.screenBrightness = targetScreenBrightness
+            if (lp.screenBrightness != windowBrightness) {
+                lp.screenBrightness = windowBrightness
                 activity.window.attributes = lp
             }
         }
-        val boostEnabled = playerEngine.isBrightnessBoostEnabled.value
-        val videoHdr = playerEngine.isCurrentVideoHdr.value
-        val canBoost = boostEnabled && !videoHdr
-        val boostFactor = if (canBoost && bright > 1.0f) {
-            ((bright - 1.0f) / 0.5f).coerceIn(0f, 1f)
+
+        // 2) GL Shader + 3) Physical OLED HDR Headroom layers (atomically synced)
+        if (boostFactor <= 0.001f) {
+            playerEngine.setBrightnessBoostFactor(0f)
+            if (boostEnabled || hdrBrightnessBoostHelper.hasAppliedHeadroom) {
+                if (!videoHdr || hdrBrightnessBoostHelper.hasAppliedHeadroom) {
+                    hdrBrightnessBoostHelper.reset(activity = activity, playerView = pv)
+                }
+            }
         } else {
-            0f
+            playerEngine.setBrightnessBoostFactor(boostFactor)
+            hdrBrightnessBoostHelper.apply(
+                activity = activity,
+                playerView = pv,
+                boostFactor = boostFactor,
+                isCurrentVideoHdr = videoHdr,
+                forceReapply = forceReapplyHdr
+            )
         }
-        playerEngine.setBrightnessBoostFactor(boostFactor)
-        hdrBrightnessBoostHelper.applyBoost(
-            activity = activity,
-            surfaceView = playerViewRefState?.videoSurfaceView as? SurfaceView,
-            brightnessBoostEnabled = boostEnabled,
-            isCurrentVideoHdr = videoHdr,
-            boostFactor = boostFactor,
-            forceReapply = true
-        )
+
+        // 4) Paused-frame GL shader commit (no-op while playing or when boostFactor did not change)
+        if (isDragEnd) {
+            playerEngine.schedulePausedBrightnessFrameCommit(immediate = true)
+        } else if (isDragging) {
+            playerEngine.schedulePausedBrightnessFrameCommit(immediate = false)
+        } else {
+            playerEngine.schedulePausedBrightnessFrameCommit(immediate = true)
+        }
     }
-    val reapplyActiveBrightnessState by rememberUpdatedState(reapplyActiveBrightness)
+    val applyBrightnessStateRef by rememberUpdatedState(applyBrightnessState)
 
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(windowInfo.isWindowFocused) {
         if (windowInfo.isWindowFocused) {
-            reapplyActiveBrightnessState()
+            applyBrightnessStateRef(viewModel.virtualBrightness.value * 100f, false, false, true)
         }
     }
 
-    LaunchedEffect(virtualBrightness, isBrightnessBoostEnabled, isCurrentVideoHdr, playerViewRef) {
+    val currentOrientation = LocalConfiguration.current.orientation
+    LaunchedEffect(
+        virtualBrightness,
+        isBrightnessBoostEnabled,
+        isCurrentVideoHdr,
+        playerViewRef,
+        currentVideo?.uri,
+        currentOrientation,
+        globalSettings.rememberState.screenBrightness,
+        hasUserAdjustedBrightness
+    ) {
         val canBoost = isBrightnessBoostEnabled && !isCurrentVideoHdr
         if (!canBoost && virtualBrightness > 1.0f) {
             viewModel.clampVirtualBrightnessToStandard()
         }
-        val effectiveBright = if (canBoost) virtualBrightness else virtualBrightness.coerceAtMost(1.0f)
-        val boostFactor = if (canBoost && effectiveBright > 1.0f) {
-            ((effectiveBright - 1.0f) / 0.5f).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        playerEngine.setBrightnessBoostFactor(boostFactor)
-        hdrBrightnessBoostHelper.applyBoost(
-            activity = context as? Activity,
-            surfaceView = playerViewRef?.videoSurfaceView as? SurfaceView,
-            brightnessBoostEnabled = isBrightnessBoostEnabled,
-            isCurrentVideoHdr = isCurrentVideoHdr,
-            boostFactor = boostFactor
+        val activePercent = (if (canBoost) virtualBrightness else virtualBrightness.coerceAtMost(1.0f)) * 100f
+        applyBrightnessStateRef(
+            activePercent,
+            isBrightnessGestureActive,
+            false,
+            !isBrightnessGestureActive
         )
+    }
+
+    // Re-apply active brightness state whenever SurfaceView creates/recreates its SurfaceControl
+    // (screen rotation, Quick Settings return, or SurfaceView regeneration)
+    DisposableEffect(activeVideoSurfaceView) {
+        val sv = activeVideoSurfaceView
+        if (sv == null) {
+            onDispose { }
+        } else {
+            val callback = object : android.view.SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                    applyBrightnessStateRef(viewModel.virtualBrightness.value * 100f, false, false, true)
+                }
+
+                override fun surfaceChanged(
+                    holder: android.view.SurfaceHolder,
+                    format: Int,
+                    width: Int,
+                    height: Int
+                ) {
+                    applyBrightnessStateRef(viewModel.virtualBrightness.value * 100f, false, false, true)
+                }
+
+                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {}
+            }
+            sv.holder.addCallback(callback)
+            onDispose {
+                runCatching { sv.holder.removeCallback(callback) }
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -960,7 +1044,7 @@ fun NocturnePlayerScreen(
                         playerEngine.setBrightnessBoostFactor(0f)
                         hdrBrightnessBoostHelper.reset(
                             activity = activity,
-                            surfaceView = playerViewRefState?.videoSurfaceView as? SurfaceView
+                            playerView = playerViewRefState
                         )
                         viewModel.clampVirtualBrightnessToStandard()
                     }
@@ -1075,7 +1159,7 @@ fun NocturnePlayerScreen(
                     if (event == Lifecycle.Event.ON_RESUME) {
                         backgroundedLaunchId = 0L
                         wasBackgroundedSinceLastResume = false
-                        reapplyActiveBrightnessState()
+                        applyBrightnessStateRef(viewModel.virtualBrightness.value * 100f, false, false, true)
                     }
                 }
                 else -> {}
@@ -1092,13 +1176,20 @@ fun NocturnePlayerScreen(
         val activity = context as? Activity
         hdrBrightnessBoostHelper.reset(
             activity = activity,
-            surfaceView = playerViewRefState?.videoSurfaceView as? SurfaceView
+            playerView = playerViewRefState
         )
         viewModel.clampVirtualBrightnessToStandard()
         activity?.window?.let { win ->
             val lp = win.attributes
             lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             win.attributes = lp
+        }
+    }
+    val restoreSystemBrightnessState by rememberUpdatedState(restoreSystemBrightness)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            restoreSystemBrightnessState()
         }
     }
 
@@ -1197,31 +1288,31 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Dynamic HUD Auto-Hide based on gestureConfig.hudAutoHideDelay (paused during Customize Mode)
+    // Dynamic HUD Auto-Hide based on gestureConfig.hudAutoHideDelay.
+    // Paused immediately on seekbar touch-down, active scrubbing, open overlays, or paused playback;
+    // resets cleanly on every HUD control interaction via controlsInteractionNonce.
+    val isAnyOverlayOpen = isAnyOverlayMenuOpen || isRibbonExpanded || isHudCustomizeMode || isLocked
+    val isScrubbingActive = isUserScrubbing || isTouchingSeekbar
     LaunchedEffect(
         isHudVisible,
         isPlaying,
-        isRibbonExpanded,
-        isHudCustomizeMode,
-        activeModal,
-        activeRightDrawer,
-        isLocked,
+        isScrubbingActive,
+        isAnyOverlayOpen,
+        controlsInteractionNonce,
         gestureConfig.hudAutoHideDelay
     ) {
         val delayOpt = gestureConfig.hudAutoHideDelay
         if (
-            isHudVisible &&
-            isPlaying &&
-            !isRibbonExpanded &&
-            !isHudCustomizeMode &&
-            activeModal == ActivePlayerModal.NONE &&
-            activeRightDrawer == ActiveRightDrawer.NONE &&
-            !isLocked &&
-            delayOpt != HudAutoHideDelay.NEVER
+            !isHudVisible ||
+            !isPlaying ||
+            isScrubbingActive ||
+            isAnyOverlayOpen ||
+            delayOpt == HudAutoHideDelay.NEVER
         ) {
-            delay(delayOpt.delayMs)
-            isHudVisible = false
+            return@LaunchedEffect
         }
+        delay(delayOpt.delayMs)
+        isHudVisible = false
     }
 
     LaunchedEffect(showLockedPadlock) {
@@ -1386,6 +1477,7 @@ fun NocturnePlayerScreen(
 
     // Helper function to execute any QuickActionItem (whether triggered from the Ribbon or a main HUD slot)
     val executeQuickOrHudAction: (QuickActionItem) -> Unit = { action ->
+        controlsInteractionNonce++
         when (action) {
             QuickActionItem.SPEED -> activeModal = ActivePlayerModal.PLAYBACK_SPEED
             QuickActionItem.SCREENSHOT -> {
@@ -2181,12 +2273,17 @@ fun NocturnePlayerScreen(
                     isHudVisible = !isHudVisible
                 }
             },
-            onTogglePlayPause = { playerEngine.togglePlayPause() },
+            onTogglePlayPause = {
+                controlsInteractionNonce++
+                playerEngine.togglePlayPause()
+            },
             onSeekTo = { target ->
+                controlsInteractionNonce++
                 lockTimelineSeek(target)
                 playerEngine.seekTo(target, preferPreviousSync = false)
             },
             onSeekRelative = { delta ->
+                controlsInteractionNonce++
                 val now = android.os.SystemClock.elapsedRealtime()
                 val base = if (timelineClock.pendingSeekTargetMs >= 0L && now < timelineClock.seekLockUntilRealtimeMs) {
                     timelineClock.pendingSeekTargetMs
@@ -2199,11 +2296,11 @@ fun NocturnePlayerScreen(
                 playerEngine.seekTo(target, preferPreviousSync = delta < 0L)
             },
             onScrubStart = { initialPos ->
-                frozenPlayStateDuringScrub = isEffectivelyPlaying
+                frozenPlayStateDuringScrub = exoPlayer?.playWhenReady ?: isEffectivelyPlaying
                 isUserScrubbing = true
                 scrubPreviewPositionMsState.longValue = initialPos
                 timelineClock.positionMs = initialPos
-                playerEngine.beginScrubbing()
+                playerEngine.beginScrubbing(initialPos)
             },
             onScrubMove = { targetPos, shouldHwSeek ->
                 isUserScrubbing = true
@@ -2214,14 +2311,22 @@ fun NocturnePlayerScreen(
             onScrubEnd = { finalPos ->
                 // Point 3: Lock timeline target BEFORE calling seekTo and clearing isUserScrubbing
                 lockTimelineSeek(finalPos)
-                playerEngine.endScrubbing(finalPos)
+                playerEngine.endScrubbing(finalPos, canceled = false)
                 isUserScrubbing = false
+                controlsInteractionNonce++
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright ->
+                isBrightnessGestureActive = true
                 hasUserAdjustedBrightness = true
                 viewModel.setVirtualBrightness(bright)
-                applyLiveBrightnessBoost(bright)
+                applyBrightnessState(bright * 100f, true, false, false)
+            },
+            onBrightnessDragEnd = { finalBright ->
+                isBrightnessGestureActive = false
+                hasUserAdjustedBrightness = true
+                viewModel.setVirtualBrightness(finalBright)
+                applyBrightnessState(finalBright * 100f, false, true, false)
             },
             onSpeedHoldChange = { active, mult ->
                 isSpeedHoldPillVisible = active
@@ -2948,21 +3053,33 @@ fun NocturnePlayerScreen(
                     showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
                     chapters = if (globalSettings.showChaptersOnPlayer) chapters else emptyList(),
                     onPreviousChapter = {
+                        controlsInteractionNonce++
                         playerEngine.seekToPreviousChapter()?.let { target ->
                             lockTimelineSeek(target.startMs)
                         }
                     },
                     onNextChapter = {
+                        controlsInteractionNonce++
                         playerEngine.seekToNextChapter()?.let { target ->
                             lockTimelineSeek(target.startMs)
                         }
                     },
                     onOpenChaptersDrawer = {
+                        controlsInteractionNonce++
                         activeRightDrawer = ActiveRightDrawer.CHAPTERS
                     },
                     onToggleRemainingTime = {
+                        controlsInteractionNonce++
                         viewModel.updateVideoDisplaySettings {
                             it.copy(showRemainingTimeOnTimeline = !it.showRemainingTimeOnTimeline)
+                        }
+                    },
+                    onSeekbarTouchStateChanged = { isTouching ->
+                        isTouchingSeekbar = isTouching
+                        if (isTouching) {
+                            isHudVisible = true
+                        } else {
+                            controlsInteractionNonce++
                         }
                     },
                     modifier = Modifier.onGloballyPositioned { coords ->
@@ -2983,12 +3100,18 @@ fun NocturnePlayerScreen(
                             sliderTrackCenterFromBottomPx = measuredCenterFromBottom
                         }
                     },
+                    onSliderWidthChanged = { widthPx ->
+                        if (widthPx > 0 && widthPx != sliderWidthPx) {
+                            sliderWidthPx = widthPx
+                        }
+                    },
                     onScrubStart = { startMs ->
-                        frozenPlayStateDuringScrub = isEffectivelyPlaying
+                        frozenPlayStateDuringScrub = exoPlayer?.playWhenReady ?: isEffectivelyPlaying
                         isUserScrubbing = true
+                        isHudVisible = true
                         scrubPreviewPositionMsState.longValue = startMs
                         timelineClock.positionMs = startMs
-                        playerEngine.beginScrubbing()
+                        playerEngine.beginScrubbing(startMs)
                     },
                     onScrubMove = { targetMs ->
                         isUserScrubbing = true
@@ -2996,14 +3119,19 @@ fun NocturnePlayerScreen(
                         timelineClock.positionMs = targetMs
                         playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = true)
                     },
-                    onScrubEnd = { finalMs ->
-                        lockTimelineSeek(finalMs)
-                        playerEngine.endScrubbing(finalMs)
+                    onScrubEnd = { finalMs, canceled ->
+                        if (!canceled) {
+                            lockTimelineSeek(finalMs)
+                        }
+                        playerEngine.endScrubbing(finalMs, canceled = canceled)
                         isUserScrubbing = false
+                        isTouchingSeekbar = false
+                        controlsInteractionNonce++
                     },
                     onSeekTo = { targetMs ->
                         lockTimelineSeek(targetMs)
                         playerEngine.seekTo(targetMs, preferPreviousSync = false)
+                        controlsInteractionNonce++
                     }
                 )
 
@@ -3024,9 +3152,18 @@ fun NocturnePlayerScreen(
                             isPlaying = displayedIsPlaying,
                             isPortrait = true,
                             accentColor = onyxTheme.cinemaSafeAccent,
-                            onPrevious = { playerEngine.playPrevious() },
-                            onPlayPause = { playerEngine.togglePlayPause() },
-                            onNext = { playerEngine.playNext() },
+                            onPrevious = {
+                                controlsInteractionNonce++
+                                playerEngine.playPrevious()
+                            },
+                            onPlayPause = {
+                                controlsInteractionNonce++
+                                playerEngine.togglePlayPause()
+                            },
+                            onNext = {
+                                controlsInteractionNonce++
+                                playerEngine.playNext()
+                            },
                             modifier = Modifier.align(Alignment.Center)
                         )
                     }
@@ -3339,9 +3476,18 @@ fun NocturnePlayerScreen(
                                 isPlaying = displayedIsPlaying,
                                 isPortrait = false,
                                 accentColor = onyxTheme.cinemaSafeAccent,
-                                onPrevious = { playerEngine.playPrevious() },
-                                onPlayPause = { playerEngine.togglePlayPause() },
-                                onNext = { playerEngine.playNext() }
+                                onPrevious = {
+                                    controlsInteractionNonce++
+                                    playerEngine.playPrevious()
+                                },
+                                onPlayPause = {
+                                    controlsInteractionNonce++
+                                    playerEngine.togglePlayPause()
+                                },
+                                onNext = {
+                                    controlsInteractionNonce++
+                                    playerEngine.playNext()
+                                }
                             )
                         }
 
@@ -4346,9 +4492,11 @@ fun IsolatedBottomTimelineBar(
     accentColor: Color,
     showRemainingTimeOnTimeline: Boolean,
     onToggleRemainingTime: () -> Unit,
+    onSeekbarTouchStateChanged: (Boolean) -> Unit = {},
+    onSliderWidthChanged: (Int) -> Unit = {},
     onScrubStart: (Long) -> Unit,
     onScrubMove: (Long) -> Unit,
-    onScrubEnd: (Long) -> Unit,
+    onScrubEnd: (Long, Boolean) -> Unit,
     onSeekTo: (Long) -> Unit,
     chapters: List<VideoChapter> = emptyList(),
     onPreviousChapter: () -> Unit = {},
@@ -4389,11 +4537,14 @@ fun IsolatedBottomTimelineBar(
                 playedTrackColor = playedTrackColor,
                 accentColor = accentColor,
                 chapters = chapters,
+                onSeekbarTouchStateChanged = onSeekbarTouchStateChanged,
                 onScrubStart = onScrubStart,
                 onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
-                onScrubEnd = { finalMs ->
-                    timelineClock.positionMs = finalMs
-                    onScrubEnd(finalMs)
+                onScrubEnd = { finalMs, canceled ->
+                    if (!canceled) {
+                        timelineClock.positionMs = finalMs
+                    }
+                    onScrubEnd(finalMs, canceled)
                 },
                 onSeekTo = { targetMs ->
                     timelineClock.positionMs = targetMs
@@ -4402,6 +4553,11 @@ fun IsolatedBottomTimelineBar(
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 12.dp)
+                    .onSizeChanged { size ->
+                        if (size.width > 0) {
+                            onSliderWidthChanged(size.width)
+                        }
+                    }
             )
 
             val rightTimeText = if (showRemainingTimeOnTimeline) {
@@ -4933,9 +5089,10 @@ private fun OnyxCapsuleTimelineScrubber(
     playedTrackColor: Color,
     accentColor: Color = Color.White,
     chapters: List<VideoChapter> = emptyList(),
+    onSeekbarTouchStateChanged: (Boolean) -> Unit = {},
     onScrubStart: (Long) -> Unit = {},
     onScrubMove: (Long, Boolean) -> Unit = { _, _ -> },
-    onScrubEnd: (Long) -> Unit = {},
+    onScrubEnd: (Long, Boolean) -> Unit = { _, _ -> },
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -4981,6 +5138,19 @@ private fun OnyxCapsuleTimelineScrubber(
         modifier = modifier
             .fillMaxWidth()
             .height(32.dp)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var wasPressed = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val isPressedNow = event.changes.any { it.pressed }
+                        if (isPressedNow != wasPressed) {
+                            wasPressed = isPressedNow
+                            onSeekbarTouchStateChanged(isPressedNow)
+                        }
+                    }
+                }
+            }
             .pointerInput(safeDur) {
                 detectTapGestures { offset ->
                     val widthPx = size.width.toFloat().coerceAtLeast(1f)
@@ -4998,7 +5168,6 @@ private fun OnyxCapsuleTimelineScrubber(
                         val startTargetMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                         isDragging = true
                         onScrubStart(startTargetMs)
-                        onScrubMove(startTargetMs, false)
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
@@ -5011,12 +5180,12 @@ private fun OnyxCapsuleTimelineScrubber(
                     onDragEnd = {
                         val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                         isDragging = false
-                        onScrubEnd(finalMs)
+                        onScrubEnd(finalMs, false)
                     },
                     onDragCancel = {
                         val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                         isDragging = false
-                        onScrubEnd(finalMs)
+                        onScrubEnd(finalMs, true)
                     }
                 )
             }

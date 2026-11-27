@@ -32,10 +32,19 @@ class BrightnessBoostEffect : GlEffect {
     @Volatile
     var boostFactor: Float = 0f
 
+    /**
+     * Last boost factor actually rendered by the GL shader program onto the output frame.
+     * Allows paused-frame commit logic to detect any pending visual delta (both boosting up
+     * 100%->150% and lowering 150%->80%) while staying a strict no-op within 0%–100%.
+     */
+    @Volatile
+    var lastRenderedBoostFactor: Float = 0f
+
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
         return BrightnessBoostShaderProgram(
             useHdr = useHdr,
-            boostFactorProvider = { boostFactor }
+            boostFactorProvider = { boostFactor },
+            onFrameDrawn = { drawnFactor -> lastRenderedBoostFactor = drawnFactor }
         )
     }
 
@@ -49,7 +58,8 @@ class BrightnessBoostEffect : GlEffect {
 @UnstableApi
 private class BrightnessBoostShaderProgram(
     private val useHdr: Boolean,
-    private val boostFactorProvider: () -> Float
+    private val boostFactorProvider: () -> Float,
+    private val onFrameDrawn: (Float) -> Unit
 ) : BaseGlShaderProgram(
     /* useHighPrecisionColorComponents= */ useHdr,
     /* texturePoolCapacity= */ 1
@@ -80,13 +90,17 @@ private class BrightnessBoostShaderProgram(
         try {
             glProgram.use()
             glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, /* texUnitIndex= */ 0)
-            if (!useHdr) {
+            val appliedFactor = if (!useHdr) {
                 val factor = boostFactorProvider().coerceIn(0f, 1f)
                 glProgram.setFloatUniform("uBoostFactor", factor)
+                factor
+            } else {
+                0f
             }
             glProgram.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, /* first= */ 0, /* count= */ 4)
             GlUtil.checkGlError()
+            onFrameDrawn(appliedFactor)
         } catch (e: GlUtil.GlException) {
             throw VideoFrameProcessingException(e, presentationTimeUs)
         }
@@ -142,13 +156,19 @@ private class BrightnessBoostShaderProgram(
                 }
                 float boost = clamp(uBoostFactor, 0.0, 1.0);
                 vec3 rgb = clamp(texColor.rgb, 0.0, 1.0);
-                // Anchor true black strictly at 0.0 while guarding pow(0.0, gamma) on mobile GPUs
-                float gamma = mix(1.0, 0.68, boost);
-                vec3 safeRgb = max(rgb, vec3(0.000001));
-                vec3 lifted = mix(vec3(0.0), pow(safeRgb, vec3(gamma)), step(vec3(0.00001), rgb));
-                // Subtle midtone exposure lift with soft highlight shoulder compression
-                vec3 boosted = lifted * (1.0 + 0.16 * boost);
-                boosted = boosted / (1.0 + 0.16 * boost * boosted);
+                // 1) Perceptual Rec.709 luminance
+                float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+                // 2) Black-floor toe mask keeps OLED blacks & near-black compression noise pure black
+                float toeMask = smoothstep(0.015, 0.085, luma);
+                // 3) Smooth perceptual shadow/midtone lift weighted strictly by toeMask
+                float gamma = mix(1.0, 0.72, boost);
+                vec3 lifted = pow(max(rgb, vec3(0.0001)), vec3(gamma));
+                vec3 boosted = mix(rgb, lifted, toeMask);
+                // 4) Controlled midtone gain with highlight roll-off + subtle saturation preservation
+                float gain = 1.0 + 0.14 * boost * toeMask;
+                boosted = (boosted * gain) / (1.0 + 0.14 * boost * boosted);
+                float newLuma = dot(boosted, vec3(0.2126, 0.7152, 0.0722));
+                boosted = mix(vec3(newLuma), boosted, 1.0 + 0.06 * boost);
                 gl_FragColor = vec4(clamp(boosted, 0.0, 1.0), texColor.a);
             }
         """

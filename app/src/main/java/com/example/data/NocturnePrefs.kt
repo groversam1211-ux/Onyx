@@ -169,7 +169,8 @@ class NocturnePrefs(context: Context) {
     var virtualBrightness: Float
         get() = prefs.getFloat(KEY_VIRTUAL_BRIGHTNESS, -99f)
         set(value) {
-            prefs.edit().putFloat(KEY_VIRTUAL_BRIGHTNESS, value).apply()
+            val persisted = if (value >= 0f) value.coerceIn(0f, 1.0f) else value
+            prefs.edit().putFloat(KEY_VIRTUAL_BRIGHTNESS, persisted).apply()
         }
 
     var virtualVolume: Float

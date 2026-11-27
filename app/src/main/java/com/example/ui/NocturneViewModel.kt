@@ -3685,7 +3685,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 prefs.savedPipPreferenceEnabled = false
             }
             if (rem.screenBrightness) {
-                prefs.virtualBrightness = _virtualBrightness.value
+                prefs.virtualBrightness = _virtualBrightness.value.coerceIn(0f, 1.0f)
             }
             playerEngine.applyRememberStateConfig(rem)
         }

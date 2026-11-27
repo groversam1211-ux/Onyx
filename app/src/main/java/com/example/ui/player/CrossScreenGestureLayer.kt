@@ -161,6 +161,7 @@ fun CrossScreenGestureLayer(
     onScrubEnd: (Long) -> Unit = { pos -> onSeekTo(pos) },
     onVolumeChange: (Float) -> Unit,
     onBrightnessChange: (Float) -> Unit,
+    onBrightnessDragEnd: (Float) -> Unit = {},
     onSpeedHoldChange: (Boolean, Float) -> Unit,
     verticalMeterHeightDp: Dp = defaultVerticalMeterHeightDp(playerControlsTheme),
     verticalMeterShiftYPx: Float = 0f,
@@ -197,6 +198,7 @@ fun CrossScreenGestureLayer(
     val lastOverlayDismissExternalState by rememberUpdatedState(lastOverlayDismissRealtimeMsExternal)
     val onDismissOverlayMenuState by rememberUpdatedState(onDismissOverlayMenu)
     val onBrightnessChangeState by rememberUpdatedState(onBrightnessChange)
+    val onBrightnessDragEndState by rememberUpdatedState(onBrightnessDragEnd)
 
     var activeGesture by remember { mutableStateOf(GestureState.IDLE) }
     var seekStartPosMs by remember { mutableLongStateOf(0L) }
@@ -233,34 +235,6 @@ fun CrossScreenGestureLayer(
         }
     }
 
-    LaunchedEffect(virtualBrightness, applyWindowBrightnessOverride) {
-        val activity = context as? Activity ?: return@LaunchedEffect
-        val lp = activity.window.attributes
-        val targetScreenBrightness = if (!applyWindowBrightnessOverride) {
-            android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        } else if (virtualBrightness > 1.0f) {
-            1.0f
-        } else {
-            val brightnessPercent = (virtualBrightness * 100f).coerceIn(0f, 100f)
-            (0.01f + (brightnessPercent / 100f) * 0.99f).coerceIn(0.01f, 1.0f)
-        }
-        if (lp.screenBrightness != targetScreenBrightness) {
-            lp.screenBrightness = targetScreenBrightness
-            activity.window.attributes = lp
-        }
-    }
-
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose {
-            val activity = context as? Activity
-            activity?.window?.let { win ->
-                val lp = win.attributes
-                lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                win.attributes = lp
-            }
-        }
-    }
-
     val hostView = LocalView.current
     val windowInfo = LocalWindowInfo.current
     var activePreDragBrightness by remember { mutableFloatStateOf(virtualBrightness) }
@@ -275,6 +249,7 @@ fun CrossScreenGestureLayer(
                 val restored = activePreDragBrightness
                 continuousBrightnessFloat = restored
                 onBrightnessChangeState(restored)
+                onBrightnessDragEndState(restored)
                 isBrightnessDragging = false
                 if (activeGesture == GestureState.VERTICAL_BRIGHTNESS) {
                     activeGesture = GestureState.IDLE
@@ -746,13 +721,16 @@ fun CrossScreenGestureLayer(
                         }
                     } finally {
                         longPressJob.cancel()
-                        if (state == GestureState.VERTICAL_BRIGHTNESS && !brightnessDragEndedByNormalLift) {
-                            val elapsedMs = android.os.SystemClock.elapsedRealtime() - brightnessDragStartRealtimeMs
-                            if (elapsedMs in 0L..250L) {
-                                localVirtualBright = preDragBrightness
-                                continuousBrightnessFloat = preDragBrightness
-                                onBrightnessChangeState(preDragBrightness)
+                        if (state == GestureState.VERTICAL_BRIGHTNESS) {
+                            if (!brightnessDragEndedByNormalLift) {
+                                val elapsedMs = android.os.SystemClock.elapsedRealtime() - brightnessDragStartRealtimeMs
+                                if (elapsedMs in 0L..250L) {
+                                    localVirtualBright = preDragBrightness
+                                    continuousBrightnessFloat = preDragBrightness
+                                    onBrightnessChangeState(preDragBrightness)
+                                }
                             }
+                            onBrightnessDragEndState(localVirtualBright)
                             activeGesture = GestureState.IDLE
                         }
                         if (state == GestureState.HORIZONTAL_SEEK) {
