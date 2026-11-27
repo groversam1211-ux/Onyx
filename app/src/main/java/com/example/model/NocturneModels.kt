@@ -82,12 +82,45 @@ enum class QuickFilter(val label: String) {
     URL_STREAM("Network Stream")
 }
 
-enum class BottomTab(val label: String) {
-    HOME("Home"),
-    HISTORY("History"),
-    SEARCH("Search"),
-    SETTINGS("Settings")
+enum class BottomTab(
+    val label: String,
+    val description: String
+) {
+    HOME("Home", "Device folders & local library"),
+    HISTORY("History", "Recently watched & continue watching"),
+    SEARCH("Search", "Instant local video search"),
+    SETTINGS("Settings", "App preferences & tools"),
+    VAULT("Vault", "Private locked videos"),
+    PLAYLISTS("Playlists", "Custom video queues"),
+    ALL_VIDEOS("All Videos", "Every video in one feed"),
+    FAVORITES("Favorites", "Hearted quick-access videos");
+
+    companion object {
+        const val MIN_ACTIVE_TABS = 2
+        const val MAX_ACTIVE_TABS = 5
+
+        val DEFAULT_TABS: List<BottomTab> = listOf(
+            HOME,
+            HISTORY,
+            SEARCH,
+            SETTINGS
+        )
+
+        fun sanitizeTabs(rawIds: List<String>?): List<BottomTab> {
+            if (rawIds.isNullOrEmpty()) return DEFAULT_TABS
+            val seen = LinkedHashSet<BottomTab>()
+            for (token in rawIds) {
+                val matched = entries.firstOrNull { it.name.equals(token.trim(), ignoreCase = true) }
+                if (matched != null && seen.size < MAX_ACTIVE_TABS) {
+                    seen.add(matched)
+                }
+            }
+            return if (seen.size < MIN_ACTIVE_TABS) DEFAULT_TABS else seen.toList()
+        }
+    }
 }
+
+typealias NavTab = BottomTab
 
 enum class QuickActionItem(
     val id: String,
@@ -588,6 +621,7 @@ data class NocturneGlobalSettings(
     val listRowDensity: ListRowDensity = ListRowDensity.COMFORTABLE,
     val topAtmosphericHeaderGlow: Boolean = true,
     val showFloatingResumeMiniBar: Boolean = true,
+    val bottomNavTabs: List<BottomTab> = BottomTab.DEFAULT_TABS,
 
     // A. Settings -> List & Metadata Customization
     val highlightLastMediaInFolder: Boolean = true,
@@ -677,7 +711,8 @@ enum class MediaManagerFilter(val label: String) {
 
 enum class SettingsCategory(val title: String, val subtitle: String) {
     ROOT("Settings", "Global Onyx Configuration"),
-    UI_THEMES("UI & Themes", "7 app themes, accent colors, player controls & slider themes"),
+    UI_THEMES("UI & Themes", "7 app themes, accent colors, navigation bar, player controls & slider themes"),
+    NAVIGATION_BAR("Navigation Bar", "Customize bottom dock tabs (Min 2, Max 5)"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & scrubbing"),
     GESTURE_SENSITIVITY("Gesture Sensitivity", "Swipe seek, volume, brightness, double-tap & zoom"),

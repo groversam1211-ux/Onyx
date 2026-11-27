@@ -617,6 +617,7 @@ class MainActivity : ComponentActivity() {
             val dynamicCinemaColorArgb by viewModel.dynamicCinemaColorArgb.collectAsState()
             val hasStoragePermission by viewModel.hasStoragePermission.collectAsState()
             val isInitialScanComplete by viewModel.isInitialScanCompleteFlow.collectAsState()
+            val activeTab by viewModel.activeTab.collectAsState()
             val activeSubScreen by viewModel.activeSubScreen.collectAsState()
             val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
             val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
@@ -643,8 +644,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val isVaultTabOpen =
+                activeSubScreen == LibrarySubScreen.NONE && activeTab == com.example.model.BottomTab.VAULT
             val isVaultContextActive =
-                activeSubScreen == LibrarySubScreen.PRIVATE_VAULT || isPlayingFromVault
+                activeSubScreen == LibrarySubScreen.PRIVATE_VAULT || isVaultTabOpen || isPlayingFromVault
 
             // Point 3C: Enable FLAG_SECURE ONLY while inside Vault or playing a Vault video; clear otherwise
             LaunchedEffect(isVaultContextActive) {
@@ -666,8 +669,8 @@ class MainActivity : ComponentActivity() {
 
             // Point 6.1: Whenever Vault locks (e.g., 5-second background timer triggers isVaultUnlocked = false)
             // while Vault playback or fullscreen player was active, pause playback and restore system status bar
-            LaunchedEffect(isVaultUnlocked, isPlayingFromVault, isPlayerOpen) {
-                if (!isVaultUnlocked && (isPlayingFromVault || activeSubScreen == LibrarySubScreen.PRIVATE_VAULT)) {
+            LaunchedEffect(isVaultUnlocked, isPlayingFromVault, isPlayerOpen, isVaultTabOpen) {
+                if (!isVaultUnlocked && (isPlayingFromVault || activeSubScreen == LibrarySubScreen.PRIVATE_VAULT || isVaultTabOpen)) {
                     if (isPlayingFromVault) {
                         viewModel.playerEngine.pause()
                     }
@@ -681,7 +684,7 @@ class MainActivity : ComponentActivity() {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_PAUSE -> {
-                            if (viewModel.activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT ||
+                            if (viewModel.isVaultContextOpen() ||
                                 viewModel.isPlayingFromVault.value
                             ) {
                                 isAppInBackground = true

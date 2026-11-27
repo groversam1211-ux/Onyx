@@ -486,7 +486,9 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
-    private val _activeTab = MutableStateFlow(BottomTab.HOME)
+    private val _activeTab = MutableStateFlow(
+        prefs.globalSettings.bottomNavTabs.firstOrNull() ?: BottomTab.HOME
+    )
     val activeTab: StateFlow<BottomTab> = _activeTab.asStateFlow()
 
     private val _activeSubScreen = MutableStateFlow(LibrarySubScreen.NONE)
@@ -1260,11 +1262,27 @@ class NocturneViewModel @JvmOverloads constructor(
         applySortingAndGrouping(_rawScannedVideos.value)
     }
 
+    fun isVaultContextOpen(): Boolean {
+        return _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT ||
+            (_activeSubScreen.value == LibrarySubScreen.NONE && _activeTab.value == BottomTab.VAULT)
+    }
+
+    private fun defaultNonVaultTab(): BottomTab {
+        val tabs = _globalSettings.value.bottomNavTabs
+        return tabs.firstOrNull { it != BottomTab.VAULT }
+            ?: tabs.firstOrNull()
+            ?: BottomTab.HOME
+    }
+
     fun selectTab(tab: BottomTab) {
         // Spec 7.3: Switching bottom tabs away from Private Vault locks the Vault immediately
-        if (_activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT) {
+        if (isVaultContextOpen() && tab != BottomTab.VAULT) {
+            clearVaultMediaIfLoaded()
             _isVaultUnlocked.value = false
             _isPlayingFromVault.value = false
+        }
+        if (tab == BottomTab.VAULT) {
+            _isVaultPinConfigured.value = prefs.isVaultPinConfigured
         }
         // Point 6: Preserve remembered Home selectedFolder and Settings activeSettingsCategory across tab switches
         _activeTab.value = tab
@@ -1302,12 +1320,12 @@ class NocturneViewModel @JvmOverloads constructor(
                     bumpTabScrollToTop(BottomTab.SETTINGS)
                 }
             }
-            BottomTab.HISTORY -> {
-                bumpTabScrollToTop(BottomTab.HISTORY)
-            }
-            BottomTab.SEARCH -> {
-                bumpTabScrollToTop(BottomTab.SEARCH)
-            }
+            BottomTab.HISTORY -> bumpTabScrollToTop(BottomTab.HISTORY)
+            BottomTab.SEARCH -> bumpTabScrollToTop(BottomTab.SEARCH)
+            BottomTab.VAULT -> bumpTabScrollToTop(BottomTab.VAULT)
+            BottomTab.PLAYLISTS -> bumpTabScrollToTop(BottomTab.PLAYLISTS)
+            BottomTab.ALL_VIDEOS -> bumpTabScrollToTop(BottomTab.ALL_VIDEOS)
+            BottomTab.FAVORITES -> bumpTabScrollToTop(BottomTab.FAVORITES)
         }
     }
 
@@ -1317,12 +1335,16 @@ class NocturneViewModel @JvmOverloads constructor(
 
     /**
      * Point 1 & 6: Pops one level up in the Settings sub-page hierarchy:
-     * GESTURE_SENSITIVITY -> PLAYER -> ROOT. Returns true if consumed.
+     * GESTURE_SENSITIVITY -> PLAYER -> ROOT, NAVIGATION_BAR -> UI_THEMES -> ROOT. Returns true if consumed.
      */
     fun navigateBackSettingsCategory(): Boolean {
         return when (_activeSettingsCategory.value) {
             SettingsCategory.GESTURE_SENSITIVITY -> {
                 _activeSettingsCategory.value = SettingsCategory.PLAYER
+                true
+            }
+            SettingsCategory.NAVIGATION_BAR -> {
+                _activeSettingsCategory.value = SettingsCategory.UI_THEMES
                 true
             }
             SettingsCategory.ROOT -> false
@@ -1342,7 +1364,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun openSubScreen(subScreen: LibrarySubScreen) {
         // Spec 7.3: Exiting Private Vault to any other subScreen locks the Vault immediately
-        if (_activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT && subScreen != LibrarySubScreen.PRIVATE_VAULT) {
+        if (isVaultContextOpen() && subScreen != LibrarySubScreen.PRIVATE_VAULT) {
             clearVaultMediaIfLoaded()
             _isVaultUnlocked.value = false
             _isPlayingFromVault.value = false
@@ -1358,12 +1380,15 @@ class NocturneViewModel @JvmOverloads constructor(
         _isVaultUnlocked.value = false
         _isPlayingFromVault.value = false
         _activeSubScreen.value = LibrarySubScreen.NONE
+        if (_activeTab.value == BottomTab.VAULT) {
+            _activeTab.value = defaultNonVaultTab()
+        }
     }
 
     /**
      * Point 3: Vault Security Fix — Pressing Back on PIN Screen After 5s Timeout Must Go to Home:
      * Immediately stops and clears any Vault video in ExoPlayer, keeps `isVaultUnlocked = false`,
-     * closes the Vault subscreen and player, clears folder selection, and navigates directly to Home.
+     * closes the Vault subscreen and player, clears folder selection, and navigates directly to safe root tab.
      */
     fun exitVaultPinLockToHome() {
         if (_isPlayingFromVault.value) {
@@ -1380,12 +1405,12 @@ class NocturneViewModel @JvmOverloads constructor(
         _isVaultUnlocked.value = false
         _activeSubScreen.value = LibrarySubScreen.NONE
         _selectedFolder.value = null
-        _activeTab.value = BottomTab.HOME
+        _activeTab.value = defaultNonVaultTab()
         prefs.clearActivePlayerSession()
     }
 
     fun onAppBackgroundedOrStopped() {
-        val isVaultScreenOpen = _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT
+        val isVaultScreenOpen = isVaultContextOpen()
         if (isVaultScreenOpen || _isPlayingFromVault.value) {
             vaultBackgroundedAtMs = android.os.SystemClock.elapsedRealtime()
             playerEngine.pause()
@@ -1403,7 +1428,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun onAppForegrounded() {
-        val isVaultScreenOpen = _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT
+        val isVaultScreenOpen = isVaultContextOpen()
         if ((isVaultScreenOpen || _isPlayingFromVault.value) && vaultBackgroundedAtMs > 0L) {
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - vaultBackgroundedAtMs
             vaultBackgroundedAtMs = 0L
@@ -1688,9 +1713,25 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun openSettingsCategory(category: SettingsCategory) {
         _activeSettingsCategory.value = category
-        if (_activeTab.value != BottomTab.SETTINGS && category != SettingsCategory.ROOT) {
-            _activeTab.value = BottomTab.SETTINGS
-            _activeSubScreen.value = LibrarySubScreen.NONE
+        val hasSettingsTab = BottomTab.SETTINGS in _globalSettings.value.bottomNavTabs
+        if (hasSettingsTab) {
+            if (_activeSubScreen.value == LibrarySubScreen.SETTINGS_SUITE) {
+                // Keep staying inside standalone Settings Suite without jarring screen swap mid-edit
+                return
+            }
+            if (_activeTab.value != BottomTab.SETTINGS) {
+                if (isVaultContextOpen()) {
+                    clearVaultMediaIfLoaded()
+                    _isVaultUnlocked.value = false
+                    _isPlayingFromVault.value = false
+                }
+                _activeTab.value = BottomTab.SETTINGS
+                _activeSubScreen.value = LibrarySubScreen.NONE
+            }
+        } else {
+            if (_activeSubScreen.value != LibrarySubScreen.SETTINGS_SUITE) {
+                openSubScreen(LibrarySubScreen.SETTINGS_SUITE)
+            }
         }
     }
 
@@ -1747,7 +1788,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     private fun isVaultVideoItem(video: VideoItem): Boolean {
         val rawUriStr = video.uri.toString()
-        return _activeSubScreen.value == LibrarySubScreen.PRIVATE_VAULT ||
+        return isVaultContextOpen() ||
             rawUriStr.contains("/.onyx_vault/") ||
             video.path.contains("/.onyx_vault/") ||
             rawUriStr in _lockedVaultUris.value
@@ -3500,6 +3541,24 @@ class NocturneViewModel @JvmOverloads constructor(
         )
     }
 
+    fun batchToggleFavoriteSelected(markFavorite: Boolean) {
+        val selected = _selectedVideoUris.value
+        if (selected.isEmpty()) return
+        val updated = prefs.favoriteVideoUris.toMutableSet()
+        if (markFavorite) {
+            updated.addAll(selected)
+        } else {
+            updated.removeAll(selected)
+        }
+        prefs.favoriteVideoUris = updated
+        _favoriteVideoUris.value = updated
+        clearMultiSelection()
+        playerEngine.showGlassToast(
+            if (markFavorite) "Added ${selected.size} video(s) to Favorites"
+            else "Removed ${selected.size} video(s) from Favorites"
+        )
+    }
+
     // ========================================================================
     // STAGE 3: VIDEO PLAYLISTS & SMART AUTO-PLAYLISTS
     // ========================================================================
@@ -3592,8 +3651,19 @@ class NocturneViewModel @JvmOverloads constructor(
                 rememberBrightnessAcrossSessions = updated.rememberState.screenBrightness
             )
         }
+        val sanitizedBottomTabs = BottomTab.sanitizeTabs(updated.bottomNavTabs.map { it.name })
+        if (sanitizedBottomTabs != updated.bottomNavTabs) {
+            updated = updated.copy(bottomNavTabs = sanitizedBottomTabs)
+        }
         _globalSettings.value = updated
         prefs.globalSettings = updated
+        if (_activeTab.value !in sanitizedBottomTabs) {
+            // If user removed Settings from bottom dock while editing Settings, promote cleanly to standalone Settings Suite
+            if (_activeTab.value == BottomTab.SETTINGS && _activeSubScreen.value == LibrarySubScreen.NONE) {
+                _activeSubScreen.value = LibrarySubScreen.SETTINGS_SUITE
+            }
+            _activeTab.value = sanitizedBottomTabs.first()
+        }
         playerEngine.applyGlobalSettingsToPlayer(updated)
 
         if (prev.rememberState != updated.rememberState) {

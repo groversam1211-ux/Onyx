@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,6 +25,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -94,9 +96,14 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -143,10 +150,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -176,6 +185,7 @@ import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.NocturneViewModel
+import com.example.ui.components.OnyxBottomNavigationPill
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.playlists.AddVideosToPlaylistDialog
 import com.example.ui.playlists.VideoPlaylistsScreen
@@ -353,15 +363,22 @@ fun NocturneLibraryScreen(
         }
     }
 
+    val activeBottomTabs = remember(globalSettings.bottomNavTabs) {
+        BottomTab.sanitizeTabs(globalSettings.bottomNavTabs.map { it.name })
+    }
+    val rootTab = activeBottomTabs.firstOrNull() ?: BottomTab.HOME
+    val isSettingsInBottomBar = BottomTab.SETTINGS in activeBottomTabs
+
     BackHandler(
         enabled = isMultiSelectActive ||
             activeSubScreen != LibrarySubScreen.NONE ||
             (activeTab == BottomTab.SETTINGS && activeSettingsCategory != SettingsCategory.ROOT) ||
             (activeTab == BottomTab.HOME && selectedFolder != null) ||
-            activeTab != BottomTab.HOME
+            activeTab != rootTab
     ) {
         when {
-            activeSubScreen == LibrarySubScreen.PRIVATE_VAULT && !isVaultUnlocked -> {
+            (activeSubScreen == LibrarySubScreen.PRIVATE_VAULT ||
+                (activeSubScreen == LibrarySubScreen.NONE && activeTab == BottomTab.VAULT)) && !isVaultUnlocked -> {
                 viewModel.exitVaultPinLockToHome()
             }
             isMultiSelectActive -> viewModel.clearMultiSelection()
@@ -370,7 +387,7 @@ fun NocturneLibraryScreen(
                 viewModel.navigateBackSettingsCategory()
             }
             activeTab == BottomTab.HOME && selectedFolder != null -> viewModel.openFolder(null)
-            else -> viewModel.selectTab(BottomTab.HOME)
+            else -> viewModel.selectTab(rootTab)
         }
     }
 
@@ -476,6 +493,10 @@ fun NocturneLibraryScreen(
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
                         onOpenAppThemeClick = {
                             viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        },
+                        showSettingsOverflowItem = !isSettingsInBottomBar,
+                        onOpenSettingsClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
                         }
                     )
                     VideoPlaylistsScreen(
@@ -515,6 +536,10 @@ fun NocturneLibraryScreen(
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
                         onOpenAppThemeClick = {
                             viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        },
+                        showSettingsOverflowItem = !isSettingsInBottomBar,
+                        onOpenSettingsClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
                         }
                     )
                     MediaManagerScreen(
@@ -537,6 +562,10 @@ fun NocturneLibraryScreen(
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
                         onOpenAppThemeClick = {
                             viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        },
+                        showSettingsOverflowItem = !isSettingsInBottomBar,
+                        onOpenSettingsClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
                         }
                     )
                     NetworkStreamHubScreen(
@@ -563,6 +592,10 @@ fun NocturneLibraryScreen(
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
                         onOpenAppThemeClick = {
                             viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        },
+                        showSettingsOverflowItem = !isSettingsInBottomBar,
+                        onOpenSettingsClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
                         }
                     )
                     BackgroundMusicModeScreen(
@@ -597,6 +630,10 @@ fun NocturneLibraryScreen(
                         onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
                         onOpenAppThemeClick = {
                             viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
+                        },
+                        showSettingsOverflowItem = !isSettingsInBottomBar,
+                        onOpenSettingsClick = {
+                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
                         }
                     )
                     OnyxSearchTabContent(
@@ -606,6 +643,7 @@ fun NocturneLibraryScreen(
                         activePill = searchQuickFilter,
                         globalSettings = globalSettings,
                         selectedVideoUris = selectedVideoUris,
+                        favoriteVideoUris = favoriteVideoUris,
                         onQueryChange = { viewModel.setSearchQuery(it) },
                         onPillToggle = { viewModel.setSearchQuickFilter(it) },
                         onOpenFolder = { folder ->
@@ -616,6 +654,7 @@ fun NocturneLibraryScreen(
                             viewModel.openLibraryVideoSafely(video, queue)
                         },
                         onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
+                        onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                         onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                         onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
                         onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -628,12 +667,15 @@ fun NocturneLibraryScreen(
                 LibrarySubScreen.NONE -> {
                     val isInsideSettingsSubPage =
                         activeTab == BottomTab.SETTINGS && activeSettingsCategory != SettingsCategory.ROOT
-                    if (!isInsideSettingsSubPage) {
+                    val showTopHeaderBar = !isInsideSettingsSubPage && activeTab != BottomTab.VAULT
+                    if (showTopHeaderBar) {
                         OnyxCleanHeaderBar(
-                            title = if (activeTab == BottomTab.HOME && selectedFolder != null) {
-                                selectedFolder!!.name
-                            } else {
-                                "Onyx"
+                            title = when {
+                                activeTab == BottomTab.HOME && selectedFolder != null -> selectedFolder!!.name
+                                activeTab == BottomTab.ALL_VIDEOS -> "All Videos"
+                                activeTab == BottomTab.PLAYLISTS -> "Playlists"
+                                activeTab == BottomTab.FAVORITES -> "Favorites"
+                                else -> "Onyx"
                             },
                             showBackArrow = activeTab == BottomTab.HOME && selectedFolder != null,
                             onBackClick = { viewModel.openFolder(null) },
@@ -644,11 +686,15 @@ fun NocturneLibraryScreen(
                             },
                             onOpenNetworkStreamClick = {
                                 viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
+                            },
+                            showSettingsOverflowItem = !isSettingsInBottomBar,
+                            onOpenSettingsClick = {
+                                viewModel.openSettingsCategory(SettingsCategory.ROOT)
                             }
                         )
                     }
 
-                    // 2. 4-TAB CONTENT (Home, History, Search, Settings)
+                    // Dynamic Bottom Navigation Tab Content (8 supported tabs)
                     when (activeTab) {
                         BottomTab.HOME -> {
                             OnyxHomeTabContent(
@@ -666,6 +712,7 @@ fun NocturneLibraryScreen(
                                 globalSettings = globalSettings,
                                 lastPlayedVideo = lastPlayedVideo,
                                 selectedVideoUris = selectedVideoUris,
+                                favoriteVideoUris = favoriteVideoUris,
                                 isRefreshing = isRefreshing,
                                 scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HOME) tabScrollToTopTick.second else 0,
                                 onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
@@ -677,6 +724,7 @@ fun NocturneLibraryScreen(
                                     viewModel.openLibraryVideoSafely(video, queue)
                                 },
                                 onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
+                                onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                 onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                 onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
                                 onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -700,10 +748,12 @@ fun NocturneLibraryScreen(
                                 videos = allVideos
                                     .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
                                     .sortedByDescending { it.lastPlayedTimestamp },
+                                favoriteVideoUris = favoriteVideoUris,
                                 scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HISTORY) tabScrollToTopTick.second else 0,
                                 onPlayVideo = { video, queue ->
                                     viewModel.openLibraryVideoSafely(video, queue)
                                 },
+                                onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                 onRemoveFromHistory = { video ->
                                     viewModel.removeVideoFromWatchHistory(video)
                                 },
@@ -723,6 +773,7 @@ fun NocturneLibraryScreen(
                                 activePill = searchQuickFilter,
                                 globalSettings = globalSettings,
                                 selectedVideoUris = selectedVideoUris,
+                                favoriteVideoUris = favoriteVideoUris,
                                 scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.SEARCH) tabScrollToTopTick.second else 0,
                                 onQueryChange = { viewModel.setSearchQuery(it) },
                                 onPillToggle = { viewModel.setSearchQuickFilter(it) },
@@ -734,6 +785,7 @@ fun NocturneLibraryScreen(
                                     viewModel.openLibraryVideoSafely(video, queue)
                                 },
                                 onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
+                                onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                 onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                 onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
                                 onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -746,7 +798,7 @@ fun NocturneLibraryScreen(
                         BottomTab.SETTINGS -> {
                             NocturneSettingsScreen(
                                 viewModel = viewModel,
-                                onClose = { viewModel.selectTab(BottomTab.HOME) },
+                                onClose = { viewModel.selectTab(rootTab) },
                                 isEmbeddedTab = true,
                                 onOpenNetworkStream = {
                                     viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
@@ -756,6 +808,142 @@ fun NocturneLibraryScreen(
                                 },
                                 onOpenVault = {
                                     viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT)
+                                }
+                            )
+                        }
+
+                        BottomTab.VAULT -> {
+                            PrivateVaultScreen(
+                                isPinConfigured = isVaultPinConfigured,
+                                isVaultUnlocked = isVaultUnlocked,
+                                hasRecoveryPhrase = viewModel.prefs.hasVaultRecoveryPhrase,
+                                vaultVideos = vaultVideos,
+                                publicVideos = allVideos,
+                                onBackClick = {
+                                    if (!isVaultUnlocked) {
+                                        viewModel.exitVaultPinLockToHome()
+                                    } else {
+                                        viewModel.onExitVaultScreen()
+                                    }
+                                },
+                                onSetupOrChangePin = { pin, recovery ->
+                                    viewModel.setupOrUpdateVaultPin(pin, recovery)
+                                },
+                                onVerifyPin = { pin -> viewModel.attemptUnlockVaultWithPin(pin) },
+                                onVerifyRecoveryPhrase = { phrase -> viewModel.attemptUnlockVaultWithRecovery(phrase) },
+                                onLockVaultImmediately = { viewModel.lockVaultImmediately() },
+                                onPlayVaultVideo = { video, queue ->
+                                    viewModel.openVideoInPlayer(video, queue)
+                                },
+                                onRestoreVideoToPublic = { video ->
+                                    viewModel.restoreVideosFromPrivateVault(listOf(video.uri.toString()))
+                                },
+                                onLockPublicVideosInVault = { uris ->
+                                    viewModel.moveVideosToPrivateVault(uris)
+                                },
+                                thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
+                            )
+                        }
+
+                        BottomTab.PLAYLISTS -> {
+                            VideoPlaylistsScreen(
+                                allVideos = allVideos,
+                                customPlaylists = customPlaylists,
+                                favoriteUris = favoriteVideoUris,
+                                watchLaterUris = watchLaterVideoUris,
+                                onCreatePlaylist = { name, desc, uris ->
+                                    viewModel.createPlaylist(name, desc, uris)
+                                },
+                                onRenamePlaylist = { id, name, desc ->
+                                    viewModel.renamePlaylist(id, name, desc)
+                                },
+                                onDeletePlaylist = { id -> viewModel.deletePlaylist(id) },
+                                onAddVideosToPlaylist = { id, uris ->
+                                    viewModel.addVideosToPlaylist(id, uris)
+                                },
+                                onRemoveVideoFromPlaylist = { id, uriStr ->
+                                    viewModel.removeVideoFromPlaylist(id, uriStr)
+                                },
+                                onMoveVideoInPlaylist = { id, from, to ->
+                                    viewModel.moveVideoInPlaylist(id, from, to)
+                                },
+                                onPlayQueue = { queue, shuffle, musicOnly ->
+                                    viewModel.playPlaylistQueue(queue, shuffle = shuffle, musicOnly = musicOnly)
+                                },
+                                thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
+                            )
+                        }
+
+                        BottomTab.ALL_VIDEOS -> {
+                            OnyxAllVideosTabContent(
+                                hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
+                                hasStoragePermission = hasStoragePermission,
+                                isExternalIntentSession = isExternalIntentSession,
+                                isInitialScanComplete = isInitialScanComplete || viewModel.isInitialScanComplete,
+                                isScanning = isScanning,
+                                allVideos = allVideos,
+                                layoutMode = layoutMode,
+                                globalSettings = globalSettings,
+                                lastPlayedVideo = lastPlayedVideo,
+                                selectedVideoUris = selectedVideoUris,
+                                favoriteVideoUris = favoriteVideoUris,
+                                isRefreshing = isRefreshing,
+                                scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.ALL_VIDEOS) tabScrollToTopTick.second else 0,
+                                onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
+                                onRequestPermission = requestVideoPermission,
+                                onOpenAppSettings = openAppPermissionSettings,
+                                onPlayVideo = { video -> viewModel.openLibraryVideoSafely(video, allVideos) },
+                                onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
+                                onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
+                                onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
+                                onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
+                                onRenameVideo = { videoToRename = it },
+                                onDeleteVideo = { videosToDelete = listOf(it) },
+                                onInspectVideo = { inspectedVideo = it },
+                                onRefreshScan = { viewModel.refreshLibraryPullToRefresh() },
+                                onPickExternalVideo = {
+                                    videoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                onOpenNetworkStream = {
+                                    viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
+                                }
+                            )
+                        }
+
+                        BottomTab.FAVORITES -> {
+                            val favoriteVideos = remember(allVideos, favoriteVideoUris) {
+                                allVideos.filter { it.uri.toString() in favoriteVideoUris }
+                            }
+                            OnyxFavoritesTabContent(
+                                favoriteVideos = favoriteVideos,
+                                layoutMode = layoutMode,
+                                globalSettings = globalSettings,
+                                lastPlayedVideo = lastPlayedVideo,
+                                selectedVideoUris = selectedVideoUris,
+                                favoriteVideoUris = favoriteVideoUris,
+                                scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.FAVORITES) tabScrollToTopTick.second else 0,
+                                onPlayVideo = { video ->
+                                    viewModel.openLibraryVideoSafely(video, favoriteVideos)
+                                },
+                                onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
+                                onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
+                                onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
+                                onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
+                                onRenameVideo = { videoToRename = it },
+                                onDeleteVideo = { videosToDelete = listOf(it) },
+                                onInspectVideo = { inspectedVideo = it },
+                                onRefreshScan = { viewModel.refreshLibraryPullToRefresh() },
+                                onPickExternalVideo = {
+                                    videoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                onOpenNetworkStream = {
+                                    viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
                                 }
                             )
                         }
@@ -808,9 +996,9 @@ fun NocturneLibraryScreen(
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // 4-Tab Bitchord Bottom Navigation Pill (70dp height, 16dp horizontal margin, vertical icon-over-text stack)
-            // Point 6: Preserves remembered sub-screen when switching tabs; re-tapping active tab returns to root / scrolls to top
+            // Customizable 2–5 Tab Floating Bottom Navigation Pill (dynamic slot width + bouncing squircle)
             OnyxBottomNavigationPill(
+                tabs = activeBottomTabs,
                 activeTab = activeTab,
                 onSelectTab = { tab ->
                     viewModel.onBottomTabClicked(tab)
@@ -822,7 +1010,8 @@ fun NocturneLibraryScreen(
         // (Alignment.BottomEnd, end = 16dp, bottom = 94dp above navigationBars: 12dp + 70dp pill + 12dp)
         // on lower zIndex(1f) with ZERO slide/drop/scale animation so Multi-Select Batch Bar NEVER shifts it.
         val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
-        val isVaultScreenOpen = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT
+        val isVaultScreenOpen = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT ||
+            (activeSubScreen == LibrarySubScreen.NONE && activeTab == BottomTab.VAULT)
         val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
             val uriStr = video.uri.toString()
             !video.isExternalIntent &&
@@ -840,7 +1029,11 @@ fun NocturneLibraryScreen(
             !isMultiSelectActive &&
             !isInAppPipActive &&
             !isVaultScreenOpen &&
-            (activeTab == BottomTab.HOME || activeTab == BottomTab.HISTORY)
+            (activeTab == BottomTab.HOME ||
+                activeTab == BottomTab.HISTORY ||
+                activeTab == BottomTab.ALL_VIDEOS ||
+                activeTab == BottomTab.FAVORITES ||
+                activeTab == BottomTab.PLAYLISTS)
 
         if (showResumeFab && resumeTarget != null) {
             val liveProgress = run {
@@ -883,19 +1076,60 @@ fun NocturneLibraryScreen(
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut()
             ) {
-                val contextVideos = selectedFolder?.videos ?: allVideos
+                val contextVideos = remember(
+                    activeTab,
+                    selectedFolder,
+                    allVideos,
+                    favoriteVideoUris,
+                    searchQuery,
+                    searchQuickFilter
+                ) {
+                    when (activeTab) {
+                        BottomTab.HOME -> selectedFolder?.videos ?: allVideos
+                        BottomTab.ALL_VIDEOS -> allVideos
+                        BottomTab.FAVORITES -> allVideos.filter { it.uri.toString() in favoriteVideoUris }
+                        BottomTab.HISTORY -> allVideos
+                            .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
+                            .sortedByDescending { it.lastPlayedTimestamp }
+                        BottomTab.SEARCH -> allVideos.filter { video ->
+                            val matchesQuery = searchQuery.isBlank() ||
+                                video.title.contains(searchQuery, ignoreCase = true) ||
+                                video.bucketName.contains(searchQuery, ignoreCase = true) ||
+                                video.extension.contains(searchQuery, ignoreCase = true)
+                            val matchesPill = when (searchQuickFilter) {
+                                null -> true
+                                SearchQuickFilterPill.UNWATCHED -> video.watchStatus == WatchStatus.UNWATCHED
+                                SearchQuickFilterPill.IN_PROGRESS -> video.watchStatus == WatchStatus.IN_PROGRESS
+                                SearchQuickFilterPill.HD_4K_1080P -> video.resolutionBadge == "4K" || video.resolutionBadge == "1440p" || video.resolutionBadge == "1080p"
+                                SearchQuickFilterPill.LARGE_OVER_500MB -> video.sizeBytes >= 500L * 1024L * 1024L
+                                SearchQuickFilterPill.RECENTLY_ADDED -> video.isNew
+                            }
+                            matchesQuery && matchesPill
+                        }
+                        else -> selectedFolder?.videos ?: allVideos
+                    }
+                }
                 val selectedItems = remember(contextVideos, allVideos, selectedVideoUris) {
                     val source = (contextVideos + allVideos).distinctBy { it.uri.toString() }
                     source.filter { it.uri.toString() in selectedVideoUris }
                 }
-                val allSelectedAreWatched = selectedItems.isNotEmpty() &&
-                    selectedItems.all { it.watchStatus == WatchStatus.WATCHED }
+                val allSelected = contextVideos.isNotEmpty() &&
+                    selectedVideoUris.size == contextVideos.size &&
+                    contextVideos.all { it.uri.toString() in selectedVideoUris }
+                val allSelectedAreFavorites = selectedItems.isNotEmpty() &&
+                    selectedItems.all { it.uri.toString() in favoriteVideoUris }
+
                 MultiSelectBatchActionBar(
                     selectedCount = selectedVideoUris.size,
+                    allSelected = allSelected,
+                    allSelectedAreFavorites = allSelectedAreFavorites,
                     accentColor = accentColor,
                     onPlaySelected = { viewModel.batchPlaySelected(contextVideos) },
                     onAddToPlaylist = {
                         pendingPlaylistAddUris = selectedVideoUris.toList()
+                    },
+                    onToggleFavoriteSelected = {
+                        viewModel.batchToggleFavoriteSelected(!allSelectedAreFavorites)
                     },
                     onRenameSelected = {
                         val singleTarget = selectedItems.firstOrNull()
@@ -909,10 +1143,13 @@ fun NocturneLibraryScreen(
                             videosToDelete = selectedItems
                         }
                     },
-                    onMarkWatched = {
-                        viewModel.batchMarkSelectedWatched(!allSelectedAreWatched)
+                    onToggleSelectAll = {
+                        if (allSelected) {
+                            viewModel.clearMultiSelection()
+                        } else {
+                            viewModel.selectAllVideosInList(contextVideos)
+                        }
                     },
-                    onSelectAllOrClear = { viewModel.selectAllVideosInList(contextVideos) },
                     onClearSelection = { viewModel.clearMultiSelection() }
                 )
             }
@@ -1168,7 +1405,9 @@ private fun OnyxCleanHeaderBar(
     onSortAndViewClick: () -> Unit,
     onOpenVaultClick: () -> Unit,
     onOpenAppThemeClick: () -> Unit,
-    onOpenNetworkStreamClick: () -> Unit = {}
+    onOpenNetworkStreamClick: () -> Unit = {},
+    showSettingsOverflowItem: Boolean = false,
+    onOpenSettingsClick: () -> Unit = {}
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -1347,6 +1586,31 @@ private fun OnyxCleanHeaderBar(
                     },
                     modifier = Modifier.testTag("capsule_menu_network_stream")
                 )
+                if (showSettingsOverflowItem) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Settings",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            showOverflowMenu = false
+                            onOpenSettingsClick()
+                        },
+                        modifier = Modifier.testTag("capsule_menu_settings")
+                    )
+                }
             }
         }
     }
@@ -1520,135 +1784,7 @@ private fun OnyxFloatingResumeFab(
     }
 }
 
-// ============================================================================
-// SECTION 1: THE 4-TAB BITCHORD BOTTOM NAVIGATION PILL (70DP VERTICAL STACK)
-// ============================================================================
-
-@Composable
-private fun OnyxBottomNavigationPill(
-    activeTab: BottomTab,
-    onSelectTab: (BottomTab) -> Unit
-) {
-    val onyxTheme = LocalOnyxThemeState.current
-    val navBarShape = RoundedCornerShape(35.dp)
-    val tabs = BottomTab.entries
-    val tabCount = tabs.size
-    val selectedTabIndex = tabs.indexOf(activeTab).coerceAtLeast(0)
-
-    val animatedTabIndex by animateFloatAsState(
-        targetValue = selectedTabIndex.toFloat(),
-        animationSpec = spring(
-            dampingRatio = 0.68f,
-            stiffness = 400f
-        ),
-        label = "BottomNavPillGlide"
-    )
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(70.dp)
-            .clip(navBarShape)
-            .onyxGlassSurface(
-                shape = navBarShape,
-                theme = onyxTheme,
-                useLiveBackdropBlur = true,
-                isDock = true
-            )
-            .padding(horizontal = 8.dp)
-            .testTag("bottom_pill_nav_bar")
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            val slotWidthDp = maxWidth / tabCount
-            val slotWidthPx = constraints.maxWidth.toFloat() / tabCount
-
-            // Layer 1 (Background): Single shared active-tab pill gliding on the GPU
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(slotWidthDp)
-                    .height(54.dp)
-                    .graphicsLayer {
-                        translationX = animatedTabIndex * slotWidthPx
-                        val travelFactor = kotlin.math.abs(selectedTabIndex - animatedTabIndex).coerceIn(0f, 1.2f)
-                        scaleX = 1f + (travelFactor * 0.10f)
-                        scaleY = 1f - (travelFactor * 0.03f)
-                    }
-                    .clip(RoundedCornerShape(27.dp))
-                    .background(onyxTheme.activeTabPillColor)
-                    .then(
-                        if (onyxTheme.activeTabPillBorderColor.alpha > 0f) {
-                            Modifier.border(1.1.dp, onyxTheme.activeTabPillBorderColor, RoundedCornerShape(27.dp))
-                        } else {
-                            Modifier
-                        }
-                    )
-            )
-
-            // Layer 2 (Foreground): Equal-width tab items with smooth icon/label color transition & no ripple clash
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                tabs.forEach { tab ->
-                    val selected = activeTab == tab
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) onyxTheme.primaryTextColor else onyxTheme.secondaryTextColor,
-                        animationSpec = tween(180),
-                        label = "BottomNavTabColor_${tab.name}"
-                    )
-                    val tabInteractionSource = remember { MutableInteractionSource() }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(27.dp))
-                            .clickable(
-                                interactionSource = tabInteractionSource,
-                                indication = null
-                            ) { onSelectTab(tab) }
-                            .padding(horizontal = 4.dp)
-                            .testTag("bottom_tab_${tab.name.lowercase()}")
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = when (tab) {
-                                    BottomTab.HOME -> Icons.Rounded.Home
-                                    BottomTab.HISTORY -> Icons.Rounded.History
-                                    BottomTab.SEARCH -> Icons.Rounded.Search
-                                    BottomTab.SETTINGS -> Icons.Rounded.Settings
-                                },
-                                contentDescription = tab.label,
-                                tint = contentColor,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = tab.label,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                color = contentColor,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+// Bottom Navigation Pill moved to shared component: com.example.ui.components.OnyxBottomNavigationPill
 
 // ============================================================================
 // SECTION 9: MINIMAL IN-APP PICTURE-IN-PICTURE (PiP) FLOATING MINI-WINDOW
@@ -1846,6 +1982,7 @@ private fun OnyxHomeTabContent(
     globalSettings: NocturneGlobalSettings,
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
+    favoriteVideoUris: Set<String> = emptySet(),
     isRefreshing: Boolean,
     scrollToTopTick: Int = 0,
     onPullToRefresh: () -> Unit,
@@ -1855,6 +1992,7 @@ private fun OnyxHomeTabContent(
     onOpenFolder: (VideoFolder) -> Unit,
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
     onAddToPlaylist: (String) -> Unit,
     onLockInVault: (String) -> Unit,
     onToggleWatched: (VideoItem) -> Unit,
@@ -1992,9 +2130,11 @@ private fun OnyxHomeTabContent(
                 globalSettings = globalSettings,
                 lastPlayedVideo = lastPlayedVideo,
                 selectedVideoUris = selectedVideoUris,
+                favoriteVideoUris = favoriteVideoUris,
                 scrollToTopTick = scrollToTopTick,
                 onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
                 onToggleSelectVideo = onToggleSelectVideo,
+                onToggleFavorite = onToggleFavorite,
                 onAddToPlaylist = onAddToPlaylist,
                 onLockInVault = onLockInVault,
                 onToggleWatched = onToggleWatched,
@@ -2019,9 +2159,11 @@ private fun OnyxHomeTabContent(
                 globalSettings = globalSettings,
                 lastPlayedVideo = lastPlayedVideo,
                 selectedVideoUris = selectedVideoUris,
+                favoriteVideoUris = favoriteVideoUris,
                 scrollToTopTick = scrollToTopTick,
                 onPlayVideo = { video -> onPlayVideo(video, allVideos) },
                 onToggleSelectVideo = onToggleSelectVideo,
+                onToggleFavorite = onToggleFavorite,
                 onAddToPlaylist = onAddToPlaylist,
                 onLockInVault = onLockInVault,
                 onToggleWatched = onToggleWatched,
@@ -2624,6 +2766,198 @@ private fun OnyxCinemaFolderGridCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OnyxAllVideosTabContent(
+    hasCheckedPermissions: Boolean,
+    hasStoragePermission: Boolean,
+    isExternalIntentSession: Boolean,
+    isInitialScanComplete: Boolean,
+    isScanning: Boolean,
+    allVideos: List<VideoItem>,
+    layoutMode: LayoutMode,
+    globalSettings: NocturneGlobalSettings,
+    lastPlayedVideo: VideoItem?,
+    selectedVideoUris: Set<String>,
+    favoriteVideoUris: Set<String>,
+    isRefreshing: Boolean,
+    scrollToTopTick: Int = 0,
+    onPullToRefresh: () -> Unit,
+    onRequestPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onPlayVideo: (VideoItem) -> Unit,
+    onToggleSelectVideo: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onAddToPlaylist: (String) -> Unit,
+    onLockInVault: (String) -> Unit,
+    onToggleWatched: (VideoItem) -> Unit,
+    onRenameVideo: (VideoItem) -> Unit,
+    onDeleteVideo: (VideoItem) -> Unit,
+    onInspectVideo: (VideoItem) -> Unit,
+    onRefreshScan: () -> Unit,
+    onPickExternalVideo: () -> Unit,
+    onOpenNetworkStream: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    if (!hasCheckedPermissions) {
+        Box(modifier = Modifier.fillMaxSize())
+        return
+    }
+    if (!hasStoragePermission && !isExternalIntentSession && allVideos.isEmpty()) {
+        OnyxPermissionStateScreen(
+            onGrantAccessClick = onRequestPermission,
+            onOpenAppSettingsClick = onOpenAppSettings,
+            onPickExternalVideoClick = onPickExternalVideo
+        )
+        return
+    }
+    val pullRefreshState = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onPullToRefresh,
+        state = pullRefreshState,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullRefreshState,
+                isRefreshing = isRefreshing,
+                containerColor = onyxTheme.glassElevatedColor,
+                color = onyxTheme.accentColor,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("all_videos_tab_content")
+    ) {
+        OnyxVideosCollectionContent(
+            videos = allVideos,
+            layoutMode = layoutMode,
+            globalSettings = globalSettings,
+            lastPlayedVideo = lastPlayedVideo,
+            selectedVideoUris = selectedVideoUris,
+            favoriteVideoUris = favoriteVideoUris,
+            isInitialScanComplete = isInitialScanComplete,
+            isScanning = isScanning,
+            sectionHeaderTitle = "ALL LOCAL VIDEOS",
+            onPlayVideo = onPlayVideo,
+            onToggleSelectVideo = onToggleSelectVideo,
+            onToggleFavorite = onToggleFavorite,
+            onAddToPlaylist = onAddToPlaylist,
+            onLockInVault = onLockInVault,
+            onToggleWatched = onToggleWatched,
+            onRenameVideo = onRenameVideo,
+            onDeleteVideo = onDeleteVideo,
+            onInspectVideo = onInspectVideo,
+            onRefreshScan = onRefreshScan,
+            onPickExternalVideo = onPickExternalVideo,
+            onOpenNetworkStream = onOpenNetworkStream,
+            scrollToTopTick = scrollToTopTick
+        )
+    }
+}
+
+@Composable
+private fun OnyxFavoritesTabContent(
+    favoriteVideos: List<VideoItem>,
+    layoutMode: LayoutMode,
+    globalSettings: NocturneGlobalSettings,
+    lastPlayedVideo: VideoItem?,
+    selectedVideoUris: Set<String>,
+    favoriteVideoUris: Set<String>,
+    scrollToTopTick: Int = 0,
+    onPlayVideo: (VideoItem) -> Unit,
+    onToggleSelectVideo: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onAddToPlaylist: (String) -> Unit,
+    onLockInVault: (String) -> Unit,
+    onToggleWatched: (VideoItem) -> Unit,
+    onRenameVideo: (VideoItem) -> Unit,
+    onDeleteVideo: (VideoItem) -> Unit,
+    onInspectVideo: (VideoItem) -> Unit,
+    onRefreshScan: () -> Unit,
+    onPickExternalVideo: () -> Unit,
+    onOpenNetworkStream: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    if (favoriteVideos.isEmpty()) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 28.dp)
+                .testTag("empty_favorites_state")
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onyxGlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false
+                    )
+                    .padding(horizontal = 24.dp, vertical = 28.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FavoriteBorder,
+                        contentDescription = null,
+                        tint = onyxTheme.accentColor,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "No Favorite Videos Yet",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = TextPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Tap the heart action on any video menu or multi-select bar to pin your favorites here.",
+                    fontSize = 13.sp,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        return
+    }
+
+    OnyxVideosCollectionContent(
+        videos = favoriteVideos,
+        layoutMode = layoutMode,
+        globalSettings = globalSettings,
+        lastPlayedVideo = lastPlayedVideo,
+        selectedVideoUris = selectedVideoUris,
+        favoriteVideoUris = favoriteVideoUris,
+        sectionHeaderTitle = "FAVORITE VIDEOS",
+        onPlayVideo = onPlayVideo,
+        onToggleSelectVideo = onToggleSelectVideo,
+        onToggleFavorite = onToggleFavorite,
+        onAddToPlaylist = onAddToPlaylist,
+        onLockInVault = onLockInVault,
+        onToggleWatched = onToggleWatched,
+        onRenameVideo = onRenameVideo,
+        onDeleteVideo = onDeleteVideo,
+        onInspectVideo = onInspectVideo,
+        onRefreshScan = onRefreshScan,
+        onPickExternalVideo = onPickExternalVideo,
+        onOpenNetworkStream = onOpenNetworkStream,
+        scrollToTopTick = scrollToTopTick
+    )
+}
+
 @Composable
 private fun OnyxVideosCollectionContent(
     videos: List<VideoItem>,
@@ -2631,10 +2965,13 @@ private fun OnyxVideosCollectionContent(
     globalSettings: NocturneGlobalSettings,
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
+    favoriteVideoUris: Set<String> = emptySet(),
     isInitialScanComplete: Boolean = true,
     isScanning: Boolean = false,
+    sectionHeaderTitle: String = "ALL LOCAL VIDEOS",
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
     onAddToPlaylist: (String) -> Unit,
     onLockInVault: (String) -> Unit,
     onToggleWatched: (VideoItem) -> Unit,
@@ -2706,6 +3043,7 @@ private fun OnyxVideosCollectionContent(
                     video = video,
                     globalSettings = globalSettings,
                     isSelected = uriStr in selectedVideoUris,
+                    isFavorite = uriStr in favoriteVideoUris,
                     isMultiSelectMode = selectedVideoUris.isNotEmpty(),
                     onClick = {
                         if (selectedVideoUris.isNotEmpty()) {
@@ -2716,6 +3054,7 @@ private fun OnyxVideosCollectionContent(
                     },
                     onLongClick = { onToggleSelectVideo(uriStr) },
                     onPlay = { onPlayVideo(video) },
+                    onToggleFavorite = { onToggleFavorite(uriStr) },
                     onAddToPlaylist = { onAddToPlaylist(uriStr) },
                     onLockInVault = { onLockInVault(uriStr) },
                     onToggleWatched = { onToggleWatched(video) },
@@ -2735,7 +3074,7 @@ private fun OnyxVideosCollectionContent(
                 .testTag("videos_list")
         ) {
             item(contentType = "section_header") {
-                OnyxSectionOverlineHeader(title = "ALL LOCAL VIDEOS")
+                OnyxSectionOverlineHeader(title = sectionHeaderTitle)
             }
             items(videos, key = { it.uri.toString() }, contentType = { "video_list_row" }) { video ->
                 val uriStr = video.uri.toString()
@@ -2744,6 +3083,7 @@ private fun OnyxVideosCollectionContent(
                     compact = compact,
                     globalSettings = globalSettings,
                     isSelected = uriStr in selectedVideoUris,
+                    isFavorite = uriStr in favoriteVideoUris,
                     isMultiSelectMode = selectedVideoUris.isNotEmpty(),
                     onClick = {
                         if (selectedVideoUris.isNotEmpty()) {
@@ -2761,6 +3101,7 @@ private fun OnyxVideosCollectionContent(
                         }
                     },
                     onPlay = { onPlayVideo(video) },
+                    onToggleFavorite = { onToggleFavorite(uriStr) },
                     onAddToPlaylist = { onAddToPlaylist(uriStr) },
                     onLockInVault = { onLockInVault(uriStr) },
                     onToggleWatched = { onToggleWatched(video) },
@@ -2785,11 +3126,13 @@ private fun OnyxBorderlessVideoRow(
     compact: Boolean,
     globalSettings: NocturneGlobalSettings,
     isSelected: Boolean,
+    isFavorite: Boolean = false,
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onThumbnailClick: () -> Unit,
     onPlay: () -> Unit,
+    onToggleFavorite: () -> Unit = {},
     onAddToPlaylist: () -> Unit,
     onLockInVault: () -> Unit,
     onToggleWatched: () -> Unit,
@@ -2964,8 +3307,10 @@ private fun OnyxBorderlessVideoRow(
             VideoRowActionsDropdown(
                 expanded = showMenu,
                 isWatched = video.watchStatus == WatchStatus.WATCHED,
+                isFavorite = isFavorite,
                 onDismiss = { showMenu = false },
                 onPlay = onPlay,
+                onToggleFavorite = onToggleFavorite,
                 onAddToPlaylist = onAddToPlaylist,
                 onLockInVault = onLockInVault,
                 onToggleWatched = onToggleWatched,
@@ -2983,10 +3328,12 @@ private fun OnyxCinemaGridCard(
     video: VideoItem,
     globalSettings: NocturneGlobalSettings,
     isSelected: Boolean,
+    isFavorite: Boolean = false,
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onPlay: () -> Unit,
+    onToggleFavorite: () -> Unit = {},
     onAddToPlaylist: () -> Unit,
     onLockInVault: () -> Unit,
     onToggleWatched: () -> Unit,
@@ -3112,8 +3459,10 @@ private fun OnyxCinemaGridCard(
                 VideoRowActionsDropdown(
                     expanded = showMenu,
                     isWatched = video.watchStatus == WatchStatus.WATCHED,
+                    isFavorite = isFavorite,
                     onDismiss = { showMenu = false },
                     onPlay = onPlay,
+                    onToggleFavorite = onToggleFavorite,
                     onAddToPlaylist = onAddToPlaylist,
                     onLockInVault = onLockInVault,
                     onToggleWatched = onToggleWatched,
@@ -3130,8 +3479,10 @@ private fun OnyxCinemaGridCard(
 private fun VideoRowActionsDropdown(
     expanded: Boolean,
     isWatched: Boolean,
+    isFavorite: Boolean = false,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
+    onToggleFavorite: () -> Unit = {},
     onAddToPlaylist: () -> Unit,
     onLockInVault: () -> Unit,
     onToggleWatched: () -> Unit,
@@ -3155,6 +3506,27 @@ private fun VideoRowActionsDropdown(
             onClick = {
                 onDismiss()
                 onPlay()
+            }
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+                    color = TextPrimary,
+                    fontSize = 13.sp
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = null,
+                    tint = if (isFavorite) NocturneCoral else TextPrimary,
+                    modifier = Modifier.size(17.dp)
+                )
+            },
+            onClick = {
+                onDismiss()
+                onToggleFavorite()
             }
         )
         DropdownMenuItem(
@@ -3233,8 +3605,10 @@ private fun VideoRowActionsDropdown(
 @Composable
 private fun OnyxHistoryTabContent(
     videos: List<VideoItem>,
+    favoriteVideoUris: Set<String> = emptySet(),
     scrollToTopTick: Int = 0,
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
     onRemoveFromHistory: (VideoItem) -> Unit,
     onMoveToVault: (VideoItem) -> Unit,
     onInspectVideo: (VideoItem) -> Unit,
@@ -3343,9 +3717,12 @@ private fun OnyxHistoryTabContent(
             if (todayVideos.isNotEmpty()) {
                 item(contentType = "history_section_header") { HistorySectionHeader("Today") }
                 items(todayVideos, key = { "today_${it.uri}" }, contentType = { "history_video_row" }) { video ->
+                    val uriStr = video.uri.toString()
                     OnyxHistoryVideoRow(
                         video = video,
+                        isFavorite = uriStr in favoriteVideoUris,
                         onClick = { onPlayVideo(video, videos) },
+                        onToggleFavorite = { onToggleFavorite(uriStr) },
                         onRemoveFromHistory = { onRemoveFromHistory(video) },
                         onMoveToVault = { onMoveToVault(video) },
                         onInspectVideo = { onInspectVideo(video) }
@@ -3360,9 +3737,12 @@ private fun OnyxHistoryTabContent(
             if (yesterdayVideos.isNotEmpty()) {
                 item(contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
                 items(yesterdayVideos, key = { "yesterday_${it.uri}" }, contentType = { "history_video_row" }) { video ->
+                    val uriStr = video.uri.toString()
                     OnyxHistoryVideoRow(
                         video = video,
+                        isFavorite = uriStr in favoriteVideoUris,
                         onClick = { onPlayVideo(video, videos) },
+                        onToggleFavorite = { onToggleFavorite(uriStr) },
                         onRemoveFromHistory = { onRemoveFromHistory(video) },
                         onMoveToVault = { onMoveToVault(video) },
                         onInspectVideo = { onInspectVideo(video) }
@@ -3377,9 +3757,12 @@ private fun OnyxHistoryTabContent(
             if (earlierVideos.isNotEmpty()) {
                 item(contentType = "history_section_header") { HistorySectionHeader("Earlier") }
                 items(earlierVideos, key = { "earlier_${it.uri}" }, contentType = { "history_video_row" }) { video ->
+                    val uriStr = video.uri.toString()
                     OnyxHistoryVideoRow(
                         video = video,
+                        isFavorite = uriStr in favoriteVideoUris,
                         onClick = { onPlayVideo(video, videos) },
+                        onToggleFavorite = { onToggleFavorite(uriStr) },
                         onRemoveFromHistory = { onRemoveFromHistory(video) },
                         onMoveToVault = { onMoveToVault(video) },
                         onInspectVideo = { onInspectVideo(video) }
@@ -3410,7 +3793,9 @@ private fun HistorySectionHeader(title: String) {
 @Composable
 private fun OnyxHistoryVideoRow(
     video: VideoItem,
+    isFavorite: Boolean = false,
     onClick: () -> Unit,
+    onToggleFavorite: () -> Unit = {},
     onRemoveFromHistory: () -> Unit,
     onMoveToVault: () -> Unit,
     onInspectVideo: () -> Unit
@@ -3518,6 +3903,27 @@ private fun OnyxHistoryVideoRow(
                     .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, RoundedCornerShape(14.dp))
             ) {
                 DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+                            color = TextPrimary,
+                            fontSize = 13.sp
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = if (isFavorite) NocturneCoral else TextPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onToggleFavorite()
+                    }
+                )
+                DropdownMenuItem(
                     text = { Text("Remove from History", color = TextPrimary, fontSize = 13.sp) },
                     leadingIcon = {
                         Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
@@ -3564,12 +3970,14 @@ private fun OnyxSearchTabContent(
     activePill: SearchQuickFilterPill?,
     globalSettings: NocturneGlobalSettings,
     selectedVideoUris: Set<String>,
+    favoriteVideoUris: Set<String> = emptySet(),
     scrollToTopTick: Int = 0,
     onQueryChange: (String) -> Unit,
     onPillToggle: (SearchQuickFilterPill) -> Unit,
     onOpenFolder: (VideoFolder) -> Unit,
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
     onAddToPlaylist: (String) -> Unit,
     onLockInVault: (String) -> Unit,
     onToggleWatched: (VideoItem) -> Unit,
@@ -3733,6 +4141,7 @@ private fun OnyxSearchTabContent(
                     compact = false,
                     globalSettings = globalSettings,
                     isSelected = uriStr in selectedVideoUris,
+                    isFavorite = uriStr in favoriteVideoUris,
                     isMultiSelectMode = selectedVideoUris.isNotEmpty(),
                     onClick = {
                         if (selectedVideoUris.isNotEmpty()) {
@@ -3750,6 +4159,7 @@ private fun OnyxSearchTabContent(
                         }
                     },
                     onPlay = { onPlayVideo(video, filteredVideos) },
+                    onToggleFavorite = { onToggleFavorite(uriStr) },
                     onAddToPlaylist = { onAddToPlaylist(uriStr) },
                     onLockInVault = { onLockInVault(uriStr) },
                     onToggleWatched = { onToggleWatched(video) },
@@ -3774,18 +4184,32 @@ private fun OnyxSearchTabContent(
 @Composable
 private fun MultiSelectBatchActionBar(
     selectedCount: Int,
+    allSelected: Boolean,
+    allSelectedAreFavorites: Boolean,
     accentColor: Color,
     onPlaySelected: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onToggleFavoriteSelected: () -> Unit,
     onRenameSelected: () -> Unit,
     onMoveToVault: () -> Unit,
     onDeleteSelected: () -> Unit,
-    onMarkWatched: () -> Unit,
-    onSelectAllOrClear: () -> Unit,
+    onToggleSelectAll: () -> Unit,
     onClearSelection: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val haptic = LocalHapticFeedback.current
     val canRename = selectedCount == 1
+
+    val toggleBgColor by animateColorAsState(
+        targetValue = if (allSelected) accentColor.copy(alpha = 0.22f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "SelectAllToggleBg"
+    )
+    val toggleBorderColor by animateColorAsState(
+        targetValue = if (allSelected) accentColor.copy(alpha = 0.55f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "SelectAllToggleBorder"
+    )
 
     Column(
         modifier = Modifier
@@ -3798,7 +4222,7 @@ private fun MultiSelectBatchActionBar(
             .padding(horizontal = 10.dp, vertical = 10.dp)
             .testTag("multi_select_batch_bar")
     ) {
-        // Top Row: "X Selected" + Watched/Unwatched toggle + Select All + Clear (✕)
+        // Top Row: "X Selected" + ONLY TWO clean controls: Morphing Select/Deselect All + Close (✕)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -3822,44 +4246,63 @@ private fun MultiSelectBatchActionBar(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // 1. Single Morphing Select All (DoneAll) / Deselect All (RemoveCircleOutline) Toggle
                 IconButton(
-                    onClick = onMarkWatched,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSelectAll()
+                    },
                     modifier = Modifier
-                        .size(32.dp)
-                        .testTag("batch_watched_toggle_button")
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(toggleBgColor)
+                        .border(1.dp, toggleBorderColor, CircleShape)
+                        .testTag("batch_select_all_toggle_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.DoneAll,
-                        contentDescription = "Mark Watched / Unwatched",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    AnimatedContent(
+                        targetState = allSelected,
+                        transitionSpec = {
+                            (fadeIn(tween(160)) + scaleIn(
+                                initialScale = 0.8f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f)
+                            )).togetherWith(
+                                fadeOut(tween(160)) + scaleOut(
+                                    targetScale = 0.8f,
+                                    animationSpec = tween(160)
+                                )
+                            )
+                        },
+                        label = "SelectAllDeselectAllMorph"
+                    ) { isAllSelected ->
+                        Icon(
+                            imageVector = if (isAllSelected) {
+                                Icons.Rounded.RemoveCircleOutline
+                            } else {
+                                Icons.Rounded.DoneAll
+                            },
+                            contentDescription = if (isAllSelected) "Deselect all" else "Select all",
+                            tint = if (isAllSelected) accentColor else TextPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = onSelectAllOrClear,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .testTag("batch_select_all_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SelectAll,
-                        contentDescription = "Select All",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+
+                // 2. Close (✕) — exits multi-select mode immediately
                 IconButton(
                     onClick = onClearSelection,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(34.dp)
                         .testTag("batch_clear_selection_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = Icons.Rounded.Close,
                         contentDescription = "Clear Selection",
                         tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -3867,9 +4310,9 @@ private fun MultiSelectBatchActionBar(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Bottom Row: Play, Playlist, Rename (enabled when 1 video selected), Vault, Delete
+        // Bottom Row: Play, Playlist, Favorite, Rename (enabled when 1 video selected), Vault, Delete
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             BatchActionButton(
@@ -3887,6 +4330,15 @@ private fun MultiSelectBatchActionBar(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("batch_playlist_button")
+            )
+            BatchActionButton(
+                label = "Fav",
+                icon = if (allSelectedAreFavorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                tintColor = if (allSelectedAreFavorites) NocturneCoral else TextPrimary,
+                onClick = onToggleFavoriteSelected,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("batch_favorite_button")
             )
             BatchActionButton(
                 label = "Rename",

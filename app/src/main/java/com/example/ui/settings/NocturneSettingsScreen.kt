@@ -288,7 +288,20 @@ fun NocturneSettingsScreen(
                 UiAndThemesSettingsSubScreen(
                     settings = globalSettings,
                     accentColor = accentColor,
-                    onUpdate = { viewModel.updateGlobalSettings(it) }
+                    onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onOpenNavigationBar = {
+                        viewModel.openSettingsCategory(SettingsCategory.NAVIGATION_BAR)
+                    }
+                )
+            }
+
+            SettingsCategory.NAVIGATION_BAR -> {
+                NavigationBarSettingsSubScreen(
+                    activeTabs = globalSettings.bottomNavTabs,
+                    accentColor = accentColor,
+                    onUpdateTabs = { newTabs ->
+                        viewModel.updateGlobalSettings { it.copy(bottomNavTabs = newTabs) }
+                    }
                 )
             }
 
@@ -619,7 +632,8 @@ private fun SettingsCategoryCard(
 private fun UiAndThemesSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
-    onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit
+    onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
+    onOpenNavigationBar: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     LazyColumn(
@@ -634,6 +648,67 @@ private fun UiAndThemesSettingsSubScreen(
             .fillMaxSize()
             .testTag("ui_themes_sub_screen")
     ) {
+        // 0. NAVIGATION BAR CUSTOMIZATION (MIN 2, MAX 5 TABS)
+        item {
+            val activeTabLabels = remember(settings.bottomNavTabs) {
+                "${settings.bottomNavTabs.size} tabs • ${settings.bottomNavTabs.joinToString(", ") { it.label }}"
+            }
+            SettingsSectionCard(title = "NAVIGATION BAR") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenNavigationBar)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .testTag("setting_navigation_bar_button")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(OnyxActivePill)
+                            .border(0.8.dp, onyxTheme.glassBorderColor, RoundedCornerShape(11.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Customize Navigation Bar",
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Navigation Bar",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = activeTabLabels,
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
         // 1. APP THEME MODE (AMOLED / DARK / LIGHT)
         item {
             SettingsSectionCard(title = "APP THEME MODE (AMOLED / DARK / LIGHT)") {

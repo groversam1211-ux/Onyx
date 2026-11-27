@@ -6,6 +6,7 @@ import android.net.Uri
 import com.example.model.AccentThemeOption
 import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
+import com.example.model.BottomTab
 import com.example.model.CenterDoubleTapAction
 import com.example.model.CutoutMode
 import com.example.model.DecoderMode
@@ -1129,6 +1130,9 @@ class NocturnePrefs(context: Context) {
                 scrollToLastMedia = prefs.getBoolean("stage3_set_scroll_to_last", false),
                 selectThumbnailToMultiSelect = prefs.getBoolean("stage3_set_select_thumb", false),
                 showFloatingResumeMiniBar = prefs.getBoolean("stage3_set_show_mini_bar", true),
+                bottomNavTabs = BottomTab.sanitizeTabs(
+                    prefs.getString("onyx_bottom_nav_tabs_v1", null)?.split(",")
+                ),
                 newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
                 hiddenFolderBucketIds = hiddenFolders,
                 enabledFileExtensions = savedExtensions,
@@ -1219,6 +1223,10 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("stage3_set_scroll_to_last", value.scrollToLastMedia)
                 .putBoolean("stage3_set_select_thumb", value.selectThumbnailToMultiSelect)
                 .putBoolean("stage3_set_show_mini_bar", value.showFloatingResumeMiniBar)
+                .putString(
+                    "onyx_bottom_nav_tabs_v1",
+                    BottomTab.sanitizeTabs(value.bottomNavTabs.map { it.name }).joinToString(",") { it.name }
+                )
                 .putString("stage3_set_new_tag", value.newTagPeriod.name)
                 .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
                 .putStringSet("stage3_set_enabled_extensions", value.enabledFileExtensions)
