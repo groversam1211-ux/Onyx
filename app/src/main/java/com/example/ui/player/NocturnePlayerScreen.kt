@@ -264,9 +264,44 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @androidx.annotation.OptIn(UnstableApi::class)
+private fun AspectRatioMode.toMedia3ResizeMode(): Int = when (this) {
+    AspectRatioMode.FIT,
+    AspectRatioMode.ORIGINAL_100 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    AspectRatioMode.FILL_CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    AspectRatioMode.STRETCH,
+    AspectRatioMode.RATIO_16_9,
+    AspectRatioMode.RATIO_4_3,
+    AspectRatioMode.RATIO_21_9,
+    AspectRatioMode.RATIO_18_9,
+    AspectRatioMode.RATIO_1_1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+}
+
+private fun AspectRatioMode.toHudPillLabel(): String = when (this) {
+    AspectRatioMode.FIT -> "Fit"
+    AspectRatioMode.FILL_CROP -> "Zoom / Crop"
+    AspectRatioMode.STRETCH -> "Fill / Stretch"
+    AspectRatioMode.RATIO_16_9 -> "16:9"
+    AspectRatioMode.RATIO_4_3 -> "4:3"
+    AspectRatioMode.RATIO_21_9 -> "21:9"
+    AspectRatioMode.RATIO_18_9 -> "18:9"
+    AspectRatioMode.RATIO_1_1 -> "1:1"
+    AspectRatioMode.ORIGINAL_100 -> "100% Original"
+}
+
+private fun AspectRatioMode.forcedTargetAspectRatio(): Float? = when (this) {
+    AspectRatioMode.RATIO_16_9 -> 16f / 9f
+    AspectRatioMode.RATIO_4_3 -> 4f / 3f
+    AspectRatioMode.RATIO_21_9 -> 21f / 9f
+    AspectRatioMode.RATIO_18_9 -> 18f / 9f
+    AspectRatioMode.RATIO_1_1 -> 1f
+    else -> null
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
 private fun createConfiguredPlayerView(
     context: Context,
-    useTextureViewFallback: Boolean = false
+    useTextureViewFallback: Boolean = false,
+    initialResizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT
 ): PlayerView {
     val playerView = if (useTextureViewFallback) {
         LayoutInflater.from(context).inflate(R.layout.onyx_player_view_texture, null) as PlayerView
@@ -290,7 +325,7 @@ private fun createConfiguredPlayerView(
         }
         useController = false
         subtitleView?.visibility = View.GONE
-        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+        resizeMode = initialResizeMode
         setShutterBackgroundColor(android.graphics.Color.BLACK)
         setKeepContentOnPlayerReset(false)
         if (!useTextureViewFallback) {
@@ -473,6 +508,34 @@ fun NocturnePlayerScreen(
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var zoomOffsetX by remember { mutableFloatStateOf(0f) }
     var zoomOffsetY by remember { mutableFloatStateOf(0f) }
+    var aspectRatioPillText by remember { mutableStateOf<String?>(null) }
+    var aspectRatioPillToken by remember { mutableIntStateOf(0) }
+    var suppressNextAspectModeReset by remember { mutableStateOf(false) }
+
+    val onUserSwitchedAspectRatio: (AspectRatioMode) -> Unit = { nextMode ->
+        zoomScale = 1.0f
+        zoomOffsetX = 0f
+        zoomOffsetY = 0f
+        aspectRatioPillText = nextMode.toHudPillLabel()
+        aspectRatioPillToken += 1
+    }
+
+    LaunchedEffect(aspectRatioPillToken) {
+        if (aspectRatioPillToken > 0 && aspectRatioPillText != null) {
+            delay(1_200L)
+            aspectRatioPillText = null
+        }
+    }
+
+    LaunchedEffect(aspectRatioMode) {
+        if (suppressNextAspectModeReset) {
+            suppressNextAspectModeReset = false
+        } else {
+            zoomScale = 1.0f
+            zoomOffsetX = 0f
+            zoomOffsetY = 0f
+        }
+    }
 
     LaunchedEffect(gestureConfig.pinchZoomEnabled, gestureConfig.pinchZoomAndPanEnabled) {
         if (!gestureConfig.pinchZoomEnabled) {
@@ -672,6 +735,8 @@ fun NocturnePlayerScreen(
     // Points 1 & 2: Exact live viewport size and timeline track center from bottom
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
+    var videoViewportWidthPx by remember { mutableIntStateOf(0) }
+    var videoViewportHeightPx by remember { mutableIntStateOf(0) }
     var rootHeightPx by remember { mutableIntStateOf(0) }
     var topHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var ribbonDiscRowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -1466,7 +1531,8 @@ fun NocturnePlayerScreen(
                 playerEngine.showGlassToast("Screen Locked", isCritical = true)
             }
             QuickActionItem.ASPECT_RATIO -> {
-                playerEngine.cycleAspectRatio(isLandscape)
+                val nextMode = playerEngine.cycleAspectRatio(isLandscape)
+                onUserSwitchedAspectRatio(nextMode)
             }
             QuickActionItem.PIP_MODE -> {
                 isHudVisible = false
@@ -1503,145 +1569,108 @@ fun NocturnePlayerScreen(
     ) {
         val containerW = maxWidth
         val containerH = maxHeight
+        val videoDensity = LocalDensity.current
         val liveViewportW = (if (viewportWidthPx > 0) viewportWidthPx else constraints.maxWidth).coerceAtLeast(1)
         val liveViewportH = (if (viewportHeightPx > 0) viewportHeightPx else constraints.maxHeight).coerceAtLeast(1)
         val liveViewportWf = liveViewportW.toFloat()
         val liveViewportHf = liveViewportH.toFloat()
-        val containerRatio = liveViewportWf / liveViewportHf
-        val safeVideoRatio = if (videoHeight > 0 && videoWidth > 0) {
-            (videoWidth.toFloat() * pixelWidthHeightRatio.coerceAtLeast(0.1f)) / videoHeight.toFloat()
+
+        // True video surface viewport (edge-to-edge full screen in EXTEND_INTO_CUTOUT; cutout-safe box in LETTERBOX_CUTOUT)
+        val videoViewportW = (if (videoViewportWidthPx > 0) videoViewportWidthPx else liveViewportW).coerceAtLeast(1)
+        val videoViewportH = (if (videoViewportHeightPx > 0) videoViewportHeightPx else liveViewportH).coerceAtLeast(1)
+        val videoViewportWf = videoViewportW.toFloat()
+        val videoViewportHf = videoViewportH.toFloat()
+        val viewportRatio = (videoViewportWf / videoViewportHf).takeIf { it.isFinite() && it > 0.05f } ?: (16f / 9f)
+
+        val effectivePar = if (globalSettings.correctAspectRatio) {
+            pixelWidthHeightRatio.coerceIn(0.1f, 10f)
         } else {
-            16f / 9f
+            1.0f
         }
-
-        val (aspectScaleX, aspectScaleY) = remember(
-            aspectRatioMode,
-            containerRatio,
-            safeVideoRatio,
-            videoWidth,
-            videoHeight
-        ) {
-            if (videoWidth <= 0 || videoHeight <= 0 || !containerRatio.isFinite() || containerRatio <= 0.05f) {
-                1f to 1f
-            } else {
-                val (rawX, rawY) = when (aspectRatioMode) {
-                    AspectRatioMode.FIT -> {
-                        if (containerRatio > safeVideoRatio) {
-                            (safeVideoRatio / containerRatio) to 1f
-                        } else {
-                            1f to (containerRatio / safeVideoRatio)
-                        }
-                    }
-                    AspectRatioMode.FILL_CROP -> {
-                        if (containerRatio > safeVideoRatio) {
-                            1f to (containerRatio / safeVideoRatio)
-                        } else {
-                            (safeVideoRatio / containerRatio) to 1f
-                        }
-                    }
-                    AspectRatioMode.STRETCH -> 1f to 1f
-                    AspectRatioMode.RATIO_16_9 -> {
-                        val target = 16f / 9f
-                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                    }
-                    AspectRatioMode.RATIO_4_3 -> {
-                        val target = 4f / 3f
-                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                    }
-                    AspectRatioMode.RATIO_21_9 -> {
-                        val target = 21f / 9f
-                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                    }
-                    AspectRatioMode.RATIO_18_9 -> {
-                        val target = 18f / 9f
-                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                    }
-                    AspectRatioMode.RATIO_1_1 -> {
-                        val target = 1f
-                        if (containerRatio > target) (target / containerRatio) to 1f else 1f to (containerRatio / target)
-                    }
-                    AspectRatioMode.ORIGINAL_100 -> {
-                        (safeVideoRatio / containerRatio).coerceIn(0.4f, 1f) to 0.85f
-                    }
-                }
-                if (!rawX.isFinite() || !rawY.isFinite() || rawX <= 0.05f || rawY <= 0.05f) {
-                    1f to 1f
-                } else {
-                    rawX to rawY
-                }
-            }
-        }
-
-        val (fitScaleX, fitScaleY) = remember(
-            containerRatio,
-            safeVideoRatio,
-            videoWidth,
-            videoHeight
-        ) {
-            if (videoWidth <= 0 || videoHeight <= 0 || !containerRatio.isFinite() || containerRatio <= 0.05f) {
-                1f to 1f
-            } else {
-                val (rawX, rawY) = if (containerRatio > safeVideoRatio) {
-                    (safeVideoRatio / containerRatio) to 1f
-                } else {
-                    1f to (containerRatio / safeVideoRatio)
-                }
-                if (!rawX.isFinite() || !rawY.isFinite() || rawX <= 0.05f || rawY <= 0.05f) {
-                    1f to 1f
-                } else {
-                    rawX to rawY
-                }
-            }
-        }
+        val hasValidVideoDims = videoWidth > 0 && videoHeight > 0
+        val nativeDisplayW = if (hasValidVideoDims) videoWidth.toFloat() * effectivePar else 1920f
+        val nativeDisplayH = if (hasValidVideoDims) videoHeight.toFloat() else 1080f
+        val safeVideoRatio = (nativeDisplayW / nativeDisplayH).takeIf { it.isFinite() && it > 0.05f } ?: (16f / 9f)
 
         val (rawFitVideoDisplayW, rawFitVideoDisplayH) = remember(
-            liveViewportWf,
-            liveViewportHf,
-            containerRatio,
+            videoViewportWf,
+            videoViewportHf,
+            viewportRatio,
             safeVideoRatio,
-            videoWidth,
-            videoHeight
+            hasValidVideoDims
         ) {
-            if (videoWidth <= 0 || videoHeight <= 0 || !containerRatio.isFinite() || containerRatio <= 0.05f) {
-                liveViewportWf to liveViewportHf
-            } else if (safeVideoRatio > containerRatio) {
-                liveViewportWf to (liveViewportWf / safeVideoRatio)
+            if (!hasValidVideoDims) {
+                videoViewportWf to videoViewportHf
+            } else if (viewportRatio > safeVideoRatio) {
+                (videoViewportHf * safeVideoRatio) to videoViewportHf
             } else {
-                (liveViewportHf * safeVideoRatio) to liveViewportHf
+                videoViewportWf to (videoViewportWf / safeVideoRatio)
+            }
+        }
+
+        // Exact forced-ratio centered container size (always touches top+bottom OR left+right, never windowboxed on all 4 sides)
+        val forcedAspectBoxSize: Pair<Float, Float>? = remember(
+            aspectRatioMode,
+            videoViewportWf,
+            videoViewportHf,
+            viewportRatio
+        ) {
+            val targetRatio = aspectRatioMode.forcedTargetAspectRatio() ?: return@remember null
+            val boxW: Float
+            val boxH: Float
+            if (viewportRatio > targetRatio) {
+                boxH = videoViewportHf
+                boxW = (videoViewportHf * targetRatio).coerceIn(1f, videoViewportWf)
+            } else {
+                boxW = videoViewportWf
+                boxH = (videoViewportWf / targetRatio).coerceIn(1f, videoViewportHf)
+            }
+            boxW to boxH
+        }
+
+        // True 1:1 native pixel scale relative to FIT for ORIGINAL_100 (e.g., 4K 3840x2160 on 2400x1080 -> 2.0x; 480p -> 0.44x)
+        val originalModeUniformScale = remember(
+            hasValidVideoDims,
+            nativeDisplayW,
+            rawFitVideoDisplayW
+        ) {
+            if (!hasValidVideoDims || rawFitVideoDisplayW <= 1f) {
+                1f
+            } else {
+                (nativeDisplayW / rawFitVideoDisplayW)
+                    .takeIf { it.isFinite() && it > 0.05f }
+                    ?.coerceIn(0.1f, 8.0f)
+                    ?: 1f
             }
         }
 
         val (rawVideoDisplayW, rawVideoDisplayH) = remember(
             aspectRatioMode,
-            liveViewportWf,
-            liveViewportHf,
-            containerRatio,
-            safeVideoRatio,
-            aspectScaleX,
-            aspectScaleY,
-            videoWidth,
-            videoHeight
+            videoViewportWf,
+            videoViewportHf,
+            rawFitVideoDisplayW,
+            rawFitVideoDisplayH,
+            forcedAspectBoxSize,
+            originalModeUniformScale,
+            hasValidVideoDims
         ) {
-            if (videoWidth <= 0 || videoHeight <= 0 || !containerRatio.isFinite() || containerRatio <= 0.05f) {
-                liveViewportWf to liveViewportHf
+            if (!hasValidVideoDims) {
+                videoViewportWf to videoViewportHf
             } else {
                 when (aspectRatioMode) {
-                    AspectRatioMode.FIT -> {
-                        if (safeVideoRatio > containerRatio) {
-                            liveViewportWf to (liveViewportWf / safeVideoRatio)
-                        } else {
-                            (liveViewportHf * safeVideoRatio) to liveViewportHf
-                        }
-                    }
+                    AspectRatioMode.FIT -> rawFitVideoDisplayW to rawFitVideoDisplayH
                     AspectRatioMode.FILL_CROP -> {
-                        if (safeVideoRatio > containerRatio) {
-                            (liveViewportHf * safeVideoRatio) to liveViewportHf
-                        } else {
-                            liveViewportWf to (liveViewportWf / safeVideoRatio)
-                        }
+                        val cropScale = maxOf(
+                            videoViewportWf / rawFitVideoDisplayW.coerceAtLeast(1f),
+                            videoViewportHf / rawFitVideoDisplayH.coerceAtLeast(1f)
+                        )
+                        (rawFitVideoDisplayW * cropScale) to (rawFitVideoDisplayH * cropScale)
                     }
-                    AspectRatioMode.STRETCH -> liveViewportWf to liveViewportHf
-                    else -> (liveViewportWf * aspectScaleX) to (liveViewportHf * aspectScaleY)
+                    AspectRatioMode.STRETCH -> videoViewportWf to videoViewportHf
+                    AspectRatioMode.ORIGINAL_100 -> {
+                        (rawFitVideoDisplayW * originalModeUniformScale) to (rawFitVideoDisplayH * originalModeUniformScale)
+                    }
+                    else -> forcedAspectBoxSize ?: (rawFitVideoDisplayW to rawFitVideoDisplayH)
                 }
             }
         }
@@ -1653,8 +1682,8 @@ fun NocturnePlayerScreen(
 
         // Automatically re-clamp pan offsets whenever orientation / viewport / video bounds change
         LaunchedEffect(
-            liveViewportW,
-            liveViewportH,
+            videoViewportW,
+            videoViewportH,
             videoDisplayW,
             videoDisplayH,
             gestureConfig.pinchZoomEnabled,
@@ -1668,111 +1697,145 @@ fun NocturnePlayerScreen(
                 zoomOffsetX = 0f
                 zoomOffsetY = 0f
             } else {
-                val maxPanX = ((videoDisplayW * zoomScale - liveViewportWf) * 0.5f).coerceAtLeast(0f)
-                val maxPanY = ((videoDisplayH * zoomScale - liveViewportHf) * 0.5f).coerceAtLeast(0f)
+                val maxPanX = ((videoDisplayW * zoomScale - videoViewportWf) * 0.5f).coerceAtLeast(0f)
+                val maxPanY = ((videoDisplayH * zoomScale - videoViewportHf) * 0.5f).coerceAtLeast(0f)
                 zoomOffsetX = zoomOffsetX.coerceIn(-maxPanX, maxPanX)
                 zoomOffsetY = zoomOffsetY.coerceIn(-maxPanY, maxPanY)
             }
         }
 
+        val desiredResizeMode = aspectRatioMode.toMedia3ResizeMode()
+        val baseUniformScale = if (aspectRatioMode == AspectRatioMode.ORIGINAL_100) originalModeUniformScale else 1f
+        val effectiveUniformScale = baseUniformScale * zoomScale
         val mirrorSign = if (displaySettings.mirrorHorizontally) -1f else 1f
-        val needsTransformLayer = (aspectScaleX != 1f) ||
-            (aspectScaleY != 1f) ||
-            (zoomScale != 1f) ||
+        val needsTransformLayer = (effectiveUniformScale != 1f) ||
             (mirrorSign != 1f) ||
             (zoomOffsetX != 0f) ||
             (zoomOffsetY != 0f) ||
             (displaySettings.canvasRotationDeg != 0)
 
-        // 1. NATIVE MEDIA3 EXOPLAYER VIDEO SURFACE (Point 4.1: Hardware-Accelerated SurfaceView for Zero-Copy 4K 60fps HWC Rendering)
+        // 1. NATIVE MEDIA3 EXOPLAYER VIDEO SURFACE (True Edge-to-Edge Container; Cutout Padding ONLY in LETTERBOX_CUTOUT)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .zIndex(0f)
-                .let { base ->
-                    if (needsTransformLayer) {
-                        base.graphicsLayer {
-                            clip = false
-                            scaleX = aspectScaleX * zoomScale * mirrorSign
-                            scaleY = aspectScaleY * zoomScale
-                            translationX = zoomOffsetX
-                            translationY = zoomOffsetY
-                            rotationZ = displaySettings.canvasRotationDeg.toFloat()
-                        }
+                .then(
+                    if (globalSettings.cutoutMode == CutoutMode.LETTERBOX_CUTOUT) {
+                        Modifier.displayCutoutPadding()
                     } else {
-                        base
+                        Modifier
                     }
+                )
+                .clipToBounds()
+                .onSizeChanged { size ->
+                    if (size.width > 0) videoViewportWidthPx = size.width
+                    if (size.height > 0) videoViewportHeightPx = size.height
                 }
+                .zIndex(0f)
         ) {
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
-                // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding (zero conflicting SurfaceHolder.Callback).
-                // Defaults to hardware SurfaceView and automatically falls back to TextureView XML if OEM SurfaceView fails to draw Frame 1 within 500ms.
-                key(playerSessionId, surfaceGeneration, surfaceResetGeneration, useTextureViewFallback) {
-                    AndroidView(
-                        factory = { ctx ->
-                            createConfiguredPlayerView(
-                                context = ctx,
-                                useTextureViewFallback = useTextureViewFallback
-                            ).apply {
-                                val sv = videoSurfaceView as? SurfaceView
-                                player = exoPlayer
-                                onResume()
+                val innerVideoBoxModifier = if (forcedAspectBoxSize != null) {
+                    with(videoDensity) {
+                        Modifier.size(
+                            width = forcedAspectBoxSize.first.toDp(),
+                            height = forcedAspectBoxSize.second.toDp()
+                        )
+                    }
+                } else {
+                    Modifier.fillMaxSize()
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = innerVideoBoxModifier.let { base ->
+                        if (needsTransformLayer) {
+                            base.graphicsLayer {
+                                clip = false
+                                scaleX = effectiveUniformScale * mirrorSign
+                                scaleY = effectiveUniformScale
+                                translationX = zoomOffsetX
+                                translationY = zoomOffsetY
+                                rotationZ = displaySettings.canvasRotationDeg.toFloat()
+                            }
+                        } else {
+                            base
+                        }
+                    }
+                ) {
+                    // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding (zero conflicting SurfaceHolder.Callback).
+                    // Defaults to hardware SurfaceView and automatically falls back to TextureView XML if OEM SurfaceView fails to draw Frame 1 within 500ms.
+                    key(playerSessionId, surfaceGeneration, surfaceResetGeneration, useTextureViewFallback) {
+                        AndroidView(
+                            factory = { ctx ->
+                                createConfiguredPlayerView(
+                                    context = ctx,
+                                    useTextureViewFallback = useTextureViewFallback,
+                                    initialResizeMode = desiredResizeMode
+                                ).apply {
+                                    val sv = videoSurfaceView as? SurfaceView
+                                    player = exoPlayer
+                                    onResume()
+                                    activeVideoSurfaceView = sv
+                                    playerEngine.registerBoundSurfaceView(sv)
+                                    playerViewRef = this
+                                }
+                            },
+                            update = { pv ->
+                                @Suppress("UNUSED_VARIABLE")
+                                val launchToken = activeLaunchId
+                                @Suppress("UNUSED_VARIABLE")
+                                val activeUri = currentVideo?.uri
+                                @Suppress("UNUSED_VARIABLE")
+                                val forcedDimsToken = forcedAspectBoxSize
+                                val currentPlayer = exoPlayer
+                                val sv = pv.videoSurfaceView as? SurfaceView
+                                pv.clipChildren = false
+                                pv.clipToPadding = false
+                                pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
+                                    clipChildren = false
+                                    clipToPadding = false
+                                }
+                                (pv.videoSurfaceView?.parent as? ViewGroup)?.apply {
+                                    clipChildren = false
+                                    clipToPadding = false
+                                }
+                                (pv.parent as? ViewGroup)?.apply {
+                                    clipChildren = false
+                                    clipToPadding = false
+                                }
+                                if (pv.resizeMode != desiredResizeMode) {
+                                    pv.resizeMode = desiredResizeMode
+                                    pv.requestLayout()
+                                }
+                                if (pv.player !== currentPlayer) {
+                                    if (sv != null) {
+                                        runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+                                    }
+                                    pv.player = null
+                                    pv.player = currentPlayer
+                                    pv.onResume()
+                                }
                                 activeVideoSurfaceView = sv
                                 playerEngine.registerBoundSurfaceView(sv)
-                                playerViewRef = this
-                            }
-                        },
-                        update = { pv ->
-                            @Suppress("UNUSED_VARIABLE")
-                            val launchToken = activeLaunchId
-                            @Suppress("UNUSED_VARIABLE")
-                            val activeUri = currentVideo?.uri
-                            val currentPlayer = exoPlayer
-                            val sv = pv.videoSurfaceView as? SurfaceView
-                            pv.clipChildren = false
-                            pv.clipToPadding = false
-                            pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
-                                clipChildren = false
-                                clipToPadding = false
-                            }
-                            (pv.videoSurfaceView?.parent as? ViewGroup)?.apply {
-                                clipChildren = false
-                                clipToPadding = false
-                            }
-                            (pv.parent as? ViewGroup)?.apply {
-                                clipChildren = false
-                                clipToPadding = false
-                            }
-                            if (pv.player !== currentPlayer) {
+                                playerViewRef = pv
+                            },
+                            onRelease = { pv ->
+                                val sv = pv.videoSurfaceView as? SurfaceView
                                 if (sv != null) {
                                     runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
                                 }
                                 pv.player = null
-                                pv.player = currentPlayer
-                                pv.onResume()
-                            }
-                            activeVideoSurfaceView = sv
-                            playerEngine.registerBoundSurfaceView(sv)
-                            playerViewRef = pv
-                        },
-                        onRelease = { pv ->
-                            val sv = pv.videoSurfaceView as? SurfaceView
-                            if (sv != null) {
-                                runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
-                            }
-                            pv.player = null
-                            pv.onPause()
-                            if (playerViewRef === pv) {
-                                playerViewRef = null
-                            }
-                            if (activeVideoSurfaceView === sv) {
-                                activeVideoSurfaceView = null
-                                playerEngine.registerBoundSurfaceView(null)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                                pv.onPause()
+                                if (playerViewRef === pv) {
+                                    playerViewRef = null
+                                }
+                                if (activeVideoSurfaceView === sv) {
+                                    activeVideoSurfaceView = null
+                                    playerEngine.registerBoundSurfaceView(null)
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             } else if (!displaySettings.videoDisplayEnabled) {
                 Column(
@@ -1997,8 +2060,8 @@ fun NocturnePlayerScreen(
             playerControlsTheme = globalSettings.playerControlsTheme,
             accentColor = onyxTheme.cinemaSafeAccent,
             quickZoomEnabled = globalSettings.quickZoomEnabled,
-            viewportWidthPx = liveViewportWf,
-            viewportHeightPx = liveViewportHf,
+            viewportWidthPx = videoViewportWf,
+            viewportHeightPx = videoViewportHf,
             videoDisplayWidthPx = videoDisplayW,
             videoDisplayHeightPx = videoDisplayH,
             fitVideoDisplayWidthPx = fitVideoDisplayW,
@@ -2008,10 +2071,22 @@ fun NocturnePlayerScreen(
             zoomOffsetY = zoomOffsetY,
             onBeginPinchZoom = {
                 if (aspectRatioMode != AspectRatioMode.FIT) {
-                    val ratioX = if (fitScaleX > 0.05f) aspectScaleX / fitScaleX else 1f
-                    val ratioY = if (fitScaleY > 0.05f) aspectScaleY / fitScaleY else 1f
-                    val relativeVisualScale = kotlin.math.sqrt((ratioX * ratioY).coerceAtLeast(0.01f))
+                    val relativeVisualScale = when (aspectRatioMode) {
+                        AspectRatioMode.FILL_CROP -> {
+                            maxOf(
+                                videoViewportWf / rawFitVideoDisplayW.coerceAtLeast(1f),
+                                videoViewportHf / rawFitVideoDisplayH.coerceAtLeast(1f)
+                            )
+                        }
+                        AspectRatioMode.ORIGINAL_100 -> originalModeUniformScale
+                        else -> {
+                            val ratioX = rawVideoDisplayW / rawFitVideoDisplayW.coerceAtLeast(1f)
+                            val ratioY = rawVideoDisplayH / rawFitVideoDisplayH.coerceAtLeast(1f)
+                            kotlin.math.sqrt((ratioX * ratioY).coerceAtLeast(0.01f))
+                        }
+                    }
                     val handoffScale = (zoomScale * relativeVisualScale).coerceIn(0.25f, 8.0f)
+                    suppressNextAspectModeReset = true
                     playerEngine.setAspectRatioMode(
                         mode = AspectRatioMode.FIT,
                         isLandscape = liveViewportW > liveViewportH
@@ -2040,8 +2115,8 @@ fun NocturnePlayerScreen(
                     } else {
                         val panBaseW = if (aspectRatioMode == AspectRatioMode.FIT) videoDisplayW else fitVideoDisplayW
                         val panBaseH = if (aspectRatioMode == AspectRatioMode.FIT) videoDisplayH else fitVideoDisplayH
-                        val maxPanX = ((panBaseW * clampedScale - liveViewportWf) * 0.5f).coerceAtLeast(0f)
-                        val maxPanY = ((panBaseH * clampedScale - liveViewportHf) * 0.5f).coerceAtLeast(0f)
+                        val maxPanX = ((panBaseW * clampedScale - videoViewportWf) * 0.5f).coerceAtLeast(0f)
+                        val maxPanY = ((panBaseH * clampedScale - videoViewportHf) * 0.5f).coerceAtLeast(0f)
                         zoomOffsetX = offX.coerceIn(-maxPanX, maxPanX)
                         zoomOffsetY = offY.coerceIn(-maxPanY, maxPanY)
                     }
@@ -2058,7 +2133,8 @@ fun NocturnePlayerScreen(
                 } else {
                     AspectRatioMode.FIT
                 }
-                playerEngine.setAspectRatioMode(next)
+                playerEngine.setAspectRatioMode(next, isLandscape = isLandscape)
+                onUserSwitchedAspectRatio(next)
             },
             onQuickLockScreen = {
                 isLocked = true
@@ -2843,7 +2919,7 @@ fun NocturnePlayerScreen(
                     },
                     accentColor = onyxTheme.cinemaSafeAccent,
                     showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
-                    chapters = chapters,
+                    chapters = if (globalSettings.showChaptersOnPlayer) chapters else emptyList(),
                     onPreviousChapter = {
                         playerEngine.seekToPreviousChapter()?.let { target ->
                             lockTimelineSeek(target.startMs)
@@ -3458,7 +3534,10 @@ fun NocturnePlayerScreen(
                         statsForNerdsEnabled = statsForNerdsEnabled,
                         isBackgroundPlay = isBackgroundPlay,
                         onSelectDecoder = { playerEngine.switchDecoder(it) },
-                        onCycleAspectRatio = { playerEngine.cycleAspectRatio() },
+                        onCycleAspectRatio = {
+                            val nextMode = playerEngine.cycleAspectRatio(isLandscape)
+                            onUserSwitchedAspectRatio(nextMode)
+                        },
                         onOpenPlaybackSpeed = {
                             activeRightDrawer = ActiveRightDrawer.NONE
                             activeModal = ActivePlayerModal.PLAYBACK_SPEED
@@ -3844,6 +3923,41 @@ fun NocturnePlayerScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // 9A. CENTERED ASPECT RATIO MODE PILL (1.2s auto-hide on mode switch)
+        AnimatedVisibility(
+            visible = aspectRatioPillText != null && !isSystemPipMode,
+            enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.92f, animationSpec = tween(140)),
+            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180)),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .zIndex(16f)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xE018181E))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                    .testTag("aspect_ratio_mode_pill")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AspectRatio,
+                    contentDescription = "Aspect ratio mode",
+                    tint = onyxTheme.cinemaSafeAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = aspectRatioPillText ?: "",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = TextPrimary
+                )
             }
         }
 

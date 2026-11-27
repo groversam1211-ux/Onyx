@@ -2338,6 +2338,16 @@ private fun PlayerSettingsSubScreen(
                     },
                     testTag = "setting_quick_zoom"
                 )
+                SettingsCheckboxRow(
+                    title = "Show Chapters on Player",
+                    subtitle = "Display chapter tick marks on the timeline slider and the chapter switcher pill when a video has chapters.",
+                    checked = settings.showChaptersOnPlayer,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(showChaptersOnPlayer = checked) }
+                    },
+                    testTag = "setting_show_chapters_on_player"
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
