@@ -371,7 +371,7 @@ private fun createConfiguredPlayerView(
         // Permanently locked to RESIZE_MODE_FIT; all 9 aspect ratios & zoom/pan run on one unified GPU graphicsLayer transform.
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         setShutterBackgroundColor(android.graphics.Color.BLACK)
-        setKeepContentOnPlayerReset(false)
+        setKeepContentOnPlayerReset(true)
         if (!useTextureViewFallback) {
             setEnableComposeSurfaceSyncWorkaround(true)
         }
@@ -601,8 +601,17 @@ fun NocturnePlayerScreen(
         )
     }
     var isUserScrubbing by remember { mutableStateOf(false) }
+    var frozenPlayStateDuringScrub by remember { mutableStateOf(false) }
+    val displayedIsPlaying = if (isUserScrubbing) frozenPlayStateDuringScrub else isEffectivelyPlaying
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
+
+    // Once video rendering begins, switch shutter to transparent so rapid scrub seeks never flash black frames
+    LaunchedEffect(hasRenderedFirstFrame, playerViewRef) {
+        if (hasRenderedFirstFrame) {
+            playerViewRef?.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+    }
 
     val lockTimelineSeek: (Long) -> Unit = { rawTarget ->
         val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
@@ -1936,7 +1945,8 @@ fun NocturnePlayerScreen(
         // 3. LIVE 60FPS BUILT-IN SUBTITLE OVERLAY LAYER (Scoped leaf composable + 144Hz GPU-only just-above-slider lift)
         // Z-Order: zIndex(10f) stays strictly ABOVE bottom dark HUD scrim (zIndex 5f),
         // and strictly BELOW notification pills (zIndex 15f), right-side menus (zIndex 20f), and Customization modal (zIndex 25f).
-        if (subtitlesEnabled && !isSystemPipMode) {
+        // Suppress stale subtitle cues while actively scrubbing so captions never flash during rapid drags
+        if (subtitlesEnabled && !isSystemPipMode && !isUserScrubbing) {
             BitmapSubtitleOverlayLeaf(
                 playerEngine = playerEngine,
                 modifier = Modifier
@@ -2189,6 +2199,7 @@ fun NocturnePlayerScreen(
                 playerEngine.seekTo(target, preferPreviousSync = delta < 0L)
             },
             onScrubStart = { initialPos ->
+                frozenPlayStateDuringScrub = isEffectivelyPlaying
                 isUserScrubbing = true
                 scrubPreviewPositionMsState.longValue = initialPos
                 timelineClock.positionMs = initialPos
@@ -2927,7 +2938,7 @@ fun NocturnePlayerScreen(
                     fallbackDurationMs = durationMs,
                     calibrationOffsetMs = calibrationOffsetMs,
                     sliderTheme = globalSettings.playerSliderTheme,
-                    isPlaying = isPlaying,
+                    isPlaying = displayedIsPlaying,
                     playedTrackColor = if (globalSettings.playerControlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) {
                         onyxTheme.cinemaSafeAccent
                     } else {
@@ -2973,6 +2984,7 @@ fun NocturnePlayerScreen(
                         }
                     },
                     onScrubStart = { startMs ->
+                        frozenPlayStateDuringScrub = isEffectivelyPlaying
                         isUserScrubbing = true
                         scrubPreviewPositionMsState.longValue = startMs
                         timelineClock.positionMs = startMs
@@ -3009,7 +3021,7 @@ fun NocturnePlayerScreen(
                     ) {
                         ThemedTransportCluster(
                             theme = globalSettings.playerControlsTheme,
-                            isPlaying = isEffectivelyPlaying,
+                            isPlaying = displayedIsPlaying,
                             isPortrait = true,
                             accentColor = onyxTheme.cinemaSafeAccent,
                             onPrevious = { playerEngine.playPrevious() },
@@ -3324,7 +3336,7 @@ fun NocturnePlayerScreen(
                         ) {
                             ThemedTransportCluster(
                                 theme = globalSettings.playerControlsTheme,
-                                isPlaying = isEffectivelyPlaying,
+                                isPlaying = displayedIsPlaying,
                                 isPortrait = false,
                                 accentColor = onyxTheme.cinemaSafeAccent,
                                 onPrevious = { playerEngine.playPrevious() },
