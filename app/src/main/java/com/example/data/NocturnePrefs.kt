@@ -385,25 +385,55 @@ class NocturnePrefs(context: Context) {
     fun getVideoAudioPreference(uriString: String): SavedVideoAudioPreference? {
         val normalized = uriString.trim()
         if (normalized.isEmpty()) return null
+        val jsonRaw = prefs.getString("audio_track_fp_json_$normalized", null)
+        if (!jsonRaw.isNullOrBlank()) {
+            try {
+                val obj = JSONObject(jsonRaw)
+                fun JSONObject.optNullable(key: String): String? {
+                    if (!has(key) || isNull(key)) return null
+                    return optString(key, "").takeIf { it.isNotBlank() }
+                }
+                return SavedVideoAudioPreference(
+                    trackId = obj.optNullable("trackId"),
+                    language = obj.optNullable("language"),
+                    label = obj.optNullable("label"),
+                    channelCount = obj.optInt("channelCount", -1),
+                    mimeType = obj.optNullable("mimeType"),
+                    audioIndex = obj.optInt("audioIndex", -1)
+                )
+            } catch (_: Exception) {
+            }
+        }
         val markerKey = "audio_track_saved_$normalized"
         if (!prefs.contains(markerKey)) return null
         return SavedVideoAudioPreference(
             trackId = prefs.getString("audio_track_id_$normalized", null),
-            trackLang = prefs.getString("audio_track_lang_$normalized", null),
-            trackLabel = prefs.getString("audio_track_label_$normalized", null),
-            trackIndex = prefs.getInt("audio_track_index_$normalized", -1)
+            language = prefs.getString("audio_track_lang_$normalized", null),
+            label = prefs.getString("audio_track_label_$normalized", null),
+            channelCount = -1,
+            mimeType = null,
+            audioIndex = prefs.getInt("audio_track_index_$normalized", -1)
         )
     }
 
     fun saveVideoAudioPreference(uriString: String, pref: SavedVideoAudioPreference) {
         val normalized = uriString.trim()
         if (normalized.isEmpty()) return
+        val json = JSONObject().apply {
+            if (!pref.trackId.isNullOrBlank()) put("trackId", pref.trackId)
+            if (!pref.language.isNullOrBlank()) put("language", pref.language)
+            if (!pref.label.isNullOrBlank()) put("label", pref.label)
+            put("channelCount", pref.channelCount)
+            if (!pref.mimeType.isNullOrBlank()) put("mimeType", pref.mimeType)
+            put("audioIndex", pref.audioIndex)
+        }.toString()
         prefs.edit()
+            .putString("audio_track_fp_json_$normalized", json)
             .putBoolean("audio_track_saved_$normalized", true)
             .putString("audio_track_id_$normalized", pref.trackId)
-            .putString("audio_track_lang_$normalized", pref.trackLang)
-            .putString("audio_track_label_$normalized", pref.trackLabel)
-            .putInt("audio_track_index_$normalized", pref.trackIndex)
+            .putString("audio_track_lang_$normalized", pref.language)
+            .putString("audio_track_label_$normalized", pref.label)
+            .putInt("audio_track_index_$normalized", pref.audioIndex)
             .apply()
     }
 
@@ -1175,7 +1205,7 @@ class NocturnePrefs(context: Context) {
                         equalizer = prefs.getBoolean("onyx_rem_state_equalizer", false),
                         nightMode = prefs.getBoolean("onyx_rem_state_night_mode", false),
                         screenBrightness = prefs.getBoolean("onyx_rem_state_screen_brightness", false),
-                        audioTrack = prefs.getBoolean("onyx_rem_state_audio_track", false)
+                        audioTrack = prefs.getBoolean("onyx_rem_state_audio_track", true)
                     )
                 },
 
@@ -1314,6 +1344,9 @@ class NocturnePrefs(context: Context) {
         eqEnabled = false
         eqPreset = EqPreset.FLAT
         bassBoostStrength = 0
+        for (bandIdx in 0..4) {
+            setSavedEqBandLevel(bandIdx, 0)
+        }
         subtitleSyncOffsetMs = 0L
         subtitleSpeedMultiplier = 1.0f
         subtitleCustomization = SubtitleCustomization()

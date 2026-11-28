@@ -584,11 +584,12 @@ enum class AppUiTheme(val label: String, val subtitle: String) {
 }
 
 data class RememberStateConfig(
-    // ONLY 3 ON BY DEFAULT:
+    // 4 ON BY DEFAULT:
     val loopMode: Boolean = true,
     val playbackSpeedPerVideo: Boolean = true,
     val aspectRatio: Boolean = true,
-    // ALL OTHER 10 OFF BY DEFAULT:
+    val audioTrack: Boolean = true,
+    // ALL OTHER 9 OFF BY DEFAULT:
     val playbackSpeedAllVideos: Boolean = false,
     val backgroundPlay: Boolean = false,
     val shuffle: Boolean = false,
@@ -597,15 +598,16 @@ data class RememberStateConfig(
     val abRepeat: Boolean = false,
     val equalizer: Boolean = false,
     val nightMode: Boolean = false,
-    val screenBrightness: Boolean = false,
-    val audioTrack: Boolean = false
+    val screenBrightness: Boolean = false
 )
 
 data class SavedVideoAudioPreference(
     val trackId: String? = null,
-    val trackLang: String? = null,
-    val trackLabel: String? = null,
-    val trackIndex: Int = -1
+    val language: String? = null,
+    val label: String? = null,
+    val channelCount: Int = -1,
+    val mimeType: String? = null,
+    val audioIndex: Int = -1
 )
 
 data class NocturneGlobalSettings(

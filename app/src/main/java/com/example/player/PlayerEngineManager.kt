@@ -887,8 +887,10 @@ class PlayerEngineManager(
     private var hasRestoredSubtitlesForCurrentVideo: Boolean = false
     private var pendingSavedSubtitlePref: SavedVideoSubtitlePreference? = null
     private var currentExternalSubtitleUriString: String? = null
-    private var hasRestoredAudioForCurrentVideo: Boolean = true
+    private var hasRestoredSavedAudioTrackForCurrentMedia: Boolean = false
     private var pendingSavedAudioPref: SavedVideoAudioPreference? = null
+    private var activeSessionAudioPref: SavedVideoAudioPreference? = null
+    private var isRebuildAudioRestore: Boolean = false
     private var pendingRestorePreviousSyncAfterReady: Boolean = false
     private var hasAttemptedCodecReclamationRecovery: Boolean = false
     private var hasAutoFallenBackToSwForCurrentVideo: Boolean = false
@@ -1624,7 +1626,10 @@ class PlayerEngineManager(
 
     private fun resolveTargetPlaybackSpeed(videoUri: String, rem: RememberStateConfig): Float {
         return when {
-            rem.playbackSpeedPerVideo -> prefs.getVideoPlaybackSpeed(videoUri) ?: 1.0f
+            rem.playbackSpeedPerVideo -> {
+                prefs.getVideoPlaybackSpeed(videoUri)
+                    ?: if (rem.playbackSpeedAllVideos) prefs.globalPlaybackSpeed.coerceIn(0.1f, 5.0f) else 1.0f
+            }
             rem.playbackSpeedAllVideos -> prefs.globalPlaybackSpeed.coerceIn(0.1f, 5.0f)
             else -> 1.0f
         }
@@ -1644,7 +1649,7 @@ class PlayerEngineManager(
             _loopMode.value = LoopMode.OFF
         }
 
-        // 2 & 4. Playback Speed (Per Video / All Videos / OFF -> 1.0x)
+        // 2 & 4. Playback Speed (Per Video -> All Videos -> 1.0x)
         val targetSpeed = resolveTargetPlaybackSpeed(videoUriStr, rem)
         baseUserPlaybackSpeed = targetSpeed
         isSpeedHoldActive = false
@@ -1671,8 +1676,22 @@ class PlayerEngineManager(
             _isMuted.value = false
         }
 
-        // 9. A-B Loop: always auto-clear when a new video loads
-        clearAbRepeat(showToast = false)
+        // 9. A-B Repeat: restore saved per-video A-B points when ON; clear when OFF
+        clearAbRepeat(showToast = false, persistClear = false)
+        if (rem.abRepeat && !video.isExternalIntent) {
+            val savedA = prefs.getVideoAbPointA(videoUriStr)
+            val savedB = prefs.getVideoAbPointB(videoUriStr)
+            if (savedA != null && savedA >= 0L) {
+                val maxDur = video.durationMs
+                val validA = if (maxDur > 0L) savedA.coerceIn(0L, maxDur) else savedA
+                val validB = savedB?.takeIf { b ->
+                    b > validA && (maxDur <= 0L || b <= maxDur + 1_000L)
+                }
+                _abLoopStartMs.value = validA
+                _abLoopEndMs.value = validB
+                ensureAbLoopPollerState()
+            }
+        }
 
         // 10. Equalizer
         if (rem.equalizer) {
@@ -1680,6 +1699,10 @@ class PlayerEngineManager(
             _eqPreset.value = prefs.eqPreset
             _bassBoostStrength.value = prefs.bassBoostStrength
             _eqBands.value = buildDefaultEqBands(loadSaved = true)
+            val sessionId = _exoPlayerFlow.value?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+            if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+                attachAudioEffectsIfReady(sessionId)
+            }
         } else if (isNewPlayerSession) {
             _eqEnabled.value = false
             _eqPreset.value = EqPreset.FLAT
@@ -1720,8 +1743,13 @@ class PlayerEngineManager(
                 prefs.setSavedEqBandLevel(band.index, band.currentLevelMb)
             }
         }
-        if (config.abRepeat && current != null) {
+        if (config.abRepeat && current != null && !current.isExternalIntent) {
             prefs.saveVideoAbPoints(current.uri.toString(), _abLoopStartMs.value, _abLoopEndMs.value)
+        }
+        if (config.audioTrack && current != null) {
+            activeSessionAudioPref?.let { manualPref ->
+                prefs.saveVideoAudioPreference(current.uri.toString(), manualPref)
+            }
         }
     }
 
@@ -2054,9 +2082,11 @@ class PlayerEngineManager(
 
         // 13. Restore per-video Audio Track preference if enabled in Remember State
         val remAudio = prefs.globalSettings.rememberState.audioTrack
-        val savedAudioPref = if (remAudio && !video.isExternalIntent) prefs.getVideoAudioPreference(video.uri.toString()) else null
+        val savedAudioPref = if (remAudio) prefs.getVideoAudioPreference(video.uri.toString()) else null
         pendingSavedAudioPref = savedAudioPref
-        hasRestoredAudioForCurrentVideo = (savedAudioPref == null)
+        activeSessionAudioPref = null
+        isRebuildAudioRestore = false
+        hasRestoredSavedAudioTrackForCurrentMedia = false
         _isAudioTrackDisabled.value = false
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
@@ -2212,6 +2242,26 @@ class PlayerEngineManager(
         }
         _currentVideo.value?.let { vid ->
             applyRememberedStatesBeforePlayback(video = vid, isNewPlayerSession = true)
+            val remAudio = prefs.globalSettings.rememberState.audioTrack
+            if (!remAudio) {
+                pendingSavedAudioPref = null
+                activeSessionAudioPref = null
+                isRebuildAudioRestore = false
+                hasRestoredSavedAudioTrackForCurrentMedia = true
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                    .build()
+            } else {
+                val savedAudio = prefs.getVideoAudioPreference(vid.uri.toString())
+                if (savedAudio != null) {
+                    pendingSavedAudioPref = savedAudio
+                    isRebuildAudioRestore = false
+                    hasRestoredSavedAudioTrackForCurrentMedia = false
+                    maybeRestoreSavedAudioTrack(player.currentTracks)
+                }
+            }
         }
         player.pauseAtEndOfMediaItems = false
         player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
@@ -2305,7 +2355,9 @@ class PlayerEngineManager(
         val remAudio = prefs.globalSettings.rememberState.audioTrack
         val savedAudioPref = if (remAudio) prefs.getVideoAudioPreference(video.uri.toString()) else null
         pendingSavedAudioPref = savedAudioPref
-        hasRestoredAudioForCurrentVideo = (savedAudioPref == null)
+        activeSessionAudioPref = null
+        isRebuildAudioRestore = false
+        hasRestoredSavedAudioTrackForCurrentMedia = false
         _isAudioTrackDisabled.value = false
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
@@ -2670,6 +2722,16 @@ class PlayerEngineManager(
         activeVideoDecoderName = null
         activeAudioDecoderName = null
         _hasRenderedFirstFrame.value = false
+        val preservedAudioPref = activeSessionAudioPref
+            ?: captureCurrentlySelectedAudioFingerprint(_exoPlayerFlow.value)
+            ?: if (prefs.globalSettings.rememberState.audioTrack) {
+                prefs.getVideoAudioPreference(video.uri.toString())
+            } else {
+                null
+            }
+        pendingSavedAudioPref = preservedAudioPref
+        isRebuildAudioRestore = preservedAudioPref != null
+        hasRestoredSavedAudioTrackForCurrentMedia = false
         // Explicitly detach the current SurfaceView before releasing/rebuilding so Android's
         // Surface BufferQueue never hits a CPU/MediaCodec ownership conflict.
         detachSurfaceFromPlayer(_exoPlayerFlow.value)
@@ -2681,6 +2743,12 @@ class PlayerEngineManager(
             _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
         }
         val player = _exoPlayerFlow.value ?: return
+        if (_isAudioTrackDisabled.value) {
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
+        }
         if (!shouldResetSurfaceView) {
             val sv = boundSurfaceViewRef?.get()
             if (sv != null && sv.holder.surface?.isValid == true) {
@@ -4040,11 +4108,11 @@ class PlayerEngineManager(
         if (track.groupIndex !in groups.indices) return
         val group = groups[track.groupIndex]
         if (track.trackIndex !in 0 until group.length) return
-        val override = TrackSelectionOverride(group.mediaTrackGroup, listOf(track.trackIndex))
         val isSub = group.type == C.TRACK_TYPE_TEXT
         val builder = player.trackSelectionParameters.buildUpon()
-            .setOverrideForType(override)
         if (isSub) {
+            val override = TrackSelectionOverride(group.mediaTrackGroup, listOf(track.trackIndex))
+            builder.setOverrideForType(override)
             _subtitlesEnabled.value = true
             parsedExternalSubtitles = emptyList()
             exoNativeCueText = null
@@ -4091,56 +4159,106 @@ class PlayerEngineManager(
                 stopExternalAudioFallback()
             }
             _isAudioTrackDisabled.value = false
-            hasRestoredAudioForCurrentVideo = true
-            builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            hasRestoredSavedAudioTrackForCurrentMedia = true
+            isRebuildAudioRestore = false
+            builder
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .addOverride(TrackSelectionOverride(group.mediaTrackGroup, track.trackIndex))
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
             applyVolumeAndUltraSlowAudioGuard()
 
+            val format = group.getTrackFormat(track.trackIndex)
+            var seqAudioIndex = 0
+            var resolvedAudioIndex = -1
+            outerAudio@ for (gIdx in groups.indices) {
+                val g = groups[gIdx]
+                if (g.type == C.TRACK_TYPE_AUDIO) {
+                    for (tIdx in 0 until g.length) {
+                        if (gIdx == track.groupIndex && tIdx == track.trackIndex) {
+                            resolvedAudioIndex = seqAudioIndex
+                            break@outerAudio
+                        }
+                        seqAudioIndex++
+                    }
+                }
+            }
+            val fingerprint = buildAudioFingerprint(format = format, audioIndex = resolvedAudioIndex)
+            activeSessionAudioPref = fingerprint
+            pendingSavedAudioPref = fingerprint
             if (prefs.globalSettings.rememberState.audioTrack) {
                 val videoKey = _currentVideo.value?.uri?.toString()
                 if (!videoKey.isNullOrBlank()) {
-                    val format = group.getTrackFormat(track.trackIndex)
-                    var seqAudioIndex = 0
-                    var resolvedAudioIndex = -1
-                    outerAudio@ for (gIdx in groups.indices) {
-                        val g = groups[gIdx]
-                        if (g.type == C.TRACK_TYPE_AUDIO) {
-                            for (tIdx in 0 until g.length) {
-                                if (gIdx == track.groupIndex && tIdx == track.trackIndex) {
-                                    resolvedAudioIndex = seqAudioIndex
-                                    break@outerAudio
-                                }
-                                seqAudioIndex++
-                            }
-                        }
-                    }
-                    val pref = SavedVideoAudioPreference(
-                        trackId = format.id,
-                        trackLang = format.language,
-                        trackLabel = format.label,
-                        trackIndex = resolvedAudioIndex
-                    )
-                    pendingSavedAudioPref = pref
-                    prefs.saveVideoAudioPreference(videoKey, pref)
+                    prefs.saveVideoAudioPreference(videoKey, fingerprint)
                 }
+            }
+            _audioTracks.value = _audioTracks.value.map { item ->
+                item.copy(isSelected = item.groupIndex == track.groupIndex && item.trackIndex == track.trackIndex)
             }
         }
         player.trackSelectionParameters = builder.build()
     }
 
+    private fun normalizeAudioLanguageCode(rawLang: String?): String? {
+        val trimmed = rawLang?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() && it != "und" }
+            ?: return null
+        val primary = trimmed.substringBefore('-').substringBefore('_')
+        return primary.takeIf { it.isNotEmpty() && it != "und" }
+    }
+
+    private fun canonicalIso3Language(rawLang: String?): String? {
+        val primary = normalizeAudioLanguageCode(rawLang) ?: return null
+        return runCatching {
+            val iso3 = Locale(primary).isO3Language
+            iso3.takeIf { it.isNotBlank() }?.lowercase(Locale.ROOT) ?: primary
+        }.getOrDefault(primary)
+    }
+
+    private fun audioLanguagesMatch(a: String?, b: String?): Boolean {
+        val normA = normalizeAudioLanguageCode(a) ?: return false
+        val normB = normalizeAudioLanguageCode(b) ?: return false
+        if (normA == normB) return true
+        val iso3A = canonicalIso3Language(normA)
+        val iso3B = canonicalIso3Language(normB)
+        return iso3A != null && iso3A == iso3B
+    }
+
+    private fun buildAudioFingerprint(
+        format: Format,
+        audioIndex: Int
+    ): SavedVideoAudioPreference {
+        return SavedVideoAudioPreference(
+            trackId = format.id?.trim()?.takeIf { it.isNotEmpty() },
+            language = normalizeAudioLanguageCode(format.language),
+            label = format.label?.trim()?.takeIf { it.isNotEmpty() },
+            channelCount = format.channelCount.takeIf { it > 0 } ?: -1,
+            mimeType = format.sampleMimeType?.trim()?.takeIf { it.isNotEmpty() },
+            audioIndex = audioIndex
+        )
+    }
+
+    private fun captureCurrentlySelectedAudioFingerprint(player: ExoPlayer?): SavedVideoAudioPreference? {
+        val tracks = player?.currentTracks ?: return null
+        var seqAudioIdx = 0
+        tracks.groups.forEach { group ->
+            if (group.type == C.TRACK_TYPE_AUDIO) {
+                for (tIdx in 0 until group.length) {
+                    if (group.isTrackSelected(tIdx)) {
+                        return buildAudioFingerprint(group.getTrackFormat(tIdx), seqAudioIdx)
+                    }
+                    seqAudioIdx++
+                }
+            }
+        }
+        return null
+    }
+
     private fun maybeRestoreSavedAudioTrack(tracks: Tracks) {
-        if (hasRestoredAudioForCurrentVideo) return
-        if (!prefs.globalSettings.rememberState.audioTrack) {
-            hasRestoredAudioForCurrentVideo = true
-            return
-        }
-        val saved = pendingSavedAudioPref ?: run {
-            hasRestoredAudioForCurrentVideo = true
-            return
-        }
+        if (hasRestoredSavedAudioTrackForCurrentMedia) return
         val player = _exoPlayerFlow.value ?: return
 
         data class CandidateAudioTrack(
             val group: Tracks.Group,
+            val groupIndex: Int,
             val trackIndex: Int,
             val format: Format,
             val sequentialAudioIndex: Int
@@ -4148,12 +4266,13 @@ class PlayerEngineManager(
 
         val candidates = mutableListOf<CandidateAudioTrack>()
         var seqIdx = 0
-        tracks.groups.forEach { group ->
+        tracks.groups.forEachIndexed { groupIdx, group ->
             if (group.type == C.TRACK_TYPE_AUDIO) {
                 for (tIdx in 0 until group.length) {
                     candidates.add(
                         CandidateAudioTrack(
                             group = group,
+                            groupIndex = groupIdx,
                             trackIndex = tIdx,
                             format = group.getTrackFormat(tIdx),
                             sequentialAudioIndex = seqIdx++
@@ -4162,35 +4281,123 @@ class PlayerEngineManager(
                 }
             }
         }
+        // Wait for the next onTracksChanged callback when audio tracks are not yet populated
         if (candidates.isEmpty()) return
 
-        val matched: CandidateAudioTrack? =
-            saved.trackId?.takeIf { it.isNotBlank() }?.let { id ->
-                candidates.firstOrNull { it.format.id == id }
-            } ?: run {
-                val lang = saved.trackLang?.takeIf { it.isNotBlank() }
-                val label = saved.trackLabel?.takeIf { it.isNotBlank() }
-                when {
-                    lang != null && label != null -> candidates.firstOrNull {
-                        it.format.language.equals(lang, ignoreCase = true) &&
-                            it.format.label.equals(label, ignoreCase = true)
-                    } ?: candidates.firstOrNull { it.format.language.equals(lang, ignoreCase = true) }
-                    lang != null -> candidates.firstOrNull { it.format.language.equals(lang, ignoreCase = true) }
-                    label != null -> candidates.firstOrNull { it.format.label.equals(label, ignoreCase = true) }
-                    else -> null
+        hasRestoredSavedAudioTrackForCurrentMedia = true
+        val restoreForRebuild = isRebuildAudioRestore
+        isRebuildAudioRestore = false
+
+        if (!restoreForRebuild && !prefs.globalSettings.rememberState.audioTrack) {
+            if (player.trackSelectionParameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO }) {
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .build()
+            }
+            return
+        }
+
+        val saved = pendingSavedAudioPref ?: return
+        val savedId = saved.trackId?.trim()?.takeIf { it.isNotEmpty() }
+        val savedLang = normalizeAudioLanguageCode(saved.language)
+        val savedLabel = saved.label?.trim()?.takeIf { it.isNotEmpty() }
+        val savedChannels = saved.channelCount
+        val savedMime = saved.mimeType?.trim()?.takeIf { it.isNotEmpty() }
+        val savedAudioIdx = saved.audioIndex
+
+        // Priority (a): Exact format.id match (disambiguated by language/channelCount/mimeType if multiple)
+        val matched: CandidateAudioTrack? = run {
+            val byId = if (savedId != null) {
+                candidates.filter { it.format.id?.trim() == savedId }
+            } else {
+                emptyList()
+            }
+            if (byId.isNotEmpty()) {
+                if (byId.size == 1) {
+                    val only = byId.first()
+                    // Sanity-check: if both saved and candidate have explicit non-und languages that disagree,
+                    // fall through to language matching rather than binding a mismatched track ID.
+                    val candLang = normalizeAudioLanguageCode(only.format.language)
+                    if (savedLang == null || candLang == null || audioLanguagesMatch(savedLang, candLang)) {
+                        return@run only
+                    }
+                } else {
+                    byId.firstOrNull {
+                        (savedLang == null || audioLanguagesMatch(it.format.language, savedLang)) &&
+                            (savedChannels <= 0 || it.format.channelCount == savedChannels)
+                    } ?: byId.firstOrNull {
+                        savedLang != null && audioLanguagesMatch(it.format.language, savedLang)
+                    } ?: byId.firstOrNull {
+                        savedChannels > 0 && it.format.channelCount == savedChannels
+                    } ?: byId.firstOrNull {
+                        savedAudioIdx >= 0 && it.sequentialAudioIndex == savedAudioIdx
+                    } ?: byId.first()
                 }
-            } ?: saved.trackIndex.takeIf { it >= 0 }?.let { idx ->
-                candidates.firstOrNull { it.sequentialAudioIndex == idx }
             }
 
-        hasRestoredAudioForCurrentVideo = true
+            // Priority (b): Matching normalized language + label + channelCount
+            if (savedLang != null && savedLabel != null) {
+                candidates.firstOrNull {
+                    audioLanguagesMatch(it.format.language, savedLang) &&
+                        it.format.label?.trim().equals(savedLabel, ignoreCase = true) &&
+                        (savedChannels <= 0 || it.format.channelCount == savedChannels)
+                }?.let { return@run it }
+                candidates.firstOrNull {
+                    audioLanguagesMatch(it.format.language, savedLang) &&
+                        it.format.label?.trim().equals(savedLabel, ignoreCase = true)
+                }?.let { return@run it }
+            }
+
+            // Priority (c): Matching normalized language (2-letter & 3-letter ISO equivalents) + channelCount / audioIndex / mimeType
+            if (savedLang != null) {
+                val langMatches = candidates.filter { audioLanguagesMatch(it.format.language, savedLang) }
+                if (langMatches.isNotEmpty()) {
+                    langMatches.firstOrNull {
+                        savedChannels > 0 &&
+                            it.format.channelCount == savedChannels &&
+                            (savedMime == null || it.format.sampleMimeType.equals(savedMime, ignoreCase = true))
+                    }?.let { return@run it }
+                    langMatches.firstOrNull {
+                        savedChannels > 0 && it.format.channelCount == savedChannels
+                    }?.let { return@run it }
+                    langMatches.firstOrNull {
+                        savedAudioIdx >= 0 && it.sequentialAudioIndex == savedAudioIdx
+                    }?.let { return@run it }
+                    return@run langMatches.first()
+                }
+            }
+
+            // Label-only match when language metadata is absent
+            if (savedLabel != null) {
+                candidates.firstOrNull {
+                    it.format.label?.trim().equals(savedLabel, ignoreCase = true) &&
+                        (savedChannels <= 0 || it.format.channelCount == savedChannels)
+                }?.let { return@run it }
+                candidates.firstOrNull {
+                    it.format.label?.trim().equals(savedLabel, ignoreCase = true)
+                }?.let { return@run it }
+            }
+
+            // Priority (d): Exact audioIndex fallback (strictly within bounds)
+            if (savedAudioIdx in candidates.indices) {
+                candidates[savedAudioIdx]
+            } else {
+                null
+            }
+        }
+
         if (matched != null) {
-            val override = TrackSelectionOverride(matched.group.mediaTrackGroup, listOf(matched.trackIndex))
             player.trackSelectionParameters = player.trackSelectionParameters
                 .buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                .setOverrideForType(override)
+                .addOverride(TrackSelectionOverride(matched.group.mediaTrackGroup, matched.trackIndex))
                 .build()
+            activeSessionAudioPref = buildAudioFingerprint(matched.format, matched.sequentialAudioIndex)
+            _audioTracks.value = _audioTracks.value.map { item ->
+                item.copy(isSelected = item.groupIndex == matched.groupIndex && item.trackIndex == matched.trackIndex)
+            }
         }
     }
 
@@ -4263,6 +4470,13 @@ class PlayerEngineManager(
         }
     }
 
+    private fun persistAbPointsIfRemembered() {
+        if (!prefs.globalSettings.rememberState.abRepeat) return
+        val current = _currentVideo.value ?: return
+        if (current.isExternalIntent) return
+        prefs.saveVideoAbPoints(current.uri.toString(), _abLoopStartMs.value, _abLoopEndMs.value)
+    }
+
     fun setAbPointA() {
         val currentPos = currentLivePlayerPositionMs()
         val existingEnd = _abLoopEndMs.value
@@ -4274,6 +4488,7 @@ class PlayerEngineManager(
                 _abLoopEndMs.value = end
                 lastAbLoopJumpRealtimeMs = 0L
                 ensureAbLoopPollerState()
+                persistAbPointsIfRemembered()
                 showGlassToast(
                     "A-B Loop active: ${formatDuration(start)} → ${formatDuration(end)}",
                     isCritical = true
@@ -4282,6 +4497,7 @@ class PlayerEngineManager(
                 _abLoopStartMs.value = currentPos
                 _abLoopEndMs.value = null
                 ensureAbLoopPollerState()
+                persistAbPointsIfRemembered()
                 showGlassToast(
                     "A-B Loop: Point A set at ${formatDuration(currentPos)}",
                     isCritical = true
@@ -4291,6 +4507,7 @@ class PlayerEngineManager(
             _abLoopStartMs.value = currentPos
             _abLoopEndMs.value = null
             ensureAbLoopPollerState()
+            persistAbPointsIfRemembered()
             showGlassToast(
                 "A-B Loop: Point A set at ${formatDuration(currentPos)}",
                 isCritical = true
@@ -4305,6 +4522,7 @@ class PlayerEngineManager(
             _abLoopStartMs.value = currentPos
             _abLoopEndMs.value = null
             ensureAbLoopPollerState()
+            persistAbPointsIfRemembered()
             showGlassToast(
                 "A-B Loop: Point A set at ${formatDuration(currentPos)}",
                 isCritical = true
@@ -4318,6 +4536,7 @@ class PlayerEngineManager(
             _abLoopEndMs.value = end
             lastAbLoopJumpRealtimeMs = 0L
             ensureAbLoopPollerState()
+            persistAbPointsIfRemembered()
             showGlassToast(
                 "A-B Loop active: ${formatDuration(start)} → ${formatDuration(end)}",
                 isCritical = true
@@ -4331,7 +4550,7 @@ class PlayerEngineManager(
         }
     }
 
-    fun clearAbRepeat(showToast: Boolean = false) {
+    fun clearAbRepeat(showToast: Boolean = false, persistClear: Boolean = showToast) {
         val hadAny = _abLoopStartMs.value != null || _abLoopEndMs.value != null
         _abLoopStartMs.value = null
         _abLoopEndMs.value = null
@@ -4339,6 +4558,9 @@ class PlayerEngineManager(
         abLoopPollerJob?.cancel()
         abLoopPollerJob = null
         lastAbLoopJumpRealtimeMs = 0L
+        if (persistClear) {
+            persistAbPointsIfRemembered()
+        }
         if (showToast && hadAny) {
             showGlassToast("A-B Loop cleared", isCritical = true)
         }
@@ -4353,6 +4575,7 @@ class PlayerEngineManager(
                 _abLoopStartMs.value = currentPos
                 _abLoopEndMs.value = null
                 ensureAbLoopPollerState()
+                persistAbPointsIfRemembered()
                 showGlassToast(
                     "A-B Loop: Point A set at ${formatDuration(currentPos)}",
                     isCritical = true
@@ -4368,6 +4591,7 @@ class PlayerEngineManager(
                     _abLoopEndMs.value = end
                     lastAbLoopJumpRealtimeMs = 0L
                     ensureAbLoopPollerState()
+                    persistAbPointsIfRemembered()
                     showGlassToast(
                         "A-B Loop active: ${formatDuration(start)} → ${formatDuration(end)}",
                         isCritical = true
@@ -4382,7 +4606,7 @@ class PlayerEngineManager(
                 true
             }
             else -> {
-                clearAbRepeat(showToast = true)
+                clearAbRepeat(showToast = true, persistClear = true)
                 false
             }
         }
@@ -4515,11 +4739,20 @@ class PlayerEngineManager(
         }
     }
 
+    private fun ensureAudioEffectsAttachedForCurrentPlayer() {
+        if (systemEqualizer != null && systemBassBoost != null) return
+        val sessionId = _exoPlayerFlow.value?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+        if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+            attachAudioEffectsIfReady(sessionId)
+        }
+    }
+
     fun setEqualizerEnabled(enabled: Boolean) {
         _eqEnabled.value = enabled
         if (prefs.globalSettings.rememberState.equalizer) {
             prefs.eqEnabled = enabled
         }
+        ensureAudioEffectsAttachedForCurrentPlayer()
         try {
             systemEqualizer?.enabled = enabled
             systemBassBoost?.enabled = enabled && _bassBoostStrength.value > 0
@@ -4541,6 +4774,7 @@ class PlayerEngineManager(
             band.copy(currentLevelMb = level)
         }
         _eqBands.value = updatedBands
+        ensureAudioEffectsAttachedForCurrentPlayer()
         applyBandsToSystemEqualizer(updatedBands)
     }
 
@@ -4556,6 +4790,7 @@ class PlayerEngineManager(
             if (band.index == bandIndex) band.copy(currentLevelMb = clamped) else band
         }
         _eqBands.value = updated
+        ensureAudioEffectsAttachedForCurrentPlayer()
         applyBandsToSystemEqualizer(updated)
     }
 
@@ -4565,6 +4800,7 @@ class PlayerEngineManager(
         if (prefs.globalSettings.rememberState.equalizer) {
             prefs.bassBoostStrength = clamped
         }
+        ensureAudioEffectsAttachedForCurrentPlayer()
         try {
             systemBassBoost?.setStrength(clamped.toShort())
             systemBassBoost?.enabled = _eqEnabled.value && clamped > 0
@@ -5060,7 +5296,10 @@ class PlayerEngineManager(
 
         val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         val anyAudioSelected = audioGroups.any { it.isSelected }
-        if (anyAudioSelected || _isAudioTrackDisabled.value) return
+        val hasPendingAudioOverride = player.trackSelectionParameters.overrides.values.any {
+            it.type == C.TRACK_TYPE_AUDIO
+        }
+        if (anyAudioSelected || _isAudioTrackDisabled.value || hasPendingAudioOverride) return
 
         if (audioGroups.isNotEmpty()) {
             val targetGroup = audioGroups.firstOrNull { it.isSupported } ?: audioGroups.first()
