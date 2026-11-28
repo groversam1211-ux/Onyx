@@ -113,15 +113,42 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Adaptive RAM-aware local-storage DefaultLoadControl scaling across budget (3-4 GB), mid-range,
- * and flagship devices without stalling or OOM crashes:
- * - Low RAM (isLowRamDevice || memoryClass <= 192): minBufferMs = 8_000, maxBufferMs = 15_000
- * - Standard / Flagship: minBufferMs = 15_000, maxBufferMs = 30_000
+ * Lean local-storage DefaultLoadControl tuned for instant keyframe scrubbing and low memory pressure
+ * on local device files (`file://` / `content://`):
+ * - minBufferMs = 2_500, maxBufferMs = 8_000, backBufferDurationMs = 5_000 (retain from keyframe)
+ * - bufferForPlaybackMs = 100, bufferForPlaybackAfterRebufferMs = 150
+ * - prioritizeTimeOverSizeThresholds = false, targetBufferBytes = 16 MB (low RAM) / 24 MB (standard)
+ */
+@OptIn(UnstableApi::class)
+internal fun buildLocalLoadControl(context: Context): DefaultLoadControl {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val isLowRam = am != null && (am.isLowRamDevice || am.memoryClass <= 192)
+    return DefaultLoadControl.Builder()
+        .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+        .setBackBuffer(
+            /* backBufferDurationMs = */ 5_000,
+            /* retainBackBufferFromKeyframe = */ true
+        )
+        .setBufferDurationsMs(
+            /* minBufferMs = */ 2_500,
+            /* maxBufferMs = */ 8_000,
+            /* bufferForPlaybackMs = */ 100,
+            /* bufferForPlaybackAfterRebufferMs = */ 150
+        )
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .setTargetBufferBytes(if (isLowRam) 16 * 1024 * 1024 else 24 * 1024 * 1024)
+        .build()
+}
+
+/**
+ * Adaptive RAM-aware network-stream DefaultLoadControl for HTTP/HTTPS/RTSP playback:
+ * - Low RAM (isLowRamDevice || memoryClass <= 192): minBufferMs = 8_000, maxBufferMs = 15_000, 48 MB
+ * - Standard / Flagship: minBufferMs = 15_000, maxBufferMs = 30_000, 96 MB
  * - Fast start / resume: bufferForPlaybackMs = 150, bufferForPlaybackAfterRebufferMs = 250
  * - prioritizeTimeOverSizeThresholds = true, backBufferDurationMs = 20_000
  */
 @OptIn(UnstableApi::class)
-internal fun buildFastLocalLoadControl(context: Context): DefaultLoadControl {
+internal fun buildNetworkLoadControl(context: Context): DefaultLoadControl {
     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     val isLowRam = am != null && (am.isLowRamDevice || am.memoryClass <= 192)
     val minBufferMs = if (isLowRam) 8_000 else 15_000
@@ -848,6 +875,7 @@ class PlayerEngineManager(
     private var activeStreamQuality: StreamQualityOption? = null
     private var fallbackStreamQualities: List<StreamQualityOption> = emptyList()
     private var warmLoadedVideoUri: Uri? = null
+    private var currentPlayerUsesNetworkLoadControl: Boolean = false
     private var isUserScrubbing: Boolean = false
     private var lastDispatchedScrubMs: Long = -1L
     private var playWhenReadyBeforeScrub: Boolean? = null
@@ -961,7 +989,7 @@ class PlayerEngineManager(
 
     private fun buildScrubbingModeParameters(): ScrubbingModeParameters {
         return ScrubbingModeParameters.DEFAULT.buildUpon()
-            .setAllowSkippingMediaCodecFlush(false)
+            .setAllowSkippingMediaCodecFlush(true)
             .setShouldIncreaseCodecOperatingRate(true)
             .setShouldEnableDynamicScheduling(true)
             .setUseDecodeOnlyFlag(true)
@@ -1023,6 +1051,12 @@ class PlayerEngineManager(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (isUserScrubbing &&
+                (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY)
+            ) {
+                // Suppress rapid READY<->BUFFERING StateFlow churn and root Compose recompositions while scrubbing
+                return
+            }
             _playbackState.value = playbackState
             val player = _exoPlayerFlow.value ?: return
             updateEffectivePlayingState(player)
@@ -1119,6 +1153,7 @@ class PlayerEngineManager(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            if (isUserScrubbing) return
             _hasVideoTrack.value = tracks.containsType(C.TRACK_TYPE_VIDEO)
             updateCurrentVideoHdrState(tracks)
             parseTracks(tracks)
@@ -1129,6 +1164,7 @@ class PlayerEngineManager(
         }
 
         override fun onCues(cueGroup: CueGroup) {
+            if (isUserScrubbing) return
             val bitmapCues = cueGroup.cues.filter { it.bitmap != null }
             _activeBitmapCues.value = if (_subtitlesEnabled.value && parsedExternalSubtitles.isEmpty()) {
                 bitmapCues
@@ -1268,7 +1304,7 @@ class PlayerEngineManager(
 
     init {
         if (eagerInitExoPlayer) {
-            initializeExoPlayer(_activeDecoder.value)
+            initializeExoPlayer(_activeDecoder.value, useNetworkLoadControl = false)
         }
     }
 
@@ -1419,17 +1455,33 @@ class PlayerEngineManager(
         return SeekableMkvExtractorsFactory(context, baseFactory)
     }
 
-    /**
-     * High-Bitrate 4K UHD BluRay DV/HDR10 HEVC Memory-Safe DefaultLoadControl:
-     * - Allocator: DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
-     * - minBufferMs = 15_000, maxBufferMs = 30_000
-     * - bufferForPlaybackMs = 150, bufferForPlaybackAfterRebufferMs = 250
-     * - backBufferDurationMs = 20_000 with retainBackBufferFromKeyframe = true
-     */
-    private fun buildLoadControl(): DefaultLoadControl = buildFastLocalLoadControl(context)
+    private fun isNetworkSource(
+        video: VideoItem?,
+        streamQuality: StreamQualityOption? = activeStreamQuality
+    ): Boolean {
+        if (streamQuality != null) return true
+        if (video == null) return false
+        if (video.isSampleStream) return true
+        val uriStr = video.uri.toString()
+        return uriStr.startsWith("http://", ignoreCase = true) ||
+            uriStr.startsWith("https://", ignoreCase = true) ||
+            uriStr.startsWith("rtsp://", ignoreCase = true)
+    }
 
-    private fun initializeExoPlayer(mode: DecoderMode) {
+    private fun buildLoadControl(useNetworkLoadControl: Boolean): DefaultLoadControl {
+        return if (useNetworkLoadControl) {
+            buildNetworkLoadControl(context)
+        } else {
+            buildLocalLoadControl(context)
+        }
+    }
+
+    private fun initializeExoPlayer(
+        mode: DecoderMode,
+        useNetworkLoadControl: Boolean = false
+    ) {
         releasePlayerInternal()
+        currentPlayerUsesNetworkLoadControl = useNetworkLoadControl
 
         val renderersFactory = buildRenderersFactory(mode)
         val trackSelector = DefaultTrackSelector(context).apply {
@@ -1440,7 +1492,7 @@ class PlayerEngineManager(
                     .setExceedVideoConstraintsIfNecessary(true)
             )
         }
-        val loadControl = buildLoadControl()
+        val loadControl = buildLoadControl(useNetworkLoadControl)
         val extractorsFactory = buildExtractorsFactory()
         val dataSourceFactory = DefaultDataSource.Factory(context)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
@@ -1735,7 +1787,10 @@ class PlayerEngineManager(
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
 
-        initializeExoPlayer(_activeDecoder.value)
+        initializeExoPlayer(
+            mode = _activeDecoder.value,
+            useNetworkLoadControl = isNetworkSource(video, null)
+        )
 
         _currentVideo.value = video
         _playlistQueue.value = if (queue.isNotEmpty()) queue else listOf(video)
@@ -1936,9 +1991,13 @@ class PlayerEngineManager(
             detachSurfaceFromPlayer(existingPlayer)
         }
 
-        if (existingPlayer == null || decoderChanged) {
+        val needsNetworkLoadControl = isNetworkSource(video, streamQuality)
+        val loadControlChanged = existingPlayer != null &&
+            currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl
+
+        if (existingPlayer == null || decoderChanged || loadControlChanged) {
             _activeDecoder.value = targetDecoder
-            initializeExoPlayer(targetDecoder)
+            initializeExoPlayer(targetDecoder, useNetworkLoadControl = needsNetworkLoadControl)
             if (needsFreshSurfaceBufferQueue) {
                 _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
             }
@@ -2234,8 +2293,10 @@ class PlayerEngineManager(
             _durationMs.value = video.durationMs
         }
 
-        if (_exoPlayerFlow.value == null) {
-            initializeExoPlayer(_activeDecoder.value)
+        val needsNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
+        if (_exoPlayerFlow.value == null || currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl) {
+            detachSurfaceFromPlayer(_exoPlayerFlow.value)
+            initializeExoPlayer(_activeDecoder.value, useNetworkLoadControl = needsNetworkLoadControl)
         }
         val player = _exoPlayerFlow.value ?: return
         val clampedPos = exactPosMs.coerceAtLeast(0L)
@@ -2383,7 +2444,10 @@ class PlayerEngineManager(
         if (needsRePrepare) {
             if (hasPlayerError) {
                 // Flush dead/reclaimed hardware MediaCodec completely before re-preparing
-                initializeExoPlayer(_activeDecoder.value)
+                initializeExoPlayer(
+                    mode = _activeDecoder.value,
+                    useNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
+                )
             }
             hasAttemptedCodecReclamationRecovery = false
             preparePausedAtExactFrame(
@@ -2609,7 +2673,10 @@ class PlayerEngineManager(
         // Explicitly detach the current SurfaceView before releasing/rebuilding so Android's
         // Surface BufferQueue never hits a CPU/MediaCodec ownership conflict.
         detachSurfaceFromPlayer(_exoPlayerFlow.value)
-        initializeExoPlayer(_activeDecoder.value)
+        initializeExoPlayer(
+            mode = _activeDecoder.value,
+            useNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
+        )
         if (shouldResetSurfaceView) {
             _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
         }
@@ -2800,17 +2867,22 @@ class PlayerEngineManager(
                 player.setScrubbingModeEnabled(false)
             }
             player.setSeekParameters(savedSeekParams ?: preferredNonScrubSeekParameters())
+            _playbackState.value = player.playbackState
             updateEffectivePlayingState(player)
+            if (player.isPlaying) {
+                startPositionPolling()
+            }
+            refreshPlayerStatsSnapshotNow()
         }
     }
 
     /**
-     * Pure I-frame (`CLOSEST_SYNC`) Media3 Native Scrubbing Mode lifecycle:
-     * - Disables `allowSkippingMediaCodecFlush` so stale queued frames are flushed immediately in
-     *   both forward and backward fast drags.
-     * - Leaves `fractionalSeekTolerance` unrestricted (`null, null`) and forces
-     *   `SeekParameters.CLOSEST_SYNC` during the live drag so every jump decodes strictly 1 keyframe.
-     * - Deduplicates micro-jitter without any blocking gate or timeout watchdog.
+     * Native Media3 Hardware Scrubbing Mode lifecycle:
+     * - Enables `setScrubbingModeEnabled(true)` and `SeekParameters.CLOSEST_SYNC` ONCE on scrub start
+     *   with `allowSkippingMediaCodecFlush = true`, dynamic scheduling, increased codec operating rate,
+     *   `useDecodeOnlyFlag = true`, and disabled audio/text/metadata tracks.
+     * - Dispatches every distinct scrub target directly to `player.seekTo(clamped)` with zero artificial
+     *   distance/time throttling so Media3 coalesces seeks at each device's true hardware decode ceiling.
      */
     fun beginScrubbing(initialPosMs: Long? = null) {
         val player = _exoPlayerFlow.value
@@ -2821,21 +2893,24 @@ class PlayerEngineManager(
             isUserScrubbing = true
             lastDispatchedScrubMs = -1L
             pendingRestorePostScrubSeekParams = false
+            stopPositionPolling()
             // Keep Play/Pause icon visually steady during active drag (zero flicker)
             val frozenPlaying = playWhenReadyBeforeScrub == true
             _isEffectivelyPlaying.value = frozenPlaying
             _isPlaying.value = frozenPlaying
             syncExternalAudioPlayState(play = false)
-        }
-        if (player != null) {
-            player.scrubbingModeParameters = buildScrubbingModeParameters()
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            if (!player.isScrubbingModeEnabled) {
-                player.setScrubbingModeEnabled(true)
+            if (player != null) {
+                player.scrubbingModeParameters = buildScrubbingModeParameters()
+                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                if (!player.isScrubbingModeEnabled) {
+                    player.setScrubbingModeEnabled(true)
+                }
             }
-            if (initialPosMs != null) {
-                val dur = _durationMs.value
-                val clamped = if (dur > 0L) initialPosMs.coerceIn(0L, dur) else initialPosMs.coerceAtLeast(0L)
+        }
+        if (player != null && initialPosMs != null) {
+            val dur = _durationMs.value
+            val clamped = if (dur > 0L) initialPosMs.coerceIn(0L, dur) else initialPosMs.coerceAtLeast(0L)
+            if (clamped != lastDispatchedScrubMs) {
                 lastDispatchedScrubMs = clamped
                 player.seekTo(clamped)
             }
@@ -2850,22 +2925,10 @@ class PlayerEngineManager(
             return
         }
         if (!shouldHardwareSeek) return
-        val minStepMs = (dur / 1000L).coerceIn(50L, 400L)
-        val isBoundaryEndpoint = clamped != lastDispatchedScrubMs &&
-            (clamped == 0L || (dur > 0L && clamped == dur))
-        if (lastDispatchedScrubMs < 0L ||
-            kotlin.math.abs(clamped - lastDispatchedScrubMs) >= minStepMs ||
-            isBoundaryEndpoint
-        ) {
-            val player = _exoPlayerFlow.value ?: return
-            if (!player.isScrubbingModeEnabled) {
-                player.scrubbingModeParameters = buildScrubbingModeParameters()
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                player.setScrubbingModeEnabled(true)
-            }
-            lastDispatchedScrubMs = clamped
-            player.seekTo(clamped)
-        }
+        if (clamped == lastDispatchedScrubMs) return
+        val player = _exoPlayerFlow.value ?: return
+        lastDispatchedScrubMs = clamped
+        player.seekTo(clamped)
     }
 
     /**
@@ -2909,7 +2972,12 @@ class PlayerEngineManager(
             if (player.playWhenReady != wasPlayingBeforeScrub) {
                 player.playWhenReady = wasPlayingBeforeScrub
             }
+            _playbackState.value = player.playbackState
             updateEffectivePlayingState(player)
+            if (player.isPlaying) {
+                startPositionPolling()
+            }
+            refreshPlayerStatsSnapshotNow()
         }
         if (!canceled) {
             syncExternalAudioSeek(clamped)
@@ -3002,12 +3070,16 @@ class PlayerEngineManager(
         statsPollerJob?.cancel()
         statsPollerJob = null
         if (enabled) {
-            _playerStatsSnapshot.value = buildPlayerStatsSnapshot(_exoPlayerFlow.value)
+            if (!isUserScrubbing) {
+                _playerStatsSnapshot.value = buildPlayerStatsSnapshot(_exoPlayerFlow.value)
+            }
             statsPollerJob = scope.launch {
                 while (_statsForNerdsEnabled.value) {
                     delay(1_000L)
                     if (!_statsForNerdsEnabled.value) break
-                    _playerStatsSnapshot.value = buildPlayerStatsSnapshot(_exoPlayerFlow.value)
+                    if (!isUserScrubbing) {
+                        _playerStatsSnapshot.value = buildPlayerStatsSnapshot(_exoPlayerFlow.value)
+                    }
                 }
             }
         }
@@ -3018,7 +3090,7 @@ class PlayerEngineManager(
     }
 
     private fun refreshPlayerStatsSnapshotNow() {
-        if (_statsForNerdsEnabled.value) {
+        if (_statsForNerdsEnabled.value && !isUserScrubbing) {
             _playerStatsSnapshot.value = buildPlayerStatsSnapshot(_exoPlayerFlow.value)
         }
     }

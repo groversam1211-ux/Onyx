@@ -641,6 +641,37 @@ fun NocturnePlayerScreen(
         timelineClock.seekLockUntilRealtimeMs = android.os.SystemClock.elapsedRealtime() + 500L
     }
 
+    // Unified zero-throttling scrub pipeline shared by BOTH bottom timeline SeekBar and horizontal swipe.
+    // Writes ONLY scrubPreviewPositionMsState during active drag (never timelineClock.positionMs) so
+    // only IsolatedBottomTimelineBar recomposes while dragging; PlayerView and root HUD stay idle.
+    val handleScrubStart: (Long, Boolean) -> Unit = { startMs, keepHudVisible ->
+        frozenPlayStateDuringScrub = playerEngine.exoPlayerFlow.value?.playWhenReady ?: isEffectivelyPlaying
+        isUserScrubbing = true
+        if (keepHudVisible) {
+            isHudVisible = true
+        }
+        scrubPreviewPositionMsState.longValue = startMs
+        playerEngine.beginScrubbing(startMs)
+    }
+    val handleScrubMove: (Long, Boolean) -> Unit = { targetMs, shouldHardwareSeek ->
+        if (!isUserScrubbing) {
+            isUserScrubbing = true
+        }
+        scrubPreviewPositionMsState.longValue = targetMs
+        playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = shouldHardwareSeek)
+    }
+    val handleScrubEnd: (Long, Boolean, Boolean) -> Unit = { finalMs, canceled, clearSeekbarTouch ->
+        if (!canceled) {
+            lockTimelineSeek(finalMs)
+        }
+        playerEngine.endScrubbing(finalMs, canceled = canceled)
+        isUserScrubbing = false
+        if (clearSeekbarTouch) {
+            isTouchingSeekbar = false
+        }
+        controlsInteractionNonce++
+    }
+
     LaunchedEffect(durationMs) {
         if (durationMs > 0L) {
             timelineClock.durationMs = durationMs.coerceAtLeast(1L)
@@ -2307,24 +2338,13 @@ fun NocturnePlayerScreen(
                 playerEngine.seekTo(target, preferPreviousSync = delta < 0L)
             },
             onScrubStart = { initialPos ->
-                frozenPlayStateDuringScrub = exoPlayer?.playWhenReady ?: isEffectivelyPlaying
-                isUserScrubbing = true
-                scrubPreviewPositionMsState.longValue = initialPos
-                timelineClock.positionMs = initialPos
-                playerEngine.beginScrubbing(initialPos)
+                handleScrubStart(initialPos, false)
             },
             onScrubMove = { targetPos, shouldHwSeek ->
-                isUserScrubbing = true
-                scrubPreviewPositionMsState.longValue = targetPos
-                timelineClock.positionMs = targetPos
-                playerEngine.updateScrubPreviewPosition(targetPos, shouldHardwareSeek = shouldHwSeek)
+                handleScrubMove(targetPos, shouldHwSeek)
             },
             onScrubEnd = { finalPos ->
-                // Point 3: Lock timeline target BEFORE calling seekTo and clearing isUserScrubbing
-                lockTimelineSeek(finalPos)
-                playerEngine.endScrubbing(finalPos, canceled = false)
-                isUserScrubbing = false
-                controlsInteractionNonce++
+                handleScrubEnd(finalPos, false, false)
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright ->
@@ -3121,27 +3141,13 @@ fun NocturnePlayerScreen(
                         }
                     },
                     onScrubStart = { startMs ->
-                        frozenPlayStateDuringScrub = exoPlayer?.playWhenReady ?: isEffectivelyPlaying
-                        isUserScrubbing = true
-                        isHudVisible = true
-                        scrubPreviewPositionMsState.longValue = startMs
-                        timelineClock.positionMs = startMs
-                        playerEngine.beginScrubbing(startMs)
+                        handleScrubStart(startMs, true)
                     },
                     onScrubMove = { targetMs ->
-                        isUserScrubbing = true
-                        scrubPreviewPositionMsState.longValue = targetMs
-                        timelineClock.positionMs = targetMs
-                        playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = true)
+                        handleScrubMove(targetMs, true)
                     },
                     onScrubEnd = { finalMs, canceled ->
-                        if (!canceled) {
-                            lockTimelineSeek(finalMs)
-                        }
-                        playerEngine.endScrubbing(finalMs, canceled = canceled)
-                        isUserScrubbing = false
-                        isTouchingSeekbar = false
-                        controlsInteractionNonce++
+                        handleScrubEnd(finalMs, canceled, true)
                     },
                     onSeekTo = { targetMs ->
                         lockTimelineSeek(targetMs)
@@ -5185,7 +5191,7 @@ private fun OnyxCapsuleTimelineScrubber(
                         val msPerPixel = safeDur.toFloat() / widthPx
                         scrubPositionFloat = (scrubPositionFloat + dragAmount * msPerPixel).coerceIn(0f, safeDur.toFloat())
                         val targetMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
-                        onScrubMove(targetMs, false)
+                        onScrubMove(targetMs, true)
                     },
                     onDragEnd = {
                         val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)

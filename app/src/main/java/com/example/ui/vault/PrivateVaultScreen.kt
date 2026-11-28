@@ -109,7 +109,7 @@ fun PrivateVaultScreen(
             .fillMaxSize()
             .testTag("private_vault_screen")
     ) {
-        // Clean Top Header Bar (`← Vault` on left, minimal Key/PIN, Lock, and optional + icon buttons on right)
+        // Clean Top Header Bar (`← Vault` on left, minimal optional + and Key/PIN icon buttons on right)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -184,23 +184,6 @@ fun PrivateVaultScreen(
                         Icon(
                             imageVector = Icons.Default.Key,
                             contentDescription = "Change PIN",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { onLockVaultImmediately() },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(onyxTheme.glassSurfaceColor)
-                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                            .testTag("vault_lock_now_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = "Lock Vault",
                             tint = TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
