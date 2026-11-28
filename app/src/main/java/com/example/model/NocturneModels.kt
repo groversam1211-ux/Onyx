@@ -646,6 +646,7 @@ data class NocturneGlobalSettings(
     val showScreenLockButton: Boolean = true,
     val rememberBrightnessAcrossSessions: Boolean = false,
     val fastKeyframeScrubbing: Boolean = true,
+    val useSeekPreviewCard: Boolean = true,
     val quickZoomEnabled: Boolean = true,
     val showChaptersOnPlayer: Boolean = true,
     val resumeMode: ResumeMode = ResumeMode.RESUME_AUTOMATICALLY,

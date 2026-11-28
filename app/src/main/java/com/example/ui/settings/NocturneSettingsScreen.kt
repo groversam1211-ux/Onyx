@@ -2251,6 +2251,16 @@ private fun PlayerSettingsSubScreen(
                     testTag = "setting_brightness_boost"
                 )
                 SettingsCheckboxRow(
+                    title = "Seek Preview Card (Instant)",
+                    subtitle = "Show instant floating frame preview while dragging and jump cleanly on release",
+                    checked = settings.useSeekPreviewCard,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(useSeekPreviewCard = checked) }
+                    },
+                    testTag = "setting_use_seek_preview_card"
+                )
+                SettingsCheckboxRow(
                     title = "Fast Keyframe Scrubbing",
                     subtitle = "Snap to nearest keyframe for instant scrubbing (turn off for exact frame accuracy)",
                     checked = settings.fastKeyframeScrubbing,

@@ -196,6 +196,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -206,6 +207,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.NetworkStreamResolver
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
@@ -224,6 +226,7 @@ import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
 import com.example.model.VideoChapter
 import com.example.model.formatDuration
+import com.example.player.PlayerEngineManager
 import com.example.player.resolveLanguageName
 import kotlin.math.PI
 import kotlin.math.sin
@@ -241,6 +244,7 @@ import com.example.ui.theme.NocturneEmerald
 import com.example.ui.theme.NocturneGlassStrong
 import com.example.ui.theme.NocturneViolet
 import com.example.ui.theme.OledBlack
+import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -602,6 +606,9 @@ fun NocturnePlayerScreen(
     var isTouchingSeekbar by remember { mutableStateOf(false) }
     var frozenPlayStateDuringScrub by remember { mutableStateOf(false) }
     var sliderWidthPx by remember { mutableIntStateOf(0) }
+    var sliderBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+    var dragStartPosMs by remember { mutableLongStateOf(0L) }
+    var activeScrubOriginIsSeekbar by remember { mutableStateOf(false) }
     var controlsInteractionNonce by remember { mutableIntStateOf(0) }
     val displayedIsPlaying = if (isUserScrubbing) frozenPlayStateDuringScrub else isEffectivelyPlaying
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
@@ -643,8 +650,16 @@ fun NocturnePlayerScreen(
 
     // Unified zero-throttling scrub pipeline shared by BOTH bottom timeline SeekBar and horizontal swipe.
     // Writes ONLY scrubPreviewPositionMsState during active drag (never timelineClock.positionMs) so
-    // only IsolatedBottomTimelineBar recomposes while dragging; PlayerView and root HUD stay idle.
+    // only IsolatedBottomTimelineBar & IsolatedFloatingSeekPreviewCard recompose while dragging.
     val handleScrubStart: (Long, Boolean) -> Unit = { startMs, keepHudVisible ->
+        val preDragPosMs = if (keepHudVisible) {
+            (playerEngine.exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L }
+                ?: timelineClock.positionMs).coerceAtLeast(0L)
+        } else {
+            startMs.coerceAtLeast(0L)
+        }
+        dragStartPosMs = preDragPosMs
+        activeScrubOriginIsSeekbar = keepHudVisible
         frozenPlayStateDuringScrub = playerEngine.exoPlayerFlow.value?.playWhenReady ?: isEffectivelyPlaying
         isUserScrubbing = true
         if (keepHudVisible) {
@@ -661,13 +676,25 @@ fun NocturnePlayerScreen(
         playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = shouldHardwareSeek)
     }
     val handleScrubEnd: (Long, Boolean, Boolean) -> Unit = { finalMs, canceled, clearSeekbarTouch ->
-        if (!canceled) {
-            lockTimelineSeek(finalMs)
-        }
-        playerEngine.endScrubbing(finalMs, canceled = canceled)
+        val wasScrubbing = isUserScrubbing
+        val engineScrubbing = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
         isUserScrubbing = false
         if (clearSeekbarTouch) {
             isTouchingSeekbar = false
+        }
+        if (wasScrubbing) {
+            if (!canceled) {
+                val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
+                val commitMs = if (globalSettings.useSeekPreviewCard && finalMs > 0L) {
+                    finalMs.coerceIn(0L, (safeMax - 250L).coerceAtLeast(0L))
+                } else {
+                    finalMs.coerceIn(0L, safeMax)
+                }
+                lockTimelineSeek(commitMs)
+            }
+            playerEngine.endScrubbing(finalMs, canceled = canceled)
+        } else if (engineScrubbing) {
+            playerEngine.disableScrubbingMode()
         }
         controlsInteractionNonce++
     }
@@ -1472,12 +1499,16 @@ fun NocturnePlayerScreen(
 
     DisposableEffect(exoPlayer) {
         onDispose {
+            isUserScrubbing = false
+            isTouchingSeekbar = false
             playerEngine.disableScrubbingMode()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
+            isUserScrubbing = false
+            isTouchingSeekbar = false
             playerEngine.disableScrubbingMode()
             playerEngine.setOverlayMenuOpen(false)
             restoreSystemBrightness()
@@ -2316,6 +2347,8 @@ fun NocturnePlayerScreen(
                 }
             },
             onTogglePlayPause = {
+                isUserScrubbing = false
+                isTouchingSeekbar = false
                 controlsInteractionNonce++
                 playerEngine.togglePlayPause()
             },
@@ -2369,6 +2402,7 @@ fun NocturnePlayerScreen(
             },
             verticalMeterHeightDp = animatedMeterHeightDp,
             verticalMeterShiftYPx = animatedMeterShiftYPx,
+            suppressHorizontalSeekPill = globalSettings.useSeekPreviewCard,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -3028,6 +3062,26 @@ fun NocturnePlayerScreen(
             }
         }
 
+        // 6B. ISOLATED FLOATING SEEK PREVIEW CARD (Larger YouTube-style thumbnail + delta + chapter)
+        IsolatedFloatingSeekPreviewCard(
+            visible = globalSettings.useSeekPreviewCard && isUserScrubbing && !isSystemPipMode && !isInAppPipActive,
+            isSeekbarOrigin = activeScrubOriginIsSeekbar,
+            scrubPreviewPositionMsState = scrubPreviewPositionMsState,
+            dragStartPosMs = dragStartPosMs,
+            durationMs = maxOf(durationMs, timelineClock.durationMs, 1L),
+            chapters = if (globalSettings.showChaptersOnPlayer) chapters else emptyList(),
+            playerEngine = playerEngine,
+            sliderBoundsInRoot = sliderBoundsInRoot,
+            rootWidthPx = liveViewportW,
+            rootHeightPx = liveViewportH,
+            sliderTrackCenterFromBottomPx = effectiveSliderTrackCenterFromBottomPx,
+            accentColor = onyxTheme.cinemaSafeAccent,
+            onyxTheme = onyxTheme,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(9f)
+        )
+
         // 7. BOTTOM TIMELINE & TRANSPORT CONTROL BAR
         // Section 6: Placed inside the exact same full-bleed root Box(modifier = Modifier.fillMaxSize())
         // with symmetric padding(horizontal = 24.dp, vertical = 18.dp) and ZERO asymmetric horizontal cutout padding
@@ -3140,6 +3194,11 @@ fun NocturnePlayerScreen(
                             sliderWidthPx = widthPx
                         }
                     },
+                    onSliderBoundsChanged = { bounds ->
+                        if (bounds.width > 0f && bounds != sliderBoundsInRoot) {
+                            sliderBoundsInRoot = bounds
+                        }
+                    },
                     onScrubStart = { startMs ->
                         handleScrubStart(startMs, true)
                     },
@@ -3178,6 +3237,8 @@ fun NocturnePlayerScreen(
                                 playerEngine.playPrevious()
                             },
                             onPlayPause = {
+                                isUserScrubbing = false
+                                isTouchingSeekbar = false
                                 controlsInteractionNonce++
                                 playerEngine.togglePlayPause()
                             },
@@ -3502,6 +3563,8 @@ fun NocturnePlayerScreen(
                                     playerEngine.playPrevious()
                                 },
                                 onPlayPause = {
+                                    isUserScrubbing = false
+                                    isTouchingSeekbar = false
                                     controlsInteractionNonce++
                                     playerEngine.togglePlayPause()
                                 },
@@ -4510,6 +4573,7 @@ fun IsolatedBottomTimelineBar(
     onToggleRemainingTime: () -> Unit,
     onSeekbarTouchStateChanged: (Boolean) -> Unit = {},
     onSliderWidthChanged: (Int) -> Unit = {},
+    onSliderBoundsChanged: (Rect) -> Unit = {},
     onScrubStart: (Long) -> Unit,
     onScrubMove: (Long) -> Unit,
     onScrubEnd: (Long, Boolean) -> Unit,
@@ -4574,6 +4638,11 @@ fun IsolatedBottomTimelineBar(
                             onSliderWidthChanged(size.width)
                         }
                     }
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            onSliderBoundsChanged(coords.boundsInRoot())
+                        }
+                    }
             )
 
             val rightTimeText = if (showRemainingTimeOnTimeline) {
@@ -4609,6 +4678,221 @@ fun IsolatedBottomTimelineBar(
                 onOpenChaptersDrawer = onOpenChaptersDrawer
             )
             timelineRow()
+        }
+    }
+}
+
+private fun formatSignedSeekDelta(deltaMs: Long): String {
+    val absMs = kotlin.math.abs(deltaMs)
+    val totalSec = absMs / 1000L
+    val sign = if (deltaMs >= 0L) "+" else "-"
+    val hours = totalSec / 3600L
+    val minutes = (totalSec % 3600L) / 60L
+    val seconds = totalSec % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%s%d:%02d:%02d", sign, hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%s%02d:%02d", sign, minutes, seconds)
+    }
+}
+
+/**
+ * Isolated leaf composable for the larger floating Seek Preview Card (224x126dp landscape,
+ * 200x112dp portrait). Reads [scrubPreviewPositionMsState] and [PlayerEngineManager.seekPreviewBitmap]
+ * strictly inside this scope so dragging NEVER recomposes the root player or PlayerView.
+ * Uses solid dark glass (`onyxPlayerGlassSurface`, NO Haze backdrop blur) for locked 60–165Hz pacing.
+ */
+@Composable
+private fun IsolatedFloatingSeekPreviewCard(
+    visible: Boolean,
+    isSeekbarOrigin: Boolean,
+    scrubPreviewPositionMsState: androidx.compose.runtime.LongState,
+    dragStartPosMs: Long,
+    durationMs: Long,
+    chapters: List<VideoChapter>,
+    playerEngine: PlayerEngineManager,
+    sliderBoundsInRoot: Rect?,
+    rootWidthPx: Int,
+    rootHeightPx: Int,
+    sliderTrackCenterFromBottomPx: Float,
+    accentColor: Color,
+    onyxTheme: OnyxThemeState,
+    modifier: Modifier = Modifier
+) {
+    val previewBitmap by playerEngine.seekPreviewBitmap.collectAsStateWithLifecycle()
+    val isPreviewAvailable by playerEngine.isSeekPreviewAvailable.collectAsStateWithLifecycle()
+
+    val isLandscape = rootWidthPx >= rootHeightPx
+    val thumbWidthDp = if (isLandscape) 224.dp else 200.dp
+    val thumbHeightDp = if (isLandscape) 126.dp else 112.dp
+    val cardShape = RoundedCornerShape(14.dp)
+
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val livePosMs = scrubPreviewPositionMsState.longValue.coerceIn(0L, safeDur)
+    val deltaMs = livePosMs - dragStartPosMs
+    val fraction = (livePosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+
+    val activeChapterTitle = remember(chapters, livePosMs) {
+        if (chapters.isEmpty()) {
+            null
+        } else {
+            chapters.lastOrNull { livePosMs >= it.startMs }?.title?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    var cardSizePx by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val cutoutInsets = WindowInsets.displayCutout
+    val statusInsets = WindowInsets.statusBars
+    val cutoutLeftPx = cutoutInsets.getLeft(density, layoutDirection).toFloat()
+    val cutoutRightPx = cutoutInsets.getRight(density, layoutDirection).toFloat()
+    val cutoutTopPx = maxOf(
+        cutoutInsets.getTop(density).toFloat(),
+        statusInsets.getTop(density).toFloat()
+    )
+    val edgeMarginPx = with(density) { 16.dp.toPx() }
+    val safeLeftPx = maxOf(edgeMarginPx, cutoutLeftPx + with(density) { 8.dp.toPx() })
+    val safeRightPx = maxOf(edgeMarginPx, cutoutRightPx + with(density) { 8.dp.toPx() })
+
+    val fallbackCardW = with(density) { thumbWidthDp.toPx() }
+    val fallbackCardH = with(density) {
+        if (isPreviewAvailable) (thumbHeightDp + 44.dp).toPx() else 52.dp.toPx()
+    }
+    val cardW = if (cardSizePx.width > 0) cardSizePx.width.toFloat() else fallbackCardW
+    val cardH = if (cardSizePx.height > 0) cardSizePx.height.toFloat() else fallbackCardH
+    val rootW = rootWidthPx.coerceAtLeast(1).toFloat()
+    val rootH = rootHeightPx.coerceAtLeast(1).toFloat()
+    val maxLeftPx = (rootW - cardW - safeRightPx).coerceAtLeast(safeLeftPx)
+
+    val posX: Float
+    val posY: Float
+    if (isSeekbarOrigin) {
+        val trackLeft = sliderBoundsInRoot?.left ?: safeLeftPx
+        val trackWidth = sliderBoundsInRoot?.width?.takeIf { it > 1f }
+            ?: (rootW - safeLeftPx - safeRightPx).coerceAtLeast(1f)
+        val thumbCenterX = trackLeft + fraction * trackWidth
+        posX = (thumbCenterX - cardW / 2f).coerceIn(safeLeftPx, maxLeftPx)
+
+        val gapAboveBarPx = with(density) { 14.dp.toPx() }
+        val anchorTopY = sliderBoundsInRoot?.top?.takeIf { it > 0f }
+            ?: (rootH - sliderTrackCenterFromBottomPx - with(density) { 16.dp.toPx() })
+        val minTopY = cutoutTopPx + with(density) { 12.dp.toPx() }
+        posY = (anchorTopY - cardH - gapAboveBarPx).coerceAtLeast(minTopY)
+    } else {
+        posX = ((rootW - cardW) / 2f).coerceIn(safeLeftPx, maxLeftPx)
+        val desiredTopY = if (isLandscape) (rootH * 0.14f) else (rootH * 0.18f)
+        val minTopY = cutoutTopPx + with(density) { 20.dp.toPx() }
+        val maxTopY = (rootH - cardH - with(density) { 24.dp.toPx() }).coerceAtLeast(minTopY)
+        posY = desiredTopY.coerceIn(minTopY, maxTopY)
+    }
+
+    Box(modifier = modifier) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.94f, animationSpec = tween(120)),
+            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.94f, animationSpec = tween(100)),
+            modifier = Modifier
+                .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
+                .onSizeChanged { measured ->
+                    if (measured.width > 0 && measured.height > 0) {
+                        cardSizePx = measured
+                    }
+                }
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = cardShape,
+                        clip = false
+                    )
+                    .onyxPlayerGlassSurface(
+                        shape = cardShape,
+                        fallbackFill = Color(0xEC0E1016),
+                        fallbackBorderWidth = 1.dp,
+                        fallbackBorderColor = Color.White.copy(alpha = 0.16f),
+                        theme = onyxTheme
+                    )
+                    .testTag("floating_seek_preview_card")
+            ) {
+                if (isPreviewAvailable) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(thumbWidthDp)
+                            .height(thumbHeightDp)
+                            .background(Color.Black)
+                    ) {
+                        val safeBmp = previewBitmap?.takeIf { !it.isRecycled }
+                        if (safeBmp != null) {
+                            val imageBitmap = remember(safeBmp) { safeBmp.asImageBitmap() }
+                            Image(
+                                bitmap = imageBitmap,
+                                contentDescription = "Seek preview thumbnail",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(thumbWidthDp)
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.09f))
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = if (isPreviewAvailable) {
+                        Modifier
+                            .width(thumbWidthDp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    } else {
+                        Modifier
+                            .widthIn(min = 160.dp, max = thumbWidthDp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = formatDuration(livePosMs),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (isPreviewAvailable) 14.sp else 17.sp,
+                            color = TextPrimary,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = formatSignedSeekDelta(deltaMs),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (isPreviewAvailable) 12.sp else 13.sp,
+                            color = if (deltaMs >= 0L) accentColor else NocturneCoral,
+                            maxLines = 1
+                        )
+                    }
+                    if (activeChapterTitle != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = activeChapterTitle,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -5117,6 +5401,24 @@ private fun OnyxCapsuleTimelineScrubber(
     var scrubPositionFloat by remember { mutableFloatStateOf(0f) }
     var lastPreviewSeekRealtimeMs by remember { mutableLongStateOf(0L) }
 
+    val safeDurState by rememberUpdatedState(safeDur)
+    val onSeekbarTouchStateChangedState by rememberUpdatedState(onSeekbarTouchStateChanged)
+    val onScrubStartState by rememberUpdatedState(onScrubStart)
+    val onScrubMoveState by rememberUpdatedState(onScrubMove)
+    val onScrubEndState by rememberUpdatedState(onScrubEnd)
+    val onSeekToState by rememberUpdatedState(onSeekTo)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isDragging) {
+                isDragging = false
+                onSeekbarTouchStateChangedState(false)
+                val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDurState)
+                onScrubEndState(finalMs, true)
+            }
+        }
+    }
+
     val liveFraction = (currentPositionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
     val dragFraction = (scrubPositionFloat / safeDur.toFloat()).coerceIn(0f, 1f)
     val displayFraction = if (isDragging) dragFraction else liveFraction
@@ -5155,55 +5457,78 @@ private fun OnyxCapsuleTimelineScrubber(
             .fillMaxWidth()
             .height(32.dp)
             .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    var wasPressed = false
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val isPressedNow = event.changes.any { it.pressed }
-                        if (isPressedNow != wasPressed) {
-                            wasPressed = isPressedNow
-                            onSeekbarTouchStateChanged(isPressedNow)
+                var wasPressed = false
+                try {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val isPressedNow = event.changes.any { it.pressed }
+                            if (isPressedNow != wasPressed) {
+                                wasPressed = isPressedNow
+                                onSeekbarTouchStateChangedState(isPressedNow)
+                            }
                         }
                     }
+                } finally {
+                    if (wasPressed) {
+                        wasPressed = false
+                        onSeekbarTouchStateChangedState(false)
+                    }
                 }
             }
-            .pointerInput(safeDur) {
+            .pointerInput(Unit) {
                 detectTapGestures { offset ->
+                    val durNow = safeDurState
                     val widthPx = size.width.toFloat().coerceAtLeast(1f)
                     val tapFrac = (offset.x / widthPx).coerceIn(0f, 1f)
-                    val targetMs = (tapFrac * safeDur.toFloat()).toLong().coerceIn(0L, safeDur)
-                    onSeekTo(targetMs)
+                    val targetMs = (tapFrac * durNow.toFloat()).toLong().coerceIn(0L, durNow)
+                    onSeekToState(targetMs)
                 }
             }
-            .pointerInput(safeDur) {
-                detectHorizontalDragGestures(
-                    onDragStart = { startOffset ->
-                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                        val startFrac = (startOffset.x / widthPx).coerceIn(0f, 1f)
-                        scrubPositionFloat = (startFrac * safeDur.toFloat()).coerceIn(0f, safeDur.toFloat())
-                        val startTargetMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
-                        isDragging = true
-                        onScrubStart(startTargetMs)
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                        val msPerPixel = safeDur.toFloat() / widthPx
-                        scrubPositionFloat = (scrubPositionFloat + dragAmount * msPerPixel).coerceIn(0f, safeDur.toFloat())
-                        val targetMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
-                        onScrubMove(targetMs, true)
-                    },
-                    onDragEnd = {
-                        val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
+            .pointerInput(Unit) {
+                try {
+                    detectHorizontalDragGestures(
+                        onDragStart = { startOffset ->
+                            val durNow = safeDurState
+                            val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                            val startFrac = (startOffset.x / widthPx).coerceIn(0f, 1f)
+                            scrubPositionFloat = (startFrac * durNow.toFloat()).coerceIn(0f, durNow.toFloat())
+                            val startTargetMs = scrubPositionFloat.toLong().coerceIn(0L, durNow)
+                            isDragging = true
+                            onScrubStartState(startTargetMs)
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            val durNow = safeDurState
+                            val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                            val msPerPixel = durNow.toFloat() / widthPx
+                            scrubPositionFloat = (scrubPositionFloat + dragAmount * msPerPixel).coerceIn(0f, durNow.toFloat())
+                            val targetMs = scrubPositionFloat.toLong().coerceIn(0L, durNow)
+                            onScrubMoveState(targetMs, true)
+                        },
+                        onDragEnd = {
+                            val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDurState)
+                            if (isDragging) {
+                                isDragging = false
+                                onScrubEndState(finalMs, false)
+                            }
+                        },
+                        onDragCancel = {
+                            val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDurState)
+                            if (isDragging) {
+                                isDragging = false
+                                onScrubEndState(finalMs, true)
+                            }
+                        }
+                    )
+                } finally {
+                    if (isDragging) {
                         isDragging = false
-                        onScrubEnd(finalMs, false)
-                    },
-                    onDragCancel = {
-                        val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
-                        isDragging = false
-                        onScrubEnd(finalMs, true)
+                        onSeekbarTouchStateChangedState(false)
+                        val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDurState)
+                        onScrubEndState(finalMs, true)
                     }
-                )
+                }
             }
             .testTag("custom_capsule_scrubber")
     ) {

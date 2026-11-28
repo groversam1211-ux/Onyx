@@ -165,6 +165,7 @@ fun CrossScreenGestureLayer(
     onSpeedHoldChange: (Boolean, Float) -> Unit,
     verticalMeterHeightDp: Dp = defaultVerticalMeterHeightDp(playerControlsTheme),
     verticalMeterShiftYPx: Float = 0f,
+    suppressHorizontalSeekPill: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1051,9 +1052,9 @@ fun CrossScreenGestureLayer(
             )
         }
 
-        // 3. TOP-CENTER HORIZONTAL PRECISION SEEK PILL
+        // 3. TOP-CENTER HORIZONTAL PRECISION SEEK PILL (hidden when Floating Seek Preview Card handles horizontal swipe)
         AnimatedVisibility(
-            visible = activeGesture == GestureState.HORIZONTAL_SEEK,
+            visible = activeGesture == GestureState.HORIZONTAL_SEEK && !suppressHorizontalSeekPill,
             enter = fadeIn() + scaleIn(initialScale = 0.9f),
             exit = fadeOut() + scaleOut(targetScale = 0.9f),
             modifier = Modifier
