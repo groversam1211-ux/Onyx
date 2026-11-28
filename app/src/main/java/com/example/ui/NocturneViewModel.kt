@@ -63,6 +63,7 @@ import com.example.model.ViewMode
 import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.player.OnlineSubtitleManager
+import com.example.player.OnyxMediaSessionBridge
 import com.example.player.PlayerEngineManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -729,6 +730,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     init {
+        OnyxMediaSessionBridge.setBackgroundPlayEnabled(_isBackgroundPlayEnabled.value)
         if (isExternalPlayerOnly) {
             _isScanning.value = false
             hasCheckedPermissions = true
@@ -953,6 +955,7 @@ class NocturneViewModel @JvmOverloads constructor(
         } else if (!playerEngine.isMusicOnlyMode.value) {
             _isBackgroundPlayEnabled.value = false
         }
+        OnyxMediaSessionBridge.setBackgroundPlayEnabled(_isBackgroundPlayEnabled.value)
         if (rem.nightMode) {
             _isNightModeEnabled.value = prefs.nightModeEnabled
         } else {
@@ -1415,6 +1418,11 @@ class NocturneViewModel @JvmOverloads constructor(
         if (isVaultScreenOpen || _isPlayingFromVault.value) {
             vaultBackgroundedAtMs = android.os.SystemClock.elapsedRealtime()
             playerEngine.pause()
+            OnyxMediaSessionBridge.stopSessionService(
+                context = getApplication(),
+                owner = playerEngine,
+                clearActivePlayer = false
+            )
         } else {
             _isVaultUnlocked.value = false
             // Release warm-standby decoder only when the user actually backgrounds/leaves Onyx
@@ -1930,6 +1938,10 @@ class NocturneViewModel @JvmOverloads constructor(
         if (!_isPlayerFullScreenOpen.value) {
             applyViewModelRememberedStatesForSession()
         }
+        if (isFromVault) {
+            _isBackgroundPlayEnabled.value = false
+            OnyxMediaSessionBridge.setBackgroundPlayEnabled(false)
+        }
 
         // Point 5: Update lastPublicLocalVideoUri & _lastPlayedVideo ONLY when playing a public local video (never external intent)
         val isNetworkStream = video.isSampleStream ||
@@ -1975,8 +1987,9 @@ class NocturneViewModel @JvmOverloads constructor(
         }
         _currentVideoBookmarks.value = prefs.getBookmarks(video.uri.toString())
         _isInAppPipActive.value = false
-        if (musicOnly) {
+        if (musicOnly && !isFromVault) {
             _isBackgroundPlayEnabled.value = true
+            OnyxMediaSessionBridge.setBackgroundPlayEnabled(true)
             if (_globalSettings.value.rememberState.backgroundPlay) {
                 prefs.backgroundPlayEnabled = true
             }
@@ -2229,7 +2242,9 @@ class NocturneViewModel @JvmOverloads constructor(
         val exo = playerEngine.exoPlayerFlow.value
         val lastPos = (exo?.currentPosition?.takeIf { it >= 0L } ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
         val lastDur = (exo?.duration?.takeIf { it > 0L } ?: playerEngine.durationMs.value).coerceAtLeast(lastVid?.durationMs ?: 0L)
-        val shouldStopPlayback = !_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value && !_isInAppPipActive.value
+        val canContinueInBackground = !_isPlayingFromVault.value &&
+            (_isBackgroundPlayEnabled.value || playerEngine.isMusicOnlyMode.value || _isInAppPipActive.value)
+        val shouldStopPlayback = !canContinueInBackground
 
         // Save progress to SharedPreferences (apply() is instant in-memory) and update _lastPlayedVideo BEFORE exiting
         if (lastVid != null) {
@@ -2829,14 +2844,32 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun toggleBackgroundPlay() {
+        if (_isPlayingFromVault.value) {
+            _isBackgroundPlayEnabled.value = false
+            OnyxMediaSessionBridge.setBackgroundPlayEnabled(false)
+            playerEngine.showGlassToast("Background play disabled for Private Vault", isCritical = true)
+            return
+        }
         val next = !_isBackgroundPlayEnabled.value
         _isBackgroundPlayEnabled.value = next
+        OnyxMediaSessionBridge.setBackgroundPlayEnabled(next)
         if (_globalSettings.value.rememberState.backgroundPlay) {
             prefs.backgroundPlayEnabled = next
+        }
+        if (next && playerEngine.currentVideo.value != null) {
+            OnyxMediaSessionBridge.ensureServiceConnected(getApplication())
         }
         playerEngine.showGlassToast(
             if (next) "Background Audio Play: ON" else "Background Audio Play: OFF"
         )
+    }
+
+    fun reopenActiveBackgroundPlayerIfPresent() {
+        if (_isPlayingFromVault.value || _isExternalIntentSession.value) return
+        if (playerEngine.currentVideo.value != null) {
+            _isInAppPipActive.value = false
+            _isPlayerFullScreenOpen.value = true
+        }
     }
 
     fun toggleNightMode() {
@@ -3768,6 +3801,7 @@ class NocturneViewModel @JvmOverloads constructor(
         _sortOrder.value = prefs.sortOrder
         _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
         _isBackgroundPlayEnabled.value = false
+        OnyxMediaSessionBridge.setBackgroundPlayEnabled(false)
         _isNightModeEnabled.value = false
         _isPipPreferenceEnabled.value = false
         _subtitleCustomization.value = prefs.subtitleCustomization

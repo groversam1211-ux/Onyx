@@ -548,6 +548,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         OnyxPlayerCoordinator.registerMainActivity(this)
 
+        if (intent?.getBooleanExtra(OnyxMediaPlaybackService.EXTRA_OPEN_ACTIVE_PLAYER, false) == true) {
+            viewModel.reopenActiveBackgroundPlayerIfPresent()
+        }
+
         if (viewModel.isPlayerFullScreenOpen.value) {
             forceDismissAllSplashOverlays()
         } else if (!bypassSplashAnimation) {
@@ -869,9 +873,12 @@ class MainActivity : ComponentActivity() {
             forwardExternalVideoToPlayerActivity(intent, finishSelfAfterForward = false)
             return
         }
-        // Tapping the Onyx launcher icon while MainActivity is already alive (singleTop):
+        // Tapping the Onyx launcher icon or Media3 playback notification while MainActivity is already alive (singleTop):
         // Never re-trigger splash or reset active playback; guarantee any lingering splash overlay is gone.
         forceDismissAllSplashOverlays()
+        if (intent.getBooleanExtra(OnyxMediaPlaybackService.EXTRA_OPEN_ACTIVE_PLAYER, false)) {
+            viewModel.reopenActiveBackgroundPlayerIfPresent()
+        }
         if (!viewModel.isPlayerFullScreenOpen.value) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             WindowInsetsControllerCompat(window, window.decorView)

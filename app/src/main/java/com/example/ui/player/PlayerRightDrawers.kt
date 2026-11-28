@@ -248,8 +248,6 @@ fun AudioTrackRightDrawer(
     swAudioPreferred: Boolean,
     externalAudioName: String?,
     stereoMode: StereoMode,
-    audioSyncOffsetMs: Long,
-    avSyncEnabled: Boolean,
     virtualVolume: Float,
     isBoostEnabled: Boolean,
     dialogueDrcEnabled: Boolean,
@@ -259,15 +257,11 @@ fun AudioTrackRightDrawer(
     onOpenExternalAudio: () -> Unit,
     onClearExternalAudio: () -> Unit,
     onSelectStereoMode: (StereoMode) -> Unit,
-    onAdjustAudioSync: (Long) -> Unit,
-    onResetAudioSync: () -> Unit,
-    onToggleAvSync: (Boolean) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onToggleBoostEnabled: (Boolean) -> Unit,
     onToggleDialogueDrc: (Boolean) -> Unit,
     onClose: () -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
     var stereoExpanded by remember { mutableStateOf(false) }
 
     // Point 3.2: Pre-compute & remember Audio Track labels & language names outside composition scroll frames
@@ -420,68 +414,7 @@ fun AudioTrackRightDrawer(
             )
         }
 
-        // 4. Audio Delay / Synchronization (+/- ms stepper)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 14.dp)
-        ) {
-            Text(
-                text = "Synchronization",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
-                color = Color.White
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                        .clickable { onAdjustAudioSync(-50L) }
-                        .testTag("audio_sync_minus")
-                ) {
-                    Icon(Icons.Default.Remove, contentDescription = "-50ms", tint = Color.White, modifier = Modifier.size(15.dp))
-                }
-
-                Text(
-                    text = formatSyncOffsetSec(audioSyncOffsetMs),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = if (audioSyncOffsetMs != 0L) NocturneAmber else Color.White,
-                    modifier = Modifier
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onResetAudioSync()
-                        }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                        .testTag("audio_sync_reset_pill")
-                )
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                        .clickable { onAdjustAudioSync(50L) }
-                        .testTag("audio_sync_plus")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "+50ms", tint = Color.White, modifier = Modifier.size(15.dp))
-                }
-            }
-        }
-
-        // 5. Open External Audio Track
+        // 4. Open External Audio Track
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -647,28 +580,6 @@ fun AudioTrackRightDrawer(
             OnyxSwitch(
                 checked = dialogueDrcEnabled,
                 onCheckedChange = onToggleDialogueDrc
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onToggleAvSync(!avSyncEnabled) }
-                .padding(vertical = 10.dp)
-        ) {
-            Text(
-                text = "AV Sync Calibration",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
-                color = Color.White,
-                modifier = Modifier.weight(1f)
-            )
-            OnyxSwitch(
-                checked = avSyncEnabled,
-                onCheckedChange = onToggleAvSync
             )
         }
                 }

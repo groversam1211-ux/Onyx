@@ -2530,36 +2530,6 @@ private fun DecoderSettingsSubScreen(
                     testTag = "setting_hw_plus_network"
                 )
                 SettingsCheckboxRow(
-                    title = "Try HW decoder",
-                    subtitle = "Automatically fall back to standard HW decoder if HW+ fails",
-                    checked = settings.tryHwIfHwPlusFails,
-                    accentColor = accentColor,
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(tryHwIfHwPlusFails = checked) }
-                    },
-                    testTag = "setting_try_hw_fallback"
-                )
-                SettingsCheckboxRow(
-                    title = "Try HW+ decoder",
-                    subtitle = "Automatically upgrade to HW+ decoder if standard HW fails",
-                    checked = settings.tryHwPlusIfHwFails,
-                    accentColor = accentColor,
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(tryHwPlusIfHwFails = checked) }
-                    },
-                    testTag = "setting_try_hw_plus_fallback"
-                )
-                SettingsCheckboxRow(
-                    title = "HW+ audio on SW video",
-                    subtitle = "Keep hardware audio pipeline active when video is in SW mode",
-                    checked = settings.hwPlusAudioOnSwVideo,
-                    accentColor = accentColor,
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(hwPlusAudioOnSwVideo = checked) }
-                    },
-                    testTag = "setting_hw_audio_on_sw_video"
-                )
-                SettingsCheckboxRow(
                     title = "Correct aspect ratio",
                     subtitle = "Respect container DAR/SAR aspect ratio metadata even if bitstream differs",
                     checked = settings.correctAspectRatio,

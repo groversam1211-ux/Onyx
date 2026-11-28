@@ -23,6 +23,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -72,6 +73,7 @@ import io.github.anilbeesetti.nextlib.media3ext.renderer.subtitleSpeed
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturnePrefs
 import com.example.model.AspectRatioMode
+import com.example.model.AudioOutputChannelMode
 import com.example.model.DecoderMode
 import com.example.model.EqBand
 import com.example.model.EqPreset
@@ -143,19 +145,48 @@ internal fun buildFastLocalLoadControl(context: Context): DefaultLoadControl {
 
 /**
  * Zero-allocation multichannel (3ch..8ch, including 5.1 / 7.1 BluRay DTS, TrueHD, E-AC-3, AC-3, MLP, FLAC)
- * to stereo (2ch) PCM downmixer for phone speakers and headphones.
- * Mono (1ch) and Stereo (2ch) bypass completely with zero overhead; unsupported PCM bit depths pass through safely.
+ * downmixer and real-time StereoMode (Stereo / Mono / Left Only / Right Only) PCM processor.
+ * - Honors [outputChannelMode]:
+ *   - AUTO + STEREO bypasses 3ch..8ch multichannel PCM untouched for native output.
+ *   - STEREO downmixes 3ch..8ch cleanly to 2.0 stereo.
+ *   - DOWNMIX_5_1 applies full surround + LFE downmix weights to 2.0 stereo.
+ * - Always stays active for 2ch PCM so switching Stereo / Mono / Left / Right takes effect
+ *   immediately on the next PCM buffer without rebuilding ExoPlayer (fast bulk copy in STEREO).
  */
 @OptIn(UnstableApi::class)
 private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
 
+    @Volatile
+    var outputChannelMode: AudioOutputChannelMode = AudioOutputChannelMode.AUTO
+
+    @Volatile
+    var stereoMode: StereoMode = StereoMode.STEREO
+
+    @Volatile
+    var lastConfiguredInputChannels: Int = 0
+
+    fun shouldDownmixMultichannel(): Boolean {
+        return outputChannelMode != AudioOutputChannelMode.AUTO || stereoMode != StereoMode.STEREO
+    }
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.channelCount <= 2) {
-            return AudioProcessor.AudioFormat.NOT_SET
-        }
+        lastConfiguredInputChannels = inputAudioFormat.channelCount
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
         ) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        if (inputAudioFormat.channelCount <= 1) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        if (inputAudioFormat.channelCount == 2) {
+            return AudioProcessor.AudioFormat(
+                inputAudioFormat.sampleRate,
+                /* channelCount = */ 2,
+                inputAudioFormat.encoding
+            )
+        }
+        if (!shouldDownmixMultichannel()) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
         return AudioProcessor.AudioFormat(
@@ -167,7 +198,7 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val inChannels = inputAudioFormat.channelCount
-        if (inChannels <= 2) return
+        if (inChannels < 2) return
         val position = inputBuffer.position()
         val limit = inputBuffer.limit()
         val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
@@ -176,15 +207,35 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
         val frameCount = (limit - position) / inputFrameBytes
         if (frameCount <= 0) return
 
+        val currentStereoMode = stereoMode
+        val currentChannelMode = outputChannelMode
+        val end = position + frameCount * inputFrameBytes
+
+        // Fast zero-conversion bulk passthrough for 2ch PCM in STEREO mode
+        if (inChannels == 2 && currentStereoMode == StereoMode.STEREO) {
+            val remainingBytes = frameCount * inputFrameBytes
+            val outputBuffer = replaceOutputBuffer(remainingBytes)
+            val oldLimit = inputBuffer.limit()
+            inputBuffer.limit(end)
+            outputBuffer.put(inputBuffer)
+            inputBuffer.limit(oldLimit)
+            outputBuffer.flip()
+            return
+        }
+
         val outputBuffer = replaceOutputBuffer(frameCount * 2 * bytesPerSample)
         var idx = position
-        val end = position + frameCount * inputFrameBytes
+        val includeLfeAndFullSurround = currentChannelMode != AudioOutputChannelMode.STEREO
 
         if (!isFloat) {
             while (idx < end) {
                 var left: Float
                 var right: Float
                 when (inChannels) {
+                    2 -> {
+                        left = inputBuffer.getShort(idx).toFloat()
+                        right = inputBuffer.getShort(idx + 2).toFloat()
+                    }
                     3 -> {
                         val fl = inputBuffer.getShort(idx).toFloat()
                         val fr = inputBuffer.getShort(idx + 2).toFloat()
@@ -197,8 +248,9 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val fr = inputBuffer.getShort(idx + 2).toFloat()
                         val bl = inputBuffer.getShort(idx + 4).toFloat()
                         val br = inputBuffer.getShort(idx + 6).toFloat()
-                        left = fl * 0.65f + bl * 0.50f
-                        right = fr * 0.65f + br * 0.50f
+                        val rearWeight = if (includeLfeAndFullSurround) 0.50f else 0.38f
+                        left = fl * 0.65f + bl * rearWeight
+                        right = fr * 0.65f + br * rearWeight
                     }
                     5 -> {
                         val fl = inputBuffer.getShort(idx).toFloat()
@@ -206,8 +258,9 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val fc = inputBuffer.getShort(idx + 4).toFloat()
                         val bl = inputBuffer.getShort(idx + 6).toFloat()
                         val br = inputBuffer.getShort(idx + 8).toFloat()
-                        left = fl * 0.60f + fc * 0.45f + bl * 0.42f
-                        right = fr * 0.60f + fc * 0.45f + br * 0.42f
+                        val rearWeight = if (includeLfeAndFullSurround) 0.42f else 0.34f
+                        left = fl * 0.60f + fc * 0.45f + bl * rearWeight
+                        right = fr * 0.60f + fc * 0.45f + br * rearWeight
                     }
                     6 -> {
                         // 5.1: FL, FR, FC, LFE, BL/SL, BR/SR
@@ -217,8 +270,13 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val lfe = inputBuffer.getShort(idx + 6).toFloat()
                         val bl = inputBuffer.getShort(idx + 8).toFloat()
                         val br = inputBuffer.getShort(idx + 10).toFloat()
-                        left = fl * 0.62f + fc * 0.48f + lfe * 0.14f + bl * 0.42f
-                        right = fr * 0.62f + fc * 0.48f + lfe * 0.14f + br * 0.42f
+                        if (includeLfeAndFullSurround) {
+                            left = fl * 0.62f + fc * 0.48f + lfe * 0.14f + bl * 0.42f
+                            right = fr * 0.62f + fc * 0.48f + lfe * 0.14f + br * 0.42f
+                        } else {
+                            left = fl * 0.66f + fc * 0.46f + bl * 0.34f
+                            right = fr * 0.66f + fc * 0.46f + br * 0.34f
+                        }
                     }
                     7 -> {
                         // 6.1: FL, FR, FC, LFE, BC, SL, SR
@@ -229,8 +287,13 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val bc = inputBuffer.getShort(idx + 8).toFloat()
                         val sl = inputBuffer.getShort(idx + 10).toFloat()
                         val sr = inputBuffer.getShort(idx + 12).toFloat()
-                        left = fl * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sl * 0.38f
-                        right = fr * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sr * 0.38f
+                        if (includeLfeAndFullSurround) {
+                            left = fl * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sl * 0.38f
+                            right = fr * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sr * 0.38f
+                        } else {
+                            left = fl * 0.64f + fc * 0.45f + bc * 0.26f + sl * 0.30f
+                            right = fr * 0.64f + fc * 0.45f + bc * 0.26f + sr * 0.30f
+                        }
                     }
                     8 -> {
                         // 7.1: FL, FR, FC, LFE, BL, BR, SL, SR
@@ -242,8 +305,13 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val br = inputBuffer.getShort(idx + 10).toFloat()
                         val sl = inputBuffer.getShort(idx + 12).toFloat()
                         val sr = inputBuffer.getShort(idx + 14).toFloat()
-                        left = fl * 0.56f + fc * 0.45f + lfe * 0.12f + bl * 0.34f + sl * 0.34f
-                        right = fr * 0.56f + fc * 0.45f + lfe * 0.12f + br * 0.34f + sr * 0.34f
+                        if (includeLfeAndFullSurround) {
+                            left = fl * 0.56f + fc * 0.45f + lfe * 0.12f + bl * 0.34f + sl * 0.34f
+                            right = fr * 0.56f + fc * 0.45f + lfe * 0.12f + br * 0.34f + sr * 0.34f
+                        } else {
+                            left = fl * 0.62f + fc * 0.45f + bl * 0.28f + sl * 0.28f
+                            right = fr * 0.62f + fc * 0.45f + br * 0.28f + sr * 0.28f
+                        }
                     }
                     else -> {
                         var lSum = 0f
@@ -264,8 +332,29 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         right = if (rCount > 0) rSum / rCount else 0f
                     }
                 }
-                outputBuffer.putShort(left.coerceIn(-32768f, 32767f).toInt().toShort())
-                outputBuffer.putShort(right.coerceIn(-32768f, 32767f).toInt().toShort())
+                val outLeft: Float
+                val outRight: Float
+                when (currentStereoMode) {
+                    StereoMode.STEREO -> {
+                        outLeft = left
+                        outRight = right
+                    }
+                    StereoMode.MONO -> {
+                        val mono = (left + right) * 0.5f
+                        outLeft = mono
+                        outRight = mono
+                    }
+                    StereoMode.LEFT_ONLY -> {
+                        outLeft = left
+                        outRight = left
+                    }
+                    StereoMode.RIGHT_ONLY -> {
+                        outLeft = right
+                        outRight = right
+                    }
+                }
+                outputBuffer.putShort(outLeft.coerceIn(-32768f, 32767f).toInt().toShort())
+                outputBuffer.putShort(outRight.coerceIn(-32768f, 32767f).toInt().toShort())
                 idx += inputFrameBytes
             }
         } else {
@@ -273,6 +362,10 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                 var left: Float
                 var right: Float
                 when (inChannels) {
+                    2 -> {
+                        left = inputBuffer.getFloat(idx)
+                        right = inputBuffer.getFloat(idx + 4)
+                    }
                     3 -> {
                         val fl = inputBuffer.getFloat(idx)
                         val fr = inputBuffer.getFloat(idx + 4)
@@ -285,8 +378,9 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val fr = inputBuffer.getFloat(idx + 4)
                         val bl = inputBuffer.getFloat(idx + 8)
                         val br = inputBuffer.getFloat(idx + 12)
-                        left = fl * 0.65f + bl * 0.50f
-                        right = fr * 0.65f + br * 0.50f
+                        val rearWeight = if (includeLfeAndFullSurround) 0.50f else 0.38f
+                        left = fl * 0.65f + bl * rearWeight
+                        right = fr * 0.65f + br * rearWeight
                     }
                     5 -> {
                         val fl = inputBuffer.getFloat(idx)
@@ -294,8 +388,9 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val fc = inputBuffer.getFloat(idx + 8)
                         val bl = inputBuffer.getFloat(idx + 12)
                         val br = inputBuffer.getFloat(idx + 16)
-                        left = fl * 0.60f + fc * 0.45f + bl * 0.42f
-                        right = fr * 0.60f + fc * 0.45f + br * 0.42f
+                        val rearWeight = if (includeLfeAndFullSurround) 0.42f else 0.34f
+                        left = fl * 0.60f + fc * 0.45f + bl * rearWeight
+                        right = fr * 0.60f + fc * 0.45f + br * rearWeight
                     }
                     6 -> {
                         val fl = inputBuffer.getFloat(idx)
@@ -304,8 +399,13 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val lfe = inputBuffer.getFloat(idx + 12)
                         val bl = inputBuffer.getFloat(idx + 16)
                         val br = inputBuffer.getFloat(idx + 20)
-                        left = fl * 0.62f + fc * 0.48f + lfe * 0.14f + bl * 0.42f
-                        right = fr * 0.62f + fc * 0.48f + lfe * 0.14f + br * 0.42f
+                        if (includeLfeAndFullSurround) {
+                            left = fl * 0.62f + fc * 0.48f + lfe * 0.14f + bl * 0.42f
+                            right = fr * 0.62f + fc * 0.48f + lfe * 0.14f + br * 0.42f
+                        } else {
+                            left = fl * 0.66f + fc * 0.46f + bl * 0.34f
+                            right = fr * 0.66f + fc * 0.46f + br * 0.34f
+                        }
                     }
                     7 -> {
                         val fl = inputBuffer.getFloat(idx)
@@ -315,8 +415,13 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val bc = inputBuffer.getFloat(idx + 16)
                         val sl = inputBuffer.getFloat(idx + 20)
                         val sr = inputBuffer.getFloat(idx + 24)
-                        left = fl * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sl * 0.38f
-                        right = fr * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sr * 0.38f
+                        if (includeLfeAndFullSurround) {
+                            left = fl * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sl * 0.38f
+                            right = fr * 0.58f + fc * 0.45f + lfe * 0.12f + bc * 0.34f + sr * 0.38f
+                        } else {
+                            left = fl * 0.64f + fc * 0.45f + bc * 0.26f + sl * 0.30f
+                            right = fr * 0.64f + fc * 0.45f + bc * 0.26f + sr * 0.30f
+                        }
                     }
                     8 -> {
                         val fl = inputBuffer.getFloat(idx)
@@ -327,8 +432,13 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         val br = inputBuffer.getFloat(idx + 20)
                         val sl = inputBuffer.getFloat(idx + 24)
                         val sr = inputBuffer.getFloat(idx + 28)
-                        left = fl * 0.56f + fc * 0.45f + lfe * 0.12f + bl * 0.34f + sl * 0.34f
-                        right = fr * 0.56f + fc * 0.45f + lfe * 0.12f + br * 0.34f + sr * 0.34f
+                        if (includeLfeAndFullSurround) {
+                            left = fl * 0.56f + fc * 0.45f + lfe * 0.12f + bl * 0.34f + sl * 0.34f
+                            right = fr * 0.56f + fc * 0.45f + lfe * 0.12f + br * 0.34f + sr * 0.34f
+                        } else {
+                            left = fl * 0.62f + fc * 0.45f + bl * 0.28f + sl * 0.28f
+                            right = fr * 0.62f + fc * 0.45f + br * 0.28f + sr * 0.28f
+                        }
                     }
                     else -> {
                         var lSum = 0f
@@ -349,8 +459,29 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
                         right = if (rCount > 0) rSum / rCount else 0f
                     }
                 }
-                outputBuffer.putFloat(left.coerceIn(-1.0f, 1.0f))
-                outputBuffer.putFloat(right.coerceIn(-1.0f, 1.0f))
+                val outLeft: Float
+                val outRight: Float
+                when (currentStereoMode) {
+                    StereoMode.STEREO -> {
+                        outLeft = left
+                        outRight = right
+                    }
+                    StereoMode.MONO -> {
+                        val mono = (left + right) * 0.5f
+                        outLeft = mono
+                        outRight = mono
+                    }
+                    StereoMode.LEFT_ONLY -> {
+                        outLeft = left
+                        outRight = left
+                    }
+                    StereoMode.RIGHT_ONLY -> {
+                        outLeft = right
+                        outRight = right
+                    }
+                }
+                outputBuffer.putFloat(outLeft.coerceIn(-1.0f, 1.0f))
+                outputBuffer.putFloat(outRight.coerceIn(-1.0f, 1.0f))
                 idx += inputFrameBytes
             }
         }
@@ -477,6 +608,9 @@ class PlayerEngineManager(
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var systemEqualizer: Equalizer? = null
     private var systemBassBoost: BassBoost? = null
+    private var activeAudioProcessor: MultichannelStereoDownmixProcessor? = null
+    @Volatile
+    private var lastDetectedAudioChannelCount: Int = 2
 
     private var positionPollerJob: Job? = null
     private var sleepTimerJob: Job? = null
@@ -715,9 +849,9 @@ class PlayerEngineManager(
     private var fallbackStreamQualities: List<StreamQualityOption> = emptyList()
     private var warmLoadedVideoUri: Uri? = null
     private var isUserScrubbing: Boolean = false
-    private var lastSentScrubPositionMs: Long = -1L
+    private var lastDispatchedScrubMs: Long = -1L
     private var playWhenReadyBeforeScrub: Boolean? = null
-    private var currentScrubFractionalTolerance: Double? = null
+    private var preScrubSeekParameters: SeekParameters? = null
     private var pendingRestorePostScrubSeekParams: Boolean = false
     @Volatile
     private var fastKeyframeScrubbingEnabled: Boolean = prefs.globalSettings.fastKeyframeScrubbing
@@ -738,8 +872,11 @@ class PlayerEngineManager(
     private var statsPollerJob: Job? = null
     private var boundSurfaceViewRef: WeakReference<SurfaceView>? = null
     private var isBrightnessEffectAttachedToPlayer: Boolean = false
+    private var pausedBrightnessAnchorMs: Long? = null
+    private var pausedNudgeToggle: Boolean = false
+    private var isPausedBrightnessNudgeActive: Boolean = false
     private var pausedBrightnessCommitJob: Job? = null
-    private var pausedBrightnessSeekRestoreJob: Job? = null
+    private var pausedNudgeCleanupJob: Job? = null
     private var pendingPausedBrightnessRestoreSeekParams: SeekParameters? = null
     private var lastPausedBrightnessCommitRealtimeMs: Long = 0L
 
@@ -822,10 +959,12 @@ class PlayerEngineManager(
         }
     }
 
-    private fun buildScrubbingModeParameters(
-        fractionalTolerance: Double? = currentScrubFractionalTolerance
-    ): ScrubbingModeParameters {
-        val builder = ScrubbingModeParameters.DEFAULT.buildUpon()
+    private fun buildScrubbingModeParameters(): ScrubbingModeParameters {
+        return ScrubbingModeParameters.DEFAULT.buildUpon()
+            .setAllowSkippingMediaCodecFlush(false)
+            .setShouldIncreaseCodecOperatingRate(true)
+            .setShouldEnableDynamicScheduling(true)
+            .setUseDecodeOnlyFlag(true)
             .setDisabledTrackTypes(
                 setOf(
                     C.TRACK_TYPE_AUDIO,
@@ -833,22 +972,8 @@ class PlayerEngineManager(
                     C.TRACK_TYPE_TEXT
                 )
             )
-        if (fractionalTolerance != null) {
-            val safeTol = fractionalTolerance.coerceIn(0.0, 1.0)
-            builder.setFractionalSeekTolerance(safeTol, safeTol)
-        } else {
-            builder.setFractionalSeekTolerance(null, null)
-        }
-        return builder.build()
-    }
-
-    fun updateScrubbingFractionalTolerance(tolerance: Double?) {
-        val normalized = tolerance?.coerceIn(0.0, 1.0)
-        if (currentScrubFractionalTolerance == normalized) return
-        currentScrubFractionalTolerance = normalized
-        _exoPlayerFlow.value?.let { player ->
-            player.scrubbingModeParameters = buildScrubbingModeParameters(normalized)
-        }
+            .setFractionalSeekTolerance(null, null)
+            .build()
     }
 
     private fun updateEffectivePlayingState(player: ExoPlayer?) {
@@ -886,6 +1011,9 @@ class PlayerEngineManager(
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady && !isUserScrubbing) {
+                cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
+            }
             if (isUserScrubbing) {
                 _isEffectivelyPlaying.value = playWhenReadyBeforeScrub == true
                 return
@@ -902,7 +1030,10 @@ class PlayerEngineManager(
                 if (isUserScrubbing) {
                     return
                 }
-                restorePendingPausedBrightnessSeekParams(player)
+                if (isPausedBrightnessNudgeActive) {
+                    finishPausedBrightnessNudge(player)
+                    return
+                }
                 if (pendingRestorePreviousSyncAfterReady || pendingRestorePostScrubSeekParams) {
                     pendingRestorePreviousSyncAfterReady = false
                     pendingRestorePostScrubSeekParams = false
@@ -939,7 +1070,7 @@ class PlayerEngineManager(
                 reason == Player.DISCONTINUITY_REASON_SEEK
             ) {
                 val newPos = newPosition.positionMs.coerceAtLeast(0L)
-                if (!isUserScrubbing) {
+                if (!isUserScrubbing && !isPausedBrightnessNudgeActive) {
                     _currentPositionMs.value = newPos
                 }
                 if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && externalAudioActive) {
@@ -958,7 +1089,7 @@ class PlayerEngineManager(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            cancelPausedBrightnessCommit()
+            cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
             brightnessBoostEffect.boostFactor = 0f
             brightnessBoostEffect.lastRenderedBoostFactor = 0f
             _isCurrentVideoHdr.value = false
@@ -977,6 +1108,9 @@ class PlayerEngineManager(
         }
 
         override fun onRenderedFirstFrame() {
+            if (isPausedBrightnessNudgeActive && !isUserScrubbing) {
+                finishPausedBrightnessNudge(_exoPlayerFlow.value)
+            }
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
             _playbackErrorMessage.value = null
@@ -1249,10 +1383,15 @@ class PlayerEngineManager(
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
+                val processor = MultichannelStereoDownmixProcessor().apply {
+                    outputChannelMode = prefs.globalSettings.audioOutputChannelMode
+                    stereoMode = _stereoMode.value
+                }
+                activeAudioProcessor = processor
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(MultichannelStereoDownmixProcessor()))
+                    .setAudioProcessors(arrayOf(processor))
                     .build()
             }
         }
@@ -1342,6 +1481,82 @@ class PlayerEngineManager(
         player.addAnalyticsListener(analyticsListener)
         applyNativeSubtitleTimingToPlayer(player)
         _exoPlayerFlow.value = player
+        OnyxMediaSessionBridge.updateActivePlayer(owner = this, player = player)
+    }
+
+    private fun isVaultVideo(video: VideoItem): Boolean {
+        val uriStr = video.uri.toString()
+        val path = video.path
+        val locked = prefs.lockedVaultUris
+        return uriStr.contains("/.onyx_vault/") ||
+            path.contains("/.onyx_vault/") ||
+            uriStr in locked ||
+            (path.isNotBlank() && path in locked)
+    }
+
+    private fun stripVideoFileExtension(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return "Onyx Video"
+        val stripped = trimmed.replace(
+            Regex("\\.(mp4|mkv|webm|avi|mov|m4v|ts|m2ts|3gp|flv|wmv|mpg|mpeg|m3u8|mpd)$", RegexOption.IGNORE_CASE),
+            ""
+        ).trim()
+        return stripped.ifEmpty { trimmed }
+    }
+
+    private fun buildMediaMetadataForVideo(video: VideoItem): MediaMetadata {
+        if (isVaultVideo(video)) {
+            return MediaMetadata.Builder()
+                .setTitle("Private Video")
+                .setDisplayTitle("Private Video")
+                .setArtworkUri(null)
+                .setArtworkData(null, null)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .build()
+        }
+        val cleanTitle = stripVideoFileExtension(video.title.ifBlank { video.displayName })
+        return MediaMetadata.Builder()
+            .setTitle(cleanTitle)
+            .setDisplayTitle(cleanTitle)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .build()
+    }
+
+    private fun hasQueueNext(): Boolean {
+        val queue = _playlistQueue.value
+        if (queue.size <= 1) return false
+        if (_isShuffleEnabled.value || _loopMode.value == LoopMode.LOOP_FOLDER) return true
+        val currentIdx = queue.indexOfFirst { it.uri == _currentVideo.value?.uri }
+        return currentIdx >= 0 && currentIdx < queue.lastIndex
+    }
+
+    private fun hasQueuePrevious(): Boolean {
+        val queue = _playlistQueue.value
+        if (queue.isEmpty()) return false
+        if (_currentPositionMs.value > 4_000L) return true
+        val currentIdx = queue.indexOfFirst { it.uri == _currentVideo.value?.uri }
+        return currentIdx > 0
+    }
+
+    private fun syncMediaSessionForVideo(video: VideoItem, connectService: Boolean) {
+        val vault = isVaultVideo(video)
+        OnyxMediaSessionBridge.setPlaybackContext(
+            owner = this,
+            isVaultVideo = vault,
+            isExternalSession = video.isExternalIntent,
+            onSkipNext = { playNext() },
+            onSkipPrevious = { playPrevious() },
+            hasNext = { hasQueueNext() },
+            hasPrevious = { hasQueuePrevious() }
+        )
+        _exoPlayerFlow.value?.let { player ->
+            OnyxMediaSessionBridge.updateActivePlayer(owner = this, player = player)
+        }
+        if (connectService) {
+            OnyxMediaSessionBridge.ensureServiceConnected(context)
+        }
     }
 
     /**
@@ -1351,6 +1566,7 @@ class PlayerEngineManager(
      */
     fun releaseForCoordinatorHandoff() {
         saveCurrentProgressSnapshot()
+        OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
     }
 
@@ -1549,6 +1765,7 @@ class PlayerEngineManager(
     fun stopAndReleaseExternalPlayback() {
         stagedVideoLaunch = null
         saveCurrentProgressSnapshot()
+        OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
         hasAutoFallenBackToSwForCurrentVideo = false
         if (sessionAutoSwFallbackActive) {
@@ -1862,6 +2079,7 @@ class PlayerEngineManager(
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
+                .setMediaMetadata(buildMediaMetadataForVideo(video))
                 .build()
             player.setMediaItem(mediaItem, startPosMs)
         }
@@ -1878,6 +2096,7 @@ class PlayerEngineManager(
         player.playWhenReady = true
         player.prepare()
         _isEffectivelyPlaying.value = true
+        syncMediaSessionForVideo(video, connectService = true)
 
         // Attach external or matching sibling subtitles asynchronously AFTER prepare() so zero I/O blocks Frame 1
         if (deferredExternalSubtitleUri != null) {
@@ -1916,6 +2135,9 @@ class PlayerEngineManager(
         syncExternalAudioPlayState(play = false)
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
+        if (!OnyxMediaSessionBridge.canContinueInBackground()) {
+            OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
+        }
     }
 
     fun resumeFromWarmStandby(queue: List<VideoItem> = emptyList()): Boolean {
@@ -1956,6 +2178,9 @@ class PlayerEngineManager(
         _isEffectivelyPlaying.value = true
         syncExternalAudioPlayState(play = true)
         startPositionPolling()
+        _currentVideo.value?.let { vid ->
+            syncMediaSessionForVideo(vid, connectService = true)
+        }
         return true
     }
 
@@ -2099,6 +2324,7 @@ class PlayerEngineManager(
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
+                .setMediaMetadata(buildMediaMetadataForVideo(video))
                 .build()
             player.setMediaItem(mediaItem, clampedPos)
         }
@@ -2275,6 +2501,7 @@ class PlayerEngineManager(
         _currentVideo.value = null
         activeStreamQuality = null
         fallbackStreamQualities = emptyList()
+        OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
     }
 
     /**
@@ -2330,6 +2557,8 @@ class PlayerEngineManager(
             protocol.contains("dash", ignoreCase = true) ||
             videoExt == "mpd"
 
+        val metadata = buildMediaMetadataForVideo(video)
+
         // 1. HLS (.m3u8)
         if (isHls) {
             return HlsMediaSource.Factory(httpFactory)
@@ -2337,6 +2566,7 @@ class PlayerEngineManager(
                     MediaItem.Builder()
                         .setUri(videoUrl)
                         .setMimeType(MimeTypes.APPLICATION_M3U8)
+                        .setMediaMetadata(metadata)
                         .build()
                 )
         }
@@ -2348,13 +2578,19 @@ class PlayerEngineManager(
                     MediaItem.Builder()
                         .setUri(videoUrl)
                         .setMimeType(MimeTypes.APPLICATION_MPD)
+                        .setMediaMetadata(metadata)
                         .build()
                 )
         }
 
         // 3. Direct Progressive Stream (.mp4, .mkv, .webm, .ts, or direct HTTP video URL)
         return ProgressiveMediaSource.Factory(httpFactory, buildExtractorsFactory())
-            .createMediaSource(MediaItem.fromUri(videoUrl))
+            .createMediaSource(
+                MediaItem.Builder()
+                    .setUri(videoUrl)
+                    .setMediaMetadata(metadata)
+                    .build()
+            )
     }
 
     private fun rebuildPlayerAndResume(
@@ -2393,6 +2629,7 @@ class PlayerEngineManager(
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
+                .setMediaMetadata(buildMediaMetadataForVideo(video))
                 .build()
             player.setMediaItem(mediaItem, safePos)
         }
@@ -2407,6 +2644,7 @@ class PlayerEngineManager(
         _playWhenReady.value = playWhenReady
         player.playWhenReady = playWhenReady
         player.prepare()
+        syncMediaSessionForVideo(video, connectService = true)
     }
 
     fun switchDecoder(newMode: DecoderMode) {
@@ -2427,6 +2665,7 @@ class PlayerEngineManager(
 
     fun setMusicOnlyMode(enabled: Boolean) {
         _isMusicOnlyMode.value = enabled
+        OnyxMediaSessionBridge.setMusicOnlyMode(enabled)
     }
 
     fun showGlassToast(message: String, isCritical: Boolean = false) {
@@ -2468,7 +2707,8 @@ class PlayerEngineManager(
 
     fun togglePlayPause() {
         val player = _exoPlayerFlow.value ?: return
-        if (player.isScrubbingModeEnabled) {
+        cancelPausedBrightnessNudgeImmediate(player)
+        if (!isUserScrubbing && player.isScrubbingModeEnabled) {
             player.setScrubbingModeEnabled(false)
         }
         if (player.playbackState == Player.STATE_ENDED) {
@@ -2491,7 +2731,8 @@ class PlayerEngineManager(
 
     fun play() {
         _exoPlayerFlow.value?.let { player ->
-            if (player.isScrubbingModeEnabled) {
+            cancelPausedBrightnessNudgeImmediate(player)
+            if (!isUserScrubbing && player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
             player.playWhenReady = true
@@ -2517,6 +2758,7 @@ class PlayerEngineManager(
         stopPositionPolling()
         clearAbRepeat(showToast = false)
         stopExternalAudioFallback()
+        cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         _exoPlayerFlow.value?.let { player ->
@@ -2527,6 +2769,7 @@ class PlayerEngineManager(
         }
         warmLoadedVideoUri = null
         OnyxPlayerCoordinator.unregisterActivePlayer(this)
+        OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
         _playbackErrorMessage.value = null
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
@@ -2542,35 +2785,41 @@ class PlayerEngineManager(
 
     private fun resetScrubTrackingFields() {
         isUserScrubbing = false
-        lastSentScrubPositionMs = -1L
+        lastDispatchedScrubMs = -1L
         playWhenReadyBeforeScrub = null
+        preScrubSeekParameters = null
     }
 
     fun disableScrubbingMode() {
+        cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
+        val savedSeekParams = preScrubSeekParameters
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         _exoPlayerFlow.value?.let { player ->
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
-            player.setSeekParameters(preferredNonScrubSeekParameters())
+            player.setSeekParameters(savedSeekParams ?: preferredNonScrubSeekParameters())
             updateEffectivePlayingState(player)
         }
     }
 
     /**
-     * Official Media3 Native Scrubbing Mode lifecycle:
-     * - Never manually sets playWhenReady = false (Media3 suppresses playback internally via
-     *   PLAYBACK_SUPPRESSION_REASON_SCRUBBING and resumes instantaneously on exit).
-     * - Never adds manual Kotlin seek throttling/watchdogs — Media3 coalesces rapid seeks directly
-     *   on ExoPlayer's playback thread at each device's exact hardware decoder speed.
+     * Pure I-frame (`CLOSEST_SYNC`) Media3 Native Scrubbing Mode lifecycle:
+     * - Disables `allowSkippingMediaCodecFlush` so stale queued frames are flushed immediately in
+     *   both forward and backward fast drags.
+     * - Leaves `fractionalSeekTolerance` unrestricted (`null, null`) and forces
+     *   `SeekParameters.CLOSEST_SYNC` during the live drag so every jump decodes strictly 1 keyframe.
+     * - Deduplicates micro-jitter without any blocking gate or timeout watchdog.
      */
     fun beginScrubbing(initialPosMs: Long? = null) {
         val player = _exoPlayerFlow.value
+        cancelPausedBrightnessNudgeImmediate(player)
         if (!isUserScrubbing) {
             playWhenReadyBeforeScrub = player?.playWhenReady ?: _playWhenReady.value
+            preScrubSeekParameters = player?.seekParameters ?: preferredNonScrubSeekParameters()
             isUserScrubbing = true
-            lastSentScrubPositionMs = -1L
+            lastDispatchedScrubMs = -1L
             pendingRestorePostScrubSeekParams = false
             // Keep Play/Pause icon visually steady during active drag (zero flicker)
             val frozenPlaying = playWhenReadyBeforeScrub == true
@@ -2579,14 +2828,15 @@ class PlayerEngineManager(
             syncExternalAudioPlayState(play = false)
         }
         if (player != null) {
+            player.scrubbingModeParameters = buildScrubbingModeParameters()
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
             if (!player.isScrubbingModeEnabled) {
-                player.scrubbingModeParameters = buildScrubbingModeParameters()
                 player.setScrubbingModeEnabled(true)
             }
             if (initialPosMs != null) {
                 val dur = _durationMs.value
                 val clamped = if (dur > 0L) initialPosMs.coerceIn(0L, dur) else initialPosMs.coerceAtLeast(0L)
-                lastSentScrubPositionMs = clamped
+                lastDispatchedScrubMs = clamped
                 player.seekTo(clamped)
             }
         }
@@ -2599,13 +2849,21 @@ class PlayerEngineManager(
             beginScrubbing(if (shouldHardwareSeek) clamped else null)
             return
         }
-        if (shouldHardwareSeek && clamped != lastSentScrubPositionMs) {
+        if (!shouldHardwareSeek) return
+        val minStepMs = (dur / 1000L).coerceIn(50L, 400L)
+        val isBoundaryEndpoint = clamped != lastDispatchedScrubMs &&
+            (clamped == 0L || (dur > 0L && clamped == dur))
+        if (lastDispatchedScrubMs < 0L ||
+            kotlin.math.abs(clamped - lastDispatchedScrubMs) >= minStepMs ||
+            isBoundaryEndpoint
+        ) {
             val player = _exoPlayerFlow.value ?: return
             if (!player.isScrubbingModeEnabled) {
                 player.scrubbingModeParameters = buildScrubbingModeParameters()
+                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 player.setScrubbingModeEnabled(true)
             }
-            lastSentScrubPositionMs = clamped
+            lastDispatchedScrubMs = clamped
             player.seekTo(clamped)
         }
     }
@@ -2613,28 +2871,29 @@ class PlayerEngineManager(
     /**
      * Official Media3 scrubbing exit order:
      * - Fast Keyframe Scrubbing ON: seekTo(finalPosMs) BEFORE setScrubbingModeEnabled(false) so
-     *   playback resumes instantaneously from the rendered scrub keyframe with zero frame jump.
-     * - Fast Keyframe Scrubbing OFF (Exact frame accuracy): setScrubbingModeEnabled(false) FIRST,
-     *   then commit ONE SeekParameters.EXACT seek to land on the exact timestamp.
+     *   playback resumes instantaneously from the displayed keyframe with zero jump, then restore
+     *   preScrubSeekParameters.
+     * - Fast Keyframe Scrubbing OFF (Exact frame landing): setScrubbingModeEnabled(false) FIRST,
+     *   then apply SeekParameters.EXACT and commit ONE seekTo(finalPosMs).
      */
     fun endScrubbing(finalPosMs: Long, canceled: Boolean = false) {
         val dur = _durationMs.value
         val clamped = if (dur > 0L) finalPosMs.coerceIn(0L, dur) else finalPosMs.coerceAtLeast(0L)
         val wasPlayingBeforeScrub = playWhenReadyBeforeScrub == true
+        val savedPreScrubSeekParams = preScrubSeekParameters ?: preferredNonScrubSeekParameters()
 
         resetScrubTrackingFields()
 
         val player = _exoPlayerFlow.value
         if (player != null) {
             if (fastKeyframeScrubbingEnabled) {
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                val lastRenderedPosMs = player.currentPosition.coerceAtLeast(0L)
-                if (!canceled && kotlin.math.abs(clamped - lastRenderedPosMs) > 750L) {
+                if (!canceled) {
                     player.seekTo(clamped)
                 }
                 if (player.isScrubbingModeEnabled) {
                     player.setScrubbingModeEnabled(false)
                 }
+                player.setSeekParameters(savedPreScrubSeekParams)
             } else {
                 if (player.isScrubbingModeEnabled) {
                     player.setScrubbingModeEnabled(false)
@@ -2644,7 +2903,7 @@ class PlayerEngineManager(
                     pendingRestorePostScrubSeekParams = true
                     player.seekTo(clamped)
                 } else {
-                    player.setSeekParameters(preferredNonScrubSeekParameters())
+                    player.setSeekParameters(savedPreScrubSeekParams)
                 }
             }
             if (player.playWhenReady != wasPlayingBeforeScrub) {
@@ -2671,6 +2930,7 @@ class PlayerEngineManager(
         updateActiveSubtitleCue(clamped)
 
         _exoPlayerFlow.value?.let { player ->
+            cancelPausedBrightnessNudgeImmediate(player)
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
@@ -2960,7 +3220,7 @@ class PlayerEngineManager(
         _isBrightnessBoostEnabled.value = enabled
         prefs.brightnessBoostEnabled = enabled
         if (!enabled) {
-            cancelPausedBrightnessCommit()
+            cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
             brightnessBoostEffect.boostFactor = 0f
             _exoPlayerFlow.value?.let { player ->
                 if (player.playbackState == Player.STATE_IDLE || !player.isPlaying) {
@@ -2996,6 +3256,19 @@ class PlayerEngineManager(
         brightnessBoostEffect.boostFactor = effective
     }
 
+    fun beginBrightnessGestureIfPaused() {
+        val player = _exoPlayerFlow.value ?: return
+        if (!player.playWhenReady && !player.isPlaying && !isUserScrubbing) {
+            if (pausedBrightnessAnchorMs == null) {
+                pausedBrightnessAnchorMs = player.currentPosition.coerceAtLeast(0L)
+            }
+        }
+    }
+
+    fun clearPausedBrightnessAnchor() {
+        pausedBrightnessAnchorMs = null
+    }
+
     fun hasPendingPausedBrightnessShaderDiff(): Boolean {
         return kotlin.math.abs(
             brightnessBoostEffect.boostFactor - brightnessBoostEffect.lastRenderedBoostFactor
@@ -3026,13 +3299,13 @@ class PlayerEngineManager(
         }
         val now = android.os.SystemClock.elapsedRealtime()
         val elapsed = now - lastPausedBrightnessCommitRealtimeMs
-        if (elapsed >= 140L) {
+        if (elapsed >= 120L) {
             pausedBrightnessCommitJob?.cancel()
             pausedBrightnessCommitJob = null
             lastPausedBrightnessCommitRealtimeMs = now
             commitPausedBrightnessFrame()
         } else if (pausedBrightnessCommitJob?.isActive != true) {
-            val waitMs = (140L - elapsed).coerceIn(16L, 140L)
+            val waitMs = (120L - elapsed).coerceIn(16L, 120L)
             pausedBrightnessCommitJob = scope.launch {
                 delay(waitMs)
                 lastPausedBrightnessCommitRealtimeMs = android.os.SystemClock.elapsedRealtime()
@@ -3042,8 +3315,10 @@ class PlayerEngineManager(
     }
 
     /**
-     * Forces Media3's attached [BrightnessBoostEffect] GL shader to re-render the exact currently
-     * paused frame with zero timestamp jump whenever boostFactor changed while paused.
+     * Forces Media3's attached [BrightnessBoostEffect] GL shader to immediately render a fresh frame
+     * while paused by alternating ±42ms around [pausedBrightnessAnchorMs] with SeekParameters.EXACT
+     * and a brief scrubbing-mode push (so ExoPlayer never treats the seek as a no-op and the video
+     * never drifts or leaves paused state).
      */
     fun commitPausedBrightnessFrame() {
         val player = _exoPlayerFlow.value ?: return
@@ -3053,42 +3328,79 @@ class PlayerEngineManager(
         }
         if (!hasPendingPausedBrightnessShaderDiff()) return
 
+        val currentPos = player.currentPosition.coerceAtLeast(0L)
+        val anchor = pausedBrightnessAnchorMs ?: currentPos.also { pausedBrightnessAnchorMs = it }
+        val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        pausedNudgeToggle = !pausedNudgeToggle
+        var targetMs = if (pausedNudgeToggle) {
+            (anchor + 42L).coerceAtMost(duration)
+        } else {
+            (anchor - 42L).coerceAtLeast(0L)
+        }
+        if (targetMs == currentPos) {
+            targetMs = if (anchor > 42L) {
+                (anchor - 42L).coerceAtLeast(0L)
+            } else {
+                (anchor + 42L).coerceAtMost(duration)
+            }
+        }
+
         if (pendingPausedBrightnessRestoreSeekParams == null) {
             pendingPausedBrightnessRestoreSeekParams = player.seekParameters
         }
+        isPausedBrightnessNudgeActive = true
+        if (!player.isScrubbingModeEnabled) {
+            player.scrubbingModeParameters = buildScrubbingModeParameters()
+            player.setScrubbingModeEnabled(true)
+        }
         player.setSeekParameters(SeekParameters.EXACT)
-        player.seekTo(player.currentPosition.coerceAtLeast(0L))
+        player.seekTo(targetMs)
 
-        pausedBrightnessSeekRestoreJob?.cancel()
-        pausedBrightnessSeekRestoreJob = scope.launch {
-            delay(250L)
-            val activePlayer = _exoPlayerFlow.value ?: return@launch
-            if (activePlayer.playbackState == Player.STATE_READY) {
-                restorePendingPausedBrightnessSeekParams(activePlayer)
+        pausedNudgeCleanupJob?.cancel()
+        pausedNudgeCleanupJob = scope.launch {
+            delay(220L)
+            finishPausedBrightnessNudge(_exoPlayerFlow.value)
+        }
+    }
+
+    private fun finishPausedBrightnessNudge(player: ExoPlayer?) {
+        if (!isPausedBrightnessNudgeActive && pendingPausedBrightnessRestoreSeekParams == null) return
+        isPausedBrightnessNudgeActive = false
+        pausedNudgeCleanupJob?.cancel()
+        pausedNudgeCleanupJob = null
+        val restoreParams = pendingPausedBrightnessRestoreSeekParams
+        pendingPausedBrightnessRestoreSeekParams = null
+        if (player != null && !isUserScrubbing) {
+            if (player.isScrubbingModeEnabled) {
+                player.setScrubbingModeEnabled(false)
+            }
+            if (restoreParams != null) {
+                player.setSeekParameters(restoreParams)
             }
         }
     }
 
-    private fun restorePendingPausedBrightnessSeekParams(player: ExoPlayer) {
-        val restoreParams = pendingPausedBrightnessRestoreSeekParams ?: return
+    private fun cancelPausedBrightnessNudgeImmediate(player: ExoPlayer?) {
+        pausedBrightnessCommitJob?.cancel()
+        pausedBrightnessCommitJob = null
+        pausedNudgeCleanupJob?.cancel()
+        pausedNudgeCleanupJob = null
+        pausedBrightnessAnchorMs = null
+        isPausedBrightnessNudgeActive = false
+        val restoreParams = pendingPausedBrightnessRestoreSeekParams
         pendingPausedBrightnessRestoreSeekParams = null
-        pausedBrightnessSeekRestoreJob?.cancel()
-        pausedBrightnessSeekRestoreJob = null
-        if (!isUserScrubbing) {
-            player.setSeekParameters(restoreParams)
+        if (player != null && !isUserScrubbing) {
+            if (player.isScrubbingModeEnabled) {
+                player.setScrubbingModeEnabled(false)
+            }
+            if (restoreParams != null) {
+                player.setSeekParameters(restoreParams)
+            }
         }
     }
 
-    private fun cancelPausedBrightnessCommit() {
-        pausedBrightnessCommitJob?.cancel()
-        pausedBrightnessCommitJob = null
-        pausedBrightnessSeekRestoreJob?.cancel()
-        pausedBrightnessSeekRestoreJob = null
-        pendingPausedBrightnessRestoreSeekParams = null
-    }
-
     private fun applyVideoEffectsBeforePrepare(player: ExoPlayer) {
-        cancelPausedBrightnessCommit()
+        cancelPausedBrightnessNudgeImmediate(player)
         brightnessBoostEffect.boostFactor = 0f
         brightnessBoostEffect.lastRenderedBoostFactor = 0f
         if (_isBrightnessBoostEnabled.value) {
@@ -3170,8 +3482,28 @@ class PlayerEngineManager(
     }
 
     fun setStereoMode(mode: StereoMode) {
+        val prevDownmix = activeAudioProcessor?.shouldDownmixMultichannel() ?: false
         _stereoMode.value = mode
         prefs.stereoMode = mode
+        val processor = activeAudioProcessor
+        if (processor != null) {
+            processor.stereoMode = mode
+            val nextDownmix = processor.shouldDownmixMultichannel()
+            val channelCount = maxOf(lastDetectedAudioChannelCount, processor.lastConfiguredInputChannels)
+            if (channelCount > 2 && prevDownmix != nextDownmix) {
+                val current = _currentVideo.value
+                if (current != null && hasLoadedMediaItem()) {
+                    val pos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
+                    val wasPlaying = _isPlaying.value || _playWhenReady.value
+                    rebuildPlayerAndResume(
+                        video = current,
+                        positionMs = pos,
+                        playWhenReady = wasPlaying,
+                        forceFreshSurfaceView = false
+                    )
+                }
+            }
+        }
     }
 
     fun adjustAudioSyncOffset(deltaMs: Long) {
@@ -4187,6 +4519,27 @@ class PlayerEngineManager(
 
     fun applyGlobalSettingsToPlayer(settings: NocturneGlobalSettings) {
         fastKeyframeScrubbingEnabled = settings.fastKeyframeScrubbing
+        val processor = activeAudioProcessor
+        val prevDownmix = processor?.shouldDownmixMultichannel() ?: false
+        if (processor != null) {
+            processor.outputChannelMode = settings.audioOutputChannelMode
+            val nextDownmix = processor.shouldDownmixMultichannel()
+            val channelCount = maxOf(lastDetectedAudioChannelCount, processor.lastConfiguredInputChannels)
+            if (channelCount > 2 && prevDownmix != nextDownmix) {
+                val current = _currentVideo.value
+                if (current != null && hasLoadedMediaItem()) {
+                    val pos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
+                    val wasPlaying = _isPlaying.value || _playWhenReady.value
+                    rebuildPlayerAndResume(
+                        video = current,
+                        positionMs = pos,
+                        playWhenReady = wasPlaying,
+                        forceFreshSurfaceView = false
+                    )
+                    return
+                }
+            }
+        }
         val player = _exoPlayerFlow.value ?: return
         player.setAudioAttributes(
             AudioAttributes.Builder()
@@ -4234,6 +4587,9 @@ class PlayerEngineManager(
                     C.TRACK_TYPE_AUDIO -> {
                         if (isSelected) {
                             audioCodecLabel = format.sampleMimeType ?: "audio/mp4a-latm"
+                            if (format.channelCount > 0) {
+                                lastDetectedAudioChannelCount = format.channelCount
+                            }
                         }
                         val rawLabel = format.label?.trim()?.takeIf { it.isNotEmpty() }
                         val langName = resolveLanguageName(format.language)
@@ -4966,13 +5322,14 @@ class PlayerEngineManager(
             }
         }
         OnyxPlayerCoordinator.unregisterActivePlayer(this)
+        activeAudioProcessor = null
         warmLoadedVideoUri = null
         activeVideoDecoderName = null
         activeAudioDecoderName = null
         totalDroppedVideoFrames = 0L
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
-        cancelPausedBrightnessCommit()
+        cancelPausedBrightnessNudgeImmediate(null)
         isBrightnessEffectAttachedToPlayer = false
         brightnessBoostEffect.boostFactor = 0f
         brightnessBoostEffect.lastRenderedBoostFactor = 0f
@@ -4992,6 +5349,7 @@ class PlayerEngineManager(
         toastDismissJob?.cancel()
         statsPollerJob?.cancel()
         statsPollerJob = null
+        OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
     }
 }

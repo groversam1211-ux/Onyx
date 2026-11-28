@@ -23,27 +23,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -71,9 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.CustomStreamEntry
 import com.example.data.NetworkStreamThumbnail
 import com.example.model.DecoderMode
-import com.example.model.LibrarySubScreen
 import com.example.model.MediaManagerFilter
-import com.example.model.SettingsCategory
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
@@ -97,281 +86,6 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
-
-@Composable
-fun ToolkitHubScreen(
-    vaultVideoCount: Int,
-    playlistCount: Int,
-    totalVideosCount: Int,
-    totalStorageBytes: Long,
-    onOpenSubScreen: (LibrarySubScreen) -> Unit,
-    onOpenPlaylistsTab: () -> Unit,
-    onOpenExternalFileSAF: () -> Unit,
-    onOpenSettingsCategory: (SettingsCategory) -> Unit
-) {
-    val accent = LocalNocturneAccent.current
-
-    LazyColumn(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("toolkit_hub_screen")
-    ) {
-        item {
-            Text(
-                text = "BENTO UTILITY & PRO TOOLS GRID",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = NocturneCyan
-            )
-        }
-
-        // Row 1: Private Folder + Video Playlists
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                BentoUtilityCard(
-                    title = "Private Folder",
-                    subtitle = "$vaultVideoCount locked • SHA-256 PIN",
-                    icon = Icons.Default.Lock,
-                    iconTint = NocturneAmber,
-                    testTag = "bento_tool_private_vault",
-                    onClick = { onOpenSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                    modifier = Modifier.weight(1f)
-                )
-                BentoUtilityCard(
-                    title = "Video Playlists",
-                    subtitle = "${playlistCount + 3} queues & smart lists",
-                    icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                    iconTint = NocturneCyan,
-                    testTag = "bento_tool_playlists",
-                    onClick = onOpenPlaylistsTab,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Row 2: Network Stream + Media Manager
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                BentoUtilityCard(
-                    title = "Network Stream",
-                    subtitle = "(DIRECT URL • .M3U8 • .MP4 • .MKV • .WEBM)",
-                    icon = Icons.Default.Language,
-                    iconTint = accent,
-                    testTag = "bento_tool_network_stream",
-                    onClick = { onOpenSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) },
-                    modifier = Modifier.weight(1f)
-                )
-                BentoUtilityCard(
-                    title = "Media Manager",
-                    subtitle = "${formatFileSize(totalStorageBytes)} • $totalVideosCount files",
-                    icon = Icons.Default.Storage,
-                    iconTint = NocturneEmerald,
-                    testTag = "bento_tool_media_manager",
-                    onClick = { onOpenSubScreen(LibrarySubScreen.MEDIA_MANAGER) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Row 3: Background Music Mode + Open External File (SAF)
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                BentoUtilityCard(
-                    title = "Music Mode",
-                    subtitle = "Play folders as audio queue",
-                    icon = Icons.Default.Headphones,
-                    iconTint = NocturneCoral,
-                    testTag = "bento_tool_music_mode",
-                    onClick = { onOpenSubScreen(LibrarySubScreen.MUSIC_MODE_QUEUE) },
-                    modifier = Modifier.weight(1f)
-                )
-                BentoUtilityCard(
-                    title = "Open External File",
-                    subtitle = "USB OTG / SD / Cloud SAF",
-                    icon = Icons.Default.FileOpen,
-                    iconTint = NocturneCyan,
-                    testTag = "bento_tool_open_external",
-                    onClick = onOpenExternalFileSAF,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "GLOBAL SETTINGS SUITE (MX PRO ARCHITECTURE)",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = TextMuted
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.2f))
-                        .clickable { onOpenSettingsCategory(SettingsCategory.ROOT) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                        .testTag("open_all_settings_button")
-                ) {
-                    Text(
-                        text = "Open Full Suite",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = NocturneCyan
-                    )
-                }
-            }
-        }
-
-        val categories = listOf(
-            Triple(SettingsCategory.LIST, Icons.Default.Tune, accent),
-            Triple(SettingsCategory.PLAYER, Icons.Default.Settings, accent),
-            Triple(SettingsCategory.AUDIO, Icons.Default.MusicNote, NocturneEmerald),
-            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, accent),
-            Triple(SettingsCategory.GENERAL, Icons.Default.Code, NocturneCoral)
-        )
-
-        items(categories, key = { it.first.name }) { (cat, icon, tint) ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(NocturneCard)
-                    .border(1.dp, NocturneBorder, RoundedCornerShape(18.dp))
-                    .clickable { onOpenSettingsCategory(cat) }
-                    .padding(14.dp)
-                    .testTag("toolkit_settings_cat_${cat.name.lowercase()}")
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(NocturneCardElevated)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Settings → ${cat.title}",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = cat.subtitle,
-                        fontSize = 12.sp,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = TextMuted
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BentoUtilityCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    iconTint: Color,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        verticalArrangement = Arrangement.SpaceBetween,
-        modifier = modifier
-            .height(114.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(NocturneCardElevated)
-            .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(22.dp))
-            .clickable { onClick() }
-            .padding(14.dp)
-            .testTag(testTag)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(iconTint.copy(alpha = 0.16f))
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = iconTint,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = TextMuted,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        Column {
-            Text(
-                text = title,
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 10.sp,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
 
 // ============================================================================
 // NETWORK STREAM MANAGER HUB SCREEN

@@ -410,8 +410,6 @@ fun NocturnePlayerScreen(
     val swAudioPreferred by playerEngine.swAudioPreferred.collectAsState()
     val externalAudioName by playerEngine.externalAudioName.collectAsState()
     val stereoMode by playerEngine.stereoMode.collectAsState()
-    val audioSyncOffsetMs by playerEngine.audioSyncOffsetMs.collectAsState()
-    val avSyncEnabled by playerEngine.avSyncEnabled.collectAsState()
     val dialogueDrcEnabled by playerEngine.dialogueDrcEnabled.collectAsState()
 
     val subtitlesEnabled by playerEngine.subtitlesEnabled.collectAsState()
@@ -609,22 +607,7 @@ fun NocturnePlayerScreen(
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
 
-    // Adaptive dp-based fractionalSeekTolerance for Media3 native ScrubbingModeParameters
-    val scrubDensity = LocalDensity.current
-    LaunchedEffect(exoPlayer, sliderWidthPx, globalSettings.fastKeyframeScrubbing) {
-        if (exoPlayer != null && sliderWidthPx > 0) {
-            val tolerance = if (globalSettings.fastKeyframeScrubbing) {
-                val tolerancePx = with(scrubDensity) { 4.dp.toPx() }
-                (tolerancePx.toDouble() / sliderWidthPx.toDouble()).coerceIn(0.004, 0.05)
-            } else {
-                val tolerancePx = with(scrubDensity) { 2.dp.toPx() }
-                (tolerancePx.toDouble() / sliderWidthPx.toDouble()).coerceIn(0.001, 0.02)
-            }
-            playerEngine.updateScrubbingFractionalTolerance(tolerance)
-        }
-    }
-
-    // Safety cleanup: always disable scrubbing mode on backgrounding or screen dispose & clear fractional tolerance
+    // Safety cleanup: always disable scrubbing mode on backgrounding or screen dispose
     DisposableEffect(exoPlayer, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
@@ -639,7 +622,6 @@ fun NocturnePlayerScreen(
             isUserScrubbing = false
             isTouchingSeekbar = false
             playerEngine.disableScrubbingMode()
-            playerEngine.updateScrubbingFractionalTolerance(null)
         }
     }
 
@@ -861,6 +843,7 @@ fun NocturnePlayerScreen(
     // Section 2 & Point 6: Persist active session & pause cleanly on backgrounding; restore exact paused frame on return
     // Also cleanly handle warm onNewIntent launches without overwriting the new launch's active playback!
     val isBackgroundPlayState by rememberUpdatedState(isBackgroundPlay)
+    val isPlayingFromVaultState by rememberUpdatedState(isPlayingFromVault)
     val isInAppPipState by rememberUpdatedState(isInAppPipActive)
     val isSystemPipState by rememberUpdatedState(isSystemPipMode)
     val currentVideoState by rememberUpdatedState(currentVideo)
@@ -1053,7 +1036,8 @@ fun NocturnePlayerScreen(
                     val exactPos = (exoPos ?: timelineClock.positionMs).coerceAtLeast(0L)
                     viewModel.persistActivePlayerSessionOnBackground(exactPos)
 
-                    if (!isBackgroundPlayState && !inPip) {
+                    val allowBackgroundContinue = isBackgroundPlayState && !isPlayingFromVaultState
+                    if (!allowBackgroundContinue && !inPip) {
                         if (event == Lifecycle.Event.ON_PAUSE) {
                             playerViewRefState?.onPause()
                         }
@@ -1065,6 +1049,13 @@ fun NocturnePlayerScreen(
                             isBackgroundPlayEnabled = false,
                             isInPipMode = false
                         )
+                        if (isPlayingFromVaultState) {
+                            com.example.player.OnyxMediaSessionBridge.stopSessionService(
+                                context = context,
+                                owner = playerEngine,
+                                clearActivePlayer = false
+                            )
+                        }
                     }
                 }
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
@@ -1248,6 +1239,26 @@ fun NocturnePlayerScreen(
             } catch (_: Exception) {
             }
             playerEngine.loadExternalSubtitleFile(uri)
+        }
+    }
+
+    // Android 13+ Notification permission for foreground media controls when Background Play is enabled
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Playback continues seamlessly regardless of permission grant
+    }
+    val handleToggleBackgroundPlay: () -> Unit = {
+        val willEnable = !isBackgroundPlay && !isPlayingFromVault
+        viewModel.toggleBackgroundPlay()
+        if (willEnable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 
@@ -1609,7 +1620,7 @@ fun NocturnePlayerScreen(
                     }
                 }
             }
-            QuickActionItem.BACKGROUND_PLAY -> viewModel.toggleBackgroundPlay()
+            QuickActionItem.BACKGROUND_PLAY -> handleToggleBackgroundPlay()
             QuickActionItem.SCREEN_ROTATION -> {
                 // Section 4.2: 100% Deterministic Toggle on Every Tap based on live configuration.orientation
                 hasManualOrientationOverride = true
@@ -2317,6 +2328,9 @@ fun NocturnePlayerScreen(
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright ->
+                if (!isBrightnessGestureActive) {
+                    playerEngine.beginBrightnessGestureIfPaused()
+                }
                 isBrightnessGestureActive = true
                 hasUserAdjustedBrightness = true
                 viewModel.setVirtualBrightness(bright)
@@ -2327,6 +2341,7 @@ fun NocturnePlayerScreen(
                 hasUserAdjustedBrightness = true
                 viewModel.setVirtualBrightness(finalBright)
                 applyBrightnessState(finalBright * 100f, false, true, false)
+                playerEngine.clearPausedBrightnessAnchor()
             },
             onSpeedHoldChange = { active, mult ->
                 isSpeedHoldPillVisible = active
@@ -3622,8 +3637,6 @@ fun NocturnePlayerScreen(
                         swAudioPreferred = swAudioPreferred,
                         externalAudioName = externalAudioName,
                         stereoMode = stereoMode,
-                        audioSyncOffsetMs = audioSyncOffsetMs,
-                        avSyncEnabled = avSyncEnabled,
                         virtualVolume = virtualVolume,
                         isBoostEnabled = isBoostEnabled,
                         dialogueDrcEnabled = dialogueDrcEnabled,
@@ -3633,9 +3646,6 @@ fun NocturnePlayerScreen(
                         onOpenExternalAudio = { externalAudioLauncher.launch(arrayOf("audio/*")) },
                         onClearExternalAudio = { playerEngine.clearExternalAudioFile() },
                         onSelectStereoMode = { playerEngine.setStereoMode(it) },
-                        onAdjustAudioSync = { playerEngine.adjustAudioSyncOffset(it) },
-                        onResetAudioSync = { playerEngine.resetAudioSyncOffset() },
-                        onToggleAvSync = { playerEngine.toggleAvSync(it) },
                         onVolumeChange = { playerEngine.setVirtualVolume(it) },
                         onToggleBoostEnabled = { playerEngine.toggleVolumeBoostEnabled(it) },
                         onToggleDialogueDrc = { playerEngine.toggleDialogueDrc(it) },
@@ -3784,7 +3794,7 @@ fun NocturnePlayerScreen(
                             activeRightDrawer = ActiveRightDrawer.AUDIO_TRACK
                         },
                         onToggleBackgroundPlay = {
-                            viewModel.toggleBackgroundPlay()
+                            handleToggleBackgroundPlay()
                         },
                         onToggleVideoDisplay = { enabled ->
                             viewModel.updateVideoDisplaySettings { it.copy(videoDisplayEnabled = enabled) }

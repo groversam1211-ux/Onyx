@@ -1,26 +1,24 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Targeted R8 Full Mode ProGuard rules for Onyx
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Preserve readable stack trace line numbers for OnyxCrashLogger
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
 # NextLib Media3 Extension & FFmpeg Decoders (reflection lookup + native JNI bindings)
 -keep class io.github.anilbeesetti.nextlib.** { *; }
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
+
+# Keep enum lookup methods for persisted settings enums in com.example.**
+-keepclassmembers enum com.example.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+    public static kotlin.enums.EnumEntries getEntries();
+}
+
+# Keep XML-inflated Media3 PlayerView constructors (res/layout/onyx_player_view_texture.xml)
+-keep class androidx.media3.ui.PlayerView {
+    public <init>(android.content.Context);
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+}
 
