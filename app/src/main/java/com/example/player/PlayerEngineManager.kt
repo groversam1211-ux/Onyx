@@ -3,7 +3,7 @@ package com.example.player
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import java.io.File
 import android.media.AudioManager
 import android.media.MediaExtractor
@@ -81,6 +81,7 @@ import com.example.model.EqPreset
 import com.example.model.LiveDecoderTelemetry
 import com.example.model.LoopMode
 import com.example.model.NocturneGlobalSettings
+import com.example.model.OnyxMediaLanguages
 import com.example.model.PlayerStatsSnapshot
 import com.example.model.RememberStateConfig
 import com.example.model.ResumeMode
@@ -178,8 +179,8 @@ internal fun buildNetworkLoadControl(context: Context): DefaultLoadControl {
  *   - AUTO + STEREO bypasses 3ch..8ch multichannel PCM untouched for native output.
  *   - STEREO downmixes 3ch..8ch cleanly to 2.0 stereo.
  *   - DOWNMIX_5_1 applies full surround + LFE downmix weights to 2.0 stereo.
- * - Always stays active for 2ch PCM so switching Stereo / Mono / Left / Right takes effect
- *   immediately on the next PCM buffer without rebuilding ExoPlayer (fast bulk copy in STEREO).
+ * - Pure zero-overhead passthrough (`isActive() == false`) whenever outputChannelMode is AUTO
+ *   and stereoMode is STEREO (default) so DefaultAudioSink never copies or touches PCM buffers.
  */
 @OptIn(UnstableApi::class)
 private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
@@ -193,8 +194,10 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
     @Volatile
     var lastConfiguredInputChannels: Int = 0
 
-    fun shouldDownmixMultichannel(): Boolean {
-        return outputChannelMode != AudioOutputChannelMode.AUTO || stereoMode != StereoMode.STEREO
+    fun requiresProcessing(channelCount: Int): Boolean {
+        if (channelCount < 2) return false
+        if (stereoMode != StereoMode.STEREO) return true
+        return channelCount > 2 && outputChannelMode != AudioOutputChannelMode.AUTO
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -204,17 +207,7 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
         ) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
-        if (inputAudioFormat.channelCount <= 1) {
-            return AudioProcessor.AudioFormat.NOT_SET
-        }
-        if (inputAudioFormat.channelCount == 2) {
-            return AudioProcessor.AudioFormat(
-                inputAudioFormat.sampleRate,
-                /* channelCount = */ 2,
-                inputAudioFormat.encoding
-            )
-        }
-        if (!shouldDownmixMultichannel()) {
+        if (!requiresProcessing(inputAudioFormat.channelCount)) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
         return AudioProcessor.AudioFormat(
@@ -225,21 +218,28 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        val inChannels = inputAudioFormat.channelCount
-        if (inChannels < 2) return
         val position = inputBuffer.position()
         val limit = inputBuffer.limit()
+        if (position >= limit) return
+        val inChannels = inputAudioFormat.channelCount
         val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         val bytesPerSample = if (isFloat) 4 else 2
         val inputFrameBytes = inChannels * bytesPerSample
+        if (inChannels < 2 || inputFrameBytes <= 0) {
+            inputBuffer.position(limit)
+            return
+        }
         val frameCount = (limit - position) / inputFrameBytes
-        if (frameCount <= 0) return
+        if (frameCount <= 0) {
+            inputBuffer.position(limit)
+            return
+        }
 
         val currentStereoMode = stereoMode
         val currentChannelMode = outputChannelMode
         val end = position + frameCount * inputFrameBytes
 
-        // Fast zero-conversion bulk passthrough for 2ch PCM in STEREO mode
+        // Fast bulk passthrough if switched back to 2ch STEREO before next reconfigure
         if (inChannels == 2 && currentStereoMode == StereoMode.STEREO) {
             val remainingBytes = frameCount * inputFrameBytes
             val outputBuffer = replaceOutputBuffer(remainingBytes)
@@ -247,6 +247,7 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
             inputBuffer.limit(end)
             outputBuffer.put(inputBuffer)
             inputBuffer.limit(oldLimit)
+            inputBuffer.position(limit)
             outputBuffer.flip()
             return
         }
@@ -514,8 +515,17 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
             }
         }
 
-        inputBuffer.position(end)
+        inputBuffer.position(limit)
         outputBuffer.flip()
+    }
+
+    override fun onFlush() {
+        super.onFlush()
+    }
+
+    override fun onReset() {
+        super.onReset()
+        lastConfiguredInputChannels = 0
     }
 }
 
@@ -722,6 +732,10 @@ class PlayerEngineManager(
     )
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
+    @Volatile
+    private var transitionVolumeScale: Float = 1.0f
+    private var smoothSwitchFadeJob: Job? = null
+
     private val _isMusicOnlyMode = MutableStateFlow(false)
     val isMusicOnlyMode: StateFlow<Boolean> = _isMusicOnlyMode.asStateFlow()
 
@@ -878,11 +892,12 @@ class PlayerEngineManager(
     private var warmLoadedVideoUri: Uri? = null
     private var currentPlayerUsesNetworkLoadControl: Boolean = false
     private val seekPreviewExtractor = SeekPreviewExtractor(context)
-    val seekPreviewBitmap: StateFlow<Bitmap?> = seekPreviewExtractor.previewBitmap
+    val seekPreviewImageBitmap: StateFlow<ImageBitmap?> = seekPreviewExtractor.previewImageBitmap
     val isSeekPreviewAvailable: StateFlow<Boolean> = seekPreviewExtractor.isPreviewAvailable
 
     private var isUserScrubbing: Boolean = false
     private var isPreviewCardScrubActive: Boolean = false
+    private var wasPlayingBeforePreviewScrub: Boolean = false
     private var lastDispatchedScrubMs: Long = -1L
     private var pendingScrubSeekMs: Long? = null
     private var isScrubSeekInFlight: Boolean = false
@@ -899,6 +914,11 @@ class PlayerEngineManager(
     private var pendingSavedSubtitlePref: SavedVideoSubtitlePreference? = null
     private var currentExternalSubtitleUriString: String? = null
     private var hasRestoredSavedAudioTrackForCurrentMedia: Boolean = false
+    private var hasVerifiedAudioTrackForCurrentMedia: Boolean = false
+    private var attachedAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private var lastAppliedPauseOnAudioFocusLoss: Boolean? = null
+    private var lastAppliedPreferredAudioLang: String? = null
+    private var lastAppliedPreferredSubtitleLang: String? = null
     private var pendingSavedAudioPref: SavedVideoAudioPreference? = null
     private var activeSessionAudioPref: SavedVideoAudioPreference? = null
     private var isRebuildAudioRestore: Boolean = false
@@ -1054,6 +1074,7 @@ class PlayerEngineManager(
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady && !isUserScrubbing) {
                 cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
+                seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
                 _exoPlayerFlow.value?.let { player ->
                     if (player.isScrubbingModeEnabled) {
                         player.setScrubbingModeEnabled(false)
@@ -1066,6 +1087,14 @@ class PlayerEngineManager(
             }
             _playWhenReady.value = playWhenReady
             updateEffectivePlayingState(_exoPlayerFlow.value)
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (isUserScrubbing) return
+            val player = _exoPlayerFlow.value ?: return
+            _isPlaying.value = player.isPlaying
+            _playWhenReady.value = player.playWhenReady
+            updateEffectivePlayingState(player)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1504,13 +1533,25 @@ class PlayerEngineManager(
         currentPlayerUsesNetworkLoadControl = useNetworkLoadControl
 
         val renderersFactory = buildRenderersFactory(mode)
+        val initialGlobalSettings = prefs.globalSettings
+        val initialAudioLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(initialGlobalSettings.preferredAudioLanguage)
+        val initialSubLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(initialGlobalSettings.preferredSubtitleLanguage)
         val trackSelector = DefaultTrackSelector(context).apply {
-            setParameters(
-                buildUponParameters()
-                    .setExceedRendererCapabilitiesIfNecessary(true)
-                    .setExceedAudioConstraintsIfNecessary(true)
-                    .setExceedVideoConstraintsIfNecessary(true)
-            )
+            val paramsBuilder = buildUponParameters()
+                .setExceedRendererCapabilitiesIfNecessary(true)
+                .setExceedAudioConstraintsIfNecessary(true)
+                .setExceedVideoConstraintsIfNecessary(true)
+            if (initialAudioLangs.isNotEmpty()) {
+                paramsBuilder.setPreferredAudioLanguages(*initialAudioLangs)
+            } else {
+                paramsBuilder.setPreferredAudioLanguages()
+            }
+            if (initialSubLangs.isNotEmpty()) {
+                paramsBuilder.setPreferredTextLanguages(*initialSubLangs)
+            } else {
+                paramsBuilder.setPreferredTextLanguages()
+            }
+            setParameters(paramsBuilder)
         }
         val loadControl = buildLoadControl(useNetworkLoadControl)
         val extractorsFactory = buildExtractorsFactory()
@@ -1552,8 +1593,12 @@ class PlayerEngineManager(
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
         applyNativeSubtitleTimingToPlayer(player)
+        lastAppliedPauseOnAudioFocusLoss = initialGlobalSettings.pauseOnAudioFocusLoss
+        lastAppliedPreferredAudioLang = initialGlobalSettings.preferredAudioLanguage
+        lastAppliedPreferredSubtitleLang = initialGlobalSettings.preferredSubtitleLanguage
         _exoPlayerFlow.value = player
         OnyxMediaSessionBridge.updateActivePlayer(owner = this, player = player)
+        OnyxFloatingPopupManager.reattachPlayerIfShowing(player)
     }
 
     private fun isVaultVideo(video: VideoItem): Boolean {
@@ -2108,26 +2153,38 @@ class PlayerEngineManager(
         }
         player.setSeekParameters(preferredNonScrubSeekParameters())
 
-        // 13. Restore per-video Audio Track preference if enabled in Remember State
-        val remAudio = prefs.globalSettings.rememberState.audioTrack
+        // 13. Restore per-video Audio Track preference if enabled in Remember State (Priority 1),
+        // falling back to Global Preferred Audio Language (Priority 2), then container default (Priority 3).
+        val currentGlobalSettings = prefs.globalSettings
+        val remAudio = currentGlobalSettings.rememberState.audioTrack
         val savedAudioPref = if (remAudio) prefs.getVideoAudioPreference(video.uri.toString()) else null
         pendingSavedAudioPref = savedAudioPref
         activeSessionAudioPref = null
         isRebuildAudioRestore = false
         hasRestoredSavedAudioTrackForCurrentMedia = false
+        hasVerifiedAudioTrackForCurrentMedia = false
         _isAudioTrackDisabled.value = false
-        player.trackSelectionParameters = player.trackSelectionParameters
+        val preferredAudioLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(currentGlobalSettings.preferredAudioLanguage)
+        val audioParamsBuilder = player.trackSelectionParameters
             .buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-            .build()
+        if (preferredAudioLangs.isNotEmpty()) {
+            audioParamsBuilder.setPreferredAudioLanguages(*preferredAudioLangs)
+        } else {
+            audioParamsBuilder.setPreferredAudioLanguages()
+        }
+        player.trackSelectionParameters = audioParamsBuilder.build()
+        lastAppliedPreferredAudioLang = currentGlobalSettings.preferredAudioLanguage
 
-        // Point 1: Restore per-video subtitle state (OFF / EMBEDDED / EXTERNAL / Default) without blocking Main Thread I/O
+        // Point 1: Restore per-video subtitle state (Priority 1) or apply Global Preferred Subtitle Language (Priority 2)
         hasRestoredSubtitlesForCurrentVideo = false
         currentExternalSubtitleUriString = null
         val savedSubPref = if (video.isExternalIntent) null else prefs.getVideoSubtitlePreference(video.uri.toString())
         pendingSavedSubtitlePref = savedSubPref
         var deferredExternalSubtitleUri: Uri? = null
+        val prefSubCode = currentGlobalSettings.preferredSubtitleLanguage.trim().lowercase(Locale.US)
+        val preferredSubLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(prefSubCode)
 
         when {
             savedSubPref != null && (!savedSubPref.enabled || savedSubPref.mode == SavedSubtitleMode.OFF) -> {
@@ -2140,6 +2197,10 @@ class PlayerEngineManager(
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .apply {
+                        if (preferredSubLangs.isNotEmpty()) setPreferredTextLanguages(*preferredSubLangs)
+                        else setPreferredTextLanguages()
+                    }
                     .build()
                 hasRestoredSubtitlesForCurrentVideo = true
             }
@@ -2154,6 +2215,10 @@ class PlayerEngineManager(
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .apply {
+                        if (preferredSubLangs.isNotEmpty()) setPreferredTextLanguages(*preferredSubLangs)
+                        else setPreferredTextLanguages()
+                    }
                     .build()
                 hasRestoredSubtitlesForCurrentVideo = true
             }
@@ -2163,19 +2228,49 @@ class PlayerEngineManager(
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .apply {
+                        if (preferredSubLangs.isNotEmpty()) setPreferredTextLanguages(*preferredSubLangs)
+                        else setPreferredTextLanguages()
+                    }
                     .build()
             }
+            prefSubCode == OnyxMediaLanguages.CODE_OFF -> {
+                _subtitlesEnabled.value = false
+                exoNativeCueText = null
+                parsedExternalSubtitles = emptyList()
+                _externalSubtitleName.value = null
+                _activeSubtitleText.value = null
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setPreferredTextLanguages()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
+            }
+            preferredSubLangs.isNotEmpty() -> {
+                _subtitlesEnabled.value = true
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setPreferredTextLanguages(*preferredSubLangs)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
+            }
             else -> {
-                val defaultEnabled = prefs.globalSettings.autoLoadMatchingSrt
+                val defaultEnabled = currentGlobalSettings.autoLoadMatchingSrt
                 _subtitlesEnabled.value = defaultEnabled
                 player.trackSelectionParameters = player.trackSelectionParameters
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setPreferredTextLanguages()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !defaultEnabled)
                     .build()
                 hasRestoredSubtitlesForCurrentVideo = true
             }
         }
+        lastAppliedPreferredSubtitleLang = currentGlobalSettings.preferredSubtitleLanguage
 
         // Spec 4: Bind repeatMode and pauseAtEndOfMediaItems = false
         player.pauseAtEndOfMediaItems = false
@@ -2228,7 +2323,12 @@ class PlayerEngineManager(
                     }
                 }
             }
-        } else if (savedSubPref == null && prefs.globalSettings.autoLoadMatchingSrt && video.path.isNotBlank()) {
+        } else if (
+            savedSubPref == null &&
+            prefSubCode != OnyxMediaLanguages.CODE_OFF &&
+            currentGlobalSettings.autoLoadMatchingSrt &&
+            video.path.isNotBlank()
+        ) {
             autoLoadMatchingSidecarSubtitle(video)
         }
     }
@@ -2274,7 +2374,9 @@ class PlayerEngineManager(
         }
         _currentVideo.value?.let { vid ->
             applyRememberedStatesBeforePlayback(video = vid, isNewPlayerSession = true)
-            val remAudio = prefs.globalSettings.rememberState.audioTrack
+            val warmGlobalSettings = prefs.globalSettings
+            val remAudio = warmGlobalSettings.rememberState.audioTrack
+            val warmPreferredAudioLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(warmGlobalSettings.preferredAudioLanguage)
             if (!remAudio) {
                 pendingSavedAudioPref = null
                 activeSessionAudioPref = null
@@ -2284,6 +2386,10 @@ class PlayerEngineManager(
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                    .apply {
+                        if (warmPreferredAudioLangs.isNotEmpty()) setPreferredAudioLanguages(*warmPreferredAudioLangs)
+                        else setPreferredAudioLanguages()
+                    }
                     .build()
             } else {
                 val savedAudio = prefs.getVideoAudioPreference(vid.uri.toString())
@@ -2292,6 +2398,14 @@ class PlayerEngineManager(
                     isRebuildAudioRestore = false
                     hasRestoredSavedAudioTrackForCurrentMedia = false
                     maybeRestoreSavedAudioTrack(player.currentTracks)
+                } else {
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .apply {
+                            if (warmPreferredAudioLangs.isNotEmpty()) setPreferredAudioLanguages(*warmPreferredAudioLangs)
+                            else setPreferredAudioLanguages()
+                        }
+                        .build()
                 }
             }
         }
@@ -2392,26 +2506,37 @@ class PlayerEngineManager(
         val player = _exoPlayerFlow.value ?: return
         val clampedPos = exactPosMs.coerceAtLeast(0L)
 
-        // Restore per-video Audio Track preference if enabled in Remember State
-        val remAudio = prefs.globalSettings.rememberState.audioTrack
+        // Restore per-video Audio Track preference if enabled in Remember State (Priority 1),
+        // falling back to Global Preferred Audio Language (Priority 2), then container default (Priority 3).
+        val stagedGlobalSettings = prefs.globalSettings
+        val remAudio = stagedGlobalSettings.rememberState.audioTrack
         val savedAudioPref = if (remAudio) prefs.getVideoAudioPreference(video.uri.toString()) else null
         pendingSavedAudioPref = savedAudioPref
         activeSessionAudioPref = null
         isRebuildAudioRestore = false
         hasRestoredSavedAudioTrackForCurrentMedia = false
+        hasVerifiedAudioTrackForCurrentMedia = false
         _isAudioTrackDisabled.value = false
+        val stagedPreferredAudioLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(stagedGlobalSettings.preferredAudioLanguage)
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .apply {
+                if (stagedPreferredAudioLangs.isNotEmpty()) setPreferredAudioLanguages(*stagedPreferredAudioLangs)
+                else setPreferredAudioLanguages()
+            }
             .build()
+        lastAppliedPreferredAudioLang = stagedGlobalSettings.preferredAudioLanguage
 
-        // Restore per-video subtitle preference (OFF / EXTERNAL / EMBEDDED / Default)
+        // Restore per-video subtitle preference (Priority 1) or Global Preferred Subtitle Language (Priority 2)
         hasRestoredSubtitlesForCurrentVideo = false
         currentExternalSubtitleUriString = null
         val savedSubPref = prefs.getVideoSubtitlePreference(video.uri.toString())
         pendingSavedSubtitlePref = savedSubPref
         var restoredExternalSubtitleUri: Uri? = null
+        val stagedPrefSubCode = stagedGlobalSettings.preferredSubtitleLanguage.trim().lowercase(Locale.US)
+        val stagedPreferredSubLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(stagedPrefSubCode)
 
         when {
             savedSubPref != null && (!savedSubPref.enabled || savedSubPref.mode == SavedSubtitleMode.OFF) -> {
@@ -2420,6 +2545,10 @@ class PlayerEngineManager(
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .apply {
+                        if (stagedPreferredSubLangs.isNotEmpty()) setPreferredTextLanguages(*stagedPreferredSubLangs)
+                        else setPreferredTextLanguages()
+                    }
                     .build()
                 hasRestoredSubtitlesForCurrentVideo = true
             }
@@ -2434,6 +2563,10 @@ class PlayerEngineManager(
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .apply {
+                        if (stagedPreferredSubLangs.isNotEmpty()) setPreferredTextLanguages(*stagedPreferredSubLangs)
+                        else setPreferredTextLanguages()
+                    }
                     .build()
                 hasRestoredSubtitlesForCurrentVideo = true
             }
@@ -2443,19 +2576,45 @@ class PlayerEngineManager(
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .apply {
+                        if (stagedPreferredSubLangs.isNotEmpty()) setPreferredTextLanguages(*stagedPreferredSubLangs)
+                        else setPreferredTextLanguages()
+                    }
                     .build()
             }
+            stagedPrefSubCode == OnyxMediaLanguages.CODE_OFF -> {
+                _subtitlesEnabled.value = false
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setPreferredTextLanguages()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
+            }
+            stagedPreferredSubLangs.isNotEmpty() -> {
+                _subtitlesEnabled.value = true
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setPreferredTextLanguages(*stagedPreferredSubLangs)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+                hasRestoredSubtitlesForCurrentVideo = true
+            }
             else -> {
-                val defaultEnabled = prefs.globalSettings.autoLoadMatchingSrt
+                val defaultEnabled = stagedGlobalSettings.autoLoadMatchingSrt
                 _subtitlesEnabled.value = defaultEnabled
                 player.trackSelectionParameters = player.trackSelectionParameters
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setPreferredTextLanguages()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !defaultEnabled)
                     .build()
                 hasRestoredSubtitlesForCurrentVideo = true
             }
         }
+        lastAppliedPreferredSubtitleLang = stagedGlobalSettings.preferredSubtitleLanguage
 
         player.stop()
         player.clearMediaItems()
@@ -2601,6 +2760,39 @@ class PlayerEngineManager(
             val pos = player.currentPosition.coerceAtLeast(0L)
             pendingRestorePreviousSyncAfterReady = false
             player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            player.seekTo(pos)
+            player.playWhenReady = false
+        }
+    }
+
+    /**
+     * Re-synchronizes a paused SurfaceView after an orientation/screen-size change so Hardware
+     * Composer / SurfaceFlinger immediately re-renders the paused frame centered at the new
+     * dimensions instead of keeping it clipped in the previous orientation's top-left rectangle.
+     * Never interrupts active playback or alters play/pause state.
+     */
+    fun resyncSurfaceAfterOrientationChange(surfaceView: android.view.SurfaceView?) {
+        if (surfaceView != null) {
+            registerBoundSurfaceView(surfaceView)
+        }
+        val player = _exoPlayerFlow.value ?: return
+        if (surfaceView == null || surfaceView.holder.surface?.isValid != true) return
+        val isPausedReady = !player.playWhenReady &&
+            !player.isPlaying &&
+            !isUserScrubbing &&
+            player.mediaItemCount > 0 &&
+            player.playbackState == Player.STATE_READY
+        if (isPausedReady) {
+            runCatching {
+                player.clearVideoSurfaceView(surfaceView)
+                player.setVideoSurfaceView(surfaceView)
+            }
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            if (player.isScrubbingModeEnabled) {
+                player.setScrubbingModeEnabled(false)
+            }
+            pendingRestorePreviousSyncAfterReady = false
+            player.setSeekParameters(preferredNonScrubSeekParameters())
             player.seekTo(pos)
             player.playWhenReady = false
         }
@@ -2784,6 +2976,7 @@ class PlayerEngineManager(
         pendingSavedAudioPref = preservedAudioPref
         isRebuildAudioRestore = preservedAudioPref != null
         hasRestoredSavedAudioTrackForCurrentMedia = false
+        hasVerifiedAudioTrackForCurrentMedia = false
         // Explicitly detach the current SurfaceView before releasing/rebuilding so Android's
         // Surface BufferQueue never hits a CPU/MediaCodec ownership conflict.
         detachSurfaceFromPlayer(_exoPlayerFlow.value)
@@ -2900,31 +3093,25 @@ class PlayerEngineManager(
 
     fun togglePlayPause() {
         val player = _exoPlayerFlow.value ?: return
-        cancelPausedBrightnessNudgeImmediate(player)
-        val willPlay = player.playbackState == Player.STATE_ENDED || !player.playWhenReady
-        if (willPlay || isUserScrubbing || player.isScrubbingModeEnabled) {
-            resetScrubTrackingFields()
-            pendingRestorePostScrubSeekParams = false
-            if (player.isScrubbingModeEnabled) {
-                player.setScrubbingModeEnabled(false)
-            }
-            player.setSeekParameters(preferredNonScrubSeekParameters())
-        }
-        if (player.playbackState == Player.STATE_ENDED) {
-            player.setSeekParameters(preferredNonScrubSeekParameters())
-            player.seekTo(0L)
-            syncExternalAudioSeek(0L)
-            player.playWhenReady = true
+        // Strictly key off playWhenReady (NEVER isPlaying, which is false during buffering/resume stalls)
+        val willPlay = player.playbackState == Player.STATE_ENDED ||
+            player.playbackState == Player.STATE_IDLE ||
+            !player.playWhenReady
+        if (willPlay) {
+            play()
         } else {
-            player.playWhenReady = !player.playWhenReady
+            pause()
         }
-        _playWhenReady.value = player.playWhenReady
-        updateEffectivePlayingState(player)
     }
 
     fun pause() {
         _exoPlayerFlow.value?.let { player ->
+            cancelPausedBrightnessNudgeImmediate(player)
             player.playWhenReady = false
+            player.pause()
+            _playWhenReady.value = false
+            _isPlaying.value = false
+            updateEffectivePlayingState(player)
         }
         syncExternalAudioPlayState(play = false)
         saveCurrentProgressSnapshot()
@@ -2933,13 +3120,20 @@ class PlayerEngineManager(
     fun play() {
         _exoPlayerFlow.value?.let { player ->
             cancelPausedBrightnessNudgeImmediate(player)
+            seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
             resetScrubTrackingFields()
             pendingRestorePostScrubSeekParams = false
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
             player.setSeekParameters(preferredNonScrubSeekParameters())
-            player.playWhenReady = true
+            if (player.playbackState == Player.STATE_IDLE) {
+                player.prepare()
+            } else if (player.playbackState == Player.STATE_ENDED) {
+                player.seekTo(0L)
+                syncExternalAudioSeek(0L)
+            }
+            player.play()
             _playWhenReady.value = true
             updateEffectivePlayingState(player)
         }
@@ -2962,6 +3156,7 @@ class PlayerEngineManager(
 
     fun stopAndClearAfterExit() {
         stopPositionPolling()
+        cancelSmoothSwitchAudioFadeImmediate()
         clearAbRepeat(showToast = false)
         stopExternalAudioFallback()
         cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
@@ -3021,6 +3216,7 @@ class PlayerEngineManager(
         pendingScrubSeekMs = null
         isUserScrubbing = false
         isPreviewCardScrubActive = false
+        wasPlayingBeforePreviewScrub = false
         lastDispatchedScrubMs = -1L
         playWhenReadyBeforeScrub = null
         preScrubSeekParameters = null
@@ -3072,6 +3268,7 @@ class PlayerEngineManager(
         cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
         val savedSeekParams = preScrubSeekParameters
         resetScrubTrackingFields()
+        seekPreviewExtractor.onScrubStop()
         pendingRestorePostScrubSeekParams = false
         _exoPlayerFlow.value?.let { player ->
             if (player.isScrubbingModeEnabled) {
@@ -3106,6 +3303,7 @@ class PlayerEngineManager(
             isScrubSeekInFlight = false
             pendingScrubSeekMs = null
             playWhenReadyBeforeScrub = player?.playWhenReady ?: _playWhenReady.value
+            wasPlayingBeforePreviewScrub = if (previewCardMode) (playWhenReadyBeforeScrub == true) else false
             preScrubSeekParameters = player?.seekParameters ?: preferredNonScrubSeekParameters()
             isUserScrubbing = true
             isPreviewCardScrubActive = previewCardMode
@@ -3116,7 +3314,11 @@ class PlayerEngineManager(
             val frozenPlaying = playWhenReadyBeforeScrub == true
             _isEffectivelyPlaying.value = frozenPlaying
             _isPlaying.value = frozenPlaying
+            syncExternalAudioPlayState(play = false)
             if (previewCardMode) {
+                // Auto-pause background video while actively dragging so 100% of HW 4K decoder & GPU
+                // capacity goes directly to FrameExtractor (resumed cleanly on finger release).
+                player?.pause()
                 _currentVideo.value?.let { vid ->
                     bindSeekPreviewExtractorForVideo(vid, activeStreamQuality)
                 }
@@ -3126,8 +3328,8 @@ class PlayerEngineManager(
                 if (liveDur > 0L) {
                     seekPreviewExtractor.updateDuration(liveDur)
                 }
+                seekPreviewExtractor.onScrubStart()
             } else {
-                syncExternalAudioPlayState(play = false)
                 if (player != null) {
                     player.scrubbingModeParameters = buildScrubbingModeParameters()
                     player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
@@ -3171,7 +3373,11 @@ class PlayerEngineManager(
             ?: player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
             ?: 0L
         val wasPreviewCardMode = isPreviewCardScrubActive
-        val wasPlayingBeforeScrub = playWhenReadyBeforeScrub ?: player?.playWhenReady ?: _playWhenReady.value
+        val wasPlayingBeforeScrub = if (wasPreviewCardMode) {
+            wasPlayingBeforePreviewScrub
+        } else {
+            playWhenReadyBeforeScrub ?: player?.playWhenReady ?: _playWhenReady.value
+        }
         val savedPreScrubSeekParams = preScrubSeekParameters ?: preferredNonScrubSeekParameters()
 
         resetScrubTrackingFields()
@@ -3188,6 +3394,7 @@ class PlayerEngineManager(
 
         if (player != null) {
             if (wasPreviewCardMode) {
+                seekPreviewExtractor.onScrubStop()
                 if (player.isScrubbingModeEnabled) {
                     player.setScrubbingModeEnabled(false)
                 }
@@ -3202,6 +3409,14 @@ class PlayerEngineManager(
                 } else {
                     player.setSeekParameters(savedPreScrubSeekParams)
                 }
+                if (wasPlayingBeforeScrub) {
+                    if (player.playbackState == Player.STATE_IDLE) {
+                        player.prepare()
+                    }
+                    player.play()
+                } else {
+                    player.playWhenReady = false
+                }
             } else if (fastKeyframeScrubbingEnabled) {
                 player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 if (!canceled) {
@@ -3211,6 +3426,9 @@ class PlayerEngineManager(
                     player.setScrubbingModeEnabled(false)
                 }
                 player.setSeekParameters(savedPreScrubSeekParams)
+                if (player.playWhenReady != wasPlayingBeforeScrub) {
+                    player.playWhenReady = wasPlayingBeforeScrub
+                }
             } else {
                 if (player.isScrubbingModeEnabled) {
                     player.setScrubbingModeEnabled(false)
@@ -3222,9 +3440,9 @@ class PlayerEngineManager(
                 } else {
                     player.setSeekParameters(savedPreScrubSeekParams)
                 }
-            }
-            if (player.playWhenReady != wasPlayingBeforeScrub) {
-                player.playWhenReady = wasPlayingBeforeScrub
+                if (player.playWhenReady != wasPlayingBeforeScrub) {
+                    player.playWhenReady = wasPlayingBeforeScrub
+                }
             }
             _playWhenReady.value = player.playWhenReady
             _playbackState.value = player.playbackState
@@ -3378,15 +3596,72 @@ class PlayerEngineManager(
         applyVolumeAndUltraSlowAudioGuard()
     }
 
+    /**
+     * Smooth Switch Audio Fade: applies a brief, silky volume dip-and-ramp envelope across
+     * Fullscreen <-> PiP <-> Background Audio transitions so there are zero harsh pops or clicks.
+     */
+    fun triggerSmoothSwitchAudioFade(
+        dipDurationMs: Long = 70L,
+        holdDurationMs: Long = 35L,
+        recoverDurationMs: Long = 220L
+    ) {
+        if (!prefs.globalSettings.smoothSwitchAudioFade) return
+        if (_isMuted.value || _isAudioTrackDisabled.value) return
+        val player = _exoPlayerFlow.value ?: return
+        if (!player.playWhenReady && !player.isPlaying) return
+
+        smoothSwitchFadeJob?.cancel()
+        smoothSwitchFadeJob = scope.launch {
+            try {
+                val minScale = 0.22f
+                val stepMs = 16L
+                val dipSteps = (dipDurationMs / stepMs).toInt().coerceAtLeast(2)
+                for (i in 1..dipSteps) {
+                    val t = i.toFloat() / dipSteps.toFloat()
+                    val eased = 1f - (1f - t) * (1f - t)
+                    transitionVolumeScale = 1f - (1f - minScale) * eased
+                    applyVolumeAndUltraSlowAudioGuard()
+                    delay(stepMs)
+                }
+                transitionVolumeScale = minScale
+                applyVolumeAndUltraSlowAudioGuard()
+                if (holdDurationMs > 0L) {
+                    delay(holdDurationMs)
+                }
+                val recoverSteps = (recoverDurationMs / stepMs).toInt().coerceAtLeast(4)
+                for (i in 1..recoverSteps) {
+                    val t = i.toFloat() / recoverSteps.toFloat()
+                    val eased = t * t * (3f - 2f * t)
+                    transitionVolumeScale = minScale + (1f - minScale) * eased
+                    applyVolumeAndUltraSlowAudioGuard()
+                    delay(stepMs)
+                }
+            } finally {
+                transitionVolumeScale = 1.0f
+                applyVolumeAndUltraSlowAudioGuard()
+            }
+        }
+    }
+
+    private fun cancelSmoothSwitchAudioFadeImmediate() {
+        smoothSwitchFadeJob?.cancel()
+        smoothSwitchFadeJob = null
+        if (transitionVolumeScale != 1.0f) {
+            transitionVolumeScale = 1.0f
+            applyVolumeAndUltraSlowAudioGuard()
+        }
+    }
+
     private fun applyVolumeAndUltraSlowAudioGuard() {
         val player = _exoPlayerFlow.value
         val isUltraSlow = _playbackSpeed.value < 0.25f
+        val fadeScale = transitionVolumeScale.coerceIn(0f, 1.0f)
         val effectivePlayerVol = when {
             externalAudioActive -> 0f
             _isAudioTrackDisabled.value -> 0f
             _isMuted.value -> 0f
             isUltraSlow -> 0f
-            else -> _virtualVolume.value.coerceIn(0f, 1.0f)
+            else -> (_virtualVolume.value.coerceIn(0f, 1.0f) * fadeScale).coerceIn(0f, 1.0f)
         }
         player?.volume = effectivePlayerVol
 
@@ -3394,7 +3669,7 @@ class PlayerEngineManager(
             val extVol = if (_isMuted.value || _isAudioTrackDisabled.value || isUltraSlow) {
                 0f
             } else {
-                _virtualVolume.value.coerceIn(0f, 1.0f)
+                (_virtualVolume.value.coerceIn(0f, 1.0f) * fadeScale).coerceIn(0f, 1.0f)
             }
             try {
                 externalAudioPlayer?.setVolume(extVol, extVol)
@@ -3796,19 +4071,20 @@ class PlayerEngineManager(
     }
 
     fun setStereoMode(mode: StereoMode) {
-        val prevDownmix = activeAudioProcessor?.shouldDownmixMultichannel() ?: false
+        if (_stereoMode.value == mode) return
+        val processor = activeAudioProcessor
+        val channelCount = maxOf(lastDetectedAudioChannelCount, processor?.lastConfiguredInputChannels ?: 0)
+        val prevRequired = processor?.requiresProcessing(channelCount) ?: false
         _stereoMode.value = mode
         prefs.stereoMode = mode
-        val processor = activeAudioProcessor
         if (processor != null) {
             processor.stereoMode = mode
-            val nextDownmix = processor.shouldDownmixMultichannel()
-            val channelCount = maxOf(lastDetectedAudioChannelCount, processor.lastConfiguredInputChannels)
-            if (channelCount > 2 && prevDownmix != nextDownmix) {
+            val nextRequired = processor.requiresProcessing(channelCount)
+            if (channelCount >= 2 && prevRequired != nextRequired) {
                 val current = _currentVideo.value
                 if (current != null && hasLoadedMediaItem()) {
                     val pos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
-                    val wasPlaying = _isPlaying.value || _playWhenReady.value
+                    val wasPlaying = _exoPlayerFlow.value?.playWhenReady ?: _playWhenReady.value
                     rebuildPlayerAndResume(
                         video = current,
                         positionMs = pos,
@@ -4562,12 +4838,14 @@ class PlayerEngineManager(
         }
 
         if (matched != null) {
-            player.trackSelectionParameters = player.trackSelectionParameters
-                .buildUpon()
-                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                .addOverride(TrackSelectionOverride(matched.group.mediaTrackGroup, matched.trackIndex))
-                .build()
+            if (!matched.group.isTrackSelected(matched.trackIndex)) {
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                    .addOverride(TrackSelectionOverride(matched.group.mediaTrackGroup, matched.trackIndex))
+                    .build()
+            }
             activeSessionAudioPref = buildAudioFingerprint(matched.format, matched.sequentialAudioIndex)
             _audioTracks.value = _audioTracks.value.map { item ->
                 item.copy(isSelected = item.groupIndex == matched.groupIndex && item.trackIndex == matched.trackIndex)
@@ -5003,16 +5281,16 @@ class PlayerEngineManager(
         fastKeyframeScrubbingEnabled = settings.fastKeyframeScrubbing
         useSeekPreviewCardEnabled = settings.useSeekPreviewCard
         val processor = activeAudioProcessor
-        val prevDownmix = processor?.shouldDownmixMultichannel() ?: false
-        if (processor != null) {
+        val channelCount = maxOf(lastDetectedAudioChannelCount, processor?.lastConfiguredInputChannels ?: 0)
+        val prevRequired = processor?.requiresProcessing(channelCount) ?: false
+        if (processor != null && processor.outputChannelMode != settings.audioOutputChannelMode) {
             processor.outputChannelMode = settings.audioOutputChannelMode
-            val nextDownmix = processor.shouldDownmixMultichannel()
-            val channelCount = maxOf(lastDetectedAudioChannelCount, processor.lastConfiguredInputChannels)
-            if (channelCount > 2 && prevDownmix != nextDownmix) {
+            val nextRequired = processor.requiresProcessing(channelCount)
+            if (channelCount > 2 && prevRequired != nextRequired) {
                 val current = _currentVideo.value
                 if (current != null && hasLoadedMediaItem()) {
                     val pos = _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
-                    val wasPlaying = _isPlaying.value || _playWhenReady.value
+                    val wasPlaying = _exoPlayerFlow.value?.playWhenReady ?: _playWhenReady.value
                     rebuildPlayerAndResume(
                         video = current,
                         positionMs = pos,
@@ -5024,16 +5302,39 @@ class PlayerEngineManager(
             }
         }
         val player = _exoPlayerFlow.value ?: return
-        player.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                .build(),
-            settings.pauseOnAudioFocusLoss
-        )
+        if (lastAppliedPauseOnAudioFocusLoss != settings.pauseOnAudioFocusLoss) {
+            lastAppliedPauseOnAudioFocusLoss = settings.pauseOnAudioFocusLoss
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                settings.pauseOnAudioFocusLoss
+            )
+        }
         player.setHandleAudioBecomingNoisy(settings.autoPauseOnHeadphoneDisconnect)
         if (!isUserScrubbing) {
             player.setSeekParameters(preferredNonScrubSeekParameters())
+        }
+        // Update TrackSelectionParameters cleanly in-place when Preferred Audio/Subtitle Language changes
+        // without rebuilding ExoPlayer, clearing per-video overrides, or affecting pause/resume state.
+        val audioLangChanged = lastAppliedPreferredAudioLang != settings.preferredAudioLanguage
+        val subLangChanged = lastAppliedPreferredSubtitleLang != settings.preferredSubtitleLanguage
+        if (audioLangChanged || subLangChanged) {
+            lastAppliedPreferredAudioLang = settings.preferredAudioLanguage
+            lastAppliedPreferredSubtitleLang = settings.preferredSubtitleLanguage
+            val builder = player.trackSelectionParameters.buildUpon()
+            if (audioLangChanged) {
+                val audioTags = OnyxMediaLanguages.resolveMedia3LanguageTags(settings.preferredAudioLanguage)
+                if (audioTags.isNotEmpty()) builder.setPreferredAudioLanguages(*audioTags)
+                else builder.setPreferredAudioLanguages()
+            }
+            if (subLangChanged) {
+                val subTags = OnyxMediaLanguages.resolveMedia3LanguageTags(settings.preferredSubtitleLanguage)
+                if (subTags.isNotEmpty()) builder.setPreferredTextLanguages(*subTags)
+                else builder.setPreferredTextLanguages()
+            }
+            player.trackSelectionParameters = builder.build()
         }
     }
 
@@ -5464,12 +5765,20 @@ class PlayerEngineManager(
     }
 
     private fun verifyAndRecoverMissingAudioTrack(player: ExoPlayer) {
+        if (hasVerifiedAudioTrackForCurrentMedia) return
         if (isUserScrubbing || player.isScrubbingModeEnabled) return
         val current = _currentVideo.value ?: return
         val uriStr = current.uri.toString()
-        if (current.isSampleStream || uriStr.startsWith("http://") || uriStr.startsWith("https://")) return
+        if (current.isSampleStream || uriStr.startsWith("http://") || uriStr.startsWith("https://")) {
+            hasVerifiedAudioTrackForCurrentMedia = true
+            return
+        }
 
-        val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val allGroups = player.currentTracks.groups
+        if (allGroups.isEmpty()) return
+        hasVerifiedAudioTrackForCurrentMedia = true
+
+        val audioGroups = allGroups.filter { it.type == C.TRACK_TYPE_AUDIO }
         val anyAudioSelected = audioGroups.any { it.isSelected }
         val hasPendingAudioOverride = player.trackSelectionParameters.overrides.values.any {
             it.type == C.TRACK_TYPE_AUDIO
@@ -5583,11 +5892,19 @@ class PlayerEngineManager(
 
     private fun attachAudioEffectsIfReady(audioSessionId: Int) {
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId <= 0) return
+        // NEVER tear down and recreate native Audio HAL effects when already bound to this session ID
+        // (doing so on every STATE_READY / seek / resume stalls AudioFlinger on the main thread).
+        if (audioSessionId == attachedAudioSessionId &&
+            loudnessEnhancer != null &&
+            systemEqualizer != null &&
+            systemBassBoost != null
+        ) {
+            return
+        }
+        attachedAudioSessionId = audioSessionId
         try {
             loudnessEnhancer?.release()
-            loudnessEnhancer = LoudnessEnhancer(audioSessionId).apply {
-                enabled = true
-            }
+            loudnessEnhancer = LoudnessEnhancer(audioSessionId)
             applyAudioEffectsGain()
         } catch (_: Exception) {
         }
@@ -5776,6 +6093,10 @@ class PlayerEngineManager(
         } catch (_: Exception) {
         }
         systemBassBoost = null
+        attachedAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+        lastAppliedPauseOnAudioFocusLoss = null
+        lastAppliedPreferredAudioLang = null
+        lastAppliedPreferredSubtitleLang = null
         val oldPlayer = _exoPlayerFlow.value
         _exoPlayerFlow.value = null
         if (oldPlayer != null) {
@@ -5830,6 +6151,7 @@ class PlayerEngineManager(
 
     fun release() {
         saveCurrentProgressSnapshot()
+        cancelSmoothSwitchAudioFadeImmediate()
         clearAbRepeat(showToast = false)
         sleepTimerJob?.cancel()
         toastDismissJob?.cancel()

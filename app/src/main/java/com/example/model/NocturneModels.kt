@@ -567,6 +567,32 @@ enum class AudioOutputChannelMode(val label: String) {
     DOWNMIX_5_1("Downmix 5.1 to Stereo")
 }
 
+enum class BackgroundPipBehavior(val label: String, val description: String) {
+    AUTO_PIP(
+        "Auto Picture-in-Picture",
+        "Automatically shrink into a floating PiP window when pressing Home or switching apps"
+    ),
+    BACKGROUND_AUDIO(
+        "Background Audio Only",
+        "Keep audio playing smoothly in the background with lockscreen & notification controls"
+    ),
+    PAUSE_ON_EXIT(
+        "Pause Playback",
+        "Pause the video immediately when leaving Onyx or switching apps"
+    )
+}
+
+enum class PipWindowMode(val label: String, val description: String) {
+    SYSTEM_PIP(
+        "Native System PiP",
+        "Android's built-in Picture-in-Picture window with system media controls & gesture morph"
+    ),
+    CUSTOM_RESIZABLE_POPUP(
+        "Custom Resizable Popup",
+        "True OS-level floating overlay with drag, pinch-to-resize, corner grip & quick audio handoff"
+    )
+}
+
 enum class AppBaseThemeMode(val label: String, val subtitle: String) {
     AMOLED("AMOLED", "True Black Default (#000000)"),
     DARK("Dark", "Carbon Slate Cinema (#0F1116)"),
@@ -653,6 +679,13 @@ data class NocturneGlobalSettings(
     val enabledAspectRatios: Set<String> = DEFAULT_ASPECT_RATIOS,
     val rememberState: RememberStateConfig = RememberStateConfig(),
 
+    // B2. Settings -> Background & PiP
+    val backgroundPipBehavior: BackgroundPipBehavior = BackgroundPipBehavior.AUTO_PIP,
+    val pipWindowMode: PipWindowMode = PipWindowMode.SYSTEM_PIP,
+    val smoothSwitchAudioFade: Boolean = true,
+    val pipAutoPauseWhenDismissed: Boolean = true,
+    val popupRememberSizeAndPosition: Boolean = true,
+
     // C. Settings -> Decoder
     val hwPlusLocalDefault: Boolean = true,
     val hwPlusNetworkDefault: Boolean = true,
@@ -666,6 +699,8 @@ data class NocturneGlobalSettings(
     val audioOutputChannelMode: AudioOutputChannelMode = AudioOutputChannelMode.AUTO,
     val pauseOnAudioFocusLoss: Boolean = true,
     val autoPauseOnHeadphoneDisconnect: Boolean = true,
+    val preferredAudioLanguage: String = "",
+    val preferredSubtitleLanguage: String = "",
     val autoLoadMatchingSrt: Boolean = true,
     val liveDecoderDebugOverlay: Boolean = false,
     val showStartupAnimation: Boolean = true
@@ -675,6 +710,130 @@ data class NocturneGlobalSettings(
             "mp4", "mkv", "avi", "mov", "webm", "flv", "ts", "m4v", "3gp"
         )
         val DEFAULT_ASPECT_RATIOS: Set<String> = AspectRatioMode.entries.map { it.label }.toSet()
+    }
+}
+
+data class OnyxLanguageOption(
+    val code: String,
+    val displayName: String,
+    val nativeName: String = "",
+    val iso3Aliases: List<String> = emptyList()
+)
+
+object OnyxMediaLanguages {
+    const val CODE_AUTO: String = ""
+    const val CODE_OFF: String = "off"
+    const val CODE_SYSTEM: String = "system"
+
+    val CURATED_LANGUAGES: List<OnyxLanguageOption> = listOf(
+        OnyxLanguageOption("en", "English", "English", listOf("eng")),
+        OnyxLanguageOption("ja", "Japanese", "日本語", listOf("jpn")),
+        OnyxLanguageOption("hi", "Hindi", "हिन्दी", listOf("hin")),
+        OnyxLanguageOption("ta", "Tamil", "தமிழ்", listOf("tam")),
+        OnyxLanguageOption("te", "Telugu", "తెలుగు", listOf("tel")),
+        OnyxLanguageOption("ko", "Korean", "한국어", listOf("kor")),
+        OnyxLanguageOption("es", "Spanish", "Español", listOf("spa")),
+        OnyxLanguageOption("fr", "French", "Français", listOf("fra", "fre")),
+        OnyxLanguageOption("de", "German", "Deutsch", listOf("deu", "ger")),
+        OnyxLanguageOption("zh", "Chinese", "中文", listOf("zho", "chi")),
+        OnyxLanguageOption("ar", "Arabic", "العربية", listOf("ara")),
+        OnyxLanguageOption("ru", "Russian", "Русский", listOf("rus")),
+        OnyxLanguageOption("pt", "Portuguese", "Português", listOf("por")),
+        OnyxLanguageOption("it", "Italian", "Italiano", listOf("ita")),
+        OnyxLanguageOption("id", "Indonesian", "Bahasa Indonesia", listOf("ind")),
+        OnyxLanguageOption("tr", "Turkish", "Türkçe", listOf("tur")),
+        OnyxLanguageOption("ml", "Malayalam", "മലയാളം", listOf("mal")),
+        OnyxLanguageOption("bn", "Bengali", "বাংলা", listOf("ben")),
+        OnyxLanguageOption("kn", "Kannada", "ಕನ್ನಡ", listOf("kan")),
+        OnyxLanguageOption("mr", "Marathi", "मराठी", listOf("mar")),
+        OnyxLanguageOption("pa", "Punjabi", "ਪੰਜਾਬੀ", listOf("pan")),
+        OnyxLanguageOption("ur", "Urdu", "اردو", listOf("urd")),
+        OnyxLanguageOption("th", "Thai", "ไทย", listOf("tha")),
+        OnyxLanguageOption("vi", "Vietnamese", "Tiếng Việt", listOf("vie")),
+        OnyxLanguageOption("pl", "Polish", "Polski", listOf("pol")),
+        OnyxLanguageOption("nl", "Dutch", "Nederlands", listOf("nld", "dut")),
+        OnyxLanguageOption("uk", "Ukrainian", "Українська", listOf("ukr")),
+        OnyxLanguageOption("fa", "Persian", "فارسی", listOf("fas", "per")),
+        OnyxLanguageOption("tl", "Filipino / Tagalog", "Filipino", listOf("tgl", "fil")),
+        OnyxLanguageOption("sv", "Swedish", "Svenska", listOf("swe"))
+    )
+
+    fun deviceLanguageDisplayName(): String {
+        val locale = Locale.getDefault()
+        val display = locale.getDisplayLanguage(Locale.ENGLISH).trim()
+        return if (display.isNotEmpty()) {
+            display.replaceFirstChar { it.uppercaseChar() }
+        } else {
+            locale.language.uppercase(Locale.US).ifBlank { "System" }
+        }
+    }
+
+    fun resolveAudioDisplayLabel(code: String): String {
+        val normalized = code.trim().lowercase(Locale.US)
+        if (normalized.isEmpty() || normalized == CODE_OFF) return "File Default (Auto)"
+        if (normalized == CODE_SYSTEM) return "Device Language (${deviceLanguageDisplayName()})"
+        val match = CURATED_LANGUAGES.firstOrNull { it.code == normalized }
+        if (match != null) return match.displayName
+        val resolved = runCatching { Locale(normalized).getDisplayLanguage(Locale.ENGLISH) }.getOrNull().orEmpty().trim()
+        return resolved.takeIf { it.isNotEmpty() && !it.equals(normalized, ignoreCase = true) }
+            ?.replaceFirstChar { it.uppercaseChar() }
+            ?: normalized.uppercase(Locale.US)
+    }
+
+    fun resolveSubtitleDisplayLabel(code: String): String {
+        val normalized = code.trim().lowercase(Locale.US)
+        if (normalized.isEmpty()) return "File Default (Auto)"
+        if (normalized == CODE_OFF) return "Off (Disabled by Default)"
+        if (normalized == CODE_SYSTEM) return "Device Language (${deviceLanguageDisplayName()})"
+        val match = CURATED_LANGUAGES.firstOrNull { it.code == normalized }
+        if (match != null) return match.displayName
+        val resolved = runCatching { Locale(normalized).getDisplayLanguage(Locale.ENGLISH) }.getOrNull().orEmpty().trim()
+        return resolved.takeIf { it.isNotEmpty() && !it.equals(normalized, ignoreCase = true) }
+            ?.replaceFirstChar { it.uppercaseChar() }
+            ?: normalized.uppercase(Locale.US)
+    }
+
+    /**
+     * Resolves a stored preference code ("", "off", "system", or ISO 639-1) into an ordered array of
+     * Media3-compatible language tags containing both 2-letter (ISO 639-1) and 3-letter (ISO 639-2B/T)
+     * codes so MKV/MP4 tracks tagged e.g. "jpn"/"ja", "hin"/"hi", "eng"/"en", "fre"/"fra"/"fr" match reliably.
+     */
+    fun resolveMedia3LanguageTags(prefCode: String): Array<String> {
+        val normalized = prefCode.trim().lowercase(Locale.US)
+        if (normalized.isEmpty() || normalized == CODE_OFF) return emptyArray()
+
+        val effectiveIso2 = if (normalized == CODE_SYSTEM) {
+            Locale.getDefault().language.trim().lowercase(Locale.US)
+        } else {
+            normalized
+        }
+        if (effectiveIso2.isEmpty()) return emptyArray()
+
+        val tags = LinkedHashSet<String>()
+        tags.add(effectiveIso2)
+        runCatching {
+            val locale = Locale(effectiveIso2)
+            val iso3 = locale.isO3Language.trim().lowercase(Locale.US)
+            if (iso3.isNotEmpty()) tags.add(iso3)
+        }
+        CURATED_LANGUAGES.firstOrNull { it.code == effectiveIso2 }?.iso3Aliases?.forEach { alias ->
+            val clean = alias.trim().lowercase(Locale.US)
+            if (clean.isNotEmpty()) tags.add(clean)
+        }
+        // Normalize legacy Java ISO 639-1 quirks (Indonesian "in" <-> "id", Hebrew "iw" <-> "he")
+        when (effectiveIso2) {
+            "id" -> tags.add("in")
+            "in" -> {
+                tags.add("id")
+                tags.add("ind")
+            }
+            "he" -> tags.add("iw")
+            "iw" -> {
+                tags.add("he")
+                tags.add("heb")
+            }
+        }
+        return tags.toTypedArray()
     }
 }
 
@@ -719,6 +878,7 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     VISUAL_STYLING("Visual Styling", "Accent colors, glass surfaces & player HUD appearance"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & scrubbing"),
+    BACKGROUND_PIP("Background & PiP", "Auto-switch behavior, System PiP, resizable popup & smooth fade"),
     GESTURE_SENSITIVITY("Gesture Sensitivity", "Swipe seek, volume, brightness, double-tap & zoom"),
     AUDIO("Audio & Volume Boost", "200% boost limit, output channels, focus & headphone rules"),
     SUBTITLE("Subtitles", "7 Onyx subtitle styles, font size, position & auto-load .srt"),

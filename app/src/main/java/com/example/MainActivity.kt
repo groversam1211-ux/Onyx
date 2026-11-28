@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
     val deviceRefreshRateHz: StateFlow<Float> = _deviceRefreshRateHz.asStateFlow()
     private var displayManager: DisplayManager? = null
     private var displayListener: DisplayManager.DisplayListener? = null
+    private var pipControlReceiver: android.content.BroadcastReceiver? = null
     private var capturedSplashMetrics by mutableStateOf<CapturedSplashIconMetrics?>(null)
     private var hasSystemSplashHandedOff by mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.S)
     private var isSplashFinishedState by mutableStateOf(false)
@@ -547,6 +548,12 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         OnyxPlayerCoordinator.registerMainActivity(this)
+        pipControlReceiver = com.example.player.OnyxSystemPipController.registerControlReceiver(
+            activity = this,
+            onPlayPause = { viewModel.playerEngine.togglePlayPause() },
+            onPrevious = { viewModel.playerEngine.playPrevious() },
+            onNext = { viewModel.playerEngine.playNext() }
+        )
 
         if (intent?.getBooleanExtra(OnyxMediaPlaybackService.EXTRA_OPEN_ACTIVE_PLAYER, false) == true) {
             viewModel.reopenActiveBackgroundPlayerIfPresent()
@@ -626,10 +633,50 @@ class MainActivity : ComponentActivity() {
             val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
             val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
             val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
+            val isEnginePlaying by viewModel.playerEngine.isPlaying.collectAsState()
+            val isEnginePlayWhenReady by viewModel.playerEngine.playWhenReady.collectAsState()
+            val engineVideoWidth by viewModel.playerEngine.videoWidth.collectAsState()
+            val engineVideoHeight by viewModel.playerEngine.videoHeight.collectAsState()
+            val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsState()
+            val isMusicOnlyMode by viewModel.playerEngine.isMusicOnlyMode.collectAsState()
 
             val isSplashFinished = isSplashFinishedState
             val hasSplashDissolveStarted = hasSplashDissolveStartedState
             var isAppInBackground by remember { mutableStateOf(false) }
+
+            // Keep Android System PictureInPictureParams (aspect ratio, Play/Pause RemoteActions,
+            // and Android 12+ auto-enter gesture PiP) continuously synced with playback state.
+            LaunchedEffect(
+                isPlayerOpen,
+                isPlayingFromVault,
+                isEnginePlaying,
+                isEnginePlayWhenReady,
+                engineVideoWidth,
+                engineVideoHeight,
+                isBackgroundPlayEnabled,
+                isMusicOnlyMode,
+                globalSettings.backgroundPipBehavior,
+                globalSettings.pipWindowMode
+            ) {
+                val playingActive = isEnginePlaying || isEnginePlayWhenReady
+                val armAutoEnter = com.example.player.OnyxSystemPipController.shouldArmAutoSystemPip(
+                    context = this@MainActivity,
+                    isPlayerOpen = isPlayerOpen,
+                    isPlayingFromVault = isPlayingFromVault,
+                    isPlayingOrPlayWhenReady = playingActive,
+                    isMusicOnlyMode = isMusicOnlyMode,
+                    isExplicitBackgroundPlayOn = isBackgroundPlayEnabled,
+                    backgroundPipBehavior = globalSettings.backgroundPipBehavior,
+                    pipWindowMode = globalSettings.pipWindowMode
+                )
+                com.example.player.OnyxSystemPipController.syncSystemPipParams(
+                    activity = this@MainActivity,
+                    videoWidth = engineVideoWidth,
+                    videoHeight = engineVideoHeight,
+                    isPlaying = playingActive,
+                    autoEnterEnabled = armAutoEnter
+                )
+            }
 
             LaunchedEffect(Unit) {
                 if (!hasSystemSplashHandedOff) {
@@ -904,23 +951,87 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            viewModel.isPlayerFullScreenOpen.value &&
-            !viewModel.isPlayingFromVault.value &&
-            viewModel.globalSettings.value.rememberState.pipMode &&
-            viewModel.isPipPreferenceEnabled.value &&
-            viewModel.playerEngine.isPlaying.value
-        ) {
-            try {
-                val params = android.app.PictureInPictureParams.Builder().build()
-                enterPictureInPictureMode(params)
-            } catch (_: Exception) {
+        if (!viewModel.isPlayerFullScreenOpen.value) return
+        if (viewModel.isPlayingFromVault.value) return
+        val engine = viewModel.playerEngine
+        val isPlayingActive = engine.isPlaying.value || engine.playWhenReady.value
+        if (!isPlayingActive) return
+
+        // Respect explicit Music-Only Mode or per-session Background Play toggle
+        if (engine.isMusicOnlyMode.value || viewModel.isBackgroundPlayEnabled.value) {
+            com.example.player.OnyxMediaSessionBridge.ensureServiceConnected(this)
+            engine.triggerSmoothSwitchAudioFade()
+            return
+        }
+
+        val settings = viewModel.globalSettings.value
+        when (settings.backgroundPipBehavior) {
+            com.example.model.BackgroundPipBehavior.AUTO_PIP -> {
+                val wantsCustomPopup = settings.pipWindowMode ==
+                    com.example.model.PipWindowMode.CUSTOM_RESIZABLE_POPUP
+                if (wantsCustomPopup && com.example.player.OnyxFloatingPopupManager.canDrawOverlays(this)) {
+                    viewModel.enterCustomResizablePopup(activity = this, moveToBack = false)
+                } else if (com.example.player.OnyxSystemPipController.isSystemPipSupported(this)) {
+                    val alreadyInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+                    if (!alreadyInPip) {
+                        engine.triggerSmoothSwitchAudioFade()
+                        val entered = com.example.player.OnyxSystemPipController.enterSystemPip(
+                            activity = this,
+                            videoWidth = engine.videoWidth.value,
+                            videoHeight = engine.videoHeight.value,
+                            isPlaying = true,
+                            autoEnterEnabled = true
+                        )
+                        if (entered) {
+                            viewModel.setSystemPipMode(true)
+                        }
+                    }
+                }
+            }
+            com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO -> {
+                com.example.player.OnyxMediaSessionBridge.ensureServiceConnected(this)
+                engine.triggerSmoothSwitchAudioFade()
+            }
+            com.example.model.BackgroundPipBehavior.PAUSE_ON_EXIT -> {
+                // Standard ON_PAUSE / ON_STOP pause path handles this cleanly
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        viewModel.setSystemPipMode(isInPictureInPictureMode)
+        if (isInPictureInPictureMode) {
+            viewModel.playerEngine.triggerSmoothSwitchAudioFade()
+        } else {
+            if (lifecycle.currentState == Lifecycle.State.CREATED) {
+                // User dismissed / swiped away the System PiP window
+                viewModel.handleSystemPipDismissed()
+            } else {
+                // User tapped Expand from System PiP back to Fullscreen
+                viewModel.playerEngine.triggerSmoothSwitchAudioFade()
+                if (viewModel.isPlayerFullScreenOpen.value) {
+                    WindowInsetsControllerCompat(window, window.decorView).apply {
+                        systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        hide(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (com.example.player.OnyxFloatingPopupManager.isShowing) {
+            viewModel.dismissCustomResizablePopup(
+                restoreToFullscreen = viewModel.playerEngine.currentVideo.value != null,
+                pauseIfConfigured = false
+            )
+        }
         removePendingSystemSplash()
         clearLingeringSplashIfPlayerActive()
         window.decorView.post {
@@ -935,6 +1046,8 @@ class MainActivity : ComponentActivity() {
             display = getActiveDisplayCompat(),
             isPlayerOpen = isPlayerOpen
         )
+        val inSystemPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        viewModel.setSystemPipMode(inSystemPip)
         if (!isPlayerOpen) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             WindowInsetsControllerCompat(window, window.decorView)
@@ -952,6 +1065,13 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         cancelSystemSplashFailSafe()
         cancelOverlayWatchdog()
+        pipControlReceiver?.let { receiver ->
+            try {
+                unregisterReceiver(receiver)
+            } catch (_: Exception) {
+            }
+        }
+        pipControlReceiver = null
         OnyxPlayerCoordinator.unregisterMainActivity(this)
         displayListener?.let { listener ->
             try {

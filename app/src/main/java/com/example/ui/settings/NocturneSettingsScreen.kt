@@ -6,6 +6,8 @@ import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -42,24 +44,30 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -68,6 +76,8 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
@@ -77,10 +87,12 @@ import androidx.compose.material3.TextButton
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -116,6 +128,7 @@ import com.example.model.HudGlassStyle
 import com.example.model.ListRowDensity
 import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
+import com.example.model.OnyxMediaLanguages
 import com.example.model.OnyxSubtitleStyle
 import com.example.model.PlayerControlsTheme
 import com.example.model.PlayerSliderTheme
@@ -125,6 +138,14 @@ import com.example.model.SettingsCategory
 import com.example.model.SubtitleBorderStyle
 import com.example.model.ThumbnailCornerStyle
 import com.example.model.VideoFolder
+import com.example.data.NocturneBackupManager
+import com.example.data.ParsedOnyxBackup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.text.DateFormat
+import java.util.Date
 import kotlin.math.PI
 import kotlin.math.sin
 import com.example.BuildConfig
@@ -183,6 +204,82 @@ fun NocturneSettingsScreen(
     var showRememberStateDialog by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showFactoryResetConfirm by remember { mutableStateOf(false) }
+    var showPreferredAudioLangDialog by remember { mutableStateOf(false) }
+    var showPreferredSubtitleLangDialog by remember { mutableStateOf(false) }
+    var pendingParsedBackup by remember { mutableStateOf<ParsedOnyxBackup?>(null) }
+    var backupStatusFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var isBackupBusy by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isBackupBusy = true
+        coroutineScope.launch {
+            val exportResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val payload = viewModel.createBackupExport()
+                    val stream = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Unable to open destination file for writing.")
+                    stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                        writer.write(payload.json)
+                    }
+                    payload
+                }
+            }
+            isBackupBusy = false
+            exportResult.onSuccess { exported ->
+                val msg = "Backup exported (${exported.settingsCount} settings, ${exported.historyCount} history items)"
+                backupStatusFeedback = msg to false
+                Toast.makeText(context, "Backup exported successfully", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                val msg = err.message ?: "Failed to export backup file."
+                backupStatusFeedback = msg to true
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isBackupBusy = true
+        coroutineScope.launch {
+            val parsedResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rawJson = context.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var totalRead = 0
+                        while (true) {
+                            val count = input.read(buf)
+                            if (count <= 0) break
+                            totalRead += count
+                            if (totalRead > NocturneBackupManager.MAX_BACKUP_BYTES) {
+                                throw IllegalArgumentException("Backup file exceeds the maximum supported size.")
+                            }
+                            out.write(buf, 0, count)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    } ?: throw IllegalStateException("Unable to read selected backup file.")
+                    viewModel.parseBackupJson(rawJson).getOrThrow()
+                }
+            }
+            isBackupBusy = false
+            parsedResult.onSuccess { parsed ->
+                pendingParsedBackup = parsed
+            }.onFailure { err ->
+                val msg = err.message ?: "Invalid or corrupted Onyx backup file."
+                backupStatusFeedback = msg to true
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
@@ -361,10 +458,25 @@ fun NocturneSettingsScreen(
                     },
                     onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
                     onOpenRememberStateDialog = { showRememberStateDialog = true },
+                    onOpenBackgroundPip = {
+                        viewModel.openSettingsCategory(SettingsCategory.BACKGROUND_PIP)
+                    },
                     onOpenGestureSensitivity = {
                         viewModel.openSettingsCategory(SettingsCategory.GESTURE_SENSITIVITY)
                     },
                     onOpenGesturesHub = { showGesturesModal = true }
+                )
+            }
+
+            SettingsCategory.BACKGROUND_PIP -> {
+                BackgroundPipSettingsSubScreen(
+                    settings = globalSettings,
+                    accentColor = accentColor,
+                    onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onResetPopupBounds = {
+                        viewModel.prefs.clearSavedPopupWindowBounds()
+                        viewModel.playerEngine.showGlassToast("Popup Position & Size Reset")
+                    }
                 )
             }
 
@@ -384,7 +496,8 @@ fun NocturneSettingsScreen(
                     accentColor = accentColor,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onToggleBoostLimit = { viewModel.playerEngine.toggleVolumeBoostEnabled(it) },
-                    onToggleSwAudioDefault = { viewModel.playerEngine.toggleSwAudioPreferred(it) }
+                    onToggleSwAudioDefault = { viewModel.playerEngine.toggleSwAudioPreferred(it) },
+                    onOpenPreferredAudioLanguage = { showPreferredAudioLangDialog = true }
                 )
             }
 
@@ -396,7 +509,8 @@ fun NocturneSettingsScreen(
                     prefs = viewModel.prefs,
                     onlineSubtitleManager = viewModel.onlineSubtitleManager,
                     onUpdateGlobal = { viewModel.updateGlobalSettings(it) },
-                    onUpdateSub = { viewModel.updateSubtitleCustomization(it) }
+                    onUpdateSub = { viewModel.updateSubtitleCustomization(it) },
+                    onOpenPreferredSubtitleLanguage = { showPreferredSubtitleLangDialog = true }
                 )
             }
 
@@ -404,9 +518,17 @@ fun NocturneSettingsScreen(
                 GeneralSettingsSubScreen(
                     settings = globalSettings,
                     accentColor = accentColor,
+                    isBackupBusy = isBackupBusy,
+                    backupStatusFeedback = backupStatusFeedback,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onOpenNetworkStream = onOpenNetworkStream,
                     onOpenExternalFilePicker = onOpenExternalFilePicker,
+                    onRequestExportBackup = {
+                        exportBackupLauncher.launch(NocturneBackupManager.defaultBackupFileName())
+                    },
+                    onRequestImportBackup = {
+                        importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
                     onRequestClearHistory = { showClearHistoryConfirm = true },
                     onRequestFactoryReset = { showFactoryResetConfirm = true }
                 )
@@ -533,6 +655,80 @@ fun NocturneSettingsScreen(
             }
         )
     }
+
+    if (showPreferredAudioLangDialog) {
+        OnyxLanguagePickerDialog(
+            title = "Preferred Audio Language",
+            selectedCode = globalSettings.preferredAudioLanguage,
+            includeOffOption = false,
+            accentColor = accentColor,
+            onSelectCode = { code ->
+                viewModel.updateGlobalSettings { it.copy(preferredAudioLanguage = code) }
+                showPreferredAudioLangDialog = false
+            },
+            onDismiss = { showPreferredAudioLangDialog = false }
+        )
+    }
+
+    if (showPreferredSubtitleLangDialog) {
+        OnyxLanguagePickerDialog(
+            title = "Preferred Subtitle Language",
+            selectedCode = globalSettings.preferredSubtitleLanguage,
+            includeOffOption = true,
+            accentColor = accentColor,
+            onSelectCode = { code ->
+                viewModel.updateGlobalSettings { it.copy(preferredSubtitleLanguage = code) }
+                showPreferredSubtitleLangDialog = false
+            },
+            onDismiss = { showPreferredSubtitleLangDialog = false }
+        )
+    }
+
+    pendingParsedBackup?.let { parsed ->
+        OnyxBackupImportConfirmDialog(
+            backup = parsed,
+            accentColor = accentColor,
+            onImportAll = {
+                pendingParsedBackup = null
+                isBackupBusy = true
+                coroutineScope.launch {
+                    val result = runCatching {
+                        viewModel.restoreBackupAndRefresh(backup = parsed, includeHistory = true)
+                    }
+                    isBackupBusy = false
+                    result.onSuccess { restored ->
+                        val msg = "Restored ${restored.restoredSettingsCount} settings and ${restored.restoredHistoryCount} history entries"
+                        backupStatusFeedback = msg to false
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        val msg = err.message ?: "Failed to restore backup."
+                        backupStatusFeedback = msg to true
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onImportSettingsOnly = {
+                pendingParsedBackup = null
+                isBackupBusy = true
+                coroutineScope.launch {
+                    val result = runCatching {
+                        viewModel.restoreBackupAndRefresh(backup = parsed, includeHistory = false)
+                    }
+                    isBackupBusy = false
+                    result.onSuccess { restored ->
+                        val msg = "Restored ${restored.restoredSettingsCount} settings (watch history untouched)"
+                        backupStatusFeedback = msg to false
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        val msg = err.message ?: "Failed to restore settings."
+                        backupStatusFeedback = msg to true
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onDismiss = { pendingParsedBackup = null }
+        )
+    }
 }
 
 @Composable
@@ -544,6 +740,7 @@ private fun SettingsRootOverview(
         Triple(SettingsCategory.UI_THEMES, Icons.Default.Palette, TextPrimary),
         Triple(SettingsCategory.LIST, Icons.Default.ViewList, TextPrimary),
         Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
+        Triple(SettingsCategory.BACKGROUND_PIP, Icons.Default.PictureInPictureAlt, TextPrimary),
         Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
         Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
         Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary),
@@ -2129,6 +2326,7 @@ private fun PlayerSettingsSubScreen(
     onToggleBrightnessBoost: (Boolean) -> Unit,
     onOpenAspectRatiosDialog: () -> Unit,
     onOpenRememberStateDialog: () -> Unit,
+    onOpenBackgroundPip: () -> Unit,
     onOpenGestureSensitivity: () -> Unit,
     onOpenGesturesHub: () -> Unit
 ) {
@@ -2377,6 +2575,53 @@ private fun PlayerSettingsSubScreen(
                     }
                     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = accentColor)
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val bgPipSummary = buildString {
+                    append(settings.backgroundPipBehavior.label)
+                    append(" • ")
+                    append(settings.pipWindowMode.label)
+                    if (settings.smoothSwitchAudioFade) append(" • Smooth Fade")
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .clickable { onOpenBackgroundPip() }
+                        .padding(14.dp)
+                        .testTag("setting_open_background_pip_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PictureInPictureAlt, contentDescription = null, tint = NocturneCyan)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Background & PiP",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = bgPipSummary,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = accentColor)
+                }
             }
         }
 
@@ -2493,6 +2738,288 @@ private fun PlayerSettingsSubScreen(
                     }
                     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
                 }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// B2. SETTINGS -> BACKGROUND & PiP
+// ============================================================================
+@Composable
+private fun BackgroundPipSettingsSubScreen(
+    settings: NocturneGlobalSettings,
+    accentColor: Color,
+    onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
+    onResetPopupBounds: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val isSystemPipSupported = remember(context) {
+        com.example.player.OnyxSystemPipController.isSystemPipSupported(context)
+    }
+    var hasOverlayPermission by remember {
+        mutableStateOf(com.example.player.OnyxFloatingPopupManager.canDrawOverlays(context))
+    }
+
+    // Live refresh overlay permission status when returning from Android System Settings
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                hasOverlayPermission = com.example.player.OnyxFloatingPopupManager.canDrawOverlays(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = 16.dp + LocalOnyxDockBottomClearance.current
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("background_pip_settings_screen")
+    ) {
+        item {
+            SettingsSectionCard(
+                title = "AUTO-SWITCH BEHAVIOR (ON APP EXIT)",
+                subtitle = "Choose what Onyx does automatically when you press Home or switch apps while playing."
+            ) {
+                com.example.model.BackgroundPipBehavior.entries.forEach { behavior ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onUpdate { it.copy(backgroundPipBehavior = behavior) } }
+                            .padding(vertical = 6.dp)
+                            .testTag("setting_bg_pip_behavior_${behavior.name.lowercase()}")
+                    ) {
+                        RadioButton(
+                            selected = settings.backgroundPipBehavior == behavior,
+                            onClick = { onUpdate { it.copy(backgroundPipBehavior = behavior) } },
+                            colors = RadioButtonDefaults.colors(selectedColor = accentColor)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = behavior.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = behavior.description,
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionCard(
+                title = "PICTURE-IN-PICTURE ENGINE",
+                subtitle = "Select native Android System PiP or Onyx's true OS-level Custom Resizable Popup."
+            ) {
+                com.example.model.PipWindowMode.entries.forEach { mode ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onUpdate { it.copy(pipWindowMode = mode) } }
+                            .padding(vertical = 6.dp)
+                            .testTag("setting_pip_window_mode_${mode.name.lowercase()}")
+                    ) {
+                        RadioButton(
+                            selected = settings.pipWindowMode == mode,
+                            onClick = { onUpdate { it.copy(pipWindowMode = mode) } },
+                            colors = RadioButtonDefaults.colors(selectedColor = accentColor)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = TextPrimary
+                                )
+                                if (mode == com.example.model.PipWindowMode.SYSTEM_PIP && !isSystemPipSupported) {
+                                    Text(
+                                        text = "UNAVAILABLE",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NocturneAmber
+                                    )
+                                }
+                            }
+                            Text(
+                                text = mode.description,
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Live Overlay Permission Banner for Custom Resizable Popup (SYSTEM_ALERT_WINDOW)
+                val statusTint = if (hasOverlayPermission) Color(0xFF4ADE80) else NocturneAmber
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(
+                            width = 1.dp,
+                            color = statusTint.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            com.example.player.OnyxFloatingPopupManager.openOverlayPermissionSettings(context)
+                        }
+                        .padding(12.dp)
+                        .testTag("setting_overlay_permission_card")
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = if (hasOverlayPermission) {
+                                "Display Over Other Apps: Granted"
+                            } else {
+                                "Display Over Other Apps: Required for Custom Popup"
+                            },
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = statusTint
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (hasOverlayPermission) {
+                                "Custom Resizable Popup can float freely over Home & other apps."
+                            } else {
+                                "Tap to grant overlay access. Auto-PiP falls back to System PiP until granted."
+                            },
+                            fontSize = 11.sp,
+                            color = TextSecondary
+                        )
+                    }
+                    Text(
+                        text = if (hasOverlayPermission) "Manage" else "Grant",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = if (hasOverlayPermission) TextPrimary else Color.Black,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (hasOverlayPermission) onyxTheme.glassSurfaceColor else statusTint)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionCard(
+                title = "SMOOTH SWITCH & POPUP CONTROLS",
+                subtitle = "Fine-tune audio transitions and floating window behavior."
+            ) {
+                SettingsCheckboxRow(
+                    title = "Smooth Switch Audio Fade",
+                    subtitle = "Silky volume dip-and-ramp when switching between Fullscreen, PiP, and Background Audio",
+                    checked = settings.smoothSwitchAudioFade,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(smoothSwitchAudioFade = checked) }
+                    },
+                    testTag = "setting_smooth_switch_audio_fade"
+                )
+
+                SettingsCheckboxRow(
+                    title = "Pause When PiP Dismissed",
+                    subtitle = "Pause playback when closing the floating PiP window (turn off to continue in Background Audio)",
+                    checked = settings.pipAutoPauseWhenDismissed,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(pipAutoPauseWhenDismissed = checked) }
+                    },
+                    testTag = "setting_pip_pause_on_dismiss"
+                )
+
+                SettingsCheckboxRow(
+                    title = "Remember Popup Size & Position",
+                    subtitle = "Restore your Custom Resizable Popup's last dragged position and width",
+                    checked = settings.popupRememberSizeAndPosition,
+                    accentColor = accentColor,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(popupRememberSizeAndPosition = checked) }
+                    },
+                    testTag = "setting_popup_remember_bounds"
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NocturneCardElevated)
+                        .clickable { onResetPopupBounds() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("setting_reset_popup_bounds_button")
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Reset Custom Popup Size & Position",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Restore default floating overlay dimensions and anchor",
+                            fontSize = 11.sp,
+                            color = TextSecondary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.RestartAlt,
+                        contentDescription = "Reset Popup Bounds",
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionCard(title = "PRIVACY PROTECTION") {
+                Text(
+                    text = "Private Vault videos are always shielded and automatically pause on app exit. Vault content never enters System PiP, Custom Resizable Popup, or Background Audio.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
             }
         }
     }
@@ -2617,7 +3144,8 @@ private fun AudioSettingsSubScreen(
     accentColor: Color,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onToggleBoostLimit: (Boolean) -> Unit,
-    onToggleSwAudioDefault: (Boolean) -> Unit
+    onToggleSwAudioDefault: (Boolean) -> Unit,
+    onOpenPreferredAudioLanguage: () -> Unit
 ) {
     LazyColumn(
         contentPadding = PaddingValues(
@@ -2629,6 +3157,63 @@ private fun AudioSettingsSubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item {
+            SettingsSectionCard(title = "PREFERRED AUDIO LANGUAGE") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .clickable { onOpenPreferredAudioLanguage() }
+                        .padding(14.dp)
+                        .testTag("setting_preferred_audio_language")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Language,
+                            contentDescription = "Preferred Audio Language",
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Preferred Audio Language",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = OnyxMediaLanguages.resolveAudioDisplayLabel(settings.preferredAudioLanguage),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = accentColor
+                            )
+                            Text(
+                                text = "Auto-selects matching audio tracks (per-video Remember State takes priority)",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextSecondary
+                    )
+                }
+            }
+        }
+
         item {
             SettingsSectionCard(title = "VOLUME BOOST & DECODING") {
                 SettingsCheckboxRow(
@@ -2703,7 +3288,8 @@ private fun SubtitleSettingsSubScreen(
     prefs: com.example.data.NocturnePrefs,
     onlineSubtitleManager: com.example.player.OnlineSubtitleManager,
     onUpdateGlobal: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
-    onUpdateSub: ((com.example.model.SubtitleCustomization) -> com.example.model.SubtitleCustomization) -> Unit
+    onUpdateSub: ((com.example.model.SubtitleCustomization) -> com.example.model.SubtitleCustomization) -> Unit,
+    onOpenPreferredSubtitleLanguage: () -> Unit
 ) {
     val swatches = listOf(
         0xFFFFFFFFL to "Pure White",
@@ -2888,6 +3474,63 @@ private fun SubtitleSettingsSubScreen(
         }
 
         item {
+            SettingsSectionCard(title = "PREFERRED SUBTITLE LANGUAGE") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .clickable { onOpenPreferredSubtitleLanguage() }
+                        .padding(14.dp)
+                        .testTag("setting_preferred_subtitle_language")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Language,
+                            contentDescription = "Preferred Subtitle Language",
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Preferred Subtitle Language",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = OnyxMediaLanguages.resolveSubtitleDisplayLabel(settings.preferredSubtitleLanguage),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = accentColor
+                            )
+                            Text(
+                                text = "Choose default subtitle language or keep subtitles disabled by default",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextSecondary
+                    )
+                }
+            }
+        }
+
+        item {
             SettingsSectionCard(title = "EXTERNAL SUBTITLE AUTOMATION") {
                 SettingsCheckboxRow(
                     title = "Auto-Load matching .srt file in same folder",
@@ -3014,9 +3657,13 @@ private fun SubtitleStylePreviewCard(
 private fun GeneralSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
+    isBackupBusy: Boolean,
+    backupStatusFeedback: Pair<String, Boolean>?,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onOpenNetworkStream: () -> Unit = {},
     onOpenExternalFilePicker: () -> Unit = {},
+    onRequestExportBackup: () -> Unit,
+    onRequestImportBackup: () -> Unit,
     onRequestClearHistory: () -> Unit,
     onRequestFactoryReset: () -> Unit
 ) {
@@ -3164,6 +3811,125 @@ private fun GeneralSettingsSubScreen(
 
         item {
             SettingsSectionCard(title = "DATA & FACTORY RESET") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .clickable(enabled = !isBackupBusy) { onRequestExportBackup() }
+                        .padding(14.dp)
+                        .testTag("setting_export_backup_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.UploadFile,
+                            contentDescription = "Export Backup",
+                            tint = accentColor
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Export Backup (JSON)",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Save all settings & watch history. Vault & OpenSubtitles credentials are excluded.",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextSecondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NocturneCardElevated)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .clickable(enabled = !isBackupBusy) { onRequestImportBackup() }
+                        .padding(14.dp)
+                        .testTag("setting_import_backup_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = "Import Backup",
+                            tint = NocturneEmerald
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Import Backup (JSON)",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Restore settings and optionally watch history without restarting Onyx",
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextSecondary
+                    )
+                }
+
+                if (backupStatusFeedback != null) {
+                    val (statusMsg, isError) = backupStatusFeedback
+                    val statusTint = if (isError) NocturneCoral else NocturneEmerald
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(statusTint.copy(alpha = 0.12f))
+                            .border(0.8.dp, statusTint.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("backup_status_banner")
+                    ) {
+                        Text(
+                            text = statusMsg,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = statusTint
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = NocturneBorder.copy(alpha = 0.6f))
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -4526,6 +5292,365 @@ private fun RememberStateSelectionDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+private data class LanguagePickerEntry(
+    val code: String,
+    val title: String,
+    val subtitle: String,
+    val badge: String
+)
+
+@Composable
+private fun OnyxLanguagePickerDialog(
+    title: String,
+    selectedCode: String,
+    includeOffOption: Boolean,
+    accentColor: Color,
+    onSelectCode: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    var query by remember { mutableStateOf("") }
+    val normalizedSelected = selectedCode.trim().lowercase(Locale.US)
+    val deviceLangLabel = remember { OnyxMediaLanguages.deviceLanguageDisplayName() }
+
+    val allEntries = remember(includeOffOption, deviceLangLabel) {
+        buildList {
+            add(
+                LanguagePickerEntry(
+                    code = OnyxMediaLanguages.CODE_AUTO,
+                    title = "File Default (Auto)",
+                    subtitle = "Use the video file's built-in default track",
+                    badge = "AUTO"
+                )
+            )
+            if (includeOffOption) {
+                add(
+                    LanguagePickerEntry(
+                        code = OnyxMediaLanguages.CODE_OFF,
+                        title = "Off (Disabled by Default)",
+                        subtitle = "Keep subtitles off unless manually enabled in-player",
+                        badge = "OFF"
+                    )
+                )
+            }
+            add(
+                LanguagePickerEntry(
+                    code = OnyxMediaLanguages.CODE_SYSTEM,
+                    title = "Device Language",
+                    subtitle = "Follow Android system locale ($deviceLangLabel)",
+                    badge = "SYS"
+                )
+            )
+            OnyxMediaLanguages.CURATED_LANGUAGES.forEach { lang ->
+                add(
+                    LanguagePickerEntry(
+                        code = lang.code,
+                        title = lang.displayName,
+                        subtitle = lang.nativeName,
+                        badge = lang.code.uppercase(Locale.US)
+                    )
+                )
+            }
+        }
+    }
+
+    val filteredEntries = remember(query, allEntries) {
+        val q = query.trim().lowercase(Locale.US)
+        if (q.isEmpty()) {
+            allEntries
+        } else {
+            allEntries.filter { entry ->
+                entry.title.lowercase(Locale.US).contains(q) ||
+                    entry.subtitle.lowercase(Locale.US).contains(q) ||
+                    entry.code.lowercase(Locale.US).contains(q) ||
+                    entry.badge.lowercase(Locale.US).contains(q)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = onyxTheme.modalSurfaceColor,
+        title = {
+            Text(
+                text = title,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = "Search language or ISO code...",
+                            fontSize = 13.sp,
+                            color = TextSecondary
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search languages",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear search",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = accentColor,
+                        unfocusedBorderColor = NocturneBorder,
+                        focusedContainerColor = NocturneCard,
+                        unfocusedContainerColor = NocturneCard,
+                        cursorColor = accentColor
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("language_picker_search_input")
+                )
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 340.dp)
+                ) {
+                    if (filteredEntries.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No matching languages found",
+                                fontSize = 13.sp,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(vertical = 18.dp, horizontal = 8.dp)
+                            )
+                        }
+                    } else {
+                        items(
+                            items = filteredEntries,
+                            key = { it.code.ifEmpty { "auto_default" } }
+                        ) { entry ->
+                            val isSelected = normalizedSelected == entry.code
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSelected) accentColor.copy(alpha = 0.16f) else NocturneCard)
+                                    .border(
+                                        width = if (isSelected) 1.dp else 0.7.dp,
+                                        color = if (isSelected) accentColor else NocturneBorder,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { onSelectCode(entry.code) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("language_option_${entry.code.ifEmpty { "auto" }}")
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.title,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (entry.subtitle.isNotBlank() && entry.subtitle != entry.title) {
+                                        Text(
+                                            text = entry.subtitle,
+                                            fontSize = 11.sp,
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(NocturneCardElevated)
+                                        .border(0.6.dp, NocturneBorder, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = entry.badge,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp,
+                                        color = if (isSelected) accentColor else TextSecondary
+                                    )
+                                }
+                                if (isSelected) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = accentColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun OnyxBackupImportConfirmDialog(
+    backup: ParsedOnyxBackup,
+    accentColor: Color,
+    onImportAll: () -> Unit,
+    onImportSettingsOnly: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val exportedDateLabel = remember(backup.exportedAtMs) {
+        if (backup.exportedAtMs > 0L) {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date(backup.exportedAtMs))
+        } else {
+            "Unknown date"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = onyxTheme.modalSurfaceColor,
+        title = {
+            Text(
+                text = "Import Onyx Backup",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Backup verified (Schema v${backup.schemaVersion} • $exportedDateLabel).",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NocturneCard)
+                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "• ${backup.settingsCount} App Settings entries",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "• ${backup.historyCount} Watch History & per-video entries",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.sp,
+                        color = TextPrimary
+                    )
+                }
+
+                Text(
+                    text = "Private Vault security data and OpenSubtitles credentials are never overwritten.",
+                    fontSize = 11.sp,
+                    color = TextSecondary
+                )
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(accentColor)
+                            .clickable { onImportAll() }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("backup_import_all_button")
+                    ) {
+                        Text(
+                            text = "Import Settings + History",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = contrastContentColor(accentColor)
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(NocturneCardElevated)
+                            .border(0.9.dp, NocturneBorderHighlight, RoundedCornerShape(12.dp))
+                            .clickable { onImportSettingsOnly() }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("backup_import_settings_only_button")
+                    ) {
+                        Text(
+                            text = "Settings Only",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = TextPrimary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextSecondary)
             }
         }
     )

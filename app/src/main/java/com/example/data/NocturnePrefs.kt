@@ -91,6 +91,12 @@ class NocturnePrefs(context: Context) {
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    internal fun getSharedPreferencesForBackup(): SharedPreferences = prefs
+
+    internal fun onBackupRestored() {
+        invalidateSavedProgressCache()
+    }
+
     var defaultDecoderMode: DecoderMode
         get() {
             val raw = prefs.getString(KEY_DECODER_MODE, DecoderMode.HW_PLUS.name)
@@ -1123,6 +1129,14 @@ class NocturnePrefs(context: Context) {
             val hiddenFolders = prefs.getStringSet("stage3_set_hidden_folders", emptySet())?.toSet() ?: emptySet()
             val cornerStyleRaw = prefs.getString("onyx_thumbnail_corner_style", com.example.model.ThumbnailCornerStyle.BALANCED_10DP.name)
             val rowDensityRaw = prefs.getString("onyx_list_row_density", com.example.model.ListRowDensity.COMFORTABLE.name)
+            val bgPipBehaviorRaw = prefs.getString(
+                "onyx_bg_pip_behavior",
+                com.example.model.BackgroundPipBehavior.AUTO_PIP.name
+            )
+            val pipWindowModeRaw = prefs.getString(
+                "onyx_bg_pip_window_mode",
+                com.example.model.PipWindowMode.SYSTEM_PIP.name
+            )
 
             val rawSavedAspectRatios = prefs.getStringSet(
                 "onyx_enabled_aspect_ratios_v2",
@@ -1209,6 +1223,15 @@ class NocturnePrefs(context: Context) {
                         audioTrack = prefs.getBoolean("onyx_rem_state_audio_track", true)
                     )
                 },
+                backgroundPipBehavior = com.example.model.BackgroundPipBehavior.entries
+                    .find { it.name == bgPipBehaviorRaw }
+                    ?: com.example.model.BackgroundPipBehavior.AUTO_PIP,
+                pipWindowMode = com.example.model.PipWindowMode.entries
+                    .find { it.name == pipWindowModeRaw }
+                    ?: com.example.model.PipWindowMode.SYSTEM_PIP,
+                smoothSwitchAudioFade = prefs.getBoolean("onyx_bg_pip_smooth_switch_fade", true),
+                pipAutoPauseWhenDismissed = prefs.getBoolean("onyx_bg_pip_pause_on_dismiss", true),
+                popupRememberSizeAndPosition = prefs.getBoolean("onyx_bg_pip_remember_popup_bounds", true),
 
                 hwPlusLocalDefault = prefs.getBoolean("stage3_set_hwplus_local", true),
                 hwPlusNetworkDefault = prefs.getBoolean("stage3_set_hwplus_network", true),
@@ -1222,6 +1245,8 @@ class NocturnePrefs(context: Context) {
                     ?: AudioOutputChannelMode.AUTO,
                 pauseOnAudioFocusLoss = prefs.getBoolean("stage3_set_pause_focus_loss", true),
                 autoPauseOnHeadphoneDisconnect = prefs.getBoolean("stage3_set_pause_headphone", true),
+                preferredAudioLanguage = prefs.getString("onyx_preferred_audio_lang", "")?.trim() ?: "",
+                preferredSubtitleLanguage = prefs.getString("onyx_preferred_subtitle_lang", "")?.trim() ?: "",
                 autoLoadMatchingSrt = prefs.getBoolean("stage3_set_autoload_srt", true),
                 liveDecoderDebugOverlay = prefs.getBoolean("stage3_set_debug_overlay", false),
                 showStartupAnimation = prefs.getBoolean(
@@ -1292,6 +1317,11 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("onyx_show_chapters_on_player", value.showChaptersOnPlayer)
                 .putString("stage3_set_resume_mode", value.resumeMode.name)
                 .putStringSet("onyx_enabled_aspect_ratios_v2", safeAspectSet)
+                .putString("onyx_bg_pip_behavior", value.backgroundPipBehavior.name)
+                .putString("onyx_bg_pip_window_mode", value.pipWindowMode.name)
+                .putBoolean("onyx_bg_pip_smooth_switch_fade", value.smoothSwitchAudioFade)
+                .putBoolean("onyx_bg_pip_pause_on_dismiss", value.pipAutoPauseWhenDismissed)
+                .putBoolean("onyx_bg_pip_remember_popup_bounds", value.popupRememberSizeAndPosition)
                 .putBoolean("stage3_set_hwplus_local", value.hwPlusLocalDefault)
                 .putBoolean("stage3_set_hwplus_network", value.hwPlusNetworkDefault)
                 .putBoolean("stage3_set_try_hw_fallback", value.tryHwIfHwPlusFails)
@@ -1302,6 +1332,8 @@ class NocturnePrefs(context: Context) {
                 .putString("stage3_set_audio_out_ch", value.audioOutputChannelMode.name)
                 .putBoolean("stage3_set_pause_focus_loss", value.pauseOnAudioFocusLoss)
                 .putBoolean("stage3_set_pause_headphone", value.autoPauseOnHeadphoneDisconnect)
+                .putString("onyx_preferred_audio_lang", value.preferredAudioLanguage.trim().lowercase(Locale.US))
+                .putString("onyx_preferred_subtitle_lang", value.preferredSubtitleLanguage.trim().lowercase(Locale.US))
                 .putBoolean("stage3_set_autoload_srt", value.autoLoadMatchingSrt)
                 .putBoolean("stage3_set_debug_overlay", value.liveDecoderDebugOverlay)
                 .putBoolean("onyx_show_startup_animation", value.showStartupAnimation)
@@ -1359,6 +1391,33 @@ class NocturnePrefs(context: Context) {
         playerAspectPortrait = AspectRatioMode.FIT
         pinnedRibbonIds = QuickActionItem.entries.filter { it.defaultPinned }.map { it.id }
         saveHudSlotAssignments(HudSlotPosition.entries.associateWith { it.defaultItem })
+        clearSavedPopupWindowBounds()
+    }
+
+    var savedPopupWidthPx: Int
+        get() = prefs.getInt("onyx_popup_width_px", -1)
+        set(value) {
+            prefs.edit().putInt("onyx_popup_width_px", value).apply()
+        }
+
+    var savedPopupX: Int
+        get() = prefs.getInt("onyx_popup_pos_x", Int.MIN_VALUE)
+        set(value) {
+            prefs.edit().putInt("onyx_popup_pos_x", value).apply()
+        }
+
+    var savedPopupY: Int
+        get() = prefs.getInt("onyx_popup_pos_y", Int.MIN_VALUE)
+        set(value) {
+            prefs.edit().putInt("onyx_popup_pos_y", value).apply()
+        }
+
+    fun clearSavedPopupWindowBounds() {
+        prefs.edit()
+            .remove("onyx_popup_width_px")
+            .remove("onyx_popup_pos_x")
+            .remove("onyx_popup_pos_y")
+            .apply()
     }
 
     // ========================================================================

@@ -383,6 +383,95 @@ private fun createConfiguredPlayerView(
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun forceRelayoutPlayerViewHierarchy(
+    playerView: PlayerView,
+    videoAspectRatio: Float? = null
+) {
+    // 1. Keep PlayerView strictly MATCH_PARENT x MATCH_PARENT (never stale pixel bounds)
+    val currentLp = playerView.layoutParams
+    if (currentLp == null ||
+        currentLp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+        currentLp.height != ViewGroup.LayoutParams.MATCH_PARENT
+    ) {
+        playerView.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    }
+
+    // 2. Keep exo_content_frame (AspectRatioFrameLayout) centered and refresh resizeMode + aspect ratio
+    val contentFrame = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame) as? AspectRatioFrameLayout
+    if (contentFrame != null) {
+        val frameLp = contentFrame.layoutParams as? android.widget.FrameLayout.LayoutParams
+        if (frameLp == null ||
+            frameLp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+            frameLp.height != ViewGroup.LayoutParams.MATCH_PARENT ||
+            frameLp.gravity != android.view.Gravity.CENTER
+        ) {
+            contentFrame.layoutParams = android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.Gravity.CENTER
+            )
+        }
+        contentFrame.clipChildren = false
+        contentFrame.clipToPadding = false
+        contentFrame.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+        if (videoAspectRatio != null && videoAspectRatio.isFinite() && videoAspectRatio > 0.05f) {
+            contentFrame.setAspectRatio(videoAspectRatio)
+        }
+    }
+
+    // 3. Re-apply resizeMode on PlayerView and keep videoSurfaceView strictly MATCH_PARENT
+    playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+    val surfaceView = playerView.videoSurfaceView
+    if (surfaceView != null) {
+        val svLp = surfaceView.layoutParams
+        if (svLp == null ||
+            svLp.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+            svLp.height != ViewGroup.LayoutParams.MATCH_PARENT
+        ) {
+            surfaceView.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        surfaceView.forceLayout()
+        surfaceView.requestLayout()
+        surfaceView.invalidate()
+    }
+
+    // 4. Invalidate & re-layout the entire PlayerView hierarchy; if laid-out dimensions still lag
+    //    behind the Compose AndroidViewHolder parent (OxygenOS / Android 14–16 HWC lag),
+    //    explicitly re-measure & re-layout to the parent's exact (width, height).
+    contentFrame?.forceLayout()
+    contentFrame?.requestLayout()
+    contentFrame?.invalidate()
+
+    playerView.forceLayout()
+    playerView.requestLayout()
+    playerView.invalidate()
+
+    val parentView = playerView.parent as? View
+    if (parentView != null && parentView.width > 0 && parentView.height > 0) {
+        val parentW = parentView.width
+        val parentH = parentView.height
+        val sizeMismatch = playerView.width != parentW ||
+            playerView.height != parentH ||
+            (contentFrame != null && (contentFrame.width > parentW || contentFrame.height > parentH)) ||
+            (surfaceView != null && contentFrame != null &&
+                (surfaceView.width != contentFrame.width || surfaceView.height != contentFrame.height))
+        if (sizeMismatch) {
+            playerView.measure(
+                View.MeasureSpec.makeMeasureSpec(parentW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(parentH, View.MeasureSpec.EXACTLY)
+            )
+            playerView.layout(0, 0, parentW, parentH)
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NocturnePlayerScreen(
@@ -535,7 +624,18 @@ fun NocturnePlayerScreen(
     var lastHudHiddenTimeMs by remember { mutableLongStateOf(0L) }
     // Point 4.1: Track lastOverlayDismissRealtimeMs to enforce 350ms double-tap cooldown after closing any menu
     var lastOverlayDismissRealtimeMs by remember { mutableLongStateOf(0L) }
-    var isSystemPipMode by remember { mutableStateOf(false) }
+    val vmSystemPipMode by viewModel.isSystemPipMode.collectAsState()
+    val isCustomPopupActive by viewModel.isCustomPopupActive.collectAsState()
+    var isSystemPipMode by remember { mutableStateOf(vmSystemPipMode) }
+    LaunchedEffect(vmSystemPipMode) {
+        if (isSystemPipMode != vmSystemPipMode) {
+            isSystemPipMode = vmSystemPipMode
+            if (vmSystemPipMode) {
+                isHudVisible = false
+                activeRightDrawer = ActiveRightDrawer.NONE
+            }
+        }
+    }
     var isSpeedHoldPillVisible by remember { mutableStateOf(false) }
 
     val isAudioMenuOpen = activeRightDrawer == ActiveRightDrawer.AUDIO_TRACK
@@ -904,6 +1004,8 @@ fun NocturnePlayerScreen(
     val isPlayingFromVaultState by rememberUpdatedState(isPlayingFromVault)
     val isInAppPipState by rememberUpdatedState(isInAppPipActive)
     val isSystemPipState by rememberUpdatedState(isSystemPipMode)
+    val isCustomPopupState by rememberUpdatedState(isCustomPopupActive)
+    val globalSettingsState by rememberUpdatedState(globalSettings)
     val currentVideoState by rememberUpdatedState(currentVideo)
     val exoPlayerState by rememberUpdatedState(exoPlayer)
     val activeLaunchIdState by rememberUpdatedState(activeLaunchId)
@@ -1071,9 +1173,12 @@ fun NocturnePlayerScreen(
         var wasBackgroundedSinceLastResume = false
         val observer = LifecycleEventObserver { _, event ->
             val activity = context as? Activity
-            val inPip = isSystemPipState ||
-                isInAppPipState ||
+            val inSystemPipNow = isSystemPipState ||
+                com.example.player.OnyxSystemPipController.isPendingPipEntry ||
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true)
+            val inCustomPopupNow = isCustomPopupState ||
+                com.example.player.OnyxFloatingPopupManager.isShowing
+            val inPip = inSystemPipNow || inCustomPopupNow || isInAppPipState
 
             when (event) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
@@ -1094,7 +1199,12 @@ fun NocturnePlayerScreen(
                     val exactPos = (exoPos ?: timelineClock.positionMs).coerceAtLeast(0L)
                     viewModel.persistActivePlayerSessionOnBackground(exactPos)
 
-                    val allowBackgroundContinue = isBackgroundPlayState && !isPlayingFromVaultState
+                    val allowBackgroundContinue = !isPlayingFromVaultState && (
+                        isBackgroundPlayState ||
+                            playerEngine.isMusicOnlyMode.value ||
+                            globalSettingsState.backgroundPipBehavior ==
+                            com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO
+                        )
                     if (!allowBackgroundContinue && !inPip) {
                         if (event == Lifecycle.Event.ON_PAUSE) {
                             playerViewRefState?.onPause()
@@ -1114,6 +1224,8 @@ fun NocturnePlayerScreen(
                                 clearActivePlayer = false
                             )
                         }
+                    } else if (allowBackgroundContinue && !inPip && event == Lifecycle.Event.ON_PAUSE) {
+                        com.example.player.OnyxMediaSessionBridge.ensureServiceConnected(context)
                     }
                 }
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
@@ -1158,10 +1270,11 @@ fun NocturnePlayerScreen(
                                 savedExactPosMs = savedExactPos,
                                 surfaceView = surfaceView
                             )
-                            if (savedExactPos > 0L || timelineClock.positionMs == 0L) {
-                                timelineClock.positionMs = savedExactPos
-                            }
                             val restoredExo = playerEngine.exoPlayerFlow.value
+                            val livePosAfterRestore = restoredExo?.currentPosition?.takeIf { it > 0L } ?: savedExactPos
+                            if (livePosAfterRestore > 0L || timelineClock.positionMs == 0L) {
+                                timelineClock.positionMs = livePosAfterRestore
+                            }
                             if (pv != null && restoredExo != null) {
                                 if (pv.player !== restoredExo) {
                                     pv.player = restoredExo
@@ -1684,11 +1797,18 @@ fun NocturnePlayerScreen(
             }
             QuickActionItem.BACKGROUND_PLAY -> handleToggleBackgroundPlay()
             QuickActionItem.SCREEN_ROTATION -> {
-                // Section 4.2: 100% Deterministic Toggle on Every Tap based on live configuration.orientation
+                // 100% deterministic Landscape <-> Portrait toggle even on rapid taps without sensor race
                 hasManualOrientationOverride = true
                 val activity = context as? Activity
-                val isCurrentlyLandscape =
-                    context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val isCurrentlyLandscape = when (activity?.requestedOrientation) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+                    ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE -> true
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+                    ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT -> false
+                    else -> context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                }
                 if (isCurrentlyLandscape) {
                     activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                     playerEngine.showGlassToast("Orientation: Portrait")
@@ -1755,7 +1875,48 @@ fun NocturnePlayerScreen(
             QuickActionItem.PIP_MODE -> {
                 isHudVisible = false
                 activeRightDrawer = ActiveRightDrawer.NONE
-                viewModel.enterInAppPipMode()
+                if (isPlayingFromVault) {
+                    playerEngine.showGlassToast("PiP is disabled for Private Vault", isCritical = true)
+                } else {
+                    val activity = context as? Activity
+                    playerEngine.saveCurrentProgressSnapshot()
+                    when (globalSettings.pipWindowMode) {
+                        com.example.model.PipWindowMode.CUSTOM_RESIZABLE_POPUP -> {
+                            if (activity != null && com.example.player.OnyxFloatingPopupManager.canDrawOverlays(context)) {
+                                viewModel.enterCustomResizablePopup(activity = activity, moveToBack = true)
+                            } else {
+                                playerEngine.showGlassToast(
+                                    "Enable 'Display over other apps' for Resizable Popup",
+                                    isCritical = true
+                                )
+                                com.example.player.OnyxFloatingPopupManager.openOverlayPermissionSettings(context)
+                            }
+                        }
+                        com.example.model.PipWindowMode.SYSTEM_PIP -> {
+                            if (activity != null && com.example.player.OnyxSystemPipController.isSystemPipSupported(context)) {
+                                val playingNow = playerEngine.isPlaying.value || playerEngine.playWhenReady.value
+                                playerEngine.triggerSmoothSwitchAudioFade()
+                                val entered = com.example.player.OnyxSystemPipController.enterSystemPip(
+                                    activity = activity,
+                                    videoWidth = playerEngine.videoWidth.value,
+                                    videoHeight = playerEngine.videoHeight.value,
+                                    isPlaying = playingNow,
+                                    autoEnterEnabled = globalSettings.backgroundPipBehavior ==
+                                        com.example.model.BackgroundPipBehavior.AUTO_PIP
+                                )
+                                if (entered) {
+                                    viewModel.setSystemPipMode(true)
+                                } else {
+                                    viewModel.enterInAppPipMode()
+                                }
+                            } else if (activity != null && com.example.player.OnyxFloatingPopupManager.canDrawOverlays(context)) {
+                                viewModel.enterCustomResizablePopup(activity = activity, moveToBack = true)
+                            } else {
+                                viewModel.enterInAppPipMode()
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1764,6 +1925,11 @@ fun NocturnePlayerScreen(
 
     // Section 2.1 & Section 9: Auto-hide main player HUD whenever a right-side overlay is open, or in System/In-App PiP
     val showFullHud = isHudVisible && !isLocked && !isSystemPipMode && !isInAppPipActive && activeRightDrawer == ActiveRightDrawer.NONE
+    val scrubHudFadeAlpha by animateFloatAsState(
+        targetValue = if (isUserScrubbing) 0f else 1f,
+        animationSpec = tween(durationMillis = if (isUserScrubbing) 110 else 150),
+        label = "scrubHudFadeAlpha"
+    )
 
     CompositionLocalProvider(
         LocalOnyxThemeState provides onyxTheme,
@@ -1787,12 +1953,18 @@ fun NocturnePlayerScreen(
     ) {
         val containerW = maxWidth
         val containerH = maxHeight
-        val liveViewportW = (if (viewportWidthPx > 0) viewportWidthPx else constraints.maxWidth).coerceAtLeast(1)
-        val liveViewportH = (if (viewportHeightPx > 0) viewportHeightPx else constraints.maxHeight).coerceAtLeast(1)
+        // Always derive liveViewport from BoxWithConstraints' current constraints first so Frame 0
+        // of an orientation flip NEVER computes aspect-ratio scaling from stale previous-orientation px.
+        val liveViewportW = (if (constraints.maxWidth > 0) constraints.maxWidth else viewportWidthPx).coerceAtLeast(1)
+        val liveViewportH = (if (constraints.maxHeight > 0) constraints.maxHeight else viewportHeightPx).coerceAtLeast(1)
 
         // True video surface viewport (edge-to-edge full screen in EXTEND_INTO_CUTOUT; cutout-safe box in LETTERBOX_CUTOUT)
-        val videoViewportW = (if (videoViewportWidthPx > 0) videoViewportWidthPx else liveViewportW).coerceAtLeast(1)
-        val videoViewportH = (if (videoViewportHeightPx > 0) videoViewportHeightPx else liveViewportH).coerceAtLeast(1)
+        val hasFreshCutoutViewport = globalSettings.cutoutMode == CutoutMode.LETTERBOX_CUTOUT &&
+            videoViewportWidthPx > 0 &&
+            videoViewportHeightPx > 0 &&
+            ((videoViewportWidthPx >= videoViewportHeightPx) == (liveViewportW >= liveViewportH))
+        val videoViewportW = (if (hasFreshCutoutViewport) videoViewportWidthPx else liveViewportW).coerceAtLeast(1)
+        val videoViewportH = (if (hasFreshCutoutViewport) videoViewportHeightPx else liveViewportH).coerceAtLeast(1)
         val videoViewportWf = videoViewportW.toFloat()
         val videoViewportHf = videoViewportH.toFloat()
 
@@ -1904,6 +2076,41 @@ fun NocturnePlayerScreen(
             }
         }
 
+        // Force clean PlayerView + AspectRatioFrameLayout + SurfaceView re-layout & paused-frame
+        // surface re-sync across orientation / screen-size transitions (fixes top-left clipped
+        // SurfaceView on OxygenOS / Android 14–16 Hardware Composer).
+        val orientationTransitionKey = Triple(
+            configuration.orientation,
+            configuration.screenWidthDp,
+            configuration.screenHeightDp
+        )
+        var lastHandledOrientationKey by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+        val activeVideoAspectForLayout = if (hasValidVideoDims) videoAspect else null
+        val activeVideoAspectRef by rememberUpdatedState(activeVideoAspectForLayout)
+
+        LaunchedEffect(orientationTransitionKey, playerViewRef, aspectRatioMode) {
+            val pv = playerViewRef ?: return@LaunchedEffect
+            val orientationChanged = lastHandledOrientationKey != null &&
+                lastHandledOrientationKey != orientationTransitionKey
+            lastHandledOrientationKey = orientationTransitionKey
+            if (orientationChanged) {
+                // Immediately clear stale pan offsets from the previous orientation
+                zoomOffsetX = 0f
+                zoomOffsetY = 0f
+            }
+            forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectRef)
+            if (orientationChanged) {
+                // Post-transition verification (~120ms) after OEM rotation animation completes
+                delay(120L)
+                pv.post {
+                    if (playerViewRefState === pv) {
+                        forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectRef)
+                        playerEngine.resyncSurfaceAfterOrientationChange(pv.videoSurfaceView as? SurfaceView)
+                    }
+                }
+            }
+        }
+
         val mirrorSign = if (displaySettings.mirrorHorizontally) -1f else 1f
 
         // 1. NATIVE MEDIA3 EXOPLAYER VIDEO SURFACE (True Edge-to-Edge Container; Cutout Padding ONLY in LETTERBOX_CUTOUT)
@@ -1912,7 +2119,7 @@ fun NocturnePlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (globalSettings.cutoutMode == CutoutMode.LETTERBOX_CUTOUT) {
+                    if (!isSystemPipMode && globalSettings.cutoutMode == CutoutMode.LETTERBOX_CUTOUT) {
                         Modifier.displayCutoutPadding()
                     } else {
                         Modifier
@@ -1922,6 +2129,13 @@ fun NocturnePlayerScreen(
                 .onSizeChanged { size ->
                     if (size.width > 0) videoViewportWidthPx = size.width
                     if (size.height > 0) videoViewportHeightPx = size.height
+                    playerViewRef?.let { pv ->
+                        pv.post {
+                            if (playerViewRefState === pv) {
+                                forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectRef)
+                            }
+                        }
+                    }
                 }
                 .zIndex(0f)
         ) {
@@ -1929,12 +2143,29 @@ fun NocturnePlayerScreen(
                 // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding & stays permanently locked to RESIZE_MODE_FIT.
                 // All 9 aspect ratios + 25%-800% Zoom & Pan run on one unified GPU graphicsLayer transform (zero flash, zero snap-back).
                 key(playerSessionId, surfaceGeneration, surfaceResetGeneration, useTextureViewFallback) {
+                    val layoutChangeListener = remember {
+                        View.OnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                            val newW = right - left
+                            val newH = bottom - top
+                            val oldW = oldRight - oldLeft
+                            val oldH = oldBottom - oldTop
+                            if ((newW != oldW || newH != oldH) && newW > 0 && newH > 0) {
+                                val pv = v as? PlayerView ?: return@OnLayoutChangeListener
+                                pv.post {
+                                    if (playerViewRefState === pv) {
+                                        forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectRef)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     AndroidView(
                         factory = { ctx ->
                             createConfiguredPlayerView(
                                 context = ctx,
                                 useTextureViewFallback = useTextureViewFallback
                             ).apply {
+                                addOnLayoutChangeListener(layoutChangeListener)
                                 val sv = videoSurfaceView as? SurfaceView
                                 player = exoPlayer
                                 onResume()
@@ -1948,6 +2179,14 @@ fun NocturnePlayerScreen(
                             val launchToken = activeLaunchId
                             @Suppress("UNUSED_VARIABLE")
                             val activeUri = currentVideo?.uri
+                            @Suppress("UNUSED_VARIABLE")
+                            val configToken = orientationTransitionKey
+                            @Suppress("UNUSED_VARIABLE")
+                            val viewportTokenW = videoViewportW
+                            @Suppress("UNUSED_VARIABLE")
+                            val viewportTokenH = videoViewportH
+                            @Suppress("UNUSED_VARIABLE")
+                            val activeAspectMode = aspectRatioMode
                             val currentPlayer = exoPlayer
                             val sv = pv.videoSurfaceView as? SurfaceView
                             pv.clipChildren = false
@@ -1972,11 +2211,13 @@ fun NocturnePlayerScreen(
                                 pv.player = currentPlayer
                                 pv.onResume()
                             }
+                            forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectForLayout)
                             activeVideoSurfaceView = sv
                             playerEngine.registerBoundSurfaceView(sv)
                             playerViewRef = pv
                         },
                         onRelease = { pv ->
+                            pv.removeOnLayoutChangeListener(layoutChangeListener)
                             val sv = pv.videoSurfaceView as? SurfaceView
                             if (sv != null) {
                                 runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
@@ -1996,10 +2237,17 @@ fun NocturnePlayerScreen(
                             .graphicsLayer {
                                 clip = false
                                 transformOrigin = TransformOrigin.Center
-                                scaleX = baseScaleX * zoomScale * mirrorSign
-                                scaleY = baseScaleY * zoomScale
-                                translationX = zoomOffsetX
-                                translationY = zoomOffsetY
+                                if (isSystemPipMode) {
+                                    scaleX = mirrorSign
+                                    scaleY = 1f
+                                    translationX = 0f
+                                    translationY = 0f
+                                } else {
+                                    scaleX = baseScaleX * zoomScale * mirrorSign
+                                    scaleY = baseScaleY * zoomScale
+                                    translationX = zoomOffsetX
+                                    translationY = zoomOffsetY
+                                }
                                 rotationZ = displaySettings.canvasRotationDeg.toFloat()
                             }
                     )
@@ -2611,6 +2859,25 @@ fun NocturnePlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = scrubHudFadeAlpha }
+                    .then(
+                        if (isUserScrubbing) {
+                            Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        event.changes.forEach { change ->
+                                            if (change.pressed && !change.previousPressed) {
+                                                change.consume()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .onGloballyPositioned { colCoords ->
                         topHudColumnCoords = colCoords
                         updateCachedRibbonDiscBottom()
@@ -3062,13 +3329,16 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 6B. ISOLATED FLOATING SEEK PREVIEW CARD (Larger YouTube-style thumbnail + delta + chapter)
+        // 6B. ISOLATED FLOATING SEEK PREVIEW CARD (Dynamic aspect ratio, zero black bars, GPU sliding)
         IsolatedFloatingSeekPreviewCard(
             visible = globalSettings.useSeekPreviewCard && isUserScrubbing && !isSystemPipMode && !isInAppPipActive,
             isSeekbarOrigin = activeScrubOriginIsSeekbar,
             scrubPreviewPositionMsState = scrubPreviewPositionMsState,
             dragStartPosMs = dragStartPosMs,
             durationMs = maxOf(durationMs, timelineClock.durationMs, 1L),
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            pixelWidthHeightRatio = pixelWidthHeightRatio,
             chapters = if (globalSettings.showChaptersOnPlayer) chapters else emptyList(),
             playerEngine = playerEngine,
             sliderBoundsInRoot = sliderBoundsInRoot,
@@ -3076,7 +3346,6 @@ fun NocturnePlayerScreen(
             rootHeightPx = liveViewportH,
             sliderTrackCenterFromBottomPx = effectiveSliderTrackCenterFromBottomPx,
             accentColor = onyxTheme.cinemaSafeAccent,
-            onyxTheme = onyxTheme,
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(9f)
@@ -3140,6 +3409,7 @@ fun NocturnePlayerScreen(
                     },
                     accentColor = onyxTheme.cinemaSafeAccent,
                     showRemainingTimeOnTimeline = displaySettings.showRemainingTimeOnTimeline,
+                    chapterBarAlpha = scrubHudFadeAlpha,
                     chapters = if (globalSettings.showChaptersOnPlayer) chapters else emptyList(),
                     onPreviousChapter = {
                         controlsInteractionNonce++
@@ -3219,6 +3489,29 @@ fun NocturnePlayerScreen(
 
                 val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = scrubHudFadeAlpha }
+                        .then(
+                            if (isUserScrubbing) {
+                                Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            event.changes.forEach { change ->
+                                                if (change.pressed && !change.previousPressed) {
+                                                    change.consume()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                 if (isPortrait) {
                     // PORTRAIT 2-ROW BOTTOM CONTROL LAYOUT (7 PlayerControlsTheme Styles):
                     Box(
@@ -3646,6 +3939,7 @@ fun NocturnePlayerScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -4357,14 +4651,14 @@ fun NocturnePlayerScreen(
                     onVerifyPin = { pin ->
                         val unlocked = viewModel.attemptUnlockVaultWithPin(pin)
                         if (unlocked) {
-                            exoPlayer?.play()
+                            playerEngine.play()
                         }
                         unlocked
                     },
                     onVerifyRecoveryPhrase = { phrase ->
                         val unlocked = viewModel.attemptUnlockVaultWithRecovery(phrase)
                         if (unlocked) {
-                            exoPlayer?.play()
+                            playerEngine.play()
                         }
                         unlocked
                     },
@@ -4570,6 +4864,7 @@ fun IsolatedBottomTimelineBar(
     playedTrackColor: Color,
     accentColor: Color,
     showRemainingTimeOnTimeline: Boolean,
+    chapterBarAlpha: Float = 1f,
     onToggleRemainingTime: () -> Unit,
     onSeekbarTouchStateChanged: (Boolean) -> Unit = {},
     onSliderWidthChanged: (Int) -> Unit = {},
@@ -4673,9 +4968,10 @@ fun IsolatedBottomTimelineBar(
                 chapters = chapters,
                 currentPositionMs = activePositionMs,
                 accentColor = accentColor,
-                onPreviousChapter = onPreviousChapter,
-                onNextChapter = onNextChapter,
-                onOpenChaptersDrawer = onOpenChaptersDrawer
+                onPreviousChapter = { if (!isUserScrubbing) onPreviousChapter() },
+                onNextChapter = { if (!isUserScrubbing) onNextChapter() },
+                onOpenChaptersDrawer = { if (!isUserScrubbing) onOpenChaptersDrawer() },
+                modifier = Modifier.graphicsLayer { alpha = chapterBarAlpha }
             )
             timelineRow()
         }
@@ -4697,10 +4993,12 @@ private fun formatSignedSeekDelta(deltaMs: Long): String {
 }
 
 /**
- * Isolated leaf composable for the larger floating Seek Preview Card (224x126dp landscape,
- * 200x112dp portrait). Reads [scrubPreviewPositionMsState] and [PlayerEngineManager.seekPreviewBitmap]
- * strictly inside this scope so dragging NEVER recomposes the root player or PlayerView.
- * Uses solid dark glass (`onyxPlayerGlassSurface`, NO Haze backdrop blur) for locked 60–165Hz pacing.
+ * Isolated leaf composable for the sleek Floating Seek Preview Card.
+ * - Matches the exact video aspect ratio (clamped 1.33..2.40) with `ContentScale.Crop` (zero black bars).
+ * - Decouples the timestamp into a compact floating capsule pill 6.dp below the thumbnail.
+ * - Reads [scrubPreviewPositionMsState] and [PlayerEngineManager.seekPreviewImageBitmap] strictly inside
+ *   this leaf scope and translates via `Modifier.graphicsLayer` for ZERO Compose relayouts at 60–165Hz.
+ * - Zero Haze backdrop blur so GPU frame pacing stays locked at native display refresh rate.
  */
 @Composable
 private fun IsolatedFloatingSeekPreviewCard(
@@ -4709,6 +5007,9 @@ private fun IsolatedFloatingSeekPreviewCard(
     scrubPreviewPositionMsState: androidx.compose.runtime.LongState,
     dragStartPosMs: Long,
     durationMs: Long,
+    videoWidth: Int,
+    videoHeight: Int,
+    pixelWidthHeightRatio: Float,
     chapters: List<VideoChapter>,
     playerEngine: PlayerEngineManager,
     sliderBoundsInRoot: Rect?,
@@ -4716,21 +5017,35 @@ private fun IsolatedFloatingSeekPreviewCard(
     rootHeightPx: Int,
     sliderTrackCenterFromBottomPx: Float,
     accentColor: Color,
-    onyxTheme: OnyxThemeState,
     modifier: Modifier = Modifier
 ) {
-    val previewBitmap by playerEngine.seekPreviewBitmap.collectAsStateWithLifecycle()
+    val previewImageBitmap by playerEngine.seekPreviewImageBitmap.collectAsStateWithLifecycle()
     val isPreviewAvailable by playerEngine.isSeekPreviewAvailable.collectAsStateWithLifecycle()
 
     val isLandscape = rootWidthPx >= rootHeightPx
-    val thumbWidthDp = if (isLandscape) 224.dp else 200.dp
-    val thumbHeightDp = if (isLandscape) 126.dp else 112.dp
-    val cardShape = RoundedCornerShape(14.dp)
+    val previewAspectRatio = remember(previewImageBitmap, videoWidth, videoHeight, pixelWidthHeightRatio) {
+        val rawRatio = when {
+            previewImageBitmap != null && previewImageBitmap!!.height > 0 ->
+                previewImageBitmap!!.width.toFloat() / previewImageBitmap!!.height.toFloat()
+            videoWidth > 0 && videoHeight > 0 ->
+                (videoWidth.toFloat() * pixelWidthHeightRatio.coerceAtLeast(0.1f)) / videoHeight.toFloat()
+            else -> 16f / 9f
+        }
+        rawRatio.coerceIn(1.33f, 2.40f)
+    }
+
+    val frameHeightDp = if (isLandscape) 96.dp else 104.dp
+    val frameWidthDp = if (isLandscape) {
+        (96f * previewAspectRatio).dp.coerceIn(156.dp, 224.dp)
+    } else {
+        (104f * previewAspectRatio).dp.coerceIn(160.dp, 216.dp)
+    }
+    val thumbShape = RoundedCornerShape(12.dp)
+    val capsuleShape = RoundedCornerShape(50)
 
     val safeDur = durationMs.coerceAtLeast(1L)
     val livePosMs = scrubPreviewPositionMsState.longValue.coerceIn(0L, safeDur)
     val deltaMs = livePosMs - dragStartPosMs
-    val fraction = (livePosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
 
     val activeChapterTitle = remember(chapters, livePosMs) {
         if (chapters.isEmpty()) {
@@ -4754,143 +5069,144 @@ private fun IsolatedFloatingSeekPreviewCard(
     val edgeMarginPx = with(density) { 16.dp.toPx() }
     val safeLeftPx = maxOf(edgeMarginPx, cutoutLeftPx + with(density) { 8.dp.toPx() })
     val safeRightPx = maxOf(edgeMarginPx, cutoutRightPx + with(density) { 8.dp.toPx() })
-
-    val fallbackCardW = with(density) { thumbWidthDp.toPx() }
-    val fallbackCardH = with(density) {
-        if (isPreviewAvailable) (thumbHeightDp + 44.dp).toPx() else 52.dp.toPx()
+    val gapAboveBarPx = with(density) { 12.dp.toPx() }
+    val fallbackSliderHalfHeightPx = with(density) { 16.dp.toPx() }
+    val minTopMarginPx = with(density) { 12.dp.toPx() }
+    val swipeMinTopMarginPx = with(density) { 20.dp.toPx() }
+    val swipeBottomMarginPx = with(density) { 24.dp.toPx() }
+    val fallbackCardW = with(density) {
+        if (isPreviewAvailable) frameWidthDp.toPx() else 140.dp.toPx()
     }
-    val cardW = if (cardSizePx.width > 0) cardSizePx.width.toFloat() else fallbackCardW
-    val cardH = if (cardSizePx.height > 0) cardSizePx.height.toFloat() else fallbackCardH
-    val rootW = rootWidthPx.coerceAtLeast(1).toFloat()
-    val rootH = rootHeightPx.coerceAtLeast(1).toFloat()
-    val maxLeftPx = (rootW - cardW - safeRightPx).coerceAtLeast(safeLeftPx)
-
-    val posX: Float
-    val posY: Float
-    if (isSeekbarOrigin) {
-        val trackLeft = sliderBoundsInRoot?.left ?: safeLeftPx
-        val trackWidth = sliderBoundsInRoot?.width?.takeIf { it > 1f }
-            ?: (rootW - safeLeftPx - safeRightPx).coerceAtLeast(1f)
-        val thumbCenterX = trackLeft + fraction * trackWidth
-        posX = (thumbCenterX - cardW / 2f).coerceIn(safeLeftPx, maxLeftPx)
-
-        val gapAboveBarPx = with(density) { 14.dp.toPx() }
-        val anchorTopY = sliderBoundsInRoot?.top?.takeIf { it > 0f }
-            ?: (rootH - sliderTrackCenterFromBottomPx - with(density) { 16.dp.toPx() })
-        val minTopY = cutoutTopPx + with(density) { 12.dp.toPx() }
-        posY = (anchorTopY - cardH - gapAboveBarPx).coerceAtLeast(minTopY)
-    } else {
-        posX = ((rootW - cardW) / 2f).coerceIn(safeLeftPx, maxLeftPx)
-        val desiredTopY = if (isLandscape) (rootH * 0.14f) else (rootH * 0.18f)
-        val minTopY = cutoutTopPx + with(density) { 20.dp.toPx() }
-        val maxTopY = (rootH - cardH - with(density) { 24.dp.toPx() }).coerceAtLeast(minTopY)
-        posY = desiredTopY.coerceIn(minTopY, maxTopY)
+    val fallbackCardH = with(density) {
+        if (isPreviewAvailable) (frameHeightDp + 34.dp).toPx() else 32.dp.toPx()
     }
 
     Box(modifier = modifier) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.94f, animationSpec = tween(120)),
+            enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.94f, animationSpec = tween(110)),
             exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.94f, animationSpec = tween(100)),
             modifier = Modifier
-                .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
                 .onSizeChanged { measured ->
                     if (measured.width > 0 && measured.height > 0) {
                         cardSizePx = measured
                     }
                 }
+                .graphicsLayer {
+                    val currentPosMs = scrubPreviewPositionMsState.longValue.coerceIn(0L, safeDur)
+                    val fraction = (currentPosMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                    val cardW = if (cardSizePx.width > 0) cardSizePx.width.toFloat() else fallbackCardW
+                    val cardH = if (cardSizePx.height > 0) cardSizePx.height.toFloat() else fallbackCardH
+                    val rootW = rootWidthPx.coerceAtLeast(1).toFloat()
+                    val rootH = rootHeightPx.coerceAtLeast(1).toFloat()
+                    val maxLeftPx = (rootW - cardW - safeRightPx).coerceAtLeast(safeLeftPx)
+
+                    if (isSeekbarOrigin) {
+                        val trackLeft = sliderBoundsInRoot?.left ?: safeLeftPx
+                        val trackWidth = sliderBoundsInRoot?.width?.takeIf { it > 1f }
+                            ?: (rootW - safeLeftPx - safeRightPx).coerceAtLeast(1f)
+                        val thumbCenterX = trackLeft + fraction * trackWidth
+                        translationX = (thumbCenterX - cardW / 2f).coerceIn(safeLeftPx, maxLeftPx)
+
+                        val anchorTopY = sliderBoundsInRoot?.top?.takeIf { it > 0f }
+                            ?: (rootH - sliderTrackCenterFromBottomPx - fallbackSliderHalfHeightPx)
+                        val minTopY = cutoutTopPx + minTopMarginPx
+                        translationY = (anchorTopY - cardH - gapAboveBarPx).coerceAtLeast(minTopY)
+                    } else {
+                        translationX = ((rootW - cardW) / 2f).coerceIn(safeLeftPx, maxLeftPx)
+                        val desiredTopY = if (isLandscape) (rootH * 0.18f) else (rootH * 0.22f)
+                        val minTopY = cutoutTopPx + swipeMinTopMarginPx
+                        val maxTopY = (rootH - cardH - swipeBottomMarginPx).coerceAtLeast(minTopY)
+                        translationY = desiredTopY.coerceIn(minTopY, maxTopY)
+                    }
+                }
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = cardShape,
-                        clip = false
-                    )
-                    .onyxPlayerGlassSurface(
-                        shape = cardShape,
-                        fallbackFill = Color(0xEC0E1016),
-                        fallbackBorderWidth = 1.dp,
-                        fallbackBorderColor = Color.White.copy(alpha = 0.16f),
-                        theme = onyxTheme
-                    )
-                    .testTag("floating_seek_preview_card")
+                modifier = Modifier.testTag("floating_seek_preview_card")
             ) {
+                if (activeChapterTitle != null) {
+                    Text(
+                        text = activeChapterTitle,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        style = TextStyle(
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.85f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 4f
+                            )
+                        ),
+                        modifier = Modifier
+                            .widthIn(max = if (isPreviewAvailable) frameWidthDp else 200.dp)
+                            .padding(bottom = 5.dp)
+                    )
+                }
+
                 if (isPreviewAvailable) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(thumbWidthDp)
-                            .height(thumbHeightDp)
-                            .background(Color.Black)
+                            .width(frameWidthDp)
+                            .height(frameHeightDp)
+                            .shadow(
+                                elevation = 12.dp,
+                                shape = thumbShape,
+                                clip = false
+                            )
+                            .clip(thumbShape)
+                            .background(Color(0xFF0E1016))
+                            .border(1.dp, Color.White.copy(alpha = 0.20f), thumbShape)
                     ) {
-                        val safeBmp = previewBitmap?.takeIf { !it.isRecycled }
-                        if (safeBmp != null) {
-                            val imageBitmap = remember(safeBmp) { safeBmp.asImageBitmap() }
+                        val safeImage = previewImageBitmap
+                        if (safeImage != null) {
                             Image(
-                                bitmap = imageBitmap,
+                                bitmap = safeImage,
                                 contentDescription = "Seek preview thumbnail",
-                                contentScale = ContentScale.Fit,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .width(thumbWidthDp)
-                            .height(1.dp)
-                            .background(Color.White.copy(alpha = 0.09f))
-                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = if (isPreviewAvailable) {
-                        Modifier
-                            .width(thumbWidthDp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    } else {
-                        Modifier
-                            .widthIn(min = 160.dp, max = thumbWidthDp)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = capsuleShape,
+                            clip = false
+                        )
+                        .clip(capsuleShape)
+                        .background(Color.Black.copy(alpha = 0.80f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), capsuleShape)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = formatDuration(livePosMs),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = if (isPreviewAvailable) 14.sp else 17.sp,
-                            color = TextPrimary,
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = formatSignedSeekDelta(deltaMs),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = if (isPreviewAvailable) 12.sp else 13.sp,
-                            color = if (deltaMs >= 0L) accentColor else NocturneCoral,
-                            maxLines = 1
-                        )
-                    }
-                    if (activeChapterTitle != null) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = activeChapterTitle,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    Text(
+                        text = formatDuration(livePosMs),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = formatSignedSeekDelta(deltaMs),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = accentColor,
+                        maxLines = 1
+                    )
                 }
             }
         }

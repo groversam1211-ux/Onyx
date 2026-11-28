@@ -27,13 +27,18 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActivePlayerSessionSnapshot
+import com.example.data.BackupExportResult
+import com.example.data.BackupRestoreResult
 import com.example.data.CustomStreamEntry
 import com.example.data.ExternalFallbackPosition
 import com.example.data.NetworkStreamResolver
+import com.example.data.NocturneBackupManager
 import com.example.data.NocturnePrefs
+import com.example.data.ParsedOnyxBackup
 import com.example.data.SavedVideoProgress
 import com.example.data.VideoLibraryScanner
 import com.example.model.AspectRatioMode
+import com.example.model.BackgroundPipBehavior
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
 import com.example.model.ExternalLaunchRequest
@@ -594,6 +599,14 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _isInAppPipActive = MutableStateFlow(false)
     val isInAppPipActive: StateFlow<Boolean> = _isInAppPipActive.asStateFlow()
 
+    private val _isSystemPipMode = MutableStateFlow(false)
+    val isSystemPipMode: StateFlow<Boolean> = _isSystemPipMode.asStateFlow()
+
+    private val _isCustomPopupActive = MutableStateFlow(false)
+    val isCustomPopupActive: StateFlow<Boolean> = _isCustomPopupActive.asStateFlow()
+
+    private var backgroundPipSettingsParent: SettingsCategory = SettingsCategory.ROOT
+
     private val _isPipPreferenceEnabled = MutableStateFlow(
         if (prefs.globalSettings.rememberState.pipMode) prefs.savedPipPreferenceEnabled else false
     )
@@ -731,6 +744,9 @@ class NocturneViewModel @JvmOverloads constructor(
 
     init {
         OnyxMediaSessionBridge.setBackgroundPlayEnabled(_isBackgroundPlayEnabled.value)
+        OnyxMediaSessionBridge.setAutoBackgroundAudioEnabled(
+            _globalSettings.value.backgroundPipBehavior == com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO
+        )
         if (isExternalPlayerOnly) {
             _isScanning.value = false
             hasCheckedPermissions = true
@@ -1346,6 +1362,10 @@ class NocturneViewModel @JvmOverloads constructor(
                 _activeSettingsCategory.value = SettingsCategory.PLAYER
                 true
             }
+            SettingsCategory.BACKGROUND_PIP -> {
+                _activeSettingsCategory.value = backgroundPipSettingsParent
+                true
+            }
             SettingsCategory.NAVIGATION_BAR,
             SettingsCategory.VISUAL_STYLING -> {
                 _activeSettingsCategory.value = SettingsCategory.UI_THEMES
@@ -1417,6 +1437,7 @@ class NocturneViewModel @JvmOverloads constructor(
         val isVaultScreenOpen = isVaultContextOpen()
         if (isVaultScreenOpen || _isPlayingFromVault.value) {
             vaultBackgroundedAtMs = android.os.SystemClock.elapsedRealtime()
+            dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = false)
             playerEngine.pause()
             OnyxMediaSessionBridge.stopSessionService(
                 context = getApplication(),
@@ -1425,10 +1446,17 @@ class NocturneViewModel @JvmOverloads constructor(
             )
         } else {
             _isVaultUnlocked.value = false
+            val allowBgAudio = _globalSettings.value.backgroundPipBehavior ==
+                com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO
             // Release warm-standby decoder only when the user actually backgrounds/leaves Onyx
+            // and neither Background Play, Music Mode, System PiP, Custom Popup, nor Auto BG Audio is active.
             if (!_isBackgroundPlayEnabled.value &&
+                !allowBgAudio &&
                 !playerEngine.isMusicOnlyMode.value &&
                 !_isInAppPipActive.value &&
+                !_isSystemPipMode.value &&
+                !_isCustomPopupActive.value &&
+                !com.example.player.OnyxFloatingPopupManager.isShowing &&
                 !_isPlayerFullScreenOpen.value
             ) {
                 playerEngine.stopAndClearAfterExit()
@@ -1721,6 +1749,13 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun openSettingsCategory(category: SettingsCategory) {
+        if (category == SettingsCategory.BACKGROUND_PIP) {
+            backgroundPipSettingsParent = if (_activeSettingsCategory.value == SettingsCategory.PLAYER) {
+                SettingsCategory.PLAYER
+            } else {
+                SettingsCategory.ROOT
+            }
+        }
         _activeSettingsCategory.value = category
         val hasSettingsTab = BottomTab.SETTINGS in _globalSettings.value.bottomNavTabs
         if (hasSettingsTab) {
@@ -2291,6 +2326,164 @@ class NocturneViewModel @JvmOverloads constructor(
             kotlinx.coroutines.yield()
             if (_playbackSessionId.value == closingSessionId) {
                 refreshSavedMetadataOnItems()
+            }
+        }
+    }
+
+    fun setSystemPipMode(active: Boolean) {
+        _isSystemPipMode.value = active
+        if (!active) {
+            com.example.player.OnyxSystemPipController.clearPendingPipEntry()
+        }
+    }
+
+    fun isBackgroundAudioContinuationAllowed(): Boolean {
+        if (_isPlayingFromVault.value) return false
+        return _isBackgroundPlayEnabled.value ||
+            playerEngine.isMusicOnlyMode.value ||
+            _globalSettings.value.backgroundPipBehavior == com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO
+    }
+
+    fun handleSystemPipDismissed() {
+        _isSystemPipMode.value = false
+        com.example.player.OnyxSystemPipController.clearPendingPipEntry()
+        playerEngine.saveCurrentProgressSnapshot()
+        if (_isPlayingFromVault.value) {
+            playerEngine.pause()
+            return
+        }
+        val pauseOnDismiss = _globalSettings.value.pipAutoPauseWhenDismissed
+        if (pauseOnDismiss && !_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
+            playerEngine.pause()
+        } else {
+            // Smoothly hand off to Background Audio when user turned off "Pause When PiP Dismissed"
+            _isBackgroundPlayEnabled.value = true
+            OnyxMediaSessionBridge.setBackgroundPlayEnabled(true)
+            OnyxMediaSessionBridge.ensureServiceConnected(getApplication())
+            playerEngine.triggerSmoothSwitchAudioFade()
+        }
+    }
+
+    fun enterCustomResizablePopup(
+        activity: android.app.Activity,
+        moveToBack: Boolean = true
+    ): Boolean {
+        if (_isPlayingFromVault.value) {
+            playerEngine.showGlassToast("PiP is disabled for Private Vault", isCritical = true)
+            return false
+        }
+        val player = playerEngine.exoPlayerFlow.value ?: return false
+        val appContext = getApplication<Application>()
+        if (!com.example.player.OnyxFloatingPopupManager.canDrawOverlays(appContext)) {
+            return false
+        }
+        playerEngine.saveCurrentProgressSnapshot()
+        OnyxMediaSessionBridge.setCustomPopupActive(true)
+        OnyxMediaSessionBridge.ensureServiceConnected(appContext)
+        playerEngine.triggerSmoothSwitchAudioFade()
+
+        val targetActivityClass = if (_isExternalIntentSession.value || isExternalPlayerOnly) {
+            com.example.ExternalPlayerActivity::class.java
+        } else {
+            com.example.MainActivity::class.java
+        }
+
+        val shown = com.example.player.OnyxFloatingPopupManager.show(
+            context = appContext,
+            player = player,
+            videoWidth = playerEngine.videoWidth.value,
+            videoHeight = playerEngine.videoHeight.value,
+            prefs = prefs,
+            rememberSizeAndPosition = _globalSettings.value.popupRememberSizeAndPosition,
+            callbacks = object : com.example.player.OnyxFloatingPopupManager.Callbacks {
+                override fun onExpandToFullscreen() {
+                    dismissCustomResizablePopup(restoreToFullscreen = true, pauseIfConfigured = false)
+                    try {
+                        val reopenIntent = android.content.Intent(appContext, targetActivityClass).apply {
+                            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            putExtra(com.example.OnyxMediaPlaybackService.EXTRA_OPEN_ACTIVE_PLAYER, true)
+                        }
+                        appContext.startActivity(reopenIntent)
+                    } catch (_: Exception) {
+                    }
+                }
+
+                override fun onSwitchToBackgroundAudio() {
+                    switchCustomPopupToBackgroundAudio()
+                }
+
+                override fun onClosePopup() {
+                    dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = true)
+                }
+
+                override fun onPlayPause() {
+                    playerEngine.togglePlayPause()
+                }
+
+                override fun onPrevious() {
+                    playerEngine.playPrevious()
+                }
+
+                override fun onNext() {
+                    playerEngine.playNext()
+                }
+            }
+        )
+
+        if (shown) {
+            _isCustomPopupActive.value = true
+            _isInAppPipActive.value = false
+            if (moveToBack) {
+                try {
+                    activity.moveTaskToBack(true)
+                } catch (_: Exception) {
+                }
+            }
+        } else {
+            OnyxMediaSessionBridge.setCustomPopupActive(false)
+            _isCustomPopupActive.value = false
+        }
+        return shown
+    }
+
+    fun switchCustomPopupToBackgroundAudio() {
+        com.example.player.OnyxFloatingPopupManager.dismiss()
+        OnyxMediaSessionBridge.setCustomPopupActive(false)
+        _isCustomPopupActive.value = false
+        if (!_isPlayingFromVault.value) {
+            _isBackgroundPlayEnabled.value = true
+            OnyxMediaSessionBridge.setBackgroundPlayEnabled(true)
+            OnyxMediaSessionBridge.ensureServiceConnected(getApplication())
+            playerEngine.triggerSmoothSwitchAudioFade()
+        }
+    }
+
+    fun dismissCustomResizablePopup(
+        restoreToFullscreen: Boolean,
+        pauseIfConfigured: Boolean = false
+    ) {
+        val wasShowing = _isCustomPopupActive.value || com.example.player.OnyxFloatingPopupManager.isShowing
+        com.example.player.OnyxFloatingPopupManager.dismiss()
+        OnyxMediaSessionBridge.setCustomPopupActive(false)
+        _isCustomPopupActive.value = false
+        if (!wasShowing) return
+
+        playerEngine.saveCurrentProgressSnapshot()
+        if (restoreToFullscreen) {
+            _isInAppPipActive.value = false
+            _isPlayerFullScreenOpen.value = true
+            playerEngine.triggerSmoothSwitchAudioFade()
+        } else if (pauseIfConfigured) {
+            val pauseOnDismiss = _globalSettings.value.pipAutoPauseWhenDismissed
+            if (pauseOnDismiss && !_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
+                playerEngine.pause()
+            } else if (!_isPlayingFromVault.value) {
+                _isBackgroundPlayEnabled.value = true
+                OnyxMediaSessionBridge.setBackgroundPlayEnabled(true)
+                OnyxMediaSessionBridge.ensureServiceConnected(getApplication())
+                playerEngine.triggerSmoothSwitchAudioFade()
             }
         }
     }
@@ -2867,6 +3060,7 @@ class NocturneViewModel @JvmOverloads constructor(
     fun reopenActiveBackgroundPlayerIfPresent() {
         if (_isPlayingFromVault.value || _isExternalIntentSession.value) return
         if (playerEngine.currentVideo.value != null) {
+            dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = false)
             _isInAppPipActive.value = false
             _isPlayerFullScreenOpen.value = true
         }
@@ -3699,6 +3893,9 @@ class NocturneViewModel @JvmOverloads constructor(
             _activeTab.value = sanitizedBottomTabs.first()
         }
         playerEngine.applyGlobalSettingsToPlayer(updated)
+        OnyxMediaSessionBridge.setAutoBackgroundAudioEnabled(
+            updated.backgroundPipBehavior == com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO
+        )
 
         if (prev.rememberState != updated.rememberState) {
             val rem = updated.rememberState
@@ -3802,6 +3999,7 @@ class NocturneViewModel @JvmOverloads constructor(
         _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
         _isBackgroundPlayEnabled.value = false
         OnyxMediaSessionBridge.setBackgroundPlayEnabled(false)
+        OnyxMediaSessionBridge.setAutoBackgroundAudioEnabled(false)
         _isNightModeEnabled.value = false
         _isPipPreferenceEnabled.value = false
         _subtitleCustomization.value = prefs.subtitleCustomization
@@ -3815,6 +4013,91 @@ class NocturneViewModel @JvmOverloads constructor(
         toggleBrightnessBoostEnabled(false)
         refreshLibrary()
         playerEngine.showGlassToast("All Settings Reset to Factory Defaults")
+    }
+
+    // ========================================================================
+    // EXPORT / IMPORT BACKUP (SETTINGS + WATCH HISTORY)
+    // ========================================================================
+
+    fun createBackupExport(): BackupExportResult {
+        return NocturneBackupManager.exportBackup(prefs)
+    }
+
+    fun parseBackupJson(rawJson: String): Result<ParsedOnyxBackup> {
+        return NocturneBackupManager.parseAndValidateBackup(rawJson)
+    }
+
+    suspend fun restoreBackupAndRefresh(
+        backup: ParsedOnyxBackup,
+        includeHistory: Boolean
+    ): BackupRestoreResult {
+        val result = withContext(Dispatchers.IO) {
+            NocturneBackupManager.applyBackup(
+                prefs = prefs,
+                backup = backup,
+                includeHistory = includeHistory
+            )
+        }
+        withContext(Dispatchers.Main) {
+            reloadAllStateAfterBackupImport(includeHistory = includeHistory)
+        }
+        return result
+    }
+
+    private fun reloadAllStateAfterBackupImport(includeHistory: Boolean) {
+        val refreshedGlobal = prefs.globalSettings
+        _globalSettings.value = refreshedGlobal
+        _viewMode.value = prefs.viewMode
+        _layoutMode.value = prefs.layoutMode
+        _sortField.value = prefs.sortField
+        _sortOrder.value = prefs.sortOrder
+        _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
+        _subtitleCustomization.value = prefs.subtitleCustomization
+        _videoDisplaySettings.value = prefs.videoDisplaySettings
+        _gestureConfig.value = prefs.gestureConfig
+        _pinnedRibbonItems.value = loadPinnedQuickActions()
+        _hudSlotAssignments.value = prefs.getHudSlotAssignments()
+        _dynamicCinemaColorArgb.value = prefs.dynamicCinemaLastColor
+
+        val nextBgPlay = if (refreshedGlobal.rememberState.backgroundPlay) {
+            prefs.backgroundPlayEnabled
+        } else {
+            false
+        }
+        _isBackgroundPlayEnabled.value = nextBgPlay
+        OnyxMediaSessionBridge.setBackgroundPlayEnabled(nextBgPlay)
+        OnyxMediaSessionBridge.setAutoBackgroundAudioEnabled(
+            refreshedGlobal.backgroundPipBehavior == BackgroundPipBehavior.BACKGROUND_AUDIO
+        )
+        _isNightModeEnabled.value = if (refreshedGlobal.rememberState.nightMode) {
+            prefs.nightModeEnabled
+        } else {
+            false
+        }
+        _isPipPreferenceEnabled.value = if (refreshedGlobal.rememberState.pipMode) {
+            prefs.savedPipPreferenceEnabled
+        } else {
+            false
+        }
+
+        playerEngine.applyGlobalSettingsToPlayer(refreshedGlobal)
+        playerEngine.toggleVolumeBoostEnabled(prefs.volumeBoostEnabled)
+        playerEngine.toggleSwAudioPreferred(prefs.swAudioPreferred)
+        toggleBrightnessBoostEnabled(prefs.brightnessBoostEnabled)
+
+        if (includeHistory) {
+            _totalWatchedMinutes.value = (prefs.totalWatchedMs / 60_000L).toInt()
+            _totalPlaysCount.value = prefs.totalPlaysCount
+            _customPlaylists.value = prefs.getCustomPlaylists()
+            _favoriteVideoUris.value = prefs.favoriteVideoUris
+            _watchLaterVideoUris.value = prefs.watchLaterVideoUris
+            _favoriteStreamUris.value = prefs.favoriteStreamUris
+            _customStreamEntries.value = prefs.getCustomStreams()
+            refreshCurrentBookmarks()
+            refreshSavedMetadataOnItems()
+        }
+
+        refreshLibrary()
     }
 
     // ========================================================================
@@ -3905,6 +4188,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         super.onCleared()
+        dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = false)
         if (!isExternalPlayerOnly) {
             try {
                 getApplication<Application>().contentResolver.unregisterContentObserver(mediaStoreContentObserver)

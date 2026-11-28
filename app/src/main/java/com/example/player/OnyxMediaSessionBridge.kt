@@ -46,6 +46,14 @@ object OnyxMediaSessionBridge {
         private set
 
     @Volatile
+    var isAutoBackgroundAudioEnabled: Boolean = false
+        private set
+
+    @Volatile
+    var isCustomPopupActive: Boolean = false
+        private set
+
+    @Volatile
     var isMusicOnlyMode: Boolean = false
         private set
 
@@ -77,11 +85,24 @@ object OnyxMediaSessionBridge {
      * shade so private content never lingers on lockscreens or Recents.
      */
     fun canContinueInBackground(): Boolean {
-        return !isVaultPlaybackActive && (isBackgroundPlayEnabled || isMusicOnlyMode)
+        return !isVaultPlaybackActive && (
+            isBackgroundPlayEnabled ||
+                isAutoBackgroundAudioEnabled ||
+                isCustomPopupActive ||
+                isMusicOnlyMode
+            )
     }
 
     fun setBackgroundPlayEnabled(enabled: Boolean) {
         isBackgroundPlayEnabled = enabled
+    }
+
+    fun setAutoBackgroundAudioEnabled(enabled: Boolean) {
+        isAutoBackgroundAudioEnabled = enabled
+    }
+
+    fun setCustomPopupActive(active: Boolean) {
+        isCustomPopupActive = active
     }
 
     fun setMusicOnlyMode(enabled: Boolean) {
@@ -279,6 +300,18 @@ object OnyxMediaSessionBridge {
 internal class OnyxSessionForwardingPlayer(
     val wrappedExoPlayer: ExoPlayer
 ) : ForwardingPlayer(wrappedExoPlayer) {
+
+    override fun play() {
+        if (wrappedExoPlayer.isScrubbingModeEnabled) {
+            wrappedExoPlayer.setScrubbingModeEnabled(false)
+        }
+        if (wrappedExoPlayer.playbackState == Player.STATE_IDLE) {
+            wrappedExoPlayer.prepare()
+        } else if (wrappedExoPlayer.playbackState == Player.STATE_ENDED) {
+            wrappedExoPlayer.seekTo(0L)
+        }
+        super.play()
+    }
 
     override fun getAvailableCommands(): Player.Commands {
         val base = super.getAvailableCommands()

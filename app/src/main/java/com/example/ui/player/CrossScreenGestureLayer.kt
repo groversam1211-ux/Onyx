@@ -200,6 +200,13 @@ fun CrossScreenGestureLayer(
     val onDismissOverlayMenuState by rememberUpdatedState(onDismissOverlayMenu)
     val onBrightnessChangeState by rememberUpdatedState(onBrightnessChange)
     val onBrightnessDragEndState by rememberUpdatedState(onBrightnessDragEnd)
+    val onSingleTapHudToggleState by rememberUpdatedState(onSingleTapHudToggle)
+    val onTogglePlayPauseState by rememberUpdatedState(onTogglePlayPause)
+    val onToggleFitCropZoomState by rememberUpdatedState(onToggleFitCropZoom)
+    val onSeekRelativeState by rememberUpdatedState(onSeekRelative)
+    val onScrubStartState by rememberUpdatedState(onScrubStart)
+    val onScrubMoveState by rememberUpdatedState(onScrubMove)
+    val onScrubEndState by rememberUpdatedState(onScrubEnd)
 
     var activeGesture by remember { mutableStateOf(GestureState.IDLE) }
     var seekStartPosMs by remember { mutableLongStateOf(0L) }
@@ -304,6 +311,8 @@ fun CrossScreenGestureLayer(
             .pointerInput(isLocked) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val downWasConsumed = down.isConsumed
+                    var releaseWasConsumed = false
                     val screenW = size.width.toFloat().coerceAtLeast(1f)
                     val screenH = size.height.toFloat().coerceAtLeast(1f)
                     val downPos = down.position
@@ -420,9 +429,10 @@ fun CrossScreenGestureLayer(
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val pressedChanges = event.changes.filter { it.pressed }
                             if (pressedChanges.isEmpty()) {
+                                val anyChangeConsumed = event.changes.any { it.isConsumed }
+                                releaseWasConsumed = anyChangeConsumed
                                 val isNormalPointerLift =
-                                    event.type == PointerEventType.Release &&
-                                        event.changes.none { it.isConsumed }
+                                    event.type == PointerEventType.Release && !anyChangeConsumed
                                 if (state == GestureState.VERTICAL_BRIGHTNESS && isNormalPointerLift) {
                                     brightnessDragEndedByNormalLift = true
                                 }
@@ -530,7 +540,7 @@ fun CrossScreenGestureLayer(
                                         scrubPositionFloat = initialPos.toFloat()
                                         seekDeltaMs = 0L
                                         lastPreviewSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                                        onScrubStart(initialPos)
+                                        onScrubStartState(initialPos)
                                         totalDx = 0f
                                     } else if (abs(totalDy) > abs(totalDx) * 1.2f && isInsideVerticalSwipeSafeZone) {
                                         if (startX > screenW * 0.5f && cfg.volumeSwipeEnabled) {
@@ -591,7 +601,7 @@ fun CrossScreenGestureLayer(
                                     val clampedTarget = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
                                     seekTargetPosMs = clampedTarget
                                     seekDeltaMs = clampedTarget - seekStartPosMs
-                                    onScrubMove(clampedTarget, true)
+                                    onScrubMoveState(clampedTarget, true)
                                 }
 
                                 GestureState.VERTICAL_VOLUME -> {
@@ -735,7 +745,7 @@ fun CrossScreenGestureLayer(
                             activeGesture = GestureState.IDLE
                         }
                         if (state == GestureState.HORIZONTAL_SEEK) {
-                            onScrubEnd(seekTargetPosMs)
+                            onScrubEndState(seekTargetPosMs)
                             activeGesture = GestureState.IDLE
                         }
                         if (gestureWasDragOrPinch || state != GestureState.IDLE) {
@@ -788,7 +798,9 @@ fun CrossScreenGestureLayer(
 
                         GestureState.IDLE -> {
                             val nowRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                            if (gestureWasDragOrPinch ||
+                            if (downWasConsumed ||
+                                releaseWasConsumed ||
+                                gestureWasDragOrPinch ||
                                 isUserScrubbingLocal ||
                                 isVolumeDragging ||
                                 isBrightnessDragging ||
@@ -835,7 +847,7 @@ fun CrossScreenGestureLayer(
                                         showLeftRipple = true
                                         showRightRipple = false
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSeekRelative(-skipSec * 1_000L)
+                                        onSeekRelativeState(-skipSec * 1_000L)
                                         rippleCleanupJob?.cancel()
                                         rippleCleanupJob = scope.launch {
                                             delay(650L)
@@ -847,7 +859,7 @@ fun CrossScreenGestureLayer(
                                         showRightRipple = true
                                         showLeftRipple = false
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSeekRelative(skipSec * 1_000L)
+                                        onSeekRelativeState(skipSec * 1_000L)
                                         rippleCleanupJob?.cancel()
                                         rippleCleanupJob = scope.launch {
                                             delay(650L)
@@ -866,7 +878,7 @@ fun CrossScreenGestureLayer(
                                             !lastTapClosedOverlay &&
                                             lastTapTimeMs > 0L &&
                                             tapSide == lastTapSide &&
-                                            dtMs in 1L..280L &&
+                                            dtMs in 0L..300L &&
                                             distFromLastTapPx <= maxDoubleTapDistancePx * 1.5f
 
                                     if (isSecondTapInZone) {
@@ -883,7 +895,7 @@ fun CrossScreenGestureLayer(
                                                     showLeftRipple = true
                                                     showRightRipple = false
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onSeekRelative(-skipSec * 1_000L)
+                                                    onSeekRelativeState(-skipSec * 1_000L)
                                                     rippleCleanupJob?.cancel()
                                                     rippleCleanupJob = scope.launch {
                                                         delay(650L)
@@ -891,7 +903,7 @@ fun CrossScreenGestureLayer(
                                                         accumulatedSkipSec = 0
                                                     }
                                                 } else {
-                                                    onSingleTapHudToggle()
+                                                    onSingleTapHudToggleState()
                                                 }
                                             }
                                             // Middle / Center Zone (offset.x in 0.35f..0.65f): Toggle Play / Pause immediately!
@@ -899,9 +911,9 @@ fun CrossScreenGestureLayer(
                                                 lastTapTimeMs = 0L
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 when (cfg.centerDoubleTapAction) {
-                                                    CenterDoubleTapAction.TOGGLE_FIT_CROP -> onToggleFitCropZoom()
+                                                    CenterDoubleTapAction.TOGGLE_FIT_CROP -> onToggleFitCropZoomState()
                                                     else -> {
-                                                        onTogglePlayPause()
+                                                        onTogglePlayPauseState()
                                                         showCenterPlayPauseBadge = true
                                                         centerBadgeJob?.cancel()
                                                         centerBadgeJob = scope.launch {
@@ -918,7 +930,7 @@ fun CrossScreenGestureLayer(
                                                     showRightRipple = true
                                                     showLeftRipple = false
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onSeekRelative(skipSec * 1_000L)
+                                                    onSeekRelativeState(skipSec * 1_000L)
                                                     rippleCleanupJob?.cancel()
                                                     rippleCleanupJob = scope.launch {
                                                         delay(650L)
@@ -926,7 +938,7 @@ fun CrossScreenGestureLayer(
                                                         accumulatedSkipSec = 0
                                                     }
                                                 } else {
-                                                    onSingleTapHudToggle()
+                                                    onSingleTapHudToggleState()
                                                 }
                                             }
                                         }
@@ -937,8 +949,8 @@ fun CrossScreenGestureLayer(
                                         if (hadPendingSingleTap) {
                                             lastTapTimeMs = 0L
                                             when (cfg.singleTapAction) {
-                                                SingleTapAction.SHOW_HIDE_HUD -> onSingleTapHudToggle()
-                                                SingleTapAction.PLAY_PAUSE -> onTogglePlayPause()
+                                                SingleTapAction.SHOW_HIDE_HUD -> onSingleTapHudToggleState()
+                                                SingleTapAction.PLAY_PAUSE -> onTogglePlayPauseState()
                                             }
                                         } else {
                                             lastTapTimeMs = nowRealtimeMs
@@ -947,8 +959,8 @@ fun CrossScreenGestureLayer(
                                             singleTapJob = scope.launch {
                                                 delay(260L)
                                                 when (cfg.singleTapAction) {
-                                                    SingleTapAction.SHOW_HIDE_HUD -> onSingleTapHudToggle()
-                                                    SingleTapAction.PLAY_PAUSE -> onTogglePlayPause()
+                                                    SingleTapAction.SHOW_HIDE_HUD -> onSingleTapHudToggleState()
+                                                    SingleTapAction.PLAY_PAUSE -> onTogglePlayPauseState()
                                                 }
                                             }
                                         }
