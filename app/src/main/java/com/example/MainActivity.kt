@@ -208,7 +208,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applyAdaptivePeakRefreshRate() {
+    private fun applyAdaptivePeakRefreshRate(isPlayerOpen: Boolean = viewModel.isPlayerFullScreenOpen.value) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val activeDisplay = getActiveDisplayCompat() ?: return
         val currentMode = activeDisplay.mode ?: return
@@ -240,13 +240,19 @@ class MainActivity : ComponentActivity() {
         }
         viewModel.updateDeviceRefreshRateHz(selection.detectedRefreshRateHz)
 
+        // While actively on the Video Player screen, clear any forced peak refresh-rate window override
+        // so the window never fights Media3's Surface.setFrameRate() or Android Adaptive Refresh Rate (ARR).
+        // Restore peak refresh rate immediately when returning to Library/Folders/Search/History/Settings.
+        val targetModeId = if (isPlayerOpen) 0 else selection.preferredDisplayModeId
+        val targetRefreshRate = if (isPlayerOpen) 0f else selection.preferredRefreshRate
+
         val attrs = window.attributes
         if (
-            attrs.preferredDisplayModeId != selection.preferredDisplayModeId ||
-            attrs.preferredRefreshRate != selection.preferredRefreshRate
+            attrs.preferredDisplayModeId != targetModeId ||
+            attrs.preferredRefreshRate != targetRefreshRate
         ) {
-            attrs.preferredDisplayModeId = selection.preferredDisplayModeId
-            attrs.preferredRefreshRate = selection.preferredRefreshRate
+            attrs.preferredDisplayModeId = targetModeId
+            attrs.preferredRefreshRate = targetRefreshRate
             window.attributes = attrs
         }
     }
@@ -709,8 +715,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Preserve HDR / Wide Color Gamut brightness & contrast while VideoPlayerScreen is open
+            // Preserve HDR / Wide Color Gamut brightness & contrast and release peak refresh-rate lock while VideoPlayerScreen is open
             LaunchedEffect(isPlayerOpen) {
+                applyAdaptivePeakRefreshRate(isPlayerOpen = isPlayerOpen)
                 applyPlayerWindowColorMode(
                     window = window,
                     display = getActiveDisplayCompat(),
@@ -1039,8 +1046,8 @@ class MainActivity : ComponentActivity() {
                 clearLingeringSplashIfPlayerActive()
             }
         }
-        applyAdaptivePeakRefreshRate()
         val isPlayerOpen = viewModel.isPlayerFullScreenOpen.value
+        applyAdaptivePeakRefreshRate(isPlayerOpen = isPlayerOpen)
         applyPlayerWindowColorMode(
             window = window,
             display = getActiveDisplayCompat(),

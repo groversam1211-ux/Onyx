@@ -100,13 +100,12 @@ class ExternalPlayerActivity : ComponentActivity() {
 
         viewModel.updateDeviceRefreshRateHz(selection.detectedRefreshRateHz)
 
+        // ExternalPlayerActivity is strictly a video playback window: always clear forced peak
+        // refresh-rate overrides so Media3's Surface.setFrameRate() and Android ARR pace frames cleanly.
         val attrs = window.attributes
-        if (
-            attrs.preferredDisplayModeId != selection.preferredDisplayModeId ||
-            attrs.preferredRefreshRate != selection.preferredRefreshRate
-        ) {
-            attrs.preferredDisplayModeId = selection.preferredDisplayModeId
-            attrs.preferredRefreshRate = selection.preferredRefreshRate
+        if (attrs.preferredDisplayModeId != 0 || attrs.preferredRefreshRate != 0f) {
+            attrs.preferredDisplayModeId = 0
+            attrs.preferredRefreshRate = 0f
             window.attributes = attrs
         }
     }

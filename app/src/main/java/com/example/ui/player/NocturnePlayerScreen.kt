@@ -347,15 +347,11 @@ private fun computeAspectRatioScale(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 private fun createConfiguredPlayerView(
-    context: Context,
-    useTextureViewFallback: Boolean = false
+    context: Context
 ): PlayerView {
-    val playerView = if (useTextureViewFallback) {
-        LayoutInflater.from(context).inflate(R.layout.onyx_player_view_texture, null) as PlayerView
-    } else {
-        PlayerView(context)
-    }
-    return playerView.apply {
+    // Strictly SurfaceView-backed PlayerView for zero-copy MediaCodec -> SurfaceView -> HWC
+    // playback across 4K 10-bit HDR10, HLG, Dolby Vision, and SDR (never TextureView).
+    return PlayerView(context).apply {
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -376,9 +372,7 @@ private fun createConfiguredPlayerView(
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
         setShutterBackgroundColor(android.graphics.Color.BLACK)
         setKeepContentOnPlayerReset(true)
-        if (!useTextureViewFallback) {
-            setEnableComposeSurfaceSyncWorkaround(true)
-        }
+        setEnableComposeSurfaceSyncWorkaround(true)
         keepScreenOn = true
     }
 }
@@ -594,7 +588,6 @@ fun NocturnePlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val playerViewRefState by rememberUpdatedState(playerViewRef)
-    var useTextureViewFallback by remember(playerSessionId, currentVideo?.uri) { mutableStateOf(false) }
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -841,63 +834,6 @@ fun NocturnePlayerScreen(
         timelineClock.durationMs = dur
     }
 
-    // Emergency TextureView fallback ONLY if OEM SurfaceView plays audio with zero rendered frames for 2.5s+
-    LaunchedEffect(
-        currentVideo?.uri,
-        playerSessionId,
-        playbackState,
-        isPlaying,
-        hasVideoTrack,
-        hasRenderedFirstFrame,
-        useTextureViewFallback,
-        displaySettings.videoDisplayEnabled
-    ) {
-        val activeVid = currentVideo ?: return@LaunchedEffect
-        if (
-            !useTextureViewFallback &&
-            playbackState == Player.STATE_READY &&
-            isPlaying &&
-            hasVideoTrack &&
-            !hasRenderedFirstFrame &&
-            displaySettings.videoDisplayEnabled
-        ) {
-            delay(2_500L)
-            val liveExo = playerEngine.exoPlayerFlow.value
-            if (
-                liveExo != null &&
-                liveExo.playbackState == Player.STATE_READY &&
-                liveExo.isPlaying &&
-                liveExo.currentTracks.containsType(C.TRACK_TYPE_VIDEO) &&
-                !playerEngine.hasRenderedFirstFrame.value &&
-                !useTextureViewFallback &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                playerEngine.currentVideo.value?.uri == activeVid.uri
-            ) {
-                useTextureViewFallback = true
-            }
-        }
-    }
-
-    // After switching to TextureView PlayerView, yield 1 frame for attachment and nudge keyframe render
-    LaunchedEffect(useTextureViewFallback, playerSessionId) {
-        if (useTextureViewFallback) {
-            withFrameNanos { }
-            val liveExo = playerEngine.exoPlayerFlow.value
-            val pv = playerViewRefState
-            if (liveExo != null && pv != null && pv.player !== liveExo) {
-                pv.player = liveExo
-                pv.onResume()
-            }
-            if (
-                liveExo != null &&
-                liveExo.playbackState == Player.STATE_READY &&
-                !playerEngine.hasRenderedFirstFrame.value
-            ) {
-                playerEngine.nudgeKeyframeRenderAtCurrentPosition()
-            }
-        }
-    }
-
     val isAspectRatioSheetOpen = false
     val isSpeedSheetOpen = activeModal == ActivePlayerModal.PLAYBACK_SPEED
     val shouldPollTimeline = isPlaying &&
@@ -1017,7 +953,6 @@ fun NocturnePlayerScreen(
         playerSessionId,
         surfaceGeneration,
         surfaceResetGeneration,
-        useTextureViewFallback,
         playerViewRef
     ) {
         val pv = playerViewRef
@@ -1370,21 +1305,17 @@ fun NocturnePlayerScreen(
         onBackToLibrary()
     }
 
-    // Poll Android System Picture-in-Picture mode so 100% of the full-screen HUD hides immediately in PiP
+    // Initial one-shot System PiP state sync on mount (live transitions are driven directly by
+    // Activity.onPictureInPictureModeChanged -> viewModel.isSystemPipMode with zero polling).
     LaunchedEffect(context) {
         val activity = context as? Activity ?: return@LaunchedEffect
-        while (true) {
-            val inPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                activity.isInPictureInPictureMode
-            } else false
-            if (isSystemPipMode != inPip) {
-                isSystemPipMode = inPip
-                if (inPip) {
-                    isHudVisible = false
-                    activeRightDrawer = ActiveRightDrawer.NONE
-                }
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInPictureInPictureMode
+        if (isSystemPipMode != inPip) {
+            isSystemPipMode = inPip
+            if (inPip) {
+                isHudVisible = false
+                activeRightDrawer = ActiveRightDrawer.NONE
             }
-            delay(200L)
         }
     }
 
@@ -2142,7 +2073,7 @@ fun NocturnePlayerScreen(
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
                 // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding & stays permanently locked to RESIZE_MODE_FIT.
                 // All 9 aspect ratios + 25%-800% Zoom & Pan run on one unified GPU graphicsLayer transform (zero flash, zero snap-back).
-                key(playerSessionId, surfaceGeneration, surfaceResetGeneration, useTextureViewFallback) {
+                key(playerSessionId, surfaceGeneration, surfaceResetGeneration) {
                     val layoutChangeListener = remember {
                         View.OnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
                             val newW = right - left
@@ -2162,8 +2093,7 @@ fun NocturnePlayerScreen(
                     AndroidView(
                         factory = { ctx ->
                             createConfiguredPlayerView(
-                                context = ctx,
-                                useTextureViewFallback = useTextureViewFallback
+                                context = ctx
                             ).apply {
                                 addOnLayoutChangeListener(layoutChangeListener)
                                 val sv = videoSurfaceView as? SurfaceView

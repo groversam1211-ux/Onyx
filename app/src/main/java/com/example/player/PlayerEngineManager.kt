@@ -115,59 +115,95 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Balanced local-storage DefaultLoadControl tuned for 4K HEVC playback and responsive keyframe
- * scrubbing on local device files (`file://` / `content://`):
- * - minBufferMs = 4_000, maxBufferMs = 12_000, backBufferDurationMs = 8_000 (retain from keyframe)
- * - bufferForPlaybackMs = 150, bufferForPlaybackAfterRebufferMs = 250
- * - prioritizeTimeOverSizeThresholds = true, targetBufferBytes = 24 MB (low RAM) / 48 MB (standard)
+ * Adaptive RAM-aware local-storage DefaultLoadControl tuned for high-bitrate 4K UHD Blu-ray
+ * Remuxes (60-120+ Mbps) on flagship/mid-range devices while staying OOM-safe on low-RAM devices:
+ * - High-RAM (>= 6 GB): 5s/20s/250ms/500ms, 8s back-buffer, prioritizeTimeOverSize = true, 128 MB
+ * - Mid-RAM (4-6 GB):   5s/20s/250ms/500ms, 8s back-buffer, prioritizeTimeOverSize = true, 64 MB
+ * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/250ms/500ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
  */
 @OptIn(UnstableApi::class)
 internal fun buildLocalLoadControl(context: Context): DefaultLoadControl {
     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    val isLowRam = am != null && (am.isLowRamDevice || am.memoryClass <= 192)
-    return DefaultLoadControl.Builder()
-        .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-        .setBackBuffer(
-            /* backBufferDurationMs = */ 8_000,
-            /* retainBackBufferFromKeyframe = */ true
+    val totalRamBytes = if (am != null) {
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        memInfo.totalMem
+    } else {
+        0L
+    }
+    val gbBytes = 1024L * 1024L * 1024L
+    val isLowRam = am != null && (
+        am.isLowRamDevice ||
+            (totalRamBytes > 0L && totalRamBytes < 4L * gbBytes) ||
+            (totalRamBytes <= 0L && am.memoryClass <= 192)
         )
-        .setBufferDurationsMs(
-            /* minBufferMs = */ 4_000,
-            /* maxBufferMs = */ 12_000,
-            /* bufferForPlaybackMs = */ 150,
-            /* bufferForPlaybackAfterRebufferMs = */ 250
+    val isHighRam = !isLowRam && (
+        totalRamBytes >= 6L * gbBytes ||
+            (totalRamBytes <= 0L && (am?.memoryClass ?: 0) >= 384)
         )
-        .setPrioritizeTimeOverSizeThresholds(true)
-        .setTargetBufferBytes(if (isLowRam) 24 * 1024 * 1024 else 48 * 1024 * 1024)
-        .build()
-}
 
-/**
- * Adaptive RAM-aware network-stream DefaultLoadControl for HTTP/HTTPS/RTSP playback:
- * - Low RAM (isLowRamDevice || memoryClass <= 192): minBufferMs = 8_000, maxBufferMs = 15_000, 48 MB
- * - Standard / Flagship: minBufferMs = 15_000, maxBufferMs = 30_000, 96 MB
- * - Fast start / resume: bufferForPlaybackMs = 150, bufferForPlaybackAfterRebufferMs = 250
- * - prioritizeTimeOverSizeThresholds = true, backBufferDurationMs = 20_000
- */
-@OptIn(UnstableApi::class)
-internal fun buildNetworkLoadControl(context: Context): DefaultLoadControl {
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    val isLowRam = am != null && (am.isLowRamDevice || am.memoryClass <= 192)
-    val minBufferMs = if (isLowRam) 8_000 else 15_000
-    val maxBufferMs = if (isLowRam) 15_000 else 30_000
+    val minBufferMs = if (isLowRam) 3_000 else 5_000
+    val maxBufferMs = if (isLowRam) 10_000 else 20_000
+    val backBufferDurationMs = if (isLowRam) 4_000 else 8_000
+    val prioritizeTime = !isLowRam
+    val targetBufferBytes = when {
+        isLowRam -> 24 * 1024 * 1024
+        isHighRam -> 128 * 1024 * 1024
+        else -> 64 * 1024 * 1024
+    }
+
     return DefaultLoadControl.Builder()
         .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
         .setBackBuffer(
-            /* backBufferDurationMs = */ 20_000,
+            /* backBufferDurationMs = */ backBufferDurationMs,
             /* retainBackBufferFromKeyframe = */ true
         )
         .setBufferDurationsMs(
             /* minBufferMs = */ minBufferMs,
             /* maxBufferMs = */ maxBufferMs,
-            /* bufferForPlaybackMs = */ 150,
-            /* bufferForPlaybackAfterRebufferMs = */ 250
+            /* bufferForPlaybackMs = */ 250,
+            /* bufferForPlaybackAfterRebufferMs = */ 500
         )
-        .setPrioritizeTimeOverSizeThresholds(true)
+        .setPrioritizeTimeOverSizeThresholds(prioritizeTime)
+        .setTargetBufferBytes(targetBufferBytes)
+        .build()
+}
+
+/**
+ * Adaptive RAM-aware network-stream DefaultLoadControl for HTTP/HTTPS/RTSP playback:
+ * - minBufferMs = 15_000, maxBufferMs = 35_000
+ * - bufferForPlaybackMs = 1_500, bufferForPlaybackAfterRebufferMs = 3_000
+ * - RAM-scaled targetBufferBytes (48 MB low-RAM / 96 MB standard+)
+ */
+@OptIn(UnstableApi::class)
+internal fun buildNetworkLoadControl(context: Context): DefaultLoadControl {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val totalRamBytes = if (am != null) {
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        memInfo.totalMem
+    } else {
+        0L
+    }
+    val gbBytes = 1024L * 1024L * 1024L
+    val isLowRam = am != null && (
+        am.isLowRamDevice ||
+            (totalRamBytes > 0L && totalRamBytes < 4L * gbBytes) ||
+            (totalRamBytes <= 0L && am.memoryClass <= 192)
+        )
+    return DefaultLoadControl.Builder()
+        .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+        .setBackBuffer(
+            /* backBufferDurationMs = */ if (isLowRam) 10_000 else 20_000,
+            /* retainBackBufferFromKeyframe = */ true
+        )
+        .setBufferDurationsMs(
+            /* minBufferMs = */ 15_000,
+            /* maxBufferMs = */ 35_000,
+            /* bufferForPlaybackMs = */ 1_500,
+            /* bufferForPlaybackAfterRebufferMs = */ 3_000
+        )
+        .setPrioritizeTimeOverSizeThresholds(!isLowRam)
         .setTargetBufferBytes(if (isLowRam) 48 * 1024 * 1024 else 96 * 1024 * 1024)
         .build()
 }
@@ -193,6 +229,13 @@ private class MultichannelStereoDownmixProcessor : BaseAudioProcessor() {
 
     @Volatile
     var lastConfiguredInputChannels: Int = 0
+
+    override fun isActive(): Boolean {
+        if (outputChannelMode == AudioOutputChannelMode.AUTO && stereoMode == StereoMode.STEREO) {
+            return false
+        }
+        return super.isActive()
+    }
 
     fun requiresProcessing(channelCount: Int): Boolean {
         if (channelCount < 2) return false
@@ -1401,30 +1444,71 @@ class PlayerEngineManager(
      */
     private fun buildRenderersFactory(mode: DecoderMode): DefaultRenderersFactory {
         val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            fun isSoftwareCodecName(name: String): Boolean {
+                val lower = name.lowercase(Locale.ROOT)
+                return lower.startsWith("c2.android.") ||
+                    lower.startsWith("omx.google.") ||
+                    lower.contains(".sw.")
+            }
+
+            fun hardwarePriorityRank(info: androidx.media3.exoplayer.mediacodec.MediaCodecInfo): Int {
+                val swName = isSoftwareCodecName(info.name)
+                return when {
+                    !info.softwareOnly && info.hardwareAccelerated && !swName -> 0
+                    !info.softwareOnly && info.hardwareAccelerated -> 1
+                    info.hardwareAccelerated && !swName -> 2
+                    !info.softwareOnly && !swName -> 3
+                    else -> 4
+                }
+            }
+
             val defaultDecoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
                 mimeType,
                 requiresSecureDecoder,
                 requiresTunnelingDecoder
             )
-            if (defaultDecoders.isEmpty()) {
-                defaultDecoders
-            } else {
-                val preferSw = (mode == DecoderMode.SW) ||
-                    (_swAudioPreferred.value && mimeType.startsWith("audio/"))
-                if (preferSw) {
+            val preferSw = (mode == DecoderMode.SW) ||
+                (_swAudioPreferred.value && mimeType.startsWith("audio/"))
+
+            if (preferSw) {
+                if (defaultDecoders.isEmpty()) {
+                    defaultDecoders
+                } else {
                     defaultDecoders.sortedBy { info ->
-                        val name = info.name.lowercase()
-                        val isSw = name.startsWith("c2.android.") ||
-                            name.startsWith("omx.google.") ||
-                            name.contains(".sw.") ||
+                        val isSw = info.softwareOnly ||
+                            isSoftwareCodecName(info.name) ||
                             !info.hardwareAccelerated
                         if (isSw) 0 else 1
                     }
-                } else {
-                    defaultDecoders.sortedBy { info ->
-                        if (info.hardwareAccelerated) 0 else 1
-                    }
                 }
+            } else if (mimeType == MimeTypes.VIDEO_DOLBY_VISION) {
+                // UHD Blu-ray Dolby Vision Remux Safety: rank true hardware DV decoders first,
+                // then immediately append true hardware 10-bit HEVC decoders as fallback so devices
+                // without DV Profile 7/8 hardware decoders cleanly play in hardware HDR10 instead of
+                // stalling, stuttering, or falling back to a software decoder.
+                val dvSorted = defaultDecoders.sortedBy { hardwarePriorityRank(it) }
+                val hevcSorted = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                    MimeTypes.VIDEO_H265,
+                    requiresSecureDecoder,
+                    requiresTunnelingDecoder
+                ).sortedBy { hardwarePriorityRank(it) }
+
+                val hwDv = dvSorted.filter { hardwarePriorityRank(it) <= 2 }
+                val hwHevc = hevcSorted.filter { hardwarePriorityRank(it) <= 2 }
+                val swDv = dvSorted.filter { hardwarePriorityRank(it) > 2 }
+                val swHevc = hevcSorted.filter { hardwarePriorityRank(it) > 2 }
+
+                val seen = HashSet<String>(hwDv.size + hwHevc.size + swDv.size + swHevc.size)
+                buildList {
+                    for (info in hwDv) if (seen.add(info.name)) add(info)
+                    for (info in hwHevc) if (seen.add(info.name)) add(info)
+                    for (info in swDv) if (seen.add(info.name)) add(info)
+                    for (info in swHevc) if (seen.add(info.name)) add(info)
+                }
+            } else if (defaultDecoders.isEmpty()) {
+                defaultDecoders
+            } else {
+                defaultDecoders.sortedBy { hardwarePriorityRank(it) }
             }
         }
 
@@ -1558,11 +1642,7 @@ class PlayerEngineManager(
         val dataSourceFactory = DefaultDataSource.Factory(context)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
 
-        val frameRateStrategy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
-        } else {
-            C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
-        }
+        val frameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
 
         val player = ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
@@ -1581,6 +1661,8 @@ class PlayerEngineManager(
             .setScrubbingModeParameters(buildScrubbingModeParameters())
             .setSeekParameters(SeekParameters.CLOSEST_SYNC)
             .build()
+
+        player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
 
         // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode)
         player.pauseAtEndOfMediaItems = false
@@ -3823,29 +3905,10 @@ class PlayerEngineManager(
         val changed = _isBrightnessBoostEnabled.value != enabled
         _isBrightnessBoostEnabled.value = enabled
         prefs.brightnessBoostEnabled = enabled
-        if (!enabled) {
-            cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
-            brightnessBoostEffect.boostFactor = 0f
-            _exoPlayerFlow.value?.let { player ->
-                if (player.playbackState == Player.STATE_IDLE || !player.isPlaying) {
-                    runCatching {
-                        player.setVideoEffects(emptyList())
-                        isBrightnessEffectAttachedToPlayer = false
-                    }
-                }
-            }
-        } else {
-            _exoPlayerFlow.value?.let { player ->
-                if (player.playbackState == Player.STATE_IDLE) {
-                    runCatching {
-                        brightnessBoostEffect.boostFactor = 0f
-                        brightnessBoostEffect.lastRenderedBoostFactor = 0f
-                        player.setVideoEffects(listOf(brightnessBoostEffect))
-                        isBrightnessEffectAttachedToPlayer = true
-                    }
-                }
-            }
-        }
+        cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
+        brightnessBoostEffect.boostFactor = 0f
+        brightnessBoostEffect.lastRenderedBoostFactor = 0f
+        isBrightnessEffectAttachedToPlayer = false
         if (changed) {
             warmLoadedVideoUri = null
         }
@@ -3989,16 +4052,14 @@ class PlayerEngineManager(
     }
 
     private fun applyVideoEffectsBeforePrepare(player: ExoPlayer) {
+        // True Zero-Copy Hardware Video Fast-Path: NEVER call player.setVideoEffects(...)
+        // (not even with emptyList()) during creation, load, prepare, or normal 0%-100% playback,
+        // so Media3 never initializes PlaybackVideoGraphWrapper / OpenGL DefaultVideoFrameProcessor
+        // and keeps direct zero-copy MediaCodec -> SurfaceView -> Hardware Composer output.
         cancelPausedBrightnessNudgeImmediate(player)
         brightnessBoostEffect.boostFactor = 0f
         brightnessBoostEffect.lastRenderedBoostFactor = 0f
-        if (_isBrightnessBoostEnabled.value) {
-            player.setVideoEffects(listOf(brightnessBoostEffect))
-            isBrightnessEffectAttachedToPlayer = true
-        } else {
-            player.setVideoEffects(emptyList())
-            isBrightnessEffectAttachedToPlayer = false
-        }
+        isBrightnessEffectAttachedToPlayer = false
     }
 
     private fun isFormatNativeHdr(format: Format?): Boolean {
@@ -5990,29 +6051,76 @@ class PlayerEngineManager(
                 val player = _exoPlayerFlow.value
                 val playing = player?.isPlaying == true
                 val hasExternalSubtitles = parsedExternalSubtitles.isNotEmpty() && _subtitlesEnabled.value
+                val telemetryEnabled = prefs.globalSettings.liveDecoderDebugOverlay
 
                 if (playing && !isUserScrubbing && !isOverlayMenuOpen) {
                     if (hasExternalSubtitles || exoNativeCueText != null) {
                         syncFramePositionFromUi()
                     }
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastSnapshotSaveRealtimeMs >= 5_000L) {
+                    val saveIntervalMs = if (telemetryEnabled) 5_000L else 8_000L
+                    if (now - lastSnapshotSaveRealtimeMs >= saveIntervalMs) {
                         lastSnapshotSaveRealtimeMs = now
-                        saveCurrentProgressSnapshot()
-                        if (prefs.globalSettings.liveDecoderDebugOverlay) {
+                        val current = _currentVideo.value
+                        val livePos = player.currentPosition.coerceAtLeast(0L)
+                        val liveDur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                            ?: _durationMs.value
+                        _currentPositionMs.value = livePos
+                        if (telemetryEnabled) {
                             updateTelemetrySnapshot(player)
+                        }
+                        if (current != null && livePos > 1_000L) {
+                            val safeDur = liveDur.coerceAtLeast(current.durationMs)
+                            withContext(Dispatchers.IO) {
+                                persistProgressSnapshotDiskOnly(current, livePos, safeDur)
+                            }
+                            onProgressSaved()
                         }
                     }
                 }
 
                 val nextDelayMs = when {
-                    !playing || isUserScrubbing || isOverlayMenuOpen -> 250L
+                    !playing || isUserScrubbing || isOverlayMenuOpen -> 500L
                     hasExternalSubtitles -> 66L
-                    else -> 1_000L
+                    telemetryEnabled -> 1_000L
+                    else -> 8_000L
                 }
                 delay(nextDelayMs)
             }
         }
+    }
+
+    private fun persistProgressSnapshotDiskOnly(current: VideoItem, safePos: Long, safeDur: Long) {
+        if (current.isExternalIntent) {
+            val matchedUri = current.matchedInternalUriString
+            if (!matchedUri.isNullOrBlank()) {
+                prefs.saveMatchedInternalProgressOnly(
+                    uriString = matchedUri,
+                    positionMs = safePos,
+                    durationMs = safeDur,
+                    displayName = current.displayName,
+                    sizeBytes = current.sizeBytes
+                )
+            }
+            prefs.saveExternalFallbackPosition(
+                displayName = current.displayName,
+                sizeBytes = current.sizeBytes,
+                positionMs = safePos,
+                durationMs = safeDur
+            )
+            return
+        }
+
+        prefs.saveVideoProgress(
+            uri = current.uri,
+            title = current.title,
+            folderName = current.bucketName,
+            positionMs = safePos,
+            durationMs = safeDur,
+            incrementPlayCount = false,
+            displayName = current.displayName,
+            sizeBytes = current.sizeBytes
+        )
     }
 
     private fun stopPositionPolling() {
