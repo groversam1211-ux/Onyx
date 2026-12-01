@@ -1034,6 +1034,8 @@ fun MediaInformationRightDrawer(
     videoHeight: Int,
     activeDecoder: DecoderMode,
     audioTracks: List< com.example.model.TrackItem>,
+    videoDecoderDisplay: String = "--",
+    audioDecoderDisplay: String = "--",
     onClose: () -> Unit
 ) {
     RightFrostedGlassDrawerContainer(
@@ -1056,6 +1058,7 @@ fun MediaInformationRightDrawer(
 
             InspectorCard("VIDEO STREAM") {
                 InspectorRow("Active Engine", "${activeDecoder.badge} (${activeDecoder.label})")
+                InspectorRow("Video Decoder", videoDecoderDisplay.ifBlank { "--" })
                 InspectorRow("Resolution", "${videoWidth} × ${videoHeight} (${video.resolutionBadge})")
                 InspectorRow("Aspect Ratio", ratioStr)
                 InspectorRow("Frame Rate", "${video.frameRate.roundToInt()} fps")
@@ -1065,6 +1068,7 @@ fun MediaInformationRightDrawer(
 
             InspectorCard("AUDIO STREAM") {
                 InspectorRow("Track", primaryAudio?.label ?: "Primary Embedded Stereo")
+                InspectorRow("Audio Decoder", audioDecoderDisplay.ifBlank { "--" })
                 InspectorRow("Codec / Channels", primaryAudio?.codecInfo ?: "AAC • Stereo 2.0 • 48kHz")
             }
         }

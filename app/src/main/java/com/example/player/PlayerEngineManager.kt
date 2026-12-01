@@ -60,6 +60,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.metadata.Chapter
@@ -967,8 +968,9 @@ class PlayerEngineManager(
     private var isRebuildAudioRestore: Boolean = false
     private var pendingRestorePreviousSyncAfterReady: Boolean = false
     private var hasAttemptedCodecReclamationRecovery: Boolean = false
-    private var hasAutoFallenBackToSwForCurrentVideo: Boolean = false
+    private var hasAutoFallenBackToSoftwareVideo: Boolean = false
     private var sessionAutoSwFallbackActive: Boolean = false
+    private var currentPlayerForceSoftwareVideo: Boolean = false
     private var lastVideoUsedSwDecoder: Boolean = false
     private var activeVideoDecoderName: String? = null
     private var activeAudioDecoderName: String? = null
@@ -1003,6 +1005,21 @@ class PlayerEngineManager(
         runCatching { player.subtitleSpeed = _subtitleSpeedMultiplier.value }
     }
 
+    private fun classifyVideoDecoderHwSwTag(decoderName: String?): String {
+        if (decoderName.isNullOrBlank()) {
+            return if (currentPlayerForceSoftwareVideo || _activeDecoder.value == DecoderMode.SW) "SW" else "HW"
+        }
+        val lower = decoderName.lowercase(Locale.ROOT)
+        val isSw = lower.contains("ffmpeg") ||
+            lower.contains("dav1d") ||
+            lower.contains("nextlib") ||
+            lower.startsWith("c2.android.") ||
+            lower.startsWith("omx.google.") ||
+            lower.contains("software") ||
+            lower.contains(".sw.")
+        return if (isSw) "SW" else "HW"
+    }
+
     private val analyticsListener = object : AnalyticsListener {
         override fun onVideoDecoderInitialized(
             eventTime: AnalyticsListener.EventTime,
@@ -1011,14 +1028,10 @@ class PlayerEngineManager(
             initializationDurationMs: Long
         ) {
             activeVideoDecoderName = decoderName
-            val lower = decoderName.lowercase(Locale.ROOT)
-            lastVideoUsedSwDecoder = lower.contains("ffmpeg") ||
-                lower.contains("dav1d") ||
-                lower.startsWith("c2.android.") ||
-                lower.startsWith("omx.google.") ||
-                lower.contains(".sw.")
+            val hwSwTag = classifyVideoDecoderHwSwTag(decoderName)
+            lastVideoUsedSwDecoder = (hwSwTag == "SW")
             _liveTelemetry.value = _liveTelemetry.value.copy(
-                videoCodecName = "$decoderName (${_activeDecoder.value.badge})"
+                videoCodecName = "$decoderName ($hwSwTag)"
             )
             refreshPlayerStatsSnapshotNow()
         }
@@ -1043,6 +1056,10 @@ class PlayerEngineManager(
         ) {
             if (droppedFrames > 0) {
                 totalDroppedVideoFrames += droppedFrames.toLong()
+                _liveTelemetry.value = _liveTelemetry.value.copy(
+                    droppedFrames = totalDroppedVideoFrames.toInt()
+                )
+                refreshPlayerStatsSnapshotNow()
             }
         }
 
@@ -1308,14 +1325,15 @@ class PlayerEngineManager(
                 }
             }
 
-            // One-shot automatic runtime fallback for Hi10P anime / unsupported hardware video profiles:
-            // If HW / HW+ fails with video decoder init or decoding error, switch this session once
-            // to NextLib SW decoding (EXTENSION_RENDERER_MODE_PREFER) at the exact current position.
-            if ((_activeDecoder.value == DecoderMode.HW || _activeDecoder.value == DecoderMode.HW_PLUS) &&
+            // One-shot automatic runtime fallback for exotic legacy codecs (WMV/DivX/MPEG-2/Hi10P):
+            // If HW / HW+ fails with a real video decoder error, rebuild this session ONCE with
+            // forceSoftwareVideo = true (re-enabling FfmpegVideoRenderer + software MediaCodecs)
+            // at the exact current position.
+            if (!currentPlayerForceSoftwareVideo &&
                 isVideoDecoderFailure(error) &&
-                !hasAutoFallenBackToSwForCurrentVideo
+                !hasAutoFallenBackToSoftwareVideo
             ) {
-                hasAutoFallenBackToSwForCurrentVideo = true
+                hasAutoFallenBackToSoftwareVideo = true
                 sessionAutoSwFallbackActive = true
                 _playbackErrorMessage.value = null
                 _activeDecoder.value = DecoderMode.SW
@@ -1339,7 +1357,7 @@ class PlayerEngineManager(
                 return
             }
 
-            if (fallbackRetryCount < 2 && !hasAutoFallenBackToSwForCurrentVideo) {
+            if (fallbackRetryCount < 2 && !hasAutoFallenBackToSoftwareVideo) {
                 fallbackRetryCount++
                 val nextMode = when (_activeDecoder.value) {
                     DecoderMode.HW_PLUS -> DecoderMode.HW
@@ -1365,7 +1383,9 @@ class PlayerEngineManager(
 
     private fun isVideoDecoderFailure(error: PlaybackException): Boolean {
         val isDecoderErrorCode = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
         if (!isDecoderErrorCode) return false
         val exoError = error as? ExoPlaybackException ?: return true
         if (exoError.type != ExoPlaybackException.TYPE_RENDERER) return false
@@ -1430,149 +1450,188 @@ class PlayerEngineManager(
     }
 
     /**
-     * Hardware-First NextLib RenderersFactory:
-     * - HW / HW+ (Default): EXTENSION_RENDERER_MODE_ON + setEnableDecoderFallback(true).
-     *   Standard H.264, 4K 10-bit HEVC HDR10, and Dolby Vision remain strictly on hardware
-     *   MediaCodec + SurfaceView at full native HDR luminance. NextLib's FfmpegAudioRenderer
-     *   handles DTS, DTS-HD, Dolby TrueHD, AC-3, E-AC-3, MLP, FLAC, ALAC, Opus, and Vorbis
-     *   automatically, while FfmpegVideoRenderer (Hi10P, HEVC fallback, VP8/VP9, dav1d AV1)
-     *   stays dormant unless hardware MediaCodec cannot decode the track.
-     * - SW: EXTENSION_RENDERER_MODE_PREFER + setEnableDecoderFallback(true) forces NextLib
-     *   software video & audio decoding.
-     * - Preserves Onyx's custom DefaultAudioSink (MultichannelStereoDownmixProcessor, Audio Sync,
-     *   Equalizer, LoudnessEnhancer, Volume Boost) and async MediaCodec queueing on API 23+.
+     * OnyxRenderersFactory — Strict Hardware-First Video + Full NextLib Audio:
+     * - Keeps EXTENSION_RENDERER_MODE_ON (or EXTENSION_RENDERER_MODE_PREFER when forceSoftwareVideo == true)
+     *   so NextLib's FfmpegAudioRenderer stays 100% active for AC-3 / DD 5.1 / E-AC-3 / DTS / TrueHD / FLAC.
+     * - When !forceSoftwareVideo (normal HW / HW+ Auto mode):
+     *   1) Removes NextLib's FfmpegVideoRenderer from buildVideoRenderers() so DefaultTrackSelector can
+     *      NEVER silently hijack 4K 10-bit HEVC Main10 High Tier / Level 5.1-5.2 onto CPU FFmpeg.
+     *   2) Uses a strict hardware-only MediaCodecSelector for modern video MIME types (HEVC, H.264,
+     *      VP9, AV1, Dolby Vision) that returns ONLY !softwareOnly hardware decoders (with hardware
+     *      HEVC fallback for Dolby Vision) and NEVER appends c2.android.* / OMX.google.* behind them.
+     * - When forceSoftwareVideo == true (explicit SW mode or one-shot PlaybackException fallback for
+     *   legacy WMV/DivX/MPEG-2/Hi10P): re-enables FfmpegVideoRenderer + software MediaCodecs.
      */
-    private fun buildRenderersFactory(mode: DecoderMode): DefaultRenderersFactory {
-        val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-            fun isSoftwareCodecName(name: String): Boolean {
-                val lower = name.lowercase(Locale.ROOT)
-                return lower.startsWith("c2.android.") ||
-                    lower.startsWith("omx.google.") ||
-                    lower.contains(".sw.")
-            }
+    private inner class OnyxRenderersFactory(
+        context: Context,
+        private val forceSoftwareVideo: Boolean,
+        private val preferSwAudioOnly: Boolean
+    ) : NextRenderersFactory(context) {
 
-            fun hardwarePriorityRank(info: androidx.media3.exoplayer.mediacodec.MediaCodecInfo): Int {
-                val swName = isSoftwareCodecName(info.name)
-                return when {
-                    !info.softwareOnly && info.hardwareAccelerated && !swName -> 0
-                    !info.softwareOnly && info.hardwareAccelerated -> 1
-                    info.hardwareAccelerated && !swName -> 2
-                    !info.softwareOnly && !swName -> 3
-                    else -> 4
+        init {
+            val extMode = if (forceSoftwareVideo) {
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            } else {
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            }
+            setExtensionRendererMode(extMode)
+            setEnableDecoderFallback(true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                forceEnableMediaCodecAsynchronousQueueing()
+            }
+            setMediaCodecSelector(buildOnyxMediaCodecSelector(forceSoftwareVideo))
+        }
+
+        override fun buildVideoRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            eventHandler: Handler,
+            eventListener: VideoRendererEventListener,
+            allowedVideoJoiningTimeMs: Long,
+            out: ArrayList<Renderer>
+        ) {
+            super.buildVideoRenderers(
+                context,
+                extensionRendererMode,
+                mediaCodecSelector,
+                enableDecoderFallback,
+                eventHandler,
+                eventListener,
+                allowedVideoJoiningTimeMs,
+                out
+            )
+            if (!forceSoftwareVideo) {
+                out.removeAll { renderer ->
+                    renderer.javaClass.name.contains("FfmpegVideoRenderer", ignoreCase = true)
                 }
             }
+        }
 
-            val defaultDecoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
+        override fun buildAudioRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            audioSink: AudioSink,
+            eventHandler: Handler,
+            eventListener: AudioRendererEventListener,
+            out: ArrayList<Renderer>
+        ) {
+            val effectiveAudioExtMode = if (preferSwAudioOnly) {
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            } else {
+                extensionRendererMode
+            }
+            super.buildAudioRenderers(
+                context,
+                effectiveAudioExtMode,
+                mediaCodecSelector,
+                enableDecoderFallback,
+                audioSink,
+                eventHandler,
+                eventListener,
+                out
+            )
+        }
+
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean
+        ): AudioSink {
+            val processor = MultichannelStereoDownmixProcessor().apply {
+                outputChannelMode = prefs.globalSettings.audioOutputChannelMode
+                stereoMode = _stereoMode.value
+            }
+            activeAudioProcessor = processor
+            return DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(processor))
+                .build()
+        }
+    }
+
+    private fun buildOnyxMediaCodecSelector(forceSoftwareVideo: Boolean): MediaCodecSelector {
+        val strictHardwareVideoMimes = setOf(
+            MimeTypes.VIDEO_H265,
+            MimeTypes.VIDEO_H264,
+            MimeTypes.VIDEO_VP9,
+            MimeTypes.VIDEO_AV1,
+            MimeTypes.VIDEO_DOLBY_VISION
+        )
+
+        fun isSoftwareCodecName(name: String): Boolean {
+            val lower = name.lowercase(Locale.ROOT)
+            return lower.startsWith("c2.android.") ||
+                lower.startsWith("omx.google.") ||
+                lower.contains(".sw.")
+        }
+
+        fun filterHardwareDecoders(
+            decoders: List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo>
+        ): List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> {
+            val nonSw = decoders.filter { !it.softwareOnly }
+            val vendorHw = nonSw.filter { !isSoftwareCodecName(it.name) }
+            val chosen = if (vendorHw.isNotEmpty()) vendorHw else nonSw
+            return chosen.sortedBy { info ->
+                if (info.hardwareAccelerated) 0 else 1
+            }
+        }
+
+        return MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            val allDecoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
                 mimeType,
                 requiresSecureDecoder,
                 requiresTunnelingDecoder
             )
-            val preferSw = (mode == DecoderMode.SW) ||
-                (_swAudioPreferred.value && mimeType.startsWith("audio/"))
-
-            if (preferSw) {
-                if (defaultDecoders.isEmpty()) {
-                    defaultDecoders
-                } else {
-                    defaultDecoders.sortedBy { info ->
-                        val isSw = info.softwareOnly ||
-                            isSoftwareCodecName(info.name) ||
-                            !info.hardwareAccelerated
-                        if (isSw) 0 else 1
+            // Leave audio MIME types completely untouched so Media3 + NextLib FfmpegAudioRenderer
+            // keep full hardware & FFmpeg audio compatibility.
+            if (forceSoftwareVideo || mimeType.startsWith("audio/")) {
+                allDecoders
+            } else if (mimeType in strictHardwareVideoMimes) {
+                val hwDecoders = filterHardwareDecoders(allDecoders)
+                if (mimeType == MimeTypes.VIDEO_DOLBY_VISION) {
+                    val hevcHwDecoders = filterHardwareDecoders(
+                        MediaCodecSelector.DEFAULT.getDecoderInfos(
+                            MimeTypes.VIDEO_H265,
+                            requiresSecureDecoder,
+                            requiresTunnelingDecoder
+                        )
+                    )
+                    if (hwDecoders.isEmpty()) {
+                        // Device lacks a hardware DV decoder: play smoothly via hardware HDR10 HEVC
+                        hevcHwDecoders.ifEmpty { allDecoders }
+                    } else {
+                        // Hardware DV decoders first, followed ONLY by hardware 10-bit HEVC fallback
+                        // (zero softwareOnly / c2.android.* decoders ever appended).
+                        val seen = HashSet<String>(hwDecoders.size + hevcHwDecoders.size)
+                        buildList {
+                            for (info in hwDecoders) if (seen.add(info.name)) add(info)
+                            for (info in hevcHwDecoders) if (seen.add(info.name)) add(info)
+                        }
                     }
-                }
-            } else if (mimeType == MimeTypes.VIDEO_DOLBY_VISION) {
-                // UHD Blu-ray Dolby Vision Remux Safety: rank true hardware DV decoders first,
-                // then immediately append true hardware 10-bit HEVC decoders as fallback so devices
-                // without DV Profile 7/8 hardware decoders cleanly play in hardware HDR10 instead of
-                // stalling, stuttering, or falling back to a software decoder.
-                val dvSorted = defaultDecoders.sortedBy { hardwarePriorityRank(it) }
-                val hevcSorted = MediaCodecSelector.DEFAULT.getDecoderInfos(
-                    MimeTypes.VIDEO_H265,
-                    requiresSecureDecoder,
-                    requiresTunnelingDecoder
-                ).sortedBy { hardwarePriorityRank(it) }
-
-                val hwDv = dvSorted.filter { hardwarePriorityRank(it) <= 2 }
-                val hwHevc = hevcSorted.filter { hardwarePriorityRank(it) <= 2 }
-                val swDv = dvSorted.filter { hardwarePriorityRank(it) > 2 }
-                val swHevc = hevcSorted.filter { hardwarePriorityRank(it) > 2 }
-
-                val seen = HashSet<String>(hwDv.size + hwHevc.size + swDv.size + swHevc.size)
-                buildList {
-                    for (info in hwDv) if (seen.add(info.name)) add(info)
-                    for (info in hwHevc) if (seen.add(info.name)) add(info)
-                    for (info in swDv) if (seen.add(info.name)) add(info)
-                    for (info in swHevc) if (seen.add(info.name)) add(info)
-                }
-            } else if (defaultDecoders.isEmpty()) {
-                defaultDecoders
-            } else {
-                defaultDecoders.sortedBy { hardwarePriorityRank(it) }
-            }
-        }
-
-        val extensionRendererMode = when (mode) {
-            DecoderMode.SW -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-            DecoderMode.HW, DecoderMode.HW_PLUS -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-        }
-
-        val preferSwAudioOnly = _swAudioPreferred.value
-
-        val renderersFactory = object : NextRenderersFactory(context) {
-            override fun buildAudioRenderers(
-                context: Context,
-                extensionRendererMode: Int,
-                mediaCodecSelector: MediaCodecSelector,
-                enableDecoderFallback: Boolean,
-                audioSink: AudioSink,
-                eventHandler: Handler,
-                eventListener: AudioRendererEventListener,
-                out: ArrayList<Renderer>
-            ) {
-                val effectiveAudioExtMode = if (preferSwAudioOnly) {
-                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                } else if (hwDecoders.isNotEmpty()) {
+                    // CRITICAL: Return ONLY hardware decoders so MediaCodecVideoRenderer never skips
+                    // the hardware chip on Level 5.2 / High Tier tags to pick c2.android.hevc.decoder.
+                    hwDecoders
                 } else {
-                    extensionRendererMode
+                    allDecoders
                 }
-                super.buildAudioRenderers(
-                    context,
-                    effectiveAudioExtMode,
-                    mediaCodecSelector,
-                    enableDecoderFallback,
-                    audioSink,
-                    eventHandler,
-                    eventListener,
-                    out
-                )
-            }
-
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink {
-                val processor = MultichannelStereoDownmixProcessor().apply {
-                    outputChannelMode = prefs.globalSettings.audioOutputChannelMode
-                    stereoMode = _stereoMode.value
-                }
-                activeAudioProcessor = processor
-                return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(processor))
-                    .build()
+            } else {
+                allDecoders
             }
         }
-            .setExtensionRendererMode(extensionRendererMode)
-            .setEnableDecoderFallback(true)
-            .apply {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    forceEnableMediaCodecAsynchronousQueueing()
-                }
-            }
-            .setMediaCodecSelector(codecSelector)
-        return renderersFactory
+    }
+
+    private fun buildRenderersFactory(forceSoftwareVideo: Boolean): DefaultRenderersFactory {
+        return OnyxRenderersFactory(
+            context = context,
+            forceSoftwareVideo = forceSoftwareVideo,
+            preferSwAudioOnly = _swAudioPreferred.value
+        )
     }
 
     private fun buildExtractorsFactory(): ExtractorsFactory {
@@ -1615,8 +1674,10 @@ class PlayerEngineManager(
     ) {
         releasePlayerInternal()
         currentPlayerUsesNetworkLoadControl = useNetworkLoadControl
+        val forceSoftwareVideo = (mode == DecoderMode.SW) || hasAutoFallenBackToSoftwareVideo
+        currentPlayerForceSoftwareVideo = forceSoftwareVideo
 
-        val renderersFactory = buildRenderersFactory(mode)
+        val renderersFactory = buildRenderersFactory(forceSoftwareVideo = forceSoftwareVideo)
         val initialGlobalSettings = prefs.globalSettings
         val initialAudioLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(initialGlobalSettings.preferredAudioLanguage)
         val initialSubLangs = OnyxMediaLanguages.resolveMedia3LanguageTags(initialGlobalSettings.preferredSubtitleLanguage)
@@ -1914,7 +1975,7 @@ class PlayerEngineManager(
         stagedVideoLaunch = null
         saveCurrentProgressSnapshot()
         releasePlayerInternal()
-        hasAutoFallenBackToSwForCurrentVideo = false
+        hasAutoFallenBackToSoftwareVideo = false
         if (sessionAutoSwFallbackActive) {
             sessionAutoSwFallbackActive = false
             _activeDecoder.value = prefs.defaultDecoderMode
@@ -1923,6 +1984,11 @@ class PlayerEngineManager(
         activeVideoDecoderName = null
         activeAudioDecoderName = null
         totalDroppedVideoFrames = 0L
+        _liveTelemetry.value = _liveTelemetry.value.copy(
+            droppedFrames = 0,
+            videoCodecName = "Initializing...",
+            audioCodecName = "--"
+        )
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
@@ -1951,7 +2017,7 @@ class PlayerEngineManager(
     ) {
         releaseAndResetForFreshExternalSession()
         fallbackRetryCount = 0
-        hasAutoFallenBackToSwForCurrentVideo = false
+        hasAutoFallenBackToSoftwareVideo = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         _activeBitmapCues.value = emptyList()
@@ -1995,7 +2061,7 @@ class PlayerEngineManager(
         saveCurrentProgressSnapshot()
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
-        hasAutoFallenBackToSwForCurrentVideo = false
+        hasAutoFallenBackToSoftwareVideo = false
         if (sessionAutoSwFallbackActive) {
             sessionAutoSwFallbackActive = false
             _activeDecoder.value = prefs.defaultDecoderMode
@@ -2034,7 +2100,7 @@ class PlayerEngineManager(
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         fallbackRetryCount = 0
-        hasAutoFallenBackToSwForCurrentVideo = false
+        hasAutoFallenBackToSoftwareVideo = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         totalDroppedVideoFrames = 0L
@@ -2121,10 +2187,15 @@ class PlayerEngineManager(
         pendingRestorePostScrubSeekParams = false
         fallbackRetryCount = 0
         hasAttemptedCodecReclamationRecovery = false
-        hasAutoFallenBackToSwForCurrentVideo = false
+        hasAutoFallenBackToSoftwareVideo = false
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         totalDroppedVideoFrames = 0L
+        _liveTelemetry.value = _liveTelemetry.value.copy(
+            droppedFrames = 0,
+            videoCodecName = "Initializing...",
+            audioCodecName = "--"
+        )
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
@@ -2136,7 +2207,9 @@ class PlayerEngineManager(
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
 
-        val previousUsedSwVideo = lastVideoUsedSwDecoder || _activeDecoder.value == DecoderMode.SW
+        val previousUsedSwVideo = lastVideoUsedSwDecoder ||
+            _activeDecoder.value == DecoderMode.SW ||
+            currentPlayerForceSoftwareVideo
         if (overrideDecoder == null && sessionAutoSwFallbackActive) {
             sessionAutoSwFallbackActive = false
             _activeDecoder.value = prefs.defaultDecoderMode
@@ -2160,7 +2233,9 @@ class PlayerEngineManager(
         bindSeekPreviewExtractorForVideo(video, streamQuality)
 
         val targetDecoder = overrideDecoder ?: _activeDecoder.value
-        val decoderChanged = _activeDecoder.value != targetDecoder
+        val desiredForceSoftwareVideo = (targetDecoder == DecoderMode.SW)
+        val decoderChanged = _activeDecoder.value != targetDecoder ||
+            currentPlayerForceSoftwareVideo != desiredForceSoftwareVideo
         val needsFreshSurfaceBufferQueue = previousUsedSwVideo || decoderChanged
         lastVideoUsedSwDecoder = false
         activeVideoDecoderName = null
@@ -2550,7 +2625,7 @@ class PlayerEngineManager(
         pendingRestorePostScrubSeekParams = false
         fallbackRetryCount = 0
         if (warmLoadedVideoUri != video.uri) {
-            hasAutoFallenBackToSwForCurrentVideo = false
+            hasAutoFallenBackToSoftwareVideo = false
             _chapters.value = emptyList()
         }
         totalDroppedVideoFrames = 0L
@@ -2915,7 +2990,7 @@ class PlayerEngineManager(
         stopExternalAudioFallback()
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
-        hasAutoFallenBackToSwForCurrentVideo = false
+        hasAutoFallenBackToSoftwareVideo = false
         if (sessionAutoSwFallbackActive) {
             sessionAutoSwFallbackActive = false
             _activeDecoder.value = prefs.defaultDecoderMode
@@ -3117,7 +3192,7 @@ class PlayerEngineManager(
 
     fun switchDecoder(newMode: DecoderMode) {
         sessionAutoSwFallbackActive = false
-        hasAutoFallenBackToSwForCurrentVideo = false
+        hasAutoFallenBackToSoftwareVideo = false
         _activeDecoder.value = newMode
         prefs.defaultDecoderMode = newMode
         val current = _currentVideo.value ?: return
@@ -5514,7 +5589,7 @@ class PlayerEngineManager(
         _subtitleTracks.value = subList
         _liveTelemetry.value = _liveTelemetry.value.copy(
             fps = detectedFps,
-            videoCodecName = activeVideoDecoderName?.let { "$it (${_activeDecoder.value.badge})" } ?: videoCodecLabel,
+            videoCodecName = activeVideoDecoderName?.let { "$it (${classifyVideoDecoderHwSwTag(it)})" } ?: videoCodecLabel,
             audioCodecName = activeAudioDecoderName ?: audioCodecLabel,
             videoBitrateKbps = detectedBitrateKbps
         )

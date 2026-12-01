@@ -4145,12 +4145,15 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.MEDIA_INFO -> {
+                    val inspectorTelemetry by playerEngine.liveTelemetry.collectAsState()
                     MediaInformationRightDrawer(
                         video = currentVideo,
                         videoWidth = videoWidth,
                         videoHeight = videoHeight,
                         activeDecoder = activeDecoder,
                         audioTracks = audioTracks,
+                        videoDecoderDisplay = inspectorTelemetry.videoCodecName,
+                        audioDecoderDisplay = inspectorTelemetry.audioCodecName,
                         onClose = { activeRightDrawer = ActiveRightDrawer.MORE_POWER_GRID }
                     )
                 }
@@ -7612,13 +7615,13 @@ private fun LiveDecoderTelemetryHud(
             color = TextPrimary
         )
         Text(
-            text = "V-Codec: ${telemetry.videoCodecName}",
+            text = "Video Decoder: ${telemetry.videoCodecName}",
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 10.sp,
             color = NocturneCyan
         )
         Text(
-            text = "A-Codec: ${telemetry.audioCodecName}",
+            text = "Audio Decoder: ${telemetry.audioCodecName}",
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 10.sp,
             color = TextSecondary

@@ -207,9 +207,15 @@ private fun StatsForNerdsOverlayCard(
         )
 
         // Video Decoder Engine Line
+        val videoDecoderTag = if (videoDecIsSw) "SW" else "HW"
+        val videoDecoderDisplay = if (stats.videoDecoderName == "Initializing...") {
+            stats.videoDecoderName
+        } else {
+            "${stats.videoDecoderName} ($videoDecoderTag)"
+        }
         TelemetryStatRow(
-            label = "DEC",
-            value = stats.videoDecoderName,
+            label = "V-DEC",
+            value = videoDecoderDisplay,
             valueColor = videoDecColors.first,
             monoStyle = monoTabular
         )
