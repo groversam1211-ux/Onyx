@@ -12,25 +12,49 @@ import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 
 /**
- * Zero-blink real-time OpenGL shadow/gamma lift effect for Onyx Brightness Boost (101%–150%).
+ * HDR-aware & SDR-aware real-time OpenGL brightness overdrive effect for Onyx (101%–150%).
  *
- * Pre-attached once before ExoPlayer.prepare() ONLY when the Brightness Boost setting is enabled.
- * Mutating [boostFactor] (0.0f..1.0f) updates the live GL uniform per frame without ever
- * recreating the shader program, MediaCodec surface, or VideoFrameProcessor.
- *
- * Native HDR/Dolby Vision streams (useHdr == true) run pure identity passthrough so HDR10/HLG/DV
- * color grading is never altered or washed out.
+ * - Lazily attached ONLY the first time brightness exceeds 100% (preserving Media3's zero-copy
+ *   hardware fast-path during startup, loadMedia(), prepare(), and normal 0%–100% playback).
+ * - Thread-safe [boostNormalized] (0.0 at 100% -> 1.0 at 150%) updates the GLSL uniform per frame
+ *   with ZERO shader recompilation.
+ * - Explicit HDR path (`useHdr == true`, Linear BT.2020 RGBA16F): perceptual linear exposure lift
+ *   (`pow(2.0, uBoost * 1.85)`, up to ~3.6x linear light) + black-bar-safe shadow toe lift +
+ *   smooth high-peak soft-knee highlight protection (NEVER hard-clamps to 1.0).
+ * - Explicit SDR path (`useHdr == false`, RGBA8): crisp perceptual shadow/midtone lift (~1.0x ->
+ *   ~1.75x perceptual gain) with smooth Reinhard/Filmic highlight roll-off above 0.85.
  */
 @UnstableApi
 class BrightnessBoostEffect : GlEffect {
 
     /**
-     * Thread-safe live uniform factor:
-     * - `0.0f` for 0%–100% brightness (bit-exact identity passthrough).
-     * - `0.0f..1.0f` smoothly mapped across 101%–150% brightness boost on SDR videos.
+     * Active brightness percentage (`0f..150f`). Values `<= 100f` map to [boostNormalized] == 0f.
      */
     @Volatile
-    var boostFactor: Float = 0f
+    var boostPercent: Float = 100f
+        set(value) {
+            val clamped = value.coerceIn(0f, 150f)
+            field = clamped
+            boostNormalized = ((clamped - 100f) / 50f).coerceIn(0f, 1f)
+        }
+
+    /**
+     * Thread-safe normalized overdrive parameter (`0.0f` at 100% -> `1.0f` at 150%),
+     * read directly inside the GL shader uniform on every frame.
+     */
+    @Volatile
+    var boostNormalized: Float = 0f
+        private set
+
+    /**
+     * Convenience normalized accessor (`0.0f..1.0f`) kept in sync with [boostPercent] and [boostNormalized].
+     */
+    var boostFactor: Float
+        get() = boostNormalized
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            boostPercent = 100f + clamped * 50f
+        }
 
     /**
      * Last boost factor actually rendered by the GL shader program onto the output frame.
@@ -43,22 +67,21 @@ class BrightnessBoostEffect : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
         return BrightnessBoostShaderProgram(
             useHdr = useHdr,
-            boostFactorProvider = { boostFactor },
+            boostNormalizedProvider = { boostNormalized },
             onFrameDrawn = { drawnFactor -> lastRenderedBoostFactor = drawnFactor }
         )
     }
 
     /**
-     * Always return false when attached so Media3 keeps the shader program instantiated and ready,
-     * eliminating any surface/pipeline blink when crossing 100% -> 101%.
+     * Minimize shader work when effect is attached and brightness is slid back down to <= 100%.
      */
-    override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = false
+    override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = boostNormalized <= 0.001f
 }
 
 @UnstableApi
 private class BrightnessBoostShaderProgram(
     private val useHdr: Boolean,
-    private val boostFactorProvider: () -> Float,
+    private val boostNormalizedProvider: () -> Float,
     private val onFrameDrawn: (Float) -> Unit
 ) : BaseGlShaderProgram(
     /* useHighPrecisionColorComponents= */ useHdr,
@@ -70,7 +93,7 @@ private class BrightnessBoostShaderProgram(
         try {
             glProgram = GlProgram(
                 VERTEX_SHADER_GLSL,
-                if (useHdr) HDR_PASSTHROUGH_FRAGMENT_SHADER_GLSL else SDR_BOOST_FRAGMENT_SHADER_GLSL
+                if (useHdr) HDR_BOOST_FRAGMENT_SHADER_GLSL else SDR_BOOST_FRAGMENT_SHADER_GLSL
             )
             glProgram.setBufferAttribute(
                 "aFramePosition",
@@ -79,6 +102,8 @@ private class BrightnessBoostShaderProgram(
             )
         } catch (e: GlUtil.GlException) {
             throw VideoFrameProcessingException(e)
+        } catch (t: Throwable) {
+            throw VideoFrameProcessingException(t)
         }
     }
 
@@ -88,19 +113,14 @@ private class BrightnessBoostShaderProgram(
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         try {
+            val appliedBoost = boostNormalizedProvider().coerceIn(0f, 1f)
             glProgram.use()
             glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, /* texUnitIndex= */ 0)
-            val appliedFactor = if (!useHdr) {
-                val factor = boostFactorProvider().coerceIn(0f, 1f)
-                glProgram.setFloatUniform("uBoostFactor", factor)
-                factor
-            } else {
-                0f
-            }
+            glProgram.setFloatUniform("uBoost", appliedBoost)
             glProgram.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, /* first= */ 0, /* count= */ 4)
             GlUtil.checkGlError()
-            onFrameDrawn(appliedFactor)
+            onFrameDrawn(appliedBoost)
         } catch (e: GlUtil.GlException) {
             throw VideoFrameProcessingException(e, presentationTimeUs)
         }
@@ -125,20 +145,49 @@ private class BrightnessBoostShaderProgram(
             }
         """
 
-        private const val HDR_PASSTHROUGH_FRAGMENT_SHADER_GLSL = """
+        // Linear BT.2020 (RGBA16F) HDR10 / HLG / Dolby Vision overdrive shader:
+        // - Unmistakable perceptual linear exposure boost (up to ~3.6x linear light at 150%)
+        // - Gentle near-black shadow toe lift with pure-black gate so letterbox bars stay 0.0
+        // - High-peak soft-knee highlight protection (NEVER hard-clamps to 1.0!)
+        private const val HDR_BOOST_FRAGMENT_SHADER_GLSL = """
             #ifdef GL_FRAGMENT_PRECISION_HIGH
             precision highp float;
             #else
             precision mediump float;
             #endif
             uniform sampler2D uTexSampler;
+            uniform float uBoost;
             varying vec2 vTexSamplingCoord;
             void main() {
                 vec4 texColor = texture2D(uTexSampler, vTexSamplingCoord);
-                gl_FragColor = texColor;
+                float boost = clamp(uBoost, 0.0, 1.0);
+                if (boost <= 0.001) {
+                    gl_FragColor = texColor;
+                    return;
+                }
+                vec3 rgb = max(texColor.rgb, vec3(0.0));
+                // BT.2020 linear optical luminance
+                float luma = dot(rgb, vec3(0.2627, 0.6780, 0.0593));
+                // Preserve pure black (0.0) letterbox bars & true OLED blacks
+                float blackGate = smoothstep(0.0005, 0.015, luma);
+                // Perceptual HDR exposure lift: pow(2.0, boost * 1.85) -> up to ~3.6x linear light
+                float exposure = pow(2.0, boost * 1.85);
+                // Subtle shadow toe lift for dark HDR scenes without turning black bars grey
+                float shadowWeight = (1.0 - smoothstep(0.0, 0.25, luma)) * blackGate;
+                vec3 lifted = rgb * mix(1.0, exposure, blackGate) + vec3(0.012 * boost * shadowWeight);
+                // Smooth soft-knee roll-off ONLY on very high HDR peaks (preserves HDR headroom > 1.0)
+                float knee = 3.5;
+                float ceiling = 12.0;
+                vec3 excess = max(lifted - vec3(knee), vec3(0.0));
+                vec3 rolled = vec3(knee) + (excess * (ceiling - knee)) / (excess + vec3(ceiling - knee));
+                vec3 outRgb = min(lifted, rolled);
+                gl_FragColor = vec4(max(outRgb, vec3(0.0)), texColor.a);
             }
         """
 
+        // SDR (RGBA8) overdrive shader:
+        // - Crisp perceptual brightness + subtle shadow lift (~1.0x -> ~1.75x perceptual gain)
+        // - Smooth Reinhard/Filmic highlight roll-off above 0.85 so faces/skies never blow out harshly
         private const val SDR_BOOST_FRAGMENT_SHADER_GLSL = """
             #ifdef GL_FRAGMENT_PRECISION_HIGH
             precision highp float;
@@ -146,30 +195,33 @@ private class BrightnessBoostShaderProgram(
             precision mediump float;
             #endif
             uniform sampler2D uTexSampler;
-            uniform float uBoostFactor;
+            uniform float uBoost;
             varying vec2 vTexSamplingCoord;
             void main() {
                 vec4 texColor = texture2D(uTexSampler, vTexSamplingCoord);
-                if (uBoostFactor <= 0.001) {
+                float boost = clamp(uBoost, 0.0, 1.0);
+                if (boost <= 0.001) {
                     gl_FragColor = texColor;
                     return;
                 }
-                float boost = clamp(uBoostFactor, 0.0, 1.0);
                 vec3 rgb = clamp(texColor.rgb, 0.0, 1.0);
-                // 1) Perceptual Rec.709 luminance
                 float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-                // 2) Black-floor toe mask keeps OLED blacks & near-black compression noise pure black
-                float toeMask = smoothstep(0.015, 0.085, luma);
-                // 3) Smooth perceptual shadow/midtone lift weighted strictly by toeMask
+                // Preserve pure OLED blacks & letterbox bars
+                float blackGate = smoothstep(0.006, 0.045, luma);
+                // Perceptual shadow & midtone lift (~1.0x -> ~1.75x equivalent gain across 100%->150%)
                 float gamma = mix(1.0, 0.72, boost);
-                vec3 lifted = pow(max(rgb, vec3(0.0001)), vec3(gamma));
-                vec3 boosted = mix(rgb, lifted, toeMask);
-                // 4) Controlled midtone gain with highlight roll-off + subtle saturation preservation
-                float gain = 1.0 + 0.14 * boost * toeMask;
-                boosted = (boosted * gain) / (1.0 + 0.14 * boost * boosted);
-                float newLuma = dot(boosted, vec3(0.2126, 0.7152, 0.0722));
-                boosted = mix(vec3(newLuma), boosted, 1.0 + 0.06 * boost);
-                gl_FragColor = vec4(clamp(boosted, 0.0, 1.0), texColor.a);
+                vec3 gammaLifted = mix(rgb, pow(max(rgb, vec3(0.0001)), vec3(gamma)), blackGate);
+                float gain = 1.0 + 0.48 * boost * blackGate;
+                float shadowToe = 0.025 * boost * (1.0 - smoothstep(0.0, 0.35, luma)) * blackGate;
+                vec3 boosted = gammaLifted * gain + vec3(shadowToe);
+                // Smooth Reinhard/Filmic highlight roll-off above 0.85 (prevents harsh clipping)
+                vec3 over = max(boosted - vec3(0.85), vec3(0.0));
+                vec3 rolled = vec3(0.85) + (over * 0.15) / (over + vec3(0.15));
+                vec3 finalRgb = min(boosted, rolled);
+                // Subtle saturation compensation for natural skin tones & vivid highlights
+                float newLuma = dot(finalRgb, vec3(0.2126, 0.7152, 0.0722));
+                finalRgb = mix(vec3(newLuma), finalRgb, 1.0 + 0.08 * boost);
+                gl_FragColor = vec4(clamp(finalRgb, 0.0, 1.0), texColor.a);
             }
         """
     }

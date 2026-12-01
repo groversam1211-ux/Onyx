@@ -123,8 +123,8 @@ import kotlin.math.roundToInt
  * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/250ms/500ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
  */
 @OptIn(UnstableApi::class)
-internal fun buildLocalLoadControl(context: Context): DefaultLoadControl {
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+internal fun buildFastLocalLoadControl(context: Context? = null): DefaultLoadControl {
+    val am = context?.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     val totalRamBytes = if (am != null) {
         val memInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(memInfo)
@@ -162,12 +162,17 @@ internal fun buildLocalLoadControl(context: Context): DefaultLoadControl {
         .setBufferDurationsMs(
             /* minBufferMs = */ minBufferMs,
             /* maxBufferMs = */ maxBufferMs,
-            /* bufferForPlaybackMs = */ 250,
-            /* bufferForPlaybackAfterRebufferMs = */ 500
+            /* bufferForPlaybackMs = */ 100,
+            /* bufferForPlaybackAfterRebufferMs = */ 150
         )
         .setPrioritizeTimeOverSizeThresholds(prioritizeTime)
         .setTargetBufferBytes(targetBufferBytes)
         .build()
+}
+
+@OptIn(UnstableApi::class)
+internal fun buildLocalLoadControl(context: Context): DefaultLoadControl {
+    return buildFastLocalLoadControl(context)
 }
 
 /**
@@ -1664,7 +1669,7 @@ class PlayerEngineManager(
         return if (useNetworkLoadControl) {
             buildNetworkLoadControl(context)
         } else {
-            buildLocalLoadControl(context)
+            buildFastLocalLoadControl(context)
         }
     }
 
@@ -2302,17 +2307,22 @@ class PlayerEngineManager(
             }
         }
 
-        // Single-Pass Fast Seek with preferredNonScrubSeekParameters() (CLOSEST_SYNC when Fast Keyframe
-        // Scrubbing is enabled) BEFORE prepare() so saved-position resume starts instantly without stalling.
+        // Single-Pass Fast Seek with CLOSEST_SYNC when resuming with Fast Keyframe Scrubbing ON
+        // BEFORE prepare() so 4K videos open on the nearest keyframe immediately without stalling.
+        val currentGlobalSettings = prefs.globalSettings
+        fastKeyframeScrubbingEnabled = currentGlobalSettings.fastKeyframeScrubbing
         resetScrubTrackingFields()
         if (player.isScrubbingModeEnabled) {
             player.setScrubbingModeEnabled(false)
         }
-        player.setSeekParameters(preferredNonScrubSeekParameters())
+        if (startPosMs > 0L && fastKeyframeScrubbingEnabled) {
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        } else {
+            player.setSeekParameters(preferredNonScrubSeekParameters())
+        }
 
         // 13. Restore per-video Audio Track preference if enabled in Remember State (Priority 1),
         // falling back to Global Preferred Audio Language (Priority 2), then container default (Priority 3).
-        val currentGlobalSettings = prefs.globalSettings
         val remAudio = currentGlobalSettings.rememberState.audioTrack
         val savedAudioPref = if (remAudio) prefs.getVideoAudioPreference(video.uri.toString()) else null
         pendingSavedAudioPref = savedAudioPref
@@ -2461,6 +2471,9 @@ class PlayerEngineManager(
         _isCurrentVideoHdr.value = false
         brightnessBoostEffect.boostFactor = 0f
         applyVideoEffectsBeforePrepare(player)
+        if (startPosMs > 0L && fastKeyframeScrubbingEnabled) {
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        }
         _playWhenReady.value = true
         player.playWhenReady = true
         player.prepare()
@@ -2780,7 +2793,12 @@ class PlayerEngineManager(
             player.setScrubbingModeEnabled(false)
         }
         pendingRestorePreviousSyncAfterReady = false
-        player.setSeekParameters(preferredNonScrubSeekParameters())
+        fastKeyframeScrubbingEnabled = stagedGlobalSettings.fastKeyframeScrubbing
+        if (clampedPos > 0L && fastKeyframeScrubbingEnabled) {
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        } else {
+            player.setSeekParameters(preferredNonScrubSeekParameters())
+        }
         player.pauseAtEndOfMediaItems = false
         player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
             Player.REPEAT_MODE_ONE
@@ -3164,7 +3182,12 @@ class PlayerEngineManager(
             player.setScrubbingModeEnabled(false)
         }
         bindSeekPreviewExtractorForVideo(video, activeStreamQuality)
-        player.setSeekParameters(preferredNonScrubSeekParameters())
+        fastKeyframeScrubbingEnabled = prefs.globalSettings.fastKeyframeScrubbing
+        if (safePos > 0L && fastKeyframeScrubbingEnabled) {
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        } else {
+            player.setSeekParameters(preferredNonScrubSeekParameters())
+        }
         val source = buildMediaSourceForVideo(video, activeStreamQuality)
         if (source != null) {
             player.setMediaSource(source, safePos)
@@ -3312,6 +3335,7 @@ class PlayerEngineManager(
     }
 
     fun stopAndClearAfterExit() {
+        saveCurrentProgressSnapshot()
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
         clearAbRepeat(showToast = false)
@@ -4384,6 +4408,9 @@ class PlayerEngineManager(
                             .setSubtitleConfigurations(listOf(subConfig))
                             .build()
                         applyVideoEffectsBeforePrepare(player)
+                        if (resumePos > 0L && fastKeyframeScrubbingEnabled) {
+                            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                        }
                         player.setMediaItem(updatedItem, resumePos)
                         player.prepare()
                         player.playWhenReady = wasPlaying
@@ -4466,6 +4493,9 @@ class PlayerEngineManager(
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .build()
                     applyVideoEffectsBeforePrepare(player)
+                    if (resumePos > 0L && fastKeyframeScrubbingEnabled) {
+                        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                    }
                     player.setMediaItem(updatedItem, resumePos)
                     player.prepare()
                     player.playWhenReady = wasPlaying
@@ -5283,20 +5313,25 @@ class PlayerEngineManager(
     private fun handlePlaybackEnded() {
         val current = _currentVideo.value
         if (current != null) {
+            val endDurationMs = _durationMs.value
             if (!current.isExternalIntent) {
-                prefs.saveVideoProgress(
-                    uri = current.uri,
-                    title = current.title,
-                    folderName = current.bucketName,
-                    positionMs = _durationMs.value,
-                    durationMs = _durationMs.value,
-                    incrementPlayCount = true,
-                    displayName = current.displayName,
-                    sizeBytes = current.sizeBytes
-                )
-                onProgressSaved()
+                scope.launch(Dispatchers.IO) {
+                    prefs.saveVideoProgress(
+                        uri = current.uri,
+                        title = current.title,
+                        folderName = current.bucketName,
+                        positionMs = endDurationMs,
+                        durationMs = endDurationMs,
+                        incrementPlayCount = true,
+                        displayName = current.displayName,
+                        sizeBytes = current.sizeBytes
+                    )
+                    withContext(Dispatchers.Main) {
+                        onProgressSaved()
+                    }
+                }
             } else {
-                persistProgressSnapshot(current, _durationMs.value, _durationMs.value)
+                persistProgressSnapshot(current, endDurationMs, endDurationMs)
             }
         }
 
@@ -6209,40 +6244,15 @@ class PlayerEngineManager(
         val safeDur = durationMs.coerceAtLeast(current.durationMs)
         if (safePos <= 1_000L) return
 
-        if (current.isExternalIntent) {
-            // Keep Home UI, WatchHistory list & Floating Resume FAB strictly isolated,
-            // while keeping any matched internal MediaStore video + 50-entry external fallback in sync.
-            val matchedUri = current.matchedInternalUriString
-            if (!matchedUri.isNullOrBlank()) {
-                prefs.saveMatchedInternalProgressOnly(
-                    uriString = matchedUri,
-                    positionMs = safePos,
-                    durationMs = safeDur,
-                    displayName = current.displayName,
-                    sizeBytes = current.sizeBytes
-                )
-                onProgressSaved()
+        val shouldNotifySaved = !current.isExternalIntent || !current.matchedInternalUriString.isNullOrBlank()
+        scope.launch(Dispatchers.IO) {
+            persistProgressSnapshotDiskOnly(current, safePos, safeDur)
+            if (shouldNotifySaved) {
+                withContext(Dispatchers.Main) {
+                    onProgressSaved()
+                }
             }
-            prefs.saveExternalFallbackPosition(
-                displayName = current.displayName,
-                sizeBytes = current.sizeBytes,
-                positionMs = safePos,
-                durationMs = safeDur
-            )
-            return
         }
-
-        prefs.saveVideoProgress(
-            uri = current.uri,
-            title = current.title,
-            folderName = current.bucketName,
-            positionMs = safePos,
-            durationMs = safeDur,
-            incrementPlayCount = false,
-            displayName = current.displayName,
-            sizeBytes = current.sizeBytes
-        )
-        onProgressSaved()
     }
 
     fun saveCurrentProgressSnapshot() {
