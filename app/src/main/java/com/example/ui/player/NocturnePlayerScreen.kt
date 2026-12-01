@@ -8,15 +8,20 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.LayoutInflater
+import android.view.Surface
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -695,15 +700,16 @@ fun NocturnePlayerScreen(
             initialDurationMs = durationMs.coerceAtLeast(1L)
         )
     }
-    var isUserScrubbing by remember { mutableStateOf(false) }
+    var isSeekBarScrubbing by remember { mutableStateOf(false) }
+    var isHorizontalSwipeSeeking by remember { mutableStateOf(false) }
+    val isAnyScrubbing = isSeekBarScrubbing || isHorizontalSwipeSeeking
     var isTouchingSeekbar by remember { mutableStateOf(false) }
     var frozenPlayStateDuringScrub by remember { mutableStateOf(false) }
     var sliderWidthPx by remember { mutableIntStateOf(0) }
     var sliderBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var dragStartPosMs by remember { mutableLongStateOf(0L) }
-    var activeScrubOriginIsSeekbar by remember { mutableStateOf(false) }
     var controlsInteractionNonce by remember { mutableIntStateOf(0) }
-    val displayedIsPlaying = if (isUserScrubbing) frozenPlayStateDuringScrub else isEffectivelyPlaying
+    val displayedIsPlaying = if (isAnyScrubbing) frozenPlayStateDuringScrub else isEffectivelyPlaying
     val scrubPreviewPositionMsState = remember { mutableLongStateOf(0L) }
     val calibrationOffsetMs = (globalSettings.calibratePlaybackPositionSec * 1000f).roundToInt().toLong()
 
@@ -711,7 +717,8 @@ fun NocturnePlayerScreen(
     DisposableEffect(exoPlayer, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                isUserScrubbing = false
+                isSeekBarScrubbing = false
+                isHorizontalSwipeSeeking = false
                 isTouchingSeekbar = false
                 playerEngine.disableScrubbingMode()
             }
@@ -719,7 +726,8 @@ fun NocturnePlayerScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            isUserScrubbing = false
+            isSeekBarScrubbing = false
+            isHorizontalSwipeSeeking = false
             isTouchingSeekbar = false
             playerEngine.disableScrubbingMode()
         }
@@ -741,40 +749,32 @@ fun NocturnePlayerScreen(
         timelineClock.seekLockUntilRealtimeMs = android.os.SystemClock.elapsedRealtime() + 500L
     }
 
-    // Unified zero-throttling scrub pipeline shared by BOTH bottom timeline SeekBar and horizontal swipe.
-    // Writes ONLY scrubPreviewPositionMsState during active drag (never timelineClock.positionMs) so
-    // only IsolatedBottomTimelineBar & IsolatedFloatingSeekPreviewCard recompose while dragging.
-    val handleScrubStart: (Long, Boolean) -> Unit = { startMs, keepHudVisible ->
-        val preDragPosMs = if (keepHudVisible) {
-            (playerEngine.exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L }
-                ?: timelineClock.positionMs).coerceAtLeast(0L)
-        } else {
-            startMs.coerceAtLeast(0L)
-        }
+    // 1. SeekBar Slider Scrubbing Pipeline:
+    // Shows the Floating Seek Preview Card (Direct-to-Surface TextureView) when useSeekPreviewCard is ON,
+    // or falls back to live scrubbing when useSeekPreviewCard is OFF.
+    val handleSeekBarScrubStart: (Long) -> Unit = { startMs ->
+        val preDragPosMs = (playerEngine.exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L }
+            ?: timelineClock.positionMs).coerceAtLeast(0L)
         dragStartPosMs = preDragPosMs
-        activeScrubOriginIsSeekbar = keepHudVisible
         frozenPlayStateDuringScrub = playerEngine.exoPlayerFlow.value?.playWhenReady ?: isEffectivelyPlaying
-        isUserScrubbing = true
-        if (keepHudVisible) {
-            isHudVisible = true
-        }
+        isHorizontalSwipeSeeking = false
+        isSeekBarScrubbing = true
+        isHudVisible = true
         scrubPreviewPositionMsState.longValue = startMs
-        playerEngine.beginScrubbing(startMs)
+        playerEngine.beginSeekBarScrubbing(startMs)
     }
-    val handleScrubMove: (Long, Boolean) -> Unit = { targetMs, shouldHardwareSeek ->
-        if (!isUserScrubbing) {
-            isUserScrubbing = true
+    val handleSeekBarScrubMove: (Long) -> Unit = { targetMs ->
+        if (!isSeekBarScrubbing) {
+            isSeekBarScrubbing = true
         }
         scrubPreviewPositionMsState.longValue = targetMs
-        playerEngine.updateScrubPreviewPosition(targetMs, shouldHardwareSeek = shouldHardwareSeek)
+        playerEngine.updateSeekBarScrubPosition(targetMs)
     }
-    val handleScrubEnd: (Long, Boolean, Boolean) -> Unit = { finalMs, canceled, clearSeekbarTouch ->
-        val wasScrubbing = isUserScrubbing
+    val handleSeekBarScrubEnd: (Long, Boolean) -> Unit = { finalMs, canceled ->
+        val wasScrubbing = isSeekBarScrubbing
         val engineScrubbing = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
-        isUserScrubbing = false
-        if (clearSeekbarTouch) {
-            isTouchingSeekbar = false
-        }
+        isSeekBarScrubbing = false
+        isTouchingSeekbar = false
         if (wasScrubbing) {
             if (!canceled) {
                 val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
@@ -785,7 +785,41 @@ fun NocturnePlayerScreen(
                 }
                 lockTimelineSeek(commitMs)
             }
-            playerEngine.endScrubbing(finalMs, canceled = canceled)
+            playerEngine.endSeekBarScrubbing(finalMs, canceled = canceled)
+        } else if (engineScrubbing) {
+            playerEngine.disableScrubbingMode()
+        }
+        controlsInteractionNonce++
+    }
+
+    // 2. Horizontal Screen Swipe Pipeline:
+    // NEVER shows the Floating Seek Preview Card and NEVER opens SeekPreviewExtractor / TextureView.
+    // Performs fast, smooth LIVE FULL-SCREEN Media3 scrubbing with centered timestamp + delta pill.
+    val handleHorizontalSwipeScrubStart: (Long) -> Unit = { initialPos ->
+        dragStartPosMs = initialPos.coerceAtLeast(0L)
+        frozenPlayStateDuringScrub = playerEngine.exoPlayerFlow.value?.playWhenReady ?: isEffectivelyPlaying
+        isSeekBarScrubbing = false
+        isHorizontalSwipeSeeking = true
+        scrubPreviewPositionMsState.longValue = initialPos
+        playerEngine.beginHorizontalSwipeScrubbing(initialPos)
+    }
+    val handleHorizontalSwipeScrubMove: (Long, Boolean) -> Unit = { targetPos, shouldHardwareSeek ->
+        if (!isHorizontalSwipeSeeking) {
+            isHorizontalSwipeSeeking = true
+        }
+        scrubPreviewPositionMsState.longValue = targetPos
+        if (shouldHardwareSeek) {
+            playerEngine.updateHorizontalSwipeScrubPosition(targetPos)
+        }
+    }
+    val handleHorizontalSwipeScrubEnd: (Long) -> Unit = { finalPos ->
+        val wasSwiping = isHorizontalSwipeSeeking
+        val engineScrubbing = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
+        isHorizontalSwipeSeeking = false
+        if (wasSwiping) {
+            val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
+            lockTimelineSeek(finalPos.coerceIn(0L, safeMax))
+            playerEngine.endHorizontalSwipeScrubbing(finalPos, canceled = false)
         } else if (engineScrubbing) {
             playerEngine.disableScrubbingMode()
         }
@@ -841,7 +875,7 @@ fun NocturnePlayerScreen(
         !isLocked &&
         !isSystemPipMode &&
         !isInAppPipActive &&
-        !isUserScrubbing &&
+        !isAnyScrubbing &&
         !isAudioMenuOpen &&
         !isSubtitleMenuOpen &&
         !isToolsMenuOpen &&
@@ -852,7 +886,7 @@ fun NocturnePlayerScreen(
     // Instant one-shot timeline sync whenever HUD wakes up (covers paused/idle HUD-hidden transitions)
     LaunchedEffect(isHudVisible, exoPlayer) {
         val player = exoPlayer
-        if (isHudVisible && player != null && !isUserScrubbing) {
+        if (isHudVisible && player != null && !isAnyScrubbing) {
             val now = android.os.SystemClock.elapsedRealtime()
             if (timelineClock.pendingSeekTargetMs < 0L || now >= timelineClock.seekLockUntilRealtimeMs) {
                 timelineClock.positionMs = player.currentPosition.coerceAtLeast(0L)
@@ -1302,8 +1336,12 @@ fun NocturnePlayerScreen(
     }
 
     val handleExitPlayer: () -> Unit = {
-        // Point 2.2: Frame 0 instant exit — restore system bars & silence audio (<1ms),
-        // then flip isPlayerOpen = false immediately before any stop/clear or disk I/O runs.
+        // Point 2.2: Frame 0 instant exit — clear scrubbing state, restore system bars & silence audio (<1ms),
+        // then trigger navigation back immediately before any stop/clear or async disk I/O runs.
+        isSeekBarScrubbing = false
+        isHorizontalSwipeSeeking = false
+        isTouchingSeekbar = false
+        playerEngine.disableScrubbingMode()
         restoreSystemBrightness()
         val activity = context as? Activity
         val window = activity?.window
@@ -1416,7 +1454,7 @@ fun NocturnePlayerScreen(
     // Paused immediately on seekbar touch-down, active scrubbing, open overlays, or paused playback;
     // resets cleanly on every HUD control interaction via controlsInteractionNonce.
     val isAnyOverlayOpen = isAnyOverlayMenuOpen || isRibbonExpanded || isHudCustomizeMode || isLocked
-    val isScrubbingActive = isUserScrubbing || isTouchingSeekbar
+    val isScrubbingActive = isAnyScrubbing || isTouchingSeekbar
     LaunchedEffect(
         isHudVisible,
         isPlaying,
@@ -1554,7 +1592,8 @@ fun NocturnePlayerScreen(
 
     DisposableEffect(exoPlayer) {
         onDispose {
-            isUserScrubbing = false
+            isSeekBarScrubbing = false
+            isHorizontalSwipeSeeking = false
             isTouchingSeekbar = false
             playerEngine.disableScrubbingMode()
         }
@@ -1562,7 +1601,8 @@ fun NocturnePlayerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            isUserScrubbing = false
+            isSeekBarScrubbing = false
+            isHorizontalSwipeSeeking = false
             isTouchingSeekbar = false
             playerEngine.disableScrubbingMode()
             playerEngine.setOverlayMenuOpen(false)
@@ -1868,8 +1908,8 @@ fun NocturnePlayerScreen(
     // Section 2.1 & Section 9: Auto-hide main player HUD whenever a right-side overlay is open, or in System/In-App PiP
     val showFullHud = isHudVisible && !isLocked && !isSystemPipMode && !isInAppPipActive && activeRightDrawer == ActiveRightDrawer.NONE
     val scrubHudFadeAlpha by animateFloatAsState(
-        targetValue = if (isUserScrubbing) 0f else 1f,
-        animationSpec = tween(durationMillis = if (isUserScrubbing) 110 else 150),
+        targetValue = if (isAnyScrubbing) 0f else 1f,
+        animationSpec = tween(durationMillis = if (isAnyScrubbing) 110 else 150),
         label = "scrubHudFadeAlpha"
     )
 
@@ -2300,7 +2340,7 @@ fun NocturnePlayerScreen(
         // Z-Order: zIndex(10f) stays strictly ABOVE bottom dark HUD scrim (zIndex 5f),
         // and strictly BELOW notification pills (zIndex 15f), right-side menus (zIndex 20f), and Customization modal (zIndex 25f).
         // Suppress stale subtitle cues while actively scrubbing so captions never flash during rapid drags
-        if (subtitlesEnabled && !isSystemPipMode && !isUserScrubbing) {
+        if (subtitlesEnabled && !isSystemPipMode && !isAnyScrubbing) {
             BitmapSubtitleOverlayLeaf(
                 playerEngine = playerEngine,
                 modifier = Modifier
@@ -2400,7 +2440,7 @@ fun NocturnePlayerScreen(
             currentPositionMsProvider = {
                 val now = android.os.SystemClock.elapsedRealtime()
                 when {
-                    isUserScrubbing -> scrubPreviewPositionMsState.longValue
+                    isAnyScrubbing -> scrubPreviewPositionMsState.longValue
                     timelineClock.pendingSeekTargetMs >= 0L && now < timelineClock.seekLockUntilRealtimeMs ->
                         timelineClock.pendingSeekTargetMs
                     else -> (exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)
@@ -2537,7 +2577,8 @@ fun NocturnePlayerScreen(
                 }
             },
             onTogglePlayPause = {
-                isUserScrubbing = false
+                isSeekBarScrubbing = false
+                isHorizontalSwipeSeeking = false
                 isTouchingSeekbar = false
                 controlsInteractionNonce++
                 playerEngine.togglePlayPause()
@@ -2561,13 +2602,13 @@ fun NocturnePlayerScreen(
                 playerEngine.seekTo(target, preferPreviousSync = delta < 0L)
             },
             onScrubStart = { initialPos ->
-                handleScrubStart(initialPos, false)
+                handleHorizontalSwipeScrubStart(initialPos)
             },
             onScrubMove = { targetPos, shouldHwSeek ->
-                handleScrubMove(targetPos, shouldHwSeek)
+                handleHorizontalSwipeScrubMove(targetPos, shouldHwSeek)
             },
             onScrubEnd = { finalPos ->
-                handleScrubEnd(finalPos, false, false)
+                handleHorizontalSwipeScrubEnd(finalPos)
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright ->
@@ -2596,7 +2637,7 @@ fun NocturnePlayerScreen(
             },
             verticalMeterHeightDp = animatedMeterHeightDp,
             verticalMeterShiftYPx = animatedMeterShiftYPx,
-            suppressHorizontalSeekPill = globalSettings.useSeekPreviewCard,
+            suppressHorizontalSeekPill = false,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -2807,7 +2848,7 @@ fun NocturnePlayerScreen(
                     .fillMaxWidth()
                     .graphicsLayer { alpha = scrubHudFadeAlpha }
                     .then(
-                        if (isUserScrubbing) {
+                        if (isAnyScrubbing) {
                             Modifier.pointerInput(Unit) {
                                 awaitPointerEventScope {
                                     while (true) {
@@ -3275,10 +3316,9 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 6B. ISOLATED FLOATING SEEK PREVIEW CARD (Dynamic aspect ratio, zero black bars, GPU sliding)
+        // 6B. ISOLATED FLOATING SEEK PREVIEW CARD (STRICTLY SeekBar Slider ONLY; Direct-to-Surface TextureView)
         IsolatedFloatingSeekPreviewCard(
-            visible = globalSettings.useSeekPreviewCard && isUserScrubbing && !isSystemPipMode && !isInAppPipActive,
-            isSeekbarOrigin = activeScrubOriginIsSeekbar,
+            visible = globalSettings.useSeekPreviewCard && isSeekBarScrubbing && !isSystemPipMode && !isInAppPipActive,
             scrubPreviewPositionMsState = scrubPreviewPositionMsState,
             dragStartPosMs = dragStartPosMs,
             durationMs = maxOf(durationMs, timelineClock.durationMs, 1L),
@@ -3342,7 +3382,7 @@ fun NocturnePlayerScreen(
                 // reads timelineClock.positionMs and recomposes during playback!
                 IsolatedBottomTimelineBar(
                     timelineClock = timelineClock,
-                    isUserScrubbing = isUserScrubbing,
+                    isUserScrubbing = isAnyScrubbing,
                     scrubPreviewPositionMsState = scrubPreviewPositionMsState,
                     fallbackDurationMs = durationMs,
                     calibrationOffsetMs = calibrationOffsetMs,
@@ -3416,13 +3456,13 @@ fun NocturnePlayerScreen(
                         }
                     },
                     onScrubStart = { startMs ->
-                        handleScrubStart(startMs, true)
+                        handleSeekBarScrubStart(startMs)
                     },
                     onScrubMove = { targetMs ->
-                        handleScrubMove(targetMs, true)
+                        handleSeekBarScrubMove(targetMs)
                     },
                     onScrubEnd = { finalMs, canceled ->
-                        handleScrubEnd(finalMs, canceled, true)
+                        handleSeekBarScrubEnd(finalMs, canceled)
                     },
                     onSeekTo = { targetMs ->
                         lockTimelineSeek(targetMs)
@@ -3440,7 +3480,7 @@ fun NocturnePlayerScreen(
                         .fillMaxWidth()
                         .graphicsLayer { alpha = scrubHudFadeAlpha }
                         .then(
-                            if (isUserScrubbing) {
+                            if (isAnyScrubbing) {
                                 Modifier.pointerInput(Unit) {
                                     awaitPointerEventScope {
                                         while (true) {
@@ -3476,7 +3516,8 @@ fun NocturnePlayerScreen(
                                 playerEngine.playPrevious()
                             },
                             onPlayPause = {
-                                isUserScrubbing = false
+                                isSeekBarScrubbing = false
+                                isHorizontalSwipeSeeking = false
                                 isTouchingSeekbar = false
                                 controlsInteractionNonce++
                                 playerEngine.togglePlayPause()
@@ -3802,7 +3843,8 @@ fun NocturnePlayerScreen(
                                     playerEngine.playPrevious()
                                 },
                                 onPlayPause = {
-                                    isUserScrubbing = false
+                                    isSeekBarScrubbing = false
+                                    isHorizontalSwipeSeeking = false
                                     isTouchingSeekbar = false
                                     controlsInteractionNonce++
                                     playerEngine.togglePlayPause()
@@ -4942,17 +4984,60 @@ private fun formatSignedSeekDelta(deltaMs: Long): String {
 }
 
 /**
- * Isolated leaf composable for the sleek Floating Seek Preview Card.
- * - Matches the exact video aspect ratio (clamped 1.33..2.40) with `ContentScale.Crop` (zero black bars).
+ * Computes a center-crop + rotation transform [Matrix] for the Seek Preview Card's [TextureView]
+ * so videos encoded with 0, 90, 180, or 270 degree rotation metadata render upright with zero
+ * stretching and zero black bars.
+ */
+private fun applyPreviewTextureTransform(
+    textureView: TextureView,
+    viewWidth: Int,
+    viewHeight: Int,
+    codedWidth: Int,
+    codedHeight: Int,
+    pixelWidthHeightRatio: Float,
+    rotationDegrees: Int
+) {
+    if (viewWidth <= 0 || viewHeight <= 0 || codedWidth <= 0 || codedHeight <= 0) return
+    val normalizedRot = ((rotationDegrees % 360) + 360) % 360
+    val par = pixelWidthHeightRatio.takeIf { it.isFinite() && it > 0.05f } ?: 1f
+    val srcW = codedWidth.toFloat() * par
+    val srcH = codedHeight.toFloat()
+    val vw = viewWidth.toFloat()
+    val vh = viewHeight.toFloat()
+    val cx = vw * 0.5f
+    val cy = vh * 0.5f
+
+    val isQuarterTurn = normalizedRot == 90 || normalizedRot == 270
+    val coverScale = if (isQuarterTurn) {
+        maxOf(vw / srcH, vh / srcW)
+    } else {
+        maxOf(vw / srcW, vh / srcH)
+    }
+
+    val sx = (srcW * coverScale) / vw
+    val sy = (srcH * coverScale) / vh
+    if (!sx.isFinite() || !sy.isFinite() || sx <= 0.01f || sy <= 0.01f) return
+
+    val matrix = Matrix()
+    matrix.setScale(sx, sy, cx, cy)
+    if (normalizedRot != 0) {
+        matrix.postRotate(normalizedRot.toFloat(), cx, cy)
+    }
+    textureView.setTransform(matrix)
+}
+
+/**
+ * Isolated leaf composable for the sleek Floating Seek Preview Card (SeekBar Slider ONLY).
+ * - Primary engine: Direct-to-Surface Keyframe Engine (`MediaExtractor` + Low-Latency `MediaCodec` -> `TextureView`)
+ *   with zero GPU->CPU Bitmap readback and exact rotation matrix handling for 0/90/180/270 deg videos.
+ * - Automatic fallback: Seamlessly displays `MediaMetadataRetriever` [ImageBitmap] inside the exact same
+ *   card on unsupported codecs or single-decoder budget chips (`useBitmapFallback == true`).
  * - Decouples the timestamp into a compact floating capsule pill 6.dp below the thumbnail.
- * - Reads [scrubPreviewPositionMsState] and [PlayerEngineManager.seekPreviewImageBitmap] strictly inside
- *   this leaf scope and translates via `Modifier.graphicsLayer` for ZERO Compose relayouts at 60–165Hz.
- * - Zero Haze backdrop blur so GPU frame pacing stays locked at native display refresh rate.
+ * - Translates via `Modifier.graphicsLayer` for ZERO Compose relayouts at 60–165Hz.
  */
 @Composable
 private fun IsolatedFloatingSeekPreviewCard(
     visible: Boolean,
-    isSeekbarOrigin: Boolean,
     scrubPreviewPositionMsState: androidx.compose.runtime.LongState,
     dragStartPosMs: Long,
     durationMs: Long,
@@ -4970,25 +5055,58 @@ private fun IsolatedFloatingSeekPreviewCard(
 ) {
     val previewImageBitmap by playerEngine.seekPreviewImageBitmap.collectAsStateWithLifecycle()
     val isPreviewAvailable by playerEngine.isSeekPreviewAvailable.collectAsStateWithLifecycle()
+    val useBitmapFallback by playerEngine.seekPreviewUseBitmapFallback.collectAsStateWithLifecycle()
+    val previewVideoWidth by playerEngine.seekPreviewVideoWidth.collectAsStateWithLifecycle()
+    val previewVideoHeight by playerEngine.seekPreviewVideoHeight.collectAsStateWithLifecycle()
+    val previewVideoRotation by playerEngine.seekPreviewVideoRotation.collectAsStateWithLifecycle()
 
     val isLandscape = rootWidthPx >= rootHeightPx
-    val previewAspectRatio = remember(previewImageBitmap, videoWidth, videoHeight, pixelWidthHeightRatio) {
-        val rawRatio = when {
-            previewImageBitmap != null && previewImageBitmap!!.height > 0 ->
+    val normalizedRotation = ((previewVideoRotation % 360) + 360) % 360
+    val isQuarterTurn = normalizedRotation == 90 || normalizedRotation == 270
+    val effectiveCodedW = if (previewVideoWidth > 0) previewVideoWidth else videoWidth
+    val effectiveCodedH = if (previewVideoHeight > 0) previewVideoHeight else videoHeight
+
+    val rawDisplayRatio = remember(
+        useBitmapFallback,
+        previewImageBitmap,
+        effectiveCodedW,
+        effectiveCodedH,
+        pixelWidthHeightRatio,
+        isQuarterTurn
+    ) {
+        when {
+            useBitmapFallback && previewImageBitmap != null && previewImageBitmap!!.height > 0 ->
                 previewImageBitmap!!.width.toFloat() / previewImageBitmap!!.height.toFloat()
-            videoWidth > 0 && videoHeight > 0 ->
-                (videoWidth.toFloat() * pixelWidthHeightRatio.coerceAtLeast(0.1f)) / videoHeight.toFloat()
+            effectiveCodedW > 0 && effectiveCodedH > 0 -> {
+                val par = pixelWidthHeightRatio.coerceAtLeast(0.1f)
+                if (isQuarterTurn) {
+                    effectiveCodedH.toFloat() / (effectiveCodedW.toFloat() * par)
+                } else {
+                    (effectiveCodedW.toFloat() * par) / effectiveCodedH.toFloat()
+                }
+            }
             else -> 16f / 9f
         }
-        rawRatio.coerceIn(1.33f, 2.40f)
     }
 
-    val frameHeightDp = if (isLandscape) 96.dp else 104.dp
-    val frameWidthDp = if (isLandscape) {
-        (96f * previewAspectRatio).dp.coerceIn(156.dp, 224.dp)
+    val isPortraitVideo = rawDisplayRatio < 0.95f
+    val previewAspectRatio = if (isPortraitVideo) {
+        rawDisplayRatio.coerceIn(0.50f, 0.95f)
     } else {
-        (104f * previewAspectRatio).dp.coerceIn(160.dp, 216.dp)
+        rawDisplayRatio.coerceIn(1.0f, 2.40f)
     }
+
+    val frameHeightDp = when {
+        isPortraitVideo -> if (isLandscape) 112.dp else 128.dp
+        isLandscape -> 96.dp
+        else -> 104.dp
+    }
+    val frameWidthDp = when {
+        isPortraitVideo -> (frameHeightDp.value * previewAspectRatio).dp.coerceIn(68.dp, 120.dp)
+        isLandscape -> (frameHeightDp.value * previewAspectRatio).dp.coerceIn(128.dp, 224.dp)
+        else -> (frameHeightDp.value * previewAspectRatio).dp.coerceIn(132.dp, 216.dp)
+    }
+
     val thumbShape = RoundedCornerShape(12.dp)
     val capsuleShape = RoundedCornerShape(50)
 
@@ -5006,6 +5124,7 @@ private fun IsolatedFloatingSeekPreviewCard(
 
     var cardSizePx by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
+    val cornerRadiusPx = with(density) { 12.dp.toPx() }
     val layoutDirection = LocalLayoutDirection.current
     val cutoutInsets = WindowInsets.displayCutout
     val statusInsets = WindowInsets.statusBars
@@ -5021,14 +5140,17 @@ private fun IsolatedFloatingSeekPreviewCard(
     val gapAboveBarPx = with(density) { 12.dp.toPx() }
     val fallbackSliderHalfHeightPx = with(density) { 16.dp.toPx() }
     val minTopMarginPx = with(density) { 12.dp.toPx() }
-    val swipeMinTopMarginPx = with(density) { 20.dp.toPx() }
-    val swipeBottomMarginPx = with(density) { 24.dp.toPx() }
     val fallbackCardW = with(density) {
         if (isPreviewAvailable) frameWidthDp.toPx() else 140.dp.toPx()
     }
     val fallbackCardH = with(density) {
         if (isPreviewAvailable) (frameHeightDp + 34.dp).toPx() else 32.dp.toPx()
     }
+
+    val latestCodedW by rememberUpdatedState(effectiveCodedW)
+    val latestCodedH by rememberUpdatedState(effectiveCodedH)
+    val latestPar by rememberUpdatedState(pixelWidthHeightRatio)
+    val latestRot by rememberUpdatedState(normalizedRotation)
 
     Box(modifier = modifier) {
         AnimatedVisibility(
@@ -5050,24 +5172,16 @@ private fun IsolatedFloatingSeekPreviewCard(
                     val rootH = rootHeightPx.coerceAtLeast(1).toFloat()
                     val maxLeftPx = (rootW - cardW - safeRightPx).coerceAtLeast(safeLeftPx)
 
-                    if (isSeekbarOrigin) {
-                        val trackLeft = sliderBoundsInRoot?.left ?: safeLeftPx
-                        val trackWidth = sliderBoundsInRoot?.width?.takeIf { it > 1f }
-                            ?: (rootW - safeLeftPx - safeRightPx).coerceAtLeast(1f)
-                        val thumbCenterX = trackLeft + fraction * trackWidth
-                        translationX = (thumbCenterX - cardW / 2f).coerceIn(safeLeftPx, maxLeftPx)
+                    val trackLeft = sliderBoundsInRoot?.left ?: safeLeftPx
+                    val trackWidth = sliderBoundsInRoot?.width?.takeIf { it > 1f }
+                        ?: (rootW - safeLeftPx - safeRightPx).coerceAtLeast(1f)
+                    val thumbCenterX = trackLeft + fraction * trackWidth
+                    translationX = (thumbCenterX - cardW / 2f).coerceIn(safeLeftPx, maxLeftPx)
 
-                        val anchorTopY = sliderBoundsInRoot?.top?.takeIf { it > 0f }
-                            ?: (rootH - sliderTrackCenterFromBottomPx - fallbackSliderHalfHeightPx)
-                        val minTopY = cutoutTopPx + minTopMarginPx
-                        translationY = (anchorTopY - cardH - gapAboveBarPx).coerceAtLeast(minTopY)
-                    } else {
-                        translationX = ((rootW - cardW) / 2f).coerceIn(safeLeftPx, maxLeftPx)
-                        val desiredTopY = if (isLandscape) (rootH * 0.18f) else (rootH * 0.22f)
-                        val minTopY = cutoutTopPx + swipeMinTopMarginPx
-                        val maxTopY = (rootH - cardH - swipeBottomMarginPx).coerceAtLeast(minTopY)
-                        translationY = desiredTopY.coerceIn(minTopY, maxTopY)
-                    }
+                    val anchorTopY = sliderBoundsInRoot?.top?.takeIf { it > 0f }
+                        ?: (rootH - sliderTrackCenterFromBottomPx - fallbackSliderHalfHeightPx)
+                    val minTopY = cutoutTopPx + minTopMarginPx
+                    translationY = (anchorTopY - cardH - gapAboveBarPx).coerceAtLeast(minTopY)
                 }
         ) {
             Column(
@@ -5111,14 +5225,105 @@ private fun IsolatedFloatingSeekPreviewCard(
                             .background(Color(0xFF0E1016))
                             .border(1.dp, Color.White.copy(alpha = 0.20f), thumbShape)
                     ) {
-                        val safeImage = previewImageBitmap
-                        if (safeImage != null) {
-                            Image(
-                                bitmap = safeImage,
-                                contentDescription = "Seek preview thumbnail",
-                                contentScale = ContentScale.Crop,
+                        if (!useBitmapFallback) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    var boundSurface: Surface? = null
+                                    TextureView(ctx).apply {
+                                        isOpaque = false
+                                        outlineProvider = object : ViewOutlineProvider() {
+                                            override fun getOutline(view: View, outline: Outline) {
+                                                outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
+                                            }
+                                        }
+                                        clipToOutline = true
+                                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                            override fun onSurfaceTextureAvailable(
+                                                surfaceTexture: SurfaceTexture,
+                                                width: Int,
+                                                height: Int
+                                            ) {
+                                                boundSurface?.let { prev ->
+                                                    playerEngine.detachSeekPreviewSurface(prev)
+                                                }
+                                                val newSurface = Surface(surfaceTexture)
+                                                boundSurface = newSurface
+                                                tag = newSurface
+                                                applyPreviewTextureTransform(
+                                                    textureView = this@apply,
+                                                    viewWidth = width,
+                                                    viewHeight = height,
+                                                    codedWidth = latestCodedW,
+                                                    codedHeight = latestCodedH,
+                                                    pixelWidthHeightRatio = latestPar,
+                                                    rotationDegrees = latestRot
+                                                )
+                                                playerEngine.attachSeekPreviewSurface(newSurface)
+                                            }
+
+                                            override fun onSurfaceTextureSizeChanged(
+                                                surfaceTexture: SurfaceTexture,
+                                                width: Int,
+                                                height: Int
+                                            ) {
+                                                applyPreviewTextureTransform(
+                                                    textureView = this@apply,
+                                                    viewWidth = width,
+                                                    viewHeight = height,
+                                                    codedWidth = latestCodedW,
+                                                    codedHeight = latestCodedH,
+                                                    pixelWidthHeightRatio = latestPar,
+                                                    rotationDegrees = latestRot
+                                                )
+                                            }
+
+                                            override fun onSurfaceTextureDestroyed(
+                                                surfaceTexture: SurfaceTexture
+                                            ): Boolean {
+                                                val toDetach = boundSurface
+                                                boundSurface = null
+                                                tag = null
+                                                if (toDetach != null) {
+                                                    playerEngine.detachSeekPreviewSurface(toDetach)
+                                                }
+                                                return true
+                                            }
+
+                                            override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+                                        }
+                                    }
+                                },
+                                update = { tv ->
+                                    applyPreviewTextureTransform(
+                                        textureView = tv,
+                                        viewWidth = tv.width,
+                                        viewHeight = tv.height,
+                                        codedWidth = effectiveCodedW,
+                                        codedHeight = effectiveCodedH,
+                                        pixelWidthHeightRatio = pixelWidthHeightRatio,
+                                        rotationDegrees = normalizedRotation
+                                    )
+                                },
+                                onRelease = { tv ->
+                                    val toDetach = tv.tag as? Surface
+                                    tv.tag = null
+                                    tv.surfaceTextureListener = null
+                                    if (toDetach != null) {
+                                        playerEngine.detachSeekPreviewSurface(toDetach)
+                                    }
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
+                        } else {
+                            val safeImage = previewImageBitmap
+                            if (safeImage != null) {
+                                Image(
+                                    bitmap = safeImage,
+                                    contentDescription = "Seek preview thumbnail",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
 

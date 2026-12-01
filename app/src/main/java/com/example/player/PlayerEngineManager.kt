@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
+import android.view.Surface
 import android.view.SurfaceView
 import android.webkit.CookieManager
 import androidx.annotation.OptIn
@@ -113,14 +114,15 @@ import java.io.InputStreamReader
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
  * Adaptive RAM-aware local-storage DefaultLoadControl tuned for high-bitrate 4K UHD Blu-ray
  * Remuxes (60-120+ Mbps) on flagship/mid-range devices while staying OOM-safe on low-RAM devices:
- * - High-RAM (>= 6 GB): 5s/20s/250ms/500ms, 8s back-buffer, prioritizeTimeOverSize = true, 128 MB
- * - Mid-RAM (4-6 GB):   5s/20s/250ms/500ms, 8s back-buffer, prioritizeTimeOverSize = true, 64 MB
- * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/250ms/500ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
+ * - High-RAM (>= 6 GB): 5s/20s/100ms/150ms, 8s back-buffer, prioritizeTimeOverSize = true, 128 MB
+ * - Mid-RAM (4-6 GB):   5s/20s/100ms/150ms, 8s back-buffer, prioritizeTimeOverSize = true, 64 MB
+ * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/100ms/150ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
  */
 @OptIn(UnstableApi::class)
 internal fun buildFastLocalLoadControl(context: Context? = null): DefaultLoadControl {
@@ -940,9 +942,15 @@ class PlayerEngineManager(
     private var fallbackStreamQualities: List<StreamQualityOption> = emptyList()
     private var warmLoadedVideoUri: Uri? = null
     private var currentPlayerUsesNetworkLoadControl: Boolean = false
+    private val inMemoryProgressCache = ConcurrentHashMap<String, Pair<Long, Long>>()
     private val seekPreviewExtractor = SeekPreviewExtractor(context)
     val seekPreviewImageBitmap: StateFlow<ImageBitmap?> = seekPreviewExtractor.previewImageBitmap
     val isSeekPreviewAvailable: StateFlow<Boolean> = seekPreviewExtractor.isPreviewAvailable
+    val seekPreviewUseBitmapFallback: StateFlow<Boolean> = seekPreviewExtractor.useBitmapFallback
+    val seekPreviewHasSurfaceFrame: StateFlow<Boolean> = seekPreviewExtractor.hasRenderedSurfaceFrame
+    val seekPreviewVideoWidth: StateFlow<Int> = seekPreviewExtractor.previewVideoWidth
+    val seekPreviewVideoHeight: StateFlow<Int> = seekPreviewExtractor.previewVideoHeight
+    val seekPreviewVideoRotation: StateFlow<Int> = seekPreviewExtractor.previewVideoRotation
 
     private var isUserScrubbing: Boolean = false
     private var isPreviewCardScrubActive: Boolean = false
@@ -1255,6 +1263,8 @@ class PlayerEngineManager(
         override fun onRenderedFirstFrame() {
             if (isUserScrubbing) {
                 onScrubFrameOrWatchdogComplete()
+            } else {
+                seekPreviewExtractor.schedulePreWarmAfterFirstFrame()
             }
             if (isPausedBrightnessNudgeActive && !isUserScrubbing) {
                 finishPausedBrightnessNudge(_exoPlayerFlow.value)
@@ -2235,7 +2245,6 @@ class PlayerEngineManager(
         if (video.durationMs > 0L) {
             _durationMs.value = video.durationMs
         }
-        bindSeekPreviewExtractorForVideo(video, streamQuality)
 
         val targetDecoder = overrideDecoder ?: _activeDecoder.value
         val desiredForceSoftwareVideo = (targetDecoder == DecoderMode.SW)
@@ -2247,13 +2256,13 @@ class PlayerEngineManager(
         activeAudioDecoderName = null
 
         val existingPlayer = _exoPlayerFlow.value
-        if (existingPlayer != null) {
-            detachSurfaceFromPlayer(existingPlayer)
-        }
-
         val needsNetworkLoadControl = isNetworkSource(video, streamQuality)
         val loadControlChanged = existingPlayer != null &&
             currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl
+
+        if (existingPlayer != null && (decoderChanged || loadControlChanged || needsFreshSurfaceBufferQueue)) {
+            detachSurfaceFromPlayer(existingPlayer)
+        }
 
         if (existingPlayer == null || decoderChanged || loadControlChanged) {
             _activeDecoder.value = targetDecoder
@@ -2273,9 +2282,19 @@ class PlayerEngineManager(
             uriString.startsWith("http://", ignoreCase = true) ||
             uriString.startsWith("https://", ignoreCase = true)
 
-        val savedProgress = if (video.isExternalIntent) null else prefs.getVideoProgress(video.uri.toString())
-        val savedPos = savedProgress?.positionMs ?: video.lastPositionMs
-        val effectiveDurationMs = maxOf(video.durationMs, savedProgress?.durationMs ?: 0L)
+        val videoUriKey = video.uri.toString()
+        val cachedProgress = if (video.isExternalIntent) null else inMemoryProgressCache[videoUriKey]
+        val savedProgress = if (video.isExternalIntent || cachedProgress != null) {
+            null
+        } else {
+            prefs.getVideoProgress(videoUriKey)
+        }
+        val savedPos = cachedProgress?.first ?: savedProgress?.positionMs ?: video.lastPositionMs
+        val effectiveDurationMs = maxOf(
+            video.durationMs,
+            cachedProgress?.second ?: 0L,
+            savedProgress?.durationMs ?: 0L
+        )
         val resumeMode = prefs.globalSettings.resumeMode
         val hasValidResume = !startFromBeginning &&
             savedPos > 2_000L &&
@@ -2477,7 +2496,12 @@ class PlayerEngineManager(
         _playWhenReady.value = true
         player.playWhenReady = true
         player.prepare()
+        player.play()
         _isEffectivelyPlaying.value = true
+
+        // Defer all non-critical startup work until AFTER prepare() + play() are dispatched
+        // so nothing delays Frame #1 or the open transition animation.
+        bindSeekPreviewExtractorForVideo(video, streamQuality)
         syncMediaSessionForVideo(video, connectService = true)
 
         // Attach external or matching sibling subtitles asynchronously AFTER prepare() so zero I/O blocks Frame 1
@@ -2512,6 +2536,8 @@ class PlayerEngineManager(
 
     fun pauseForWarmStandby() {
         stopPositionPolling()
+        cancelSmoothSwitchAudioFadeImmediate()
+        cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         brightnessBoostEffect.boostFactor = 0f
@@ -2522,8 +2548,15 @@ class PlayerEngineManager(
             }
             player.playWhenReady = false
             player.pause()
+            player.stop()
+            player.clearMediaItems()
+            detachSurfaceFromPlayer(player)
         }
+        warmLoadedVideoUri = null
         syncExternalAudioPlayState(play = false)
+        _playbackState.value = Player.STATE_IDLE
+        _playWhenReady.value = false
+        _hasRenderedFirstFrame.value = false
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
         if (!OnyxMediaSessionBridge.canContinueInBackground()) {
@@ -3374,6 +3407,14 @@ class PlayerEngineManager(
         )
     }
 
+    fun attachSeekPreviewSurface(surface: Surface) {
+        seekPreviewExtractor.attachSurface(surface)
+    }
+
+    fun detachSeekPreviewSurface(surface: Surface) {
+        seekPreviewExtractor.detachSurface(surface)
+    }
+
     fun requestSeekPreviewFrame(targetPosMs: Long) {
         seekPreviewExtractor.requestFrame(targetPosMs)
     }
@@ -3427,7 +3468,7 @@ class PlayerEngineManager(
         player.seekTo(clamped)
         scrubWatchdogJob?.cancel()
         scrubWatchdogJob = scope.launch {
-            delay(160L)
+            delay(90L)
             onScrubFrameOrWatchdogComplete()
         }
     }
@@ -3465,20 +3506,65 @@ class PlayerEngineManager(
         }
     }
 
+    fun beginSeekBarScrubbing(initialPosMs: Long? = null) {
+        beginScrubbing(initialPosMs = initialPosMs, allowPreviewCard = true)
+    }
+
+    fun updateSeekBarScrubPosition(targetPosMs: Long) {
+        if (!isUserScrubbing) {
+            beginSeekBarScrubbing(targetPosMs)
+            return
+        }
+        updateScrubPreviewPosition(targetPosMs, shouldHardwareSeek = true)
+    }
+
+    fun endSeekBarScrubbing(finalPosMs: Long, canceled: Boolean = false) {
+        endScrubbing(finalPosMs = finalPosMs, canceled = canceled)
+    }
+
     /**
-     * Dual-mode scrubbing lifecycle:
-     * - Preview Card (Instant, default): NEVER enters Media3 scrubbing mode and NEVER spams
-     *   `exoPlayer.seekTo()` during drag; requests thumbnails from [SeekPreviewExtractor] and commits
-     *   ONE clean seek on finger release.
-     * - Live Fullscreen (fallback): Enables `setScrubbingModeEnabled(true)` and `CLOSEST_SYNC` ONCE,
-     *   clamps live seeks to `0..(duration - 1000ms)`, and coalesces via `onRenderedFirstFrame()` /
-     *   `STATE_READY` + 160ms watchdog.
+     * Live Full-Screen Horizontal Swipe Scrubbing:
+     * NEVER shows the Floating Seek Preview Card and NEVER opens SeekPreviewExtractor / TextureView.
+     * Immediately releases any idle preview MediaCodec so 100% of HW decoder bandwidth belongs to ExoPlayer.
      */
-    fun beginScrubbing(initialPosMs: Long? = null) {
+    fun beginHorizontalSwipeScrubbing(initialPosMs: Long? = null) {
+        seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
+        beginScrubbing(initialPosMs = initialPosMs, allowPreviewCard = false)
+    }
+
+    fun updateHorizontalSwipeScrubPosition(targetPosMs: Long) {
+        if (!isUserScrubbing) {
+            beginHorizontalSwipeScrubbing(targetPosMs)
+            return
+        }
+        if (isPreviewCardScrubActive) {
+            endScrubbing(targetPosMs, canceled = true)
+            beginHorizontalSwipeScrubbing(targetPosMs)
+            return
+        }
+        dispatchScrubSeek(targetPosMs)
+    }
+
+    fun endHorizontalSwipeScrubbing(finalPosMs: Long, canceled: Boolean = false) {
+        endScrubbing(finalPosMs = finalPosMs, canceled = canceled)
+    }
+
+    /**
+     * Strictly separated scrubbing lifecycle:
+     * - SeekBar Slider with Preview Card ON (`allowPreviewCard && useSeekPreviewCardEnabled`):
+     *   NEVER enters Media3 scrubbing mode and NEVER spams `exoPlayer.seekTo()` during drag;
+     *   pauses ExoPlayer, pumps keyframes directly to the preview `TextureView` via [SeekPreviewExtractor],
+     *   and commits ONE clean seek on finger release.
+     * - Horizontal Screen Swipe (ALWAYS) or SeekBar Slider with Preview Card OFF:
+     *   Releases any idle preview `MediaCodec`, configures Media3 `ScrubbingModeParameters` +
+     *   `SeekParameters.CLOSEST_SYNC` + `setScrubbingModeEnabled(true)`, clamps live seeks to
+     *   `0..(duration - 1000ms)`, and coalesces via `onRenderedFirstFrame()` / `STATE_READY` + 90ms watchdog.
+     */
+    fun beginScrubbing(initialPosMs: Long? = null, allowPreviewCard: Boolean = true) {
         val player = _exoPlayerFlow.value
         cancelPausedBrightnessNudgeImmediate(player)
         if (!isUserScrubbing) {
-            val previewCardMode = useSeekPreviewCardEnabled
+            val previewCardMode = allowPreviewCard && useSeekPreviewCardEnabled
             scrubWatchdogJob?.cancel()
             scrubWatchdogJob = null
             isScrubSeekInFlight = false
@@ -3497,8 +3583,8 @@ class PlayerEngineManager(
             _isPlaying.value = frozenPlaying
             syncExternalAudioPlayState(play = false)
             if (previewCardMode) {
-                // Auto-pause background video while actively dragging so 100% of HW 4K decoder & GPU
-                // capacity goes directly to FrameExtractor (resumed cleanly on finger release).
+                // Auto-pause background video while dragging the SeekBar so 100% of HW 4K decoder
+                // capacity goes directly to SeekPreviewExtractor (resumed cleanly on finger release).
                 player?.pause()
                 _currentVideo.value?.let { vid ->
                     bindSeekPreviewExtractorForVideo(vid, activeStreamQuality)
@@ -3511,6 +3597,8 @@ class PlayerEngineManager(
                 }
                 seekPreviewExtractor.onScrubStart()
             } else {
+                // Ensure any idle preview codec is released immediately for live full-screen scrubbing
+                seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
                 if (player != null) {
                     player.scrubbingModeParameters = buildScrubbingModeParameters()
                     player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
@@ -4020,6 +4108,24 @@ class PlayerEngineManager(
             0f
         }
         brightnessBoostEffect.boostFactor = effective
+    }
+
+    fun setBrightnessBoostPercent(percent: Float) {
+        val effectivePercent = if (_isBrightnessBoostEnabled.value) {
+            percent.coerceIn(0f, 150f)
+        } else {
+            100f
+        }
+        brightnessBoostEffect.boostPercent = effectivePercent
+        if (effectivePercent > 100.5f && !isBrightnessEffectAttachedToPlayer) {
+            val player = _exoPlayerFlow.value
+            if (player != null) {
+                runCatching {
+                    player.setVideoEffects(listOf(brightnessBoostEffect))
+                    isBrightnessEffectAttachedToPlayer = true
+                }
+            }
+        }
     }
 
     fun beginBrightnessGestureIfPaused() {
@@ -5315,6 +5421,7 @@ class PlayerEngineManager(
         if (current != null) {
             val endDurationMs = _durationMs.value
             if (!current.isExternalIntent) {
+                inMemoryProgressCache[current.uri.toString()] = endDurationMs to endDurationMs
                 scope.launch(Dispatchers.IO) {
                     prefs.saveVideoProgress(
                         uri = current.uri,
@@ -5807,89 +5914,95 @@ class PlayerEngineManager(
     }
 
     private fun extractChaptersFromTracks(tracks: Tracks, durationMs: Long) {
-        data class RawChapter(
-            val startMs: Long,
-            val rawEndMs: Long,
-            val title: String?
-        )
+        val expectedUri = _currentVideo.value?.uri
+        val fallbackDuration = _durationMs.value
+        scope.launch(Dispatchers.IO) {
+            data class RawChapter(
+                val startMs: Long,
+                val rawEndMs: Long,
+                val title: String?
+            )
 
-        val candidates = mutableListOf<RawChapter>()
-        for (group in tracks.groups) {
-            for (trackIdx in 0 until group.length) {
-                val metadata = group.getTrackFormat(trackIdx).metadata ?: continue
-                for (i in 0 until metadata.length()) {
-                    val entry = metadata.get(i)
-                    if (entry is Chapter) {
-                        if (entry !is ChapterFrame && entry.isHidden) continue
-                        val startMs = entry.startTimeMs
-                        if (startMs == C.TIME_UNSET || startMs < 0L) continue
-                        val rawEndMs = entry.endTimeMs.takeIf { it != C.TIME_UNSET && it > startMs }
-                            ?: C.TIME_UNSET
-                        var title = entry.title?.value?.trim()?.takeIf { it.isNotEmpty() }
-                        if (title == null && entry is ChapterFrame) {
-                            var fallbackSubTitle: String? = null
-                            for (subIdx in 0 until entry.subFrameCount) {
-                                val subFrame = entry.getSubFrame(subIdx)
-                                if (subFrame is TextInformationFrame) {
-                                    val candidateText = subFrame.values.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-                                    if (candidateText != null) {
-                                        if (subFrame.id.equals("TIT2", ignoreCase = true)) {
-                                            title = candidateText
-                                            break
-                                        } else if (fallbackSubTitle == null) {
-                                            fallbackSubTitle = candidateText
+            val candidates = mutableListOf<RawChapter>()
+            for (group in tracks.groups) {
+                for (trackIdx in 0 until group.length) {
+                    val metadata = group.getTrackFormat(trackIdx).metadata ?: continue
+                    for (i in 0 until metadata.length()) {
+                        val entry = metadata.get(i)
+                        if (entry is Chapter) {
+                            if (entry !is ChapterFrame && entry.isHidden) continue
+                            val startMs = entry.startTimeMs
+                            if (startMs == C.TIME_UNSET || startMs < 0L) continue
+                            val rawEndMs = entry.endTimeMs.takeIf { it != C.TIME_UNSET && it > startMs }
+                                ?: C.TIME_UNSET
+                            var title = entry.title?.value?.trim()?.takeIf { it.isNotEmpty() }
+                            if (title == null && entry is ChapterFrame) {
+                                var fallbackSubTitle: String? = null
+                                for (subIdx in 0 until entry.subFrameCount) {
+                                    val subFrame = entry.getSubFrame(subIdx)
+                                    if (subFrame is TextInformationFrame) {
+                                        val candidateText = subFrame.values.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                                        if (candidateText != null) {
+                                            if (subFrame.id.equals("TIT2", ignoreCase = true)) {
+                                                title = candidateText
+                                                break
+                                            } else if (fallbackSubTitle == null) {
+                                                fallbackSubTitle = candidateText
+                                            }
                                         }
                                     }
                                 }
+                                if (title == null) {
+                                    title = fallbackSubTitle ?: entry.chapterId.trim()
+                                        .takeIf { it.isNotEmpty() && !it.startsWith("chp", ignoreCase = true) }
+                                }
                             }
-                            if (title == null) {
-                                title = fallbackSubTitle ?: entry.chapterId.trim()
-                                    .takeIf { it.isNotEmpty() && !it.startsWith("chp", ignoreCase = true) }
-                            }
+                            candidates.add(RawChapter(startMs = startMs, rawEndMs = rawEndMs, title = title))
                         }
-                        candidates.add(RawChapter(startMs = startMs, rawEndMs = rawEndMs, title = title))
                     }
                 }
             }
-        }
 
-        if (candidates.isEmpty()) return
+            if (candidates.isEmpty()) return@launch
 
-        val sorted = candidates.sortedBy { it.startMs }
-        val deduped = mutableListOf<RawChapter>()
-        for (candidate in sorted) {
-            val prev = deduped.lastOrNull()
-            if (prev != null && kotlin.math.abs(candidate.startMs - prev.startMs) <= 50L) {
-                val mergedTitle = prev.title ?: candidate.title
-                val mergedEnd = if (prev.rawEndMs != C.TIME_UNSET) prev.rawEndMs else candidate.rawEndMs
-                deduped[deduped.lastIndex] = prev.copy(rawEndMs = mergedEnd, title = mergedTitle)
-            } else {
-                deduped.add(candidate)
-            }
-        }
-
-        val resolvedDuration = durationMs.takeIf { it > 0L } ?: _durationMs.value.takeIf { it > 0L } ?: 0L
-        val finalChapters = deduped.mapIndexed { idx, raw ->
-            val nextStartMs = deduped.getOrNull(idx + 1)?.startMs
-            val computedEndMs = when {
-                raw.rawEndMs != C.TIME_UNSET && raw.rawEndMs > raw.startMs -> {
-                    if (nextStartMs != null && raw.rawEndMs > nextStartMs) nextStartMs else raw.rawEndMs
+            val sorted = candidates.sortedBy { it.startMs }
+            val deduped = mutableListOf<RawChapter>()
+            for (candidate in sorted) {
+                val prev = deduped.lastOrNull()
+                if (prev != null && kotlin.math.abs(candidate.startMs - prev.startMs) <= 50L) {
+                    val mergedTitle = prev.title ?: candidate.title
+                    val mergedEnd = if (prev.rawEndMs != C.TIME_UNSET) prev.rawEndMs else candidate.rawEndMs
+                    deduped[deduped.lastIndex] = prev.copy(rawEndMs = mergedEnd, title = mergedTitle)
+                } else {
+                    deduped.add(candidate)
                 }
-                nextStartMs != null && nextStartMs > raw.startMs -> nextStartMs
-                resolvedDuration > raw.startMs -> resolvedDuration
-                else -> raw.startMs
             }
-            val indexOneBased = idx + 1
-            VideoChapter(
-                index = indexOneBased,
-                title = raw.title ?: "Chapter $indexOneBased",
-                startMs = raw.startMs,
-                endMs = computedEndMs
-            )
-        }
 
-        if (_chapters.value != finalChapters) {
-            _chapters.value = finalChapters
+            val resolvedDuration = durationMs.takeIf { it > 0L } ?: fallbackDuration.takeIf { it > 0L } ?: 0L
+            val finalChapters = deduped.mapIndexed { idx, raw ->
+                val nextStartMs = deduped.getOrNull(idx + 1)?.startMs
+                val computedEndMs = when {
+                    raw.rawEndMs != C.TIME_UNSET && raw.rawEndMs > raw.startMs -> {
+                        if (nextStartMs != null && raw.rawEndMs > nextStartMs) nextStartMs else raw.rawEndMs
+                    }
+                    nextStartMs != null && nextStartMs > raw.startMs -> nextStartMs
+                    resolvedDuration > raw.startMs -> resolvedDuration
+                    else -> raw.startMs
+                }
+                val indexOneBased = idx + 1
+                VideoChapter(
+                    index = indexOneBased,
+                    title = raw.title ?: "Chapter $indexOneBased",
+                    startMs = raw.startMs,
+                    endMs = computedEndMs
+                )
+            }
+
+            withContext(Dispatchers.Main) {
+                if (_currentVideo.value?.uri == expectedUri && _chapters.value != finalChapters) {
+                    _chapters.value = finalChapters
+                }
+            }
         }
     }
 
@@ -6243,6 +6356,12 @@ class PlayerEngineManager(
         val safePos = positionMs.coerceAtLeast(0L)
         val safeDur = durationMs.coerceAtLeast(current.durationMs)
         if (safePos <= 1_000L) return
+
+        if (!current.isExternalIntent) {
+            inMemoryProgressCache[current.uri.toString()] = safePos to safeDur
+        } else if (!current.matchedInternalUriString.isNullOrBlank()) {
+            inMemoryProgressCache[current.matchedInternalUriString] = safePos to safeDur
+        }
 
         val shouldNotifySaved = !current.isExternalIntent || !current.matchedInternalUriString.isNullOrBlank()
         scope.launch(Dispatchers.IO) {
