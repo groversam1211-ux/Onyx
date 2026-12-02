@@ -3343,11 +3343,10 @@ fun NocturnePlayerScreen(
                     }
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                OledBlack.copy(alpha = 0.65f),
-                                OledBlack.copy(alpha = 0.92f)
-                            )
+                            0.0f to Color.Transparent,
+                            0.22f to OledBlack.copy(alpha = 0.48f),
+                            0.62f to OledBlack.copy(alpha = 0.74f),
+                            1.0f to OledBlack.copy(alpha = 0.92f)
                         )
                     )
                     .padding(horizontal = bottomHudHorizontalPadDp, vertical = 18.dp)
@@ -4856,6 +4855,16 @@ fun IsolatedBottomTimelineBar(
         (activePositionMs + calibrationOffsetMs).coerceIn(0L, safeDur)
     }
 
+    val timestampShadowStyle = remember {
+        TextStyle(
+            shadow = Shadow(
+                color = Color.Black.copy(alpha = 0.85f),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 6f
+            )
+        )
+    }
+
     val timelineRow: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -4866,7 +4875,8 @@ fun IsolatedBottomTimelineBar(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
-                color = TextPrimary
+                color = Color.White,
+                style = timestampShadowStyle
             )
 
             OnyxCapsuleTimelineScrubber(
@@ -4915,7 +4925,8 @@ fun IsolatedBottomTimelineBar(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
-                color = TextSecondary,
+                color = Color.White,
+                style = timestampShadowStyle,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onToggleRemainingTime)
