@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,14 +30,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -69,6 +78,10 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -88,8 +101,10 @@ import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -99,15 +114,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -116,6 +140,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
 import com.example.model.AppUiTheme
@@ -185,7 +210,9 @@ fun NocturneSettingsScreen(
     saveableStateHolder: SaveableStateHolder = rememberSaveableStateHolder(),
     onOpenNetworkStream: () -> Unit = {},
     onOpenExternalFilePicker: () -> Unit = {},
-    onOpenVault: () -> Unit = {}
+    onOpenVault: () -> Unit = {},
+    isSearchOpen: Boolean = false,
+    onDismissSearch: () -> Unit = {}
 ) {
     val activeCategory by viewModel.activeSettingsCategory.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
@@ -208,6 +235,15 @@ fun NocturneSettingsScreen(
     var pendingParsedBackup by remember { mutableStateOf<ParsedOnyxBackup?>(null) }
     var backupStatusFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var isBackupBusy by remember { mutableStateOf(false) }
+    var highlightedSettingId by remember { mutableStateOf<String?>(null) }
+    var highlightScrollToken by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        if (highlightedSettingId != null) {
+            delay(1250L)
+            highlightedSettingId = null
+        }
+    }
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -398,6 +434,8 @@ fun NocturneSettingsScreen(
                     UiAndThemesSettingsSubScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
+                        highlightedSettingId = highlightedSettingId,
+                        highlightScrollToken = highlightScrollToken,
                         onUpdate = { viewModel.updateGlobalSettings(it) },
                         onOpenNavigationBar = {
                             viewModel.openSettingsCategory(SettingsCategory.NAVIGATION_BAR)
@@ -422,6 +460,8 @@ fun NocturneSettingsScreen(
                     VisualStylingSettingsSubScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
+                        highlightedSettingId = highlightedSettingId,
+                        highlightScrollToken = highlightScrollToken,
                         onUpdate = { viewModel.updateGlobalSettings(it) }
                     )
                 }
@@ -431,6 +471,8 @@ fun NocturneSettingsScreen(
                     settings = globalSettings,
                     discoveredFoldersCount = allDiscoveredFolders.size,
                     accentColor = accentColor,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onOpenFolderWhitelist = { showFolderScanDialog = true },
                     onOpenFileExtensions = { showExtensionsDialog = true }
@@ -444,6 +486,8 @@ fun NocturneSettingsScreen(
                     showBatteryAndClock = displaySettings.showBatteryAndClock,
                     doubleTapBackToExit = gestureConfig.doubleTapBackToExit,
                     accentColor = accentColor,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onToggleBatteryClock = { checked ->
                         viewModel.updateVideoDisplaySettings { it.copy(showBatteryAndClock = checked) }
@@ -467,6 +511,8 @@ fun NocturneSettingsScreen(
                 BackgroundPipSettingsSubScreen(
                     settings = globalSettings,
                     accentColor = accentColor,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onResetPopupBounds = {
                         viewModel.prefs.clearSavedPopupWindowBounds()
@@ -489,6 +535,8 @@ fun NocturneSettingsScreen(
                     volumeBoostEnabled = volumeBoostEnabled,
                     swAudioPreferred = swAudioPreferred,
                     accentColor = accentColor,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onToggleBoostLimit = { viewModel.playerEngine.toggleVolumeBoostEnabled(it) },
                     onToggleSwAudioDefault = { viewModel.playerEngine.toggleSwAudioPreferred(it) },
@@ -503,6 +551,8 @@ fun NocturneSettingsScreen(
                     accentColor = accentColor,
                     prefs = viewModel.prefs,
                     onlineSubtitleManager = viewModel.onlineSubtitleManager,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
                     onUpdateGlobal = { viewModel.updateGlobalSettings(it) },
                     onUpdateSub = { viewModel.updateSubtitleCustomization(it) },
                     onOpenPreferredSubtitleLanguage = { showPreferredSubtitleLangDialog = true }
@@ -515,6 +565,8 @@ fun NocturneSettingsScreen(
                     accentColor = accentColor,
                     isBackupBusy = isBackupBusy,
                     backupStatusFeedback = backupStatusFeedback,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onOpenNetworkStream = onOpenNetworkStream,
                     onOpenExternalFilePicker = onOpenExternalFilePicker,
@@ -530,10 +582,42 @@ fun NocturneSettingsScreen(
             }
 
                 SettingsCategory.ABOUT -> {
-                    AboutSettingsSubScreen()
+                    AboutSettingsSubScreen(
+                        highlightedSettingId = highlightedSettingId,
+                        highlightScrollToken = highlightScrollToken
+                    )
                 }
             }
         }
+    }
+
+    if (isSearchOpen) {
+        OnyxSettingsSearchOverlay(
+            onDismiss = onDismissSearch,
+            onSelectItem = { item ->
+                onDismissSearch()
+                when (item.action) {
+                    SettingsSearchAction.OPEN_VAULT -> {
+                        onOpenVault()
+                    }
+                    SettingsSearchAction.NAVIGATE -> {
+                        viewModel.openSettingsCategory(item.category)
+                        highlightedSettingId = item.id
+                        highlightScrollToken += 1
+                        when (item.dialog) {
+                            SettingsSearchDialog.CONTROLS_GESTURES_HUB -> showGesturesModal = true
+                            SettingsSearchDialog.FOLDER_WHITELIST -> showFolderScanDialog = true
+                            SettingsSearchDialog.FILE_EXTENSIONS -> showExtensionsDialog = true
+                            SettingsSearchDialog.ASPECT_RATIOS -> showAspectRatiosDialog = true
+                            SettingsSearchDialog.REMEMBER_STATE -> showRememberStateDialog = true
+                            SettingsSearchDialog.PREFERRED_AUDIO_LANG -> showPreferredAudioLangDialog = true
+                            SettingsSearchDialog.PREFERRED_SUBTITLE_LANG -> showPreferredSubtitleLangDialog = true
+                            null -> Unit
+                        }
+                    }
+                }
+            }
+        )
     }
 
     if (showGesturesModal) {
@@ -572,6 +656,7 @@ fun NocturneSettingsScreen(
     if (showRememberStateDialog) {
         RememberStateSelectionDialog(
             config = globalSettings.rememberState,
+            highlightedSettingId = highlightedSettingId,
             onUpdateConfig = { transform -> viewModel.updateRememberState(transform) },
             onDismiss = { showRememberStateDialog = false }
         )
@@ -847,12 +932,30 @@ private fun SettingsCategoryCard(
 private fun UiAndThemesSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onOpenNavigationBar: () -> Unit,
     onOpenVisualStyling: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when (highlightedSettingId) {
+            "ui_theme_mode" -> 0
+            "ui_app_theme" -> 1
+            "ui_navigation_bar" -> 2
+            "ui_visual_styling" -> 3
+            "ui_atmospheric_glow", "ui_floating_resume_fab" -> 4
+            "ui_thumbnail_corner", "ui_list_density" -> 5
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        }
+    }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -866,7 +969,10 @@ private fun UiAndThemesSettingsSubScreen(
     ) {
         // 1. APP THEME MODE (AMOLED / DARK / LIGHT)
         item {
-            SettingsSectionCard(title = "APP THEME MODE (AMOLED / DARK / LIGHT)") {
+            SettingsSectionCard(
+                title = "APP THEME MODE (AMOLED / DARK / LIGHT)",
+                isHighlighted = highlightedSettingId == "ui_theme_mode"
+            ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
@@ -928,7 +1034,10 @@ private fun UiAndThemesSettingsSubScreen(
 
         // 2. APP THEME (7 STYLES)
         item {
-            SettingsSectionCard(title = "APP THEME (7 STYLES)") {
+            SettingsSectionCard(
+                title = "APP THEME (7 STYLES)",
+                isHighlighted = highlightedSettingId == "ui_app_theme"
+            ) {
                 val appThemes = AppUiTheme.entries
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -969,7 +1078,10 @@ private fun UiAndThemesSettingsSubScreen(
             val activeTabLabels = remember(settings.bottomNavTabs) {
                 "${settings.bottomNavTabs.size} tabs • ${settings.bottomNavTabs.joinToString(", ") { it.label }}"
             }
-            SettingsSectionCard(title = "NAVIGATION BAR") {
+            SettingsSectionCard(
+                title = "NAVIGATION BAR",
+                isHighlighted = highlightedSettingId == "ui_navigation_bar"
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -1027,7 +1139,10 @@ private fun UiAndThemesSettingsSubScreen(
 
         // 4. VISUAL STYLING SUB-SCREEN ENTRY
         item {
-            SettingsSectionCard(title = "VISUAL STYLING") {
+            SettingsSectionCard(
+                title = "VISUAL STYLING",
+                isHighlighted = highlightedSettingId == "ui_visual_styling"
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -1091,6 +1206,7 @@ private fun UiAndThemesSettingsSubScreen(
                     subtitle = "",
                     checked = settings.topAtmosphericHeaderGlow,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "ui_atmospheric_glow",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(topAtmosphericHeaderGlow = checked) }
                     },
@@ -1101,6 +1217,7 @@ private fun UiAndThemesSettingsSubScreen(
                     subtitle = "",
                     checked = settings.showFloatingResumeMiniBar,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "ui_floating_resume_fab",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
                     },
@@ -1111,7 +1228,10 @@ private fun UiAndThemesSettingsSubScreen(
 
         // 8. THUMBNAIL FRAMING & LIST DENSITY
         item {
-            SettingsSectionCard(title = "THUMBNAIL FRAMING & LIST DENSITY") {
+            SettingsSectionCard(
+                title = "THUMBNAIL FRAMING & LIST DENSITY",
+                isHighlighted = highlightedSettingId == "ui_thumbnail_corner" || highlightedSettingId == "ui_list_density"
+            ) {
                 Text(
                     text = "Thumbnail Corner Radius",
                     fontSize = 12.sp,
@@ -2127,11 +2247,26 @@ private fun ListSettingsSubScreen(
     settings: NocturneGlobalSettings,
     discoveredFoldersCount: Int,
     accentColor: Color,
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onOpenFolderWhitelist: () -> Unit,
     onOpenFileExtensions: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when (highlightedSettingId) {
+            "list_last_media", "list_scroll_last", "list_select_thumbnail", "list_floating_resume" -> 0
+            "list_new_period" -> 1
+            "list_scan_folders", "list_scan_extensions" -> 2
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        }
+    }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -2148,6 +2283,7 @@ private fun ListSettingsSubScreen(
                     subtitle = "Distinguish last played media in each folder with a highlight badge",
                     checked = settings.highlightLastMediaInFolder,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "list_last_media",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(highlightLastMediaInFolder = checked) }
                     },
@@ -2158,6 +2294,7 @@ private fun ListSettingsSubScreen(
                     subtitle = "Automatically scroll to the last played video when opening a list",
                     checked = settings.scrollToLastMedia,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "list_scroll_last",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(scrollToLastMedia = checked) }
                     },
@@ -2168,6 +2305,7 @@ private fun ListSettingsSubScreen(
                     subtitle = "Touch video thumbnail to select item for Multi-Select Batch Mode instead of playing",
                     checked = settings.selectThumbnailToMultiSelect,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "list_select_thumbnail",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(selectThumbnailToMultiSelect = checked) }
                     },
@@ -2178,6 +2316,7 @@ private fun ListSettingsSubScreen(
                     subtitle = "Show floating button & bottom Resume Mini-Bar to play last media directly",
                     checked = settings.showFloatingResumeMiniBar,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "list_floating_resume",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(showFloatingResumeMiniBar = checked) }
                     },
@@ -2190,7 +2329,10 @@ private fun ListSettingsSubScreen(
             val onyxTheme = LocalOnyxThemeState.current
             val isLight = onyxTheme.isLightTheme
             val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) Color(0xFF14171F) else accentColor
-            SettingsSectionCard(title = "PERIOD TAGGED AS 'NEW'") {
+            SettingsSectionCard(
+                title = "PERIOD TAGGED AS 'NEW'",
+                isHighlighted = highlightedSettingId == "list_new_period"
+            ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -2246,6 +2388,11 @@ private fun ListSettingsSubScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "list_scan_folders",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable { onOpenFolderWhitelist() }
                         .padding(14.dp)
                         .testTag("setting_scan_folders_button")
@@ -2277,6 +2424,11 @@ private fun ListSettingsSubScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "list_scan_extensions",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable { onOpenFileExtensions() }
                         .padding(14.dp)
                         .testTag("setting_scan_extensions_button")
@@ -2314,6 +2466,8 @@ private fun PlayerSettingsSubScreen(
     showBatteryAndClock: Boolean,
     doubleTapBackToExit: Boolean,
     accentColor: Color,
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onToggleBatteryClock: (Boolean) -> Unit,
     onToggleDoubleTapBack: (Boolean) -> Unit,
@@ -2323,7 +2477,34 @@ private fun PlayerSettingsSubScreen(
     onOpenGestureSensitivity: () -> Unit,
     onOpenGesturesHub: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when {
+            highlightedSettingId == "player_orientation" || highlightedSettingId == "player_cutout" -> 0
+            highlightedSettingId in setOf(
+                "player_lock_button",
+                "player_remember_brightness",
+                "player_seek_preview_card",
+                "player_fast_keyframe",
+                "player_double_tap_back",
+                "player_quick_zoom",
+                "player_show_chapters",
+                "player_gesture_sensitivity",
+                "player_gestures_hub",
+                "player_background_pip"
+            ) -> 1
+            highlightedSettingId == "player_resume_mode" -> 2
+            highlightedSettingId == "player_aspect_ratios" ||
+                highlightedSettingId == "player_remember_state" ||
+                highlightedSettingId?.startsWith("remember_state_") == true -> 3
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        }
+    }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -2334,7 +2515,10 @@ private fun PlayerSettingsSubScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            SettingsSectionCard(title = "SCREEN & ORIENTATION") {
+            SettingsSectionCard(
+                title = "SCREEN & ORIENTATION",
+                isHighlighted = highlightedSettingId == "player_orientation" || highlightedSettingId == "player_cutout"
+            ) {
                 Text(
                     text = "Default Screen Orientation",
                     fontSize = 12.sp,
@@ -2418,6 +2602,7 @@ private fun PlayerSettingsSubScreen(
                     subtitle = "Display padlock icon on bottom-left of player HUD",
                     checked = settings.showScreenLockButton,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_lock_button",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(showScreenLockButton = checked) }
                     },
@@ -2428,6 +2613,7 @@ private fun PlayerSettingsSubScreen(
                     subtitle = "Persist custom player brightness level across app launches",
                     checked = settings.rememberBrightnessAcrossSessions,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_remember_brightness",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(rememberBrightnessAcrossSessions = checked) }
                     },
@@ -2438,6 +2624,7 @@ private fun PlayerSettingsSubScreen(
                     subtitle = "Show instant floating frame preview while dragging and jump cleanly on release",
                     checked = settings.useSeekPreviewCard,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_seek_preview_card",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(useSeekPreviewCard = checked) }
                     },
@@ -2448,6 +2635,7 @@ private fun PlayerSettingsSubScreen(
                     subtitle = "Snap to nearest keyframe for instant scrubbing (turn off for exact frame accuracy)",
                     checked = settings.fastKeyframeScrubbing,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_fast_keyframe",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(fastKeyframeScrubbing = checked) }
                     },
@@ -2458,6 +2646,7 @@ private fun PlayerSettingsSubScreen(
                     subtitle = "Close the player screen by double-tapping the back button",
                     checked = doubleTapBackToExit,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_double_tap_back",
                     onCheckedChange = onToggleDoubleTapBack,
                     testTag = "setting_double_tap_back"
                 )
@@ -2466,6 +2655,7 @@ private fun PlayerSettingsSubScreen(
                     subtitle = "Temporarily zoom and pan into the video while touching & holding",
                     checked = settings.quickZoomEnabled,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_quick_zoom",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(quickZoomEnabled = checked) }
                     },
@@ -2476,6 +2666,7 @@ private fun PlayerSettingsSubScreen(
                     subtitle = "Display chapter tick marks on the timeline slider and the chapter switcher pill when a video has chapters.",
                     checked = settings.showChaptersOnPlayer,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_show_chapters",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(showChaptersOnPlayer = checked) }
                     },
@@ -2484,82 +2675,27 @@ private fun PlayerSettingsSubScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Point 1: Dedicated "Gesture Sensitivity" Tile opening full sub-page
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCardElevated)
-                        .border(1.dp, accentColor.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                        .clickable { onOpenGestureSensitivity() }
-                        .padding(14.dp)
-                        .testTag("setting_open_gesture_sensitivity_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = accentColor)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Gesture Sensitivity",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Swipe seek, volume, brightness, double-tap & zoom",
-                                fontSize = 11.sp,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = accentColor)
-                }
+                PlayerNavigationHubTile(
+                    title = "Gesture Sensitivity",
+                    subtitle = "Swipe seek, volume, brightness, double-tap & zoom",
+                    icon = Icons.Rounded.Tune,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_gesture_sensitivity",
+                    testTag = "setting_open_gesture_sensitivity_button",
+                    onClick = onOpenGestureSensitivity
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCardElevated)
-                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .clickable { onOpenGesturesHub() }
-                        .padding(14.dp)
-                        .testTag("setting_open_gestures_hub_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.TouchApp, contentDescription = null, tint = NocturneAmber)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Controls & Gestures Customization Hub",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Swipe zones, indicator layout, double-tap & long-press actions",
-                                fontSize = 11.sp,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = accentColor)
-                }
+                PlayerNavigationHubTile(
+                    title = "Controls & Gestures Hub",
+                    subtitle = "Swipe zones, indicator layout, double-tap & long-press actions",
+                    icon = Icons.Rounded.TouchApp,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_gestures_hub",
+                    testTag = "setting_open_gestures_hub_button",
+                    onClick = onOpenGesturesHub
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -2569,49 +2705,23 @@ private fun PlayerSettingsSubScreen(
                     append(settings.pipWindowMode.label)
                     if (settings.smoothSwitchAudioFade) append(" • Smooth Fade")
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCardElevated)
-                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .clickable { onOpenBackgroundPip() }
-                        .padding(14.dp)
-                        .testTag("setting_open_background_pip_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.PictureInPictureAlt, contentDescription = null, tint = NocturneCyan)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Background & PiP",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = bgPipSummary,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = accentColor)
-                }
+                PlayerNavigationHubTile(
+                    title = "Background & PiP",
+                    subtitle = bgPipSummary,
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_background_pip",
+                    testTag = "setting_open_background_pip_button",
+                    onClick = onOpenBackgroundPip
+                )
             }
         }
 
         item {
-            SettingsSectionCard(title = "PLAYBACK -> RESUME MODE") {
+            SettingsSectionCard(
+                title = "PLAYBACK -> RESUME MODE",
+                isHighlighted = highlightedSettingId == "player_resume_mode"
+            ) {
                 ResumeMode.entries.forEach { mode ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2672,6 +2782,11 @@ private fun PlayerSettingsSubScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "player_aspect_ratios",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable { onOpenAspectRatiosDialog() }
                         .padding(14.dp)
                         .testTag("setting_player_aspect_ratios_button")
@@ -2703,6 +2818,12 @@ private fun PlayerSettingsSubScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "player_remember_state" ||
+                                highlightedSettingId?.startsWith("remember_state_") == true,
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable { onOpenRememberStateDialog() }
                         .padding(14.dp)
                         .testTag("setting_player_remember_state_button")
@@ -2735,6 +2856,8 @@ private fun PlayerSettingsSubScreen(
 private fun BackgroundPipSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onResetPopupBounds: () -> Unit
 ) {
@@ -2746,6 +2869,19 @@ private fun BackgroundPipSettingsSubScreen(
     }
     var hasOverlayPermission by remember {
         mutableStateOf(com.example.player.OnyxFloatingPopupManager.canDrawOverlays(context))
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when (highlightedSettingId) {
+            "pip_auto_switch" -> 0
+            "pip_engine", "pip_overlay_permission" -> 1
+            "pip_smooth_switch", "pip_pause_dismiss", "pip_remember_bounds", "pip_reset_bounds" -> 2
+            "pip_privacy_vault" -> 3
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        }
     }
 
     // Live refresh overlay permission status when returning from Android System Settings
@@ -2762,6 +2898,7 @@ private fun BackgroundPipSettingsSubScreen(
     }
 
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -2776,7 +2913,8 @@ private fun BackgroundPipSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "AUTO-SWITCH BEHAVIOR (ON APP EXIT)",
-                subtitle = "Choose what Onyx does automatically when you press Home or switch apps while playing."
+                subtitle = "Choose what Onyx does automatically when you press Home or switch apps while playing.",
+                isHighlighted = highlightedSettingId == "pip_auto_switch"
             ) {
                 com.example.model.BackgroundPipBehavior.entries.forEach { behavior ->
                     Row(
@@ -2815,7 +2953,8 @@ private fun BackgroundPipSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "PICTURE-IN-PICTURE ENGINE",
-                subtitle = "Select native Android System PiP or Onyx's true OS-level Custom Resizable Popup."
+                subtitle = "Select native Android System PiP or Onyx's true OS-level Custom Resizable Popup.",
+                isHighlighted = highlightedSettingId == "pip_engine" || highlightedSettingId == "pip_overlay_permission"
             ) {
                 com.example.model.PipWindowMode.entries.forEach { mode ->
                     Row(
@@ -2933,6 +3072,7 @@ private fun BackgroundPipSettingsSubScreen(
                     subtitle = "Silky volume dip-and-ramp when switching between Fullscreen, PiP, and Background Audio",
                     checked = settings.smoothSwitchAudioFade,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "pip_smooth_switch",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(smoothSwitchAudioFade = checked) }
                     },
@@ -2944,6 +3084,7 @@ private fun BackgroundPipSettingsSubScreen(
                     subtitle = "Pause playback when closing the floating PiP window (turn off to continue in Background Audio)",
                     checked = settings.pipAutoPauseWhenDismissed,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "pip_pause_dismiss",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(pipAutoPauseWhenDismissed = checked) }
                     },
@@ -2955,6 +3096,7 @@ private fun BackgroundPipSettingsSubScreen(
                     subtitle = "Restore your Custom Resizable Popup's last dragged position and width",
                     checked = settings.popupRememberSizeAndPosition,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "pip_remember_bounds",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(popupRememberSizeAndPosition = checked) }
                     },
@@ -2970,6 +3112,11 @@ private fun BackgroundPipSettingsSubScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(NocturneCardElevated)
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "pip_reset_bounds",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(12.dp)
+                        )
                         .clickable { onResetPopupBounds() }
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("setting_reset_popup_bounds_button")
@@ -2999,7 +3146,10 @@ private fun BackgroundPipSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "PRIVACY PROTECTION") {
+            SettingsSectionCard(
+                title = "PRIVACY PROTECTION",
+                isHighlighted = highlightedSettingId == "pip_privacy_vault"
+            ) {
                 Text(
                     text = "Private Vault videos are always shielded and automatically pause on app exit. Vault content never enters System PiP, Custom Resizable Popup, or Background Audio.",
                     fontSize = 12.sp,
@@ -3127,12 +3277,28 @@ private fun AudioSettingsSubScreen(
     volumeBoostEnabled: Boolean,
     swAudioPreferred: Boolean,
     accentColor: Color,
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onToggleBoostLimit: (Boolean) -> Unit,
     onToggleSwAudioDefault: (Boolean) -> Unit,
     onOpenPreferredAudioLanguage: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when (highlightedSettingId) {
+            "audio_preferred_language" -> 0
+            "audio_volume_boost" -> 1
+            "audio_output_channels" -> 2
+            "audio_focus_loss", "audio_headphone_disconnect" -> 3
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        }
+    }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -3143,7 +3309,10 @@ private fun AudioSettingsSubScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            SettingsSectionCard(title = "PREFERRED AUDIO LANGUAGE") {
+            SettingsSectionCard(
+                title = "PREFERRED AUDIO LANGUAGE",
+                isHighlighted = highlightedSettingId == "audio_preferred_language"
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3206,6 +3375,7 @@ private fun AudioSettingsSubScreen(
                     subtitle = "",
                     checked = volumeBoostEnabled,
                     accentColor = NocturneAmber,
+                    isHighlighted = highlightedSettingId == "audio_volume_boost",
                     onCheckedChange = onToggleBoostLimit,
                     testTag = "setting_volume_boost_limit"
                 )
@@ -3213,7 +3383,10 @@ private fun AudioSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "AUDIO OUTPUT CHANNELS") {
+            SettingsSectionCard(
+                title = "AUDIO OUTPUT CHANNELS",
+                isHighlighted = highlightedSettingId == "audio_output_channels"
+            ) {
                 AudioOutputChannelMode.entries.forEach { mode ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -3241,6 +3414,7 @@ private fun AudioSettingsSubScreen(
                     subtitle = "Automatically pause playback when another app or call requests audio focus",
                     checked = settings.pauseOnAudioFocusLoss,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "audio_focus_loss",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(pauseOnAudioFocusLoss = checked) }
                     },
@@ -3251,6 +3425,7 @@ private fun AudioSettingsSubScreen(
                     subtitle = "Immediately pause playback if wired or Bluetooth headphones disconnect",
                     checked = settings.autoPauseOnHeadphoneDisconnect,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "audio_headphone_disconnect",
                     onCheckedChange = { checked ->
                         onUpdate { it.copy(autoPauseOnHeadphoneDisconnect = checked) }
                     },
@@ -3272,6 +3447,8 @@ private fun SubtitleSettingsSubScreen(
     accentColor: Color,
     prefs: com.example.data.NocturnePrefs,
     onlineSubtitleManager: com.example.player.OnlineSubtitleManager,
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0,
     onUpdateGlobal: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onUpdateSub: ((com.example.model.SubtitleCustomization) -> com.example.model.SubtitleCustomization) -> Unit,
     onOpenPreferredSubtitleLanguage: () -> Unit
@@ -3282,8 +3459,23 @@ private fun SubtitleSettingsSubScreen(
         0xFF00E5FFL to "Cyan",
         0xFF00E676L to "Soft Green"
     )
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when (highlightedSettingId) {
+            "sub_style_presets" -> 0
+            "sub_font_size", "sub_text_color", "sub_bg_opacity", "sub_bottom_margin" -> 1
+            "sub_preferred_language" -> 2
+            "sub_autoload_srt" -> 3
+            "sub_opensubtitles" -> 4
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        }
+    }
 
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -3297,7 +3489,10 @@ private fun SubtitleSettingsSubScreen(
     ) {
         // Point 2: 2-Column Visual Preview Grid for 7 Distinct Architectural Onyx Subtitle Themes
         item {
-            SettingsSectionCard(title = "SUBTITLE STYLE PRESETS (7 STYLES)") {
+            SettingsSectionCard(
+                title = "SUBTITLE STYLE PRESETS (7 STYLES)",
+                isHighlighted = highlightedSettingId == "sub_style_presets"
+            ) {
                 val styles = OnyxSubtitleStyle.entries
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -3330,7 +3525,10 @@ private fun SubtitleSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "DEFAULT SUBTITLE TYPOGRAPHY") {
+            SettingsSectionCard(
+                title = "DEFAULT SUBTITLE TYPOGRAPHY",
+                isHighlighted = highlightedSettingId in setOf("sub_font_size", "sub_text_color", "sub_bg_opacity", "sub_bottom_margin")
+            ) {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
@@ -3459,7 +3657,10 @@ private fun SubtitleSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "PREFERRED SUBTITLE LANGUAGE") {
+            SettingsSectionCard(
+                title = "PREFERRED SUBTITLE LANGUAGE",
+                isHighlighted = highlightedSettingId == "sub_preferred_language"
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3522,6 +3723,7 @@ private fun SubtitleSettingsSubScreen(
                     subtitle = "Automatically detect and attach matching subtitle files on video launch",
                     checked = settings.autoLoadMatchingSrt,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "sub_autoload_srt",
                     onCheckedChange = { checked ->
                         onUpdateGlobal { it.copy(autoLoadMatchingSrt = checked) }
                     },
@@ -3531,7 +3733,10 @@ private fun SubtitleSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "ONLINE SUBTITLES (OPENSUBTITLES)") {
+            SettingsSectionCard(
+                title = "ONLINE SUBTITLES (OPENSUBTITLES)",
+                isHighlighted = highlightedSettingId == "sub_opensubtitles"
+            ) {
                 OnlineSubtitlesSettingsContent(
                     prefs = prefs,
                     onlineSubtitleManager = onlineSubtitleManager,
@@ -3644,6 +3849,8 @@ private fun GeneralSettingsSubScreen(
     accentColor: Color,
     isBackupBusy: Boolean,
     backupStatusFeedback: Pair<String, Boolean>?,
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onOpenNetworkStream: () -> Unit = {},
     onOpenExternalFilePicker: () -> Unit = {},
@@ -3652,7 +3859,21 @@ private fun GeneralSettingsSubScreen(
     onRequestClearHistory: () -> Unit,
     onRequestFactoryReset: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when (highlightedSettingId) {
+            "gen_startup_animation" -> 0
+            "gen_network_stream", "gen_external_picker" -> 1
+            "gen_telemetry_hud" -> 2
+            "gen_export_backup", "gen_import_backup", "gen_clear_history", "gen_factory_reset" -> 3
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        }
+    }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -3669,6 +3890,7 @@ private fun GeneralSettingsSubScreen(
                     subtitle = "Play intro animation on launch. Turn off for instant startup.",
                     checked = settings.showStartupAnimation,
                     accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "gen_startup_animation",
                     onCheckedChange = { enabled ->
                         onUpdate { it.copy(showStartupAnimation = enabled) }
                     },
@@ -3687,6 +3909,11 @@ private fun GeneralSettingsSubScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
                         .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "gen_network_stream",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable { onOpenNetworkStream() }
                         .padding(14.dp)
                 ) {
@@ -3717,6 +3944,11 @@ private fun GeneralSettingsSubScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
                         .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "gen_external_picker",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable { onOpenExternalFilePicker() }
                         .padding(14.dp)
                 ) {
@@ -3740,7 +3972,10 @@ private fun GeneralSettingsSubScreen(
         }
 
         item {
-            SettingsSectionCard(title = "DEVELOPER TELEMETRY HUD") {
+            SettingsSectionCard(
+                title = "DEVELOPER TELEMETRY HUD",
+                isHighlighted = highlightedSettingId == "gen_telemetry_hud"
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3805,6 +4040,11 @@ private fun GeneralSettingsSubScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
                         .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "gen_export_backup",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable(enabled = !isBackupBusy) { onRequestExportBackup() }
                         .padding(14.dp)
                         .testTag("setting_export_backup_button")
@@ -3852,6 +4092,11 @@ private fun GeneralSettingsSubScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
                         .border(0.8.dp, NocturneBorder, RoundedCornerShape(14.dp))
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "gen_import_backup",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable(enabled = !isBackupBusy) { onRequestImportBackup() }
                         .padding(14.dp)
                         .testTag("setting_import_backup_button")
@@ -3922,6 +4167,11 @@ private fun GeneralSettingsSubScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
                         .border(1.dp, NocturneCoral.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "gen_clear_history",
+                            accentColor = NocturneCoral,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable { onRequestClearHistory() }
                         .padding(14.dp)
                         .testTag("setting_clear_watch_history_button")
@@ -3953,6 +4203,11 @@ private fun GeneralSettingsSubScreen(
                         .clip(RoundedCornerShape(14.dp))
                         .background(NocturneCardElevated)
                         .border(1.dp, NocturneAmber.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "gen_factory_reset",
+                            accentColor = NocturneAmber,
+                            shape = RoundedCornerShape(14.dp)
+                        )
                         .clickable { onRequestFactoryReset() }
                         .padding(14.dp)
                         .testTag("setting_factory_reset_button")
@@ -3984,10 +4239,26 @@ private fun GeneralSettingsSubScreen(
 private fun VisualStylingSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when (highlightedSettingId) {
+            "visual_accent_palette" -> 0
+            "visual_glass_style", "visual_border_glow" -> 1
+            "visual_player_controls" -> 2
+            "visual_timeline_slider" -> 3
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+        }
+    }
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -4003,7 +4274,8 @@ private fun VisualStylingSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "CURATED ACCENT PALETTE",
-                subtitle = "Primary highlight & active indicator colors"
+                subtitle = "Primary highlight & active indicator colors",
+                isHighlighted = highlightedSettingId == "visual_accent_palette"
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -4064,7 +4336,8 @@ private fun VisualStylingSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "GLASS SURFACE STYLE & BORDER GLOW",
-                subtitle = "Translucent card blur, tint & edge sheen"
+                subtitle = "Translucent card blur, tint & edge sheen",
+                isHighlighted = highlightedSettingId == "visual_glass_style" || highlightedSettingId == "visual_border_glow"
             ) {
                 Text(
                     text = "Glass Surface Style",
@@ -4158,7 +4431,8 @@ private fun VisualStylingSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "PLAYER CONTROLS THEME",
-                subtitle = "Playback overlay buttons & icon styling"
+                subtitle = "Playback overlay buttons & icon styling",
+                isHighlighted = highlightedSettingId == "visual_player_controls"
             ) {
                 val styles = PlayerControlsTheme.entries
                 Column(
@@ -4195,7 +4469,8 @@ private fun VisualStylingSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "PLAYER TIMELINE SLIDER",
-                subtitle = "Seekbar track style, thickness & thumb appearance"
+                subtitle = "Seekbar track style, thickness & thumb appearance",
+                isHighlighted = highlightedSettingId == "visual_timeline_slider"
             ) {
                 val sliderStyles = PlayerSliderTheme.entries
                 Column(
@@ -4231,13 +4506,33 @@ private fun VisualStylingSettingsSubScreen(
 }
 
 @Composable
-private fun AboutSettingsSubScreen() {
+private fun AboutSettingsSubScreen(
+    highlightedSettingId: String? = null,
+    highlightScrollToken: Int = 0
+) {
     val context = LocalContext.current
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
     var crashLogSnapshot by remember { mutableStateOf(OnyxCrashLogger.readCrashLog(context)) }
     var isDiagnosticsExpanded by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val targetIndex = when (highlightedSettingId) {
+            "about_version" -> 0
+            "about_engine" -> 1
+            "about_licenses" -> 2
+            "about_diagnostics" -> 3
+            else -> null
+        }
+        if (targetIndex != null) {
+            listState.animateScrollToItem(targetIndex)
+            if (highlightedSettingId == "about_diagnostics") {
+                isDiagnosticsExpanded = true
+            }
+        }
+    }
 
     val formattedVersion = remember {
         val raw = BuildConfig.VERSION_NAME.trim()
@@ -4245,6 +4540,7 @@ private fun AboutSettingsSubScreen() {
     }
 
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -4265,6 +4561,11 @@ private fun AboutSettingsSubScreen() {
                         shape = RoundedCornerShape(20.dp),
                         theme = onyxTheme,
                         useLiveBackdropBlur = false
+                    )
+                    .settingsHighlightPulse(
+                        isHighlighted = highlightedSettingId == "about_version",
+                        accentColor = accentColor,
+                        shape = RoundedCornerShape(20.dp)
                     )
                     .padding(18.dp)
                     .testTag("about_brand_header_card")
@@ -4334,7 +4635,10 @@ private fun AboutSettingsSubScreen() {
 
         // 2. ENGINE & ARCHITECTURE CARD
         item(contentType = "about_engine_architecture_card") {
-            SettingsSectionCard(title = "ENGINE & ARCHITECTURE") {
+            SettingsSectionCard(
+                title = "ENGINE & ARCHITECTURE",
+                isHighlighted = highlightedSettingId == "about_engine"
+            ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -4359,7 +4663,10 @@ private fun AboutSettingsSubScreen() {
 
         // 3. OPEN SOURCE & INFO CARD
         item(contentType = "about_open_source_card") {
-            SettingsSectionCard(title = "OPEN SOURCE & INFO") {
+            SettingsSectionCard(
+                title = "OPEN SOURCE & INFO",
+                isHighlighted = highlightedSettingId == "about_licenses"
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -4475,6 +4782,11 @@ private fun AboutSettingsSubScreen() {
                         shape = RoundedCornerShape(20.dp),
                         theme = onyxTheme,
                         useLiveBackdropBlur = false
+                    )
+                    .settingsHighlightPulse(
+                        isHighlighted = highlightedSettingId == "about_diagnostics",
+                        accentColor = accentColor,
+                        shape = RoundedCornerShape(20.dp)
                     )
                     .padding(14.dp)
                     .testTag("about_diagnostics_card")
@@ -4813,6 +5125,7 @@ private fun OpenSourceLicensesDialog(
 private fun SettingsSectionCard(
     title: String,
     subtitle: String? = null,
+    isHighlighted: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -4823,6 +5136,11 @@ private fun SettingsSectionCard(
                 shape = RoundedCornerShape(20.dp),
                 theme = onyxTheme,
                 useLiveBackdropBlur = false
+            )
+            .settingsHighlightPulse(
+                isHighlighted = isHighlighted,
+                accentColor = onyxTheme.accentColor,
+                shape = RoundedCornerShape(20.dp)
             )
             .padding(16.dp)
     ) {
@@ -4853,15 +5171,24 @@ private fun SettingsCheckboxRow(
     checked: Boolean,
     accentColor: Color,
     onCheckedChange: (Boolean) -> Unit,
-    testTag: String
+    testTag: String,
+    isHighlighted: Boolean = false
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
+            .settingsHighlightPulse(
+                isHighlighted = isHighlighted,
+                accentColor = accentColor,
+                shape = RoundedCornerShape(12.dp)
+            )
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp)
+            .padding(
+                horizontal = if (isHighlighted) 8.dp else 0.dp,
+                vertical = 8.dp
+            )
             .testTag(testTag)
     ) {
         Column(
@@ -5117,6 +5444,7 @@ private data class RememberStateToggleRow(
 @Composable
 private fun RememberStateSelectionDialog(
     config: RememberStateConfig,
+    highlightedSettingId: String? = null,
     onUpdateConfig: ((RememberStateConfig) -> RememberStateConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -5234,6 +5562,7 @@ private fun RememberStateSelectionDialog(
                     color = TextSecondary
                 )
                 toggleRows.forEach { row ->
+                    val isRowHighlighted = highlightedSettingId == "remember_state_${row.key}"
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -5247,6 +5576,11 @@ private fun RememberStateSelectionDialog(
                                 } else {
                                     Modifier
                                 }
+                            )
+                            .settingsHighlightPulse(
+                                isHighlighted = isRowHighlighted,
+                                accentColor = onyxTheme.accentColor,
+                                shape = RoundedCornerShape(10.dp)
                             )
                             .clickable {
                                 onUpdateConfig { current -> row.onToggle(current, !row.checked) }
@@ -5640,3 +5974,1195 @@ private fun OnyxBackupImportConfirmDialog(
         }
     )
 }
+
+// ============================================================================
+// UNIFIED PLAYER NAVIGATION HUB TILE + HIGHLIGHT PULSE + SETTINGS SEARCH ENGINE
+// ============================================================================
+
+@Composable
+private fun Modifier.settingsHighlightPulse(
+    isHighlighted: Boolean,
+    accentColor: Color,
+    shape: Shape = RoundedCornerShape(14.dp)
+): Modifier {
+    val bgTint by animateColorAsState(
+        targetValue = if (isHighlighted) accentColor.copy(alpha = 0.16f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 320),
+        label = "settings_highlight_bg"
+    )
+    val borderTint by animateColorAsState(
+        targetValue = if (isHighlighted) accentColor.copy(alpha = 0.85f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 320),
+        label = "settings_highlight_border"
+    )
+    return this
+        .background(bgTint, shape)
+        .then(
+            if (borderTint.alpha > 0.01f) {
+                Modifier.border(1.5.dp, borderTint, shape)
+            } else {
+                Modifier
+            }
+        )
+}
+
+@Composable
+private fun PlayerNavigationHubTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    isHighlighted: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val tileShape = RoundedCornerShape(14.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(tileShape)
+            .background(NocturneCardElevated)
+            .border(1.dp, accentColor.copy(alpha = 0.45f), tileShape)
+            .settingsHighlightPulse(
+                isHighlighted = isHighlighted,
+                accentColor = accentColor,
+                shape = tileShape
+            )
+            .clickable(onClick = onClick)
+            .padding(14.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = TextPrimary,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = accentColor
+        )
+    }
+}
+
+private enum class SettingsSearchAction {
+    NAVIGATE,
+    OPEN_VAULT
+}
+
+private enum class SettingsSearchDialog {
+    CONTROLS_GESTURES_HUB,
+    FOLDER_WHITELIST,
+    FILE_EXTENSIONS,
+    ASPECT_RATIOS,
+    REMEMBER_STATE,
+    PREFERRED_AUDIO_LANG,
+    PREFERRED_SUBTITLE_LANG
+}
+
+private data class SettingsSearchItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val breadcrumb: String,
+    val category: SettingsCategory,
+    val keywords: List<String> = emptyList(),
+    val dialog: SettingsSearchDialog? = null,
+    val action: SettingsSearchAction = SettingsSearchAction.NAVIGATE
+)
+
+private val SETTINGS_SEARCH_SUGGESTIONS = listOf(
+    "PiP",
+    "Language",
+    "Backup",
+    "Gestures",
+    "Brightness",
+    "Subtitles",
+    "Theme",
+    "Volume",
+    "Remember State",
+    "Vault"
+)
+
+private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
+    // ── UI & THEMES ──────────────────────────────────────────────────────────
+    SettingsSearchItem(
+        id = "ui_theme_mode",
+        title = "App Theme Mode (AMOLED / Dark / Light)",
+        subtitle = "Switch between true OLED AMOLED black, soft Dark, or clean Light mode",
+        breadcrumb = "Settings › UI & Themes",
+        category = SettingsCategory.UI_THEMES,
+        keywords = listOf("amoled", "oled", "dark", "light", "mode", "appearance", "theme", "night")
+    ),
+    SettingsSearchItem(
+        id = "ui_app_theme",
+        title = "App Theme (7 Styles)",
+        subtitle = "Pure Onyx, Dynamic Cinema, Glass, Wireframe, and curated visual styles",
+        breadcrumb = "Settings › UI & Themes",
+        category = SettingsCategory.UI_THEMES,
+        keywords = listOf("theme", "style", "pure onyx", "cinema", "wireframe", "midnight", "obsidian")
+    ),
+    SettingsSearchItem(
+        id = "ui_navigation_bar",
+        title = "Navigation Bar",
+        subtitle = "Customize, reorder, add, or remove floating bottom navigation bar tabs",
+        breadcrumb = "Settings › UI & Themes › Navigation Bar",
+        category = SettingsCategory.NAVIGATION_BAR,
+        keywords = listOf("nav", "navigation", "bottom bar", "tabs", "dock", "reorder", "home", "history", "vault")
+    ),
+    SettingsSearchItem(
+        id = "ui_visual_styling",
+        title = "Visual Styling",
+        subtitle = "Accent palette, glass surface blur, player controls & timeline slider themes",
+        breadcrumb = "Settings › UI & Themes › Visual Styling",
+        category = SettingsCategory.VISUAL_STYLING,
+        keywords = listOf("visual", "styling", "accent", "color", "glass", "blur", "slider", "controls")
+    ),
+    SettingsSearchItem(
+        id = "visual_accent_palette",
+        title = "Curated Accent Palette",
+        subtitle = "Choose primary highlight and active indicator accent color",
+        breadcrumb = "Settings › UI & Themes › Visual Styling",
+        category = SettingsCategory.VISUAL_STYLING,
+        keywords = listOf("accent", "color", "palette", "tint", "monochrome", "cyan", "amber", "emerald")
+    ),
+    SettingsSearchItem(
+        id = "visual_glass_style",
+        title = "Glass Surface Style",
+        subtitle = "Translucent frosted glass, liquid glass, matte obsidian, and backdrop blur styles",
+        breadcrumb = "Settings › UI & Themes › Visual Styling",
+        category = SettingsCategory.VISUAL_STYLING,
+        keywords = listOf("glass", "frosted", "liquid", "blur", "haze", "translucent", "surface", "hud")
+    ),
+    SettingsSearchItem(
+        id = "visual_border_glow",
+        title = "Glass Border Glow Intensity",
+        subtitle = "Adjust glass card border rim highlight and edge sheen strength",
+        breadcrumb = "Settings › UI & Themes › Visual Styling",
+        category = SettingsCategory.VISUAL_STYLING,
+        keywords = listOf("glow", "border", "sheen", "edge", "intensity", "glass")
+    ),
+    SettingsSearchItem(
+        id = "visual_player_controls",
+        title = "Player Controls Theme",
+        subtitle = "Customize playback overlay button and icon styling",
+        breadcrumb = "Settings › UI & Themes › Visual Styling",
+        category = SettingsCategory.VISUAL_STYLING,
+        keywords = listOf("player", "controls", "overlay", "buttons", "hud", "theme")
+    ),
+    SettingsSearchItem(
+        id = "visual_timeline_slider",
+        title = "Player Timeline Slider",
+        subtitle = "Choose seekbar track style, thickness, and thumb appearance",
+        breadcrumb = "Settings › UI & Themes › Visual Styling",
+        category = SettingsCategory.VISUAL_STYLING,
+        keywords = listOf("timeline", "slider", "seekbar", "progress", "scrubber", "thumb", "bar")
+    ),
+    SettingsSearchItem(
+        id = "ui_atmospheric_glow",
+        title = "Top Atmospheric Header Glow",
+        subtitle = "Toggle subtle ambient vignette glow at the top of the library",
+        breadcrumb = "Settings › UI & Themes",
+        category = SettingsCategory.UI_THEMES,
+        keywords = listOf("glow", "vignette", "atmospheric", "header", "top")
+    ),
+    SettingsSearchItem(
+        id = "ui_floating_resume_fab",
+        title = "Show Floating Resume Play Button",
+        subtitle = "Toggle the floating quick-resume play button above the bottom bar",
+        breadcrumb = "Settings › UI & Themes",
+        category = SettingsCategory.UI_THEMES,
+        keywords = listOf("floating", "resume", "fab", "play button", "mini bar", "last played")
+    ),
+    SettingsSearchItem(
+        id = "ui_thumbnail_corner",
+        title = "Thumbnail Corner Radius",
+        subtitle = "Adjust sharpness or roundness of video and folder thumbnail cards",
+        breadcrumb = "Settings › UI & Themes",
+        category = SettingsCategory.UI_THEMES,
+        keywords = listOf("thumbnail", "corner", "radius", "rounded", "sharp", "cards")
+    ),
+    SettingsSearchItem(
+        id = "ui_list_density",
+        title = "List Row Density",
+        subtitle = "Switch between compact, balanced, and spacious library list rows",
+        breadcrumb = "Settings › UI & Themes",
+        category = SettingsCategory.UI_THEMES,
+        keywords = listOf("density", "compact", "comfortable", "list", "rows", "spacing")
+    ),
+
+    // ── LIST & SCANNER ───────────────────────────────────────────────────────
+    SettingsSearchItem(
+        id = "list_last_media",
+        title = "Last media in each folder",
+        subtitle = "Distinguish last played media in each folder with a highlight badge",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("last", "played", "folder", "badge", "highlight", "recent")
+    ),
+    SettingsSearchItem(
+        id = "list_scroll_last",
+        title = "Scroll down to last media",
+        subtitle = "Automatically scroll to the last played video when opening a list",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("scroll", "last", "played", "auto scroll", "folder", "position")
+    ),
+    SettingsSearchItem(
+        id = "list_select_thumbnail",
+        title = "Select thumbnail",
+        subtitle = "Tap video thumbnail to select item for Multi-Select Batch Mode",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("select", "thumbnail", "multi select", "batch", "check")
+    ),
+    SettingsSearchItem(
+        id = "list_floating_resume",
+        title = "Floating button / Resume Mini-Bar",
+        subtitle = "Show floating button & bottom Resume Mini-Bar to play last media directly",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("floating", "resume", "mini bar", "fab", "continue")
+    ),
+    SettingsSearchItem(
+        id = "list_new_period",
+        title = "Period Tagged as 'NEW'",
+        subtitle = "Choose how long newly added videos display the NEW badge",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("new", "tag", "badge", "days", "recent", "period")
+    ),
+    SettingsSearchItem(
+        id = "list_scan_folders",
+        title = "Scan → Folders",
+        subtitle = "Hide or whitelist specific device video folders from library scans",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("scan", "folders", "hide", "whitelist", "exclude", "directory", "scanner"),
+        dialog = SettingsSearchDialog.FOLDER_WHITELIST
+    ),
+    SettingsSearchItem(
+        id = "list_scan_extensions",
+        title = "Scan → File extensions",
+        subtitle = "Select which video file extensions (.mkv, .mp4, .avi, etc.) are scanned",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("scan", "extensions", "mkv", "mp4", "avi", "mov", "webm", "format", "files"),
+        dialog = SettingsSearchDialog.FILE_EXTENSIONS
+    ),
+
+    // ── PLAYER & GESTURES ────────────────────────────────────────────────────
+    SettingsSearchItem(
+        id = "player_orientation",
+        title = "Default Screen Orientation",
+        subtitle = "Auto-rotate, Match Video aspect, Landscape, or Portrait default",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("orientation", "rotation", "rotate", "landscape", "portrait", "sensor", "screen")
+    ),
+    SettingsSearchItem(
+        id = "player_cutout",
+        title = "Full Screen / Cutout Mode",
+        subtitle = "Control notch and punch-hole camera cutout rendering in full screen",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("cutout", "notch", "punch hole", "full screen", "edge", "bezel")
+    ),
+    SettingsSearchItem(
+        id = "player_lock_button",
+        title = "Show Screen Lock Button",
+        subtitle = "Display padlock icon on bottom-left of player HUD to lock touches",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("lock", "screen lock", "padlock", "kids", "touch lock", "hud")
+    ),
+    SettingsSearchItem(
+        id = "player_remember_brightness",
+        title = "Remember Brightness Across Sessions",
+        subtitle = "Persist custom player brightness level across app launches",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("brightness", "remember", "persist", "screen", "dim", "luminance")
+    ),
+    SettingsSearchItem(
+        id = "player_seek_preview_card",
+        title = "Seek Preview Card (Instant)",
+        subtitle = "Show floating thumbnail frame preview while dragging the timeline seekbar",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("seek", "preview", "thumbnail", "card", "scrub", "scrubbing", "slider", "frame")
+    ),
+    SettingsSearchItem(
+        id = "player_fast_keyframe",
+        title = "Fast Keyframe Scrubbing",
+        subtitle = "Snap to nearest keyframe for instant scrubbing vs exact frame accuracy",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("keyframe", "fast", "seek", "scrub", "scrubbing", "exact", "frame")
+    ),
+    SettingsSearchItem(
+        id = "player_double_tap_back",
+        title = "Double-tap the back button",
+        subtitle = "Require double-tapping Back to close the video player screen",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("double tap", "back", "exit", "close", "accidental", "confirm")
+    ),
+    SettingsSearchItem(
+        id = "player_quick_zoom",
+        title = "Quick zoom",
+        subtitle = "Temporarily zoom and pan into the video while touching & holding",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("quick zoom", "zoom", "pan", "pinch", "magnify")
+    ),
+    SettingsSearchItem(
+        id = "player_show_chapters",
+        title = "Show Chapters on Player",
+        subtitle = "Display chapter tick marks on timeline slider and chapter switcher pill",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("chapter", "chapters", "markers", "mkv", "timeline", "ticks")
+    ),
+    SettingsSearchItem(
+        id = "player_gesture_sensitivity",
+        title = "Gesture Sensitivity",
+        subtitle = "Tune horizontal seek, volume, brightness, double-tap skip, long-press & zoom",
+        breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
+        category = SettingsCategory.GESTURE_SENSITIVITY,
+        keywords = listOf(
+            "gesture", "sensitivity", "swipe", "seek", "volume", "brightness",
+            "double tap", "skip", "10s", "long press", "2x", "speed", "pinch", "zoom", "edge", "dead zone"
+        )
+    ),
+    SettingsSearchItem(
+        id = "gesture_brightness_sensitivity",
+        title = "Brightness Swipe Sensitivity",
+        subtitle = "Adjust left-side vertical swipe responsiveness for screen brightness",
+        breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
+        category = SettingsCategory.GESTURE_SENSITIVITY,
+        keywords = listOf("brightness", "swipe", "sensitivity", "gesture", "left")
+    ),
+    SettingsSearchItem(
+        id = "gesture_volume_sensitivity",
+        title = "Volume Swipe Sensitivity",
+        subtitle = "Adjust right-side vertical swipe responsiveness for player volume",
+        breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
+        category = SettingsCategory.GESTURE_SENSITIVITY,
+        keywords = listOf("volume", "swipe", "sensitivity", "gesture", "right")
+    ),
+    SettingsSearchItem(
+        id = "gesture_double_tap_skip",
+        title = "Double-Tap Skip Interval & Long-Press Speed",
+        subtitle = "Configure double-tap seek seconds and hold-to-speed multiplier",
+        breadcrumb = "Settings › Player & Gestures › Gesture Sensitivity",
+        category = SettingsCategory.GESTURE_SENSITIVITY,
+        keywords = listOf("double tap", "skip", "seek", "seconds", "long press", "hold", "speed", "2x")
+    ),
+    SettingsSearchItem(
+        id = "player_gestures_hub",
+        title = "Controls & Gestures Hub",
+        subtitle = "Swipe zones, indicator layout, double-tap & long-press actions",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf(
+            "controls", "gestures", "hub", "swipe", "zones", "indicator", "layout",
+            "double tap", "long press", "brightness", "volume", "seek"
+        ),
+        dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+    ),
+    SettingsSearchItem(
+        id = "player_background_pip",
+        title = "Background & PiP",
+        subtitle = "Configure auto-switch on app exit, System PiP, Custom Popup & smooth fade",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("background", "pip", "picture in picture", "popup", "floating", "mini", "window")
+    ),
+    SettingsSearchItem(
+        id = "player_resume_mode",
+        title = "Playback → Resume Mode",
+        subtitle = "Always resume from last position, ask first, or start from beginning",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("resume", "continue", "position", "restart", "start over", "playback")
+    ),
+    SettingsSearchItem(
+        id = "player_aspect_ratios",
+        title = "Player → Aspect ratios",
+        subtitle = "Choose which aspect ratios (Fit, Fill, Zoom, 16:9, 21:9) cycle in the player",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("aspect", "ratio", "fit", "stretch", "fill", "crop", "zoom", "16:9", "21:9", "4:3"),
+        dialog = SettingsSearchDialog.ASPECT_RATIOS
+    ),
+    SettingsSearchItem(
+        id = "player_remember_state",
+        title = "Remember State",
+        subtitle = "Choose which player states (speed, loop, EQ, brightness, audio) persist",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("remember", "state", "persist", "save", "speed", "loop", "equalizer", "night mode"),
+        dialog = SettingsSearchDialog.REMEMBER_STATE
+    ),
+    SettingsSearchItem(
+        id = "remember_state_loop_mode",
+        title = "Remember State → Loop Mode",
+        subtitle = "Persist repeat / loop playback mode across sessions",
+        breadcrumb = "Settings › Player & Gestures › Remember State",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("remember", "loop", "repeat", "state"),
+        dialog = SettingsSearchDialog.REMEMBER_STATE
+    ),
+    SettingsSearchItem(
+        id = "remember_state_playback_speed_per_video",
+        title = "Remember State → Playback Speed",
+        subtitle = "Persist playback speed per video or across all videos",
+        breadcrumb = "Settings › Player & Gestures › Remember State",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("remember", "speed", "playback speed", "rate", "per video", "all videos"),
+        dialog = SettingsSearchDialog.REMEMBER_STATE
+    ),
+    SettingsSearchItem(
+        id = "remember_state_equalizer",
+        title = "Remember State → Equalizer & Night Mode",
+        subtitle = "Persist equalizer preset and night mode audio processing",
+        breadcrumb = "Settings › Player & Gestures › Remember State",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("remember", "equalizer", "eq", "night mode", "audio"),
+        dialog = SettingsSearchDialog.REMEMBER_STATE
+    ),
+    SettingsSearchItem(
+        id = "remember_state_screen_brightness",
+        title = "Remember State → Screen Brightness",
+        subtitle = "Persist custom screen brightness state across restarts",
+        breadcrumb = "Settings › Player & Gestures › Remember State",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("remember", "brightness", "screen", "state"),
+        dialog = SettingsSearchDialog.REMEMBER_STATE
+    ),
+    SettingsSearchItem(
+        id = "remember_state_audio_track",
+        title = "Remember State → Audio Track",
+        subtitle = "Remember manually selected audio track per video",
+        breadcrumb = "Settings › Player & Gestures › Remember State",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("remember", "audio", "track", "language", "stream"),
+        dialog = SettingsSearchDialog.REMEMBER_STATE
+    ),
+
+    // ── BACKGROUND & PiP ─────────────────────────────────────────────────────
+    SettingsSearchItem(
+        id = "pip_auto_switch",
+        title = "Auto-Switch Behavior (On App Exit)",
+        subtitle = "Choose whether pressing Home enters PiP, Background Audio, or pauses",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("pip", "background", "auto switch", "home", "exit", "minimize", "audio only")
+    ),
+    SettingsSearchItem(
+        id = "pip_engine",
+        title = "Picture-in-Picture Engine",
+        subtitle = "Switch between Android System PiP and Onyx Custom Resizable Popup",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("pip", "engine", "system pip", "custom", "resizable", "popup", "floating", "overlay")
+    ),
+    SettingsSearchItem(
+        id = "pip_overlay_permission",
+        title = "Display Over Other Apps Permission",
+        subtitle = "Grant overlay permission required for the Custom Resizable Popup window",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("overlay", "permission", "display over", "popup", "floating", "pip")
+    ),
+    SettingsSearchItem(
+        id = "pip_smooth_switch",
+        title = "Smooth Switch Audio Fade",
+        subtitle = "Smooth audio volume dip-and-ramp when switching Fullscreen, PiP, and Background",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("smooth", "fade", "audio", "switch", "pip", "transition")
+    ),
+    SettingsSearchItem(
+        id = "pip_pause_dismiss",
+        title = "Pause When PiP Dismissed",
+        subtitle = "Pause playback when closing floating PiP or keep playing in Background Audio",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("pause", "dismiss", "close", "pip", "background")
+    ),
+    SettingsSearchItem(
+        id = "pip_remember_bounds",
+        title = "Remember Popup Size & Position",
+        subtitle = "Restore Custom Resizable Popup window's last dragged position and size",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("remember", "popup", "size", "position", "bounds", "pip", "window")
+    ),
+    SettingsSearchItem(
+        id = "pip_reset_bounds",
+        title = "Reset Custom Popup Size & Position",
+        subtitle = "Restore default floating overlay dimensions and anchor",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("reset", "popup", "size", "position", "pip", "floating")
+    ),
+    SettingsSearchItem(
+        id = "pip_privacy_vault",
+        title = "Vault PiP Privacy Protection",
+        subtitle = "Private Vault videos always pause on exit and never enter PiP or Background",
+        breadcrumb = "Settings › Player & Gestures › Background & PiP",
+        category = SettingsCategory.BACKGROUND_PIP,
+        keywords = listOf("privacy", "vault", "pip", "shield", "protected")
+    ),
+
+    // ── AUDIO & VOLUME BOOST ─────────────────────────────────────────────────
+    SettingsSearchItem(
+        id = "audio_preferred_language",
+        title = "Preferred Audio Language",
+        subtitle = "Auto-select matching audio tracks (English, Japanese, Hindi, Spanish, etc.)",
+        breadcrumb = "Settings › Audio & Volume Boost",
+        category = SettingsCategory.AUDIO,
+        keywords = listOf(
+            "audio", "language", "preferred", "default", "track", "japanese", "anime",
+            "english", "hindi", "spanish", "korean", "dub", "original"
+        ),
+        dialog = SettingsSearchDialog.PREFERRED_AUDIO_LANG
+    ),
+    SettingsSearchItem(
+        id = "audio_volume_boost",
+        title = "Default Volume Boost Limit (200% Overdrive)",
+        subtitle = "Enable louder software audio amplification up to 200%",
+        breadcrumb = "Settings › Audio & Volume Boost",
+        category = SettingsCategory.AUDIO,
+        keywords = listOf("volume", "boost", "200%", "overdrive", "loud", "loudness", "gain", "audio", "amplify")
+    ),
+    SettingsSearchItem(
+        id = "audio_output_channels",
+        title = "Audio Output Channels",
+        subtitle = "Choose Stereo downmix, Mono, or Original channel layout",
+        breadcrumb = "Settings › Audio & Volume Boost",
+        category = SettingsCategory.AUDIO,
+        keywords = listOf("channels", "stereo", "mono", "surround", "5.1", "dolby", "ac3", "dts", "output", "audio")
+    ),
+    SettingsSearchItem(
+        id = "audio_focus_loss",
+        title = "Pause on Audio Focus Loss",
+        subtitle = "Automatically pause playback when another app or phone call plays audio",
+        breadcrumb = "Settings › Audio & Volume Boost",
+        category = SettingsCategory.AUDIO,
+        keywords = listOf("focus", "pause", "call", "interruption", "audio")
+    ),
+    SettingsSearchItem(
+        id = "audio_headphone_disconnect",
+        title = "Auto-Pause When Headphones Disconnected",
+        subtitle = "Immediately pause playback if wired or Bluetooth headphones disconnect",
+        breadcrumb = "Settings › Audio & Volume Boost",
+        category = SettingsCategory.AUDIO,
+        keywords = listOf("headphones", "bluetooth", "earbuds", "disconnect", "unplug", "pause", "audio")
+    ),
+
+    // ── SUBTITLES ────────────────────────────────────────────────────────────
+    SettingsSearchItem(
+        id = "sub_style_presets",
+        title = "Subtitle Style Presets (7 Styles)",
+        subtitle = "Choose from 7 cinematic architectural subtitle caption themes",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("subtitle", "subtitles", "captions", "style", "preset", "cinema", "theme")
+    ),
+    SettingsSearchItem(
+        id = "sub_font_size",
+        title = "Default Subtitle Font Size",
+        subtitle = "Adjust default caption text scale and typography",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("subtitle", "font", "size", "scale", "text", "bigger", "smaller", "typography")
+    ),
+    SettingsSearchItem(
+        id = "sub_text_color",
+        title = "Default Subtitle Text Color",
+        subtitle = "Pick Pure White, Cinema Yellow, Cyan, or Soft Green caption text",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("subtitle", "color", "yellow", "white", "cyan", "green", "swatch")
+    ),
+    SettingsSearchItem(
+        id = "sub_bg_opacity",
+        title = "Subtitle Background Box Opacity",
+        subtitle = "Control caption backdrop opacity behind subtitle text",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("subtitle", "background", "box", "opacity", "transparent", "shadow")
+    ),
+    SettingsSearchItem(
+        id = "sub_bottom_margin",
+        title = "Subtitle Bottom Margin Elevation",
+        subtitle = "Raise or lower subtitle vertical position from the bottom edge",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("subtitle", "margin", "position", "height", "elevation", "bottom")
+    ),
+    SettingsSearchItem(
+        id = "sub_preferred_language",
+        title = "Preferred Subtitle Language",
+        subtitle = "Choose default subtitle language or keep subtitles disabled by default",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf(
+            "subtitle", "language", "preferred", "default", "english", "japanese",
+            "hindi", "spanish", "off", "disabled", "captions"
+        ),
+        dialog = SettingsSearchDialog.PREFERRED_SUBTITLE_LANG
+    ),
+    SettingsSearchItem(
+        id = "sub_autoload_srt",
+        title = "Auto-Load matching .srt file in same folder",
+        subtitle = "Automatically detect and attach matching local subtitle files on launch",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("srt", "ass", "vtt", "autoload", "auto load", "external", "folder", "subtitle")
+    ),
+    SettingsSearchItem(
+        id = "sub_opensubtitles",
+        title = "Online Subtitles (OpenSubtitles)",
+        subtitle = "Sign in to OpenSubtitles, manage credentials, and configure online downloads",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("opensubtitles", "online", "download", "search", "login", "account", "api", "subtitle")
+    ),
+
+    // ── GENERAL & TOOLS ──────────────────────────────────────────────────────
+    SettingsSearchItem(
+        id = "gen_startup_animation",
+        title = "Startup Animation",
+        subtitle = "Play intro animation on app launch or turn off for instant startup",
+        breadcrumb = "Settings › General & Tools",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("startup", "launch", "splash", "intro", "animation", "instant", "fast")
+    ),
+    SettingsSearchItem(
+        id = "gen_network_stream",
+        title = "Network Stream (HTTP / HLS / DASH / RTSP)",
+        subtitle = "Open direct video URLs and manage recent network streams",
+        breadcrumb = "Settings › General & Tools",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("network", "stream", "url", "http", "hls", "m3u8", "dash", "rtsp", "link")
+    ),
+    SettingsSearchItem(
+        id = "gen_external_picker",
+        title = "External File Picker (SAF / USB OTG)",
+        subtitle = "Open unindexed local video files from any device folder or USB drive",
+        breadcrumb = "Settings › General & Tools",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("external", "file", "picker", "saf", "usb", "otg", "open", "browse")
+    ),
+    SettingsSearchItem(
+        id = "gen_telemetry_hud",
+        title = "Live Decoder & Frame Rate Debug Overlay",
+        subtitle = "Show live FPS, dropped frames, MediaCodec decoder chip & bitrate HUD",
+        breadcrumb = "Settings › General & Tools",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("fps", "debug", "telemetry", "stats", "nerd", "decoder", "mediacodec", "dropped", "overlay")
+    ),
+    SettingsSearchItem(
+        id = "gen_export_backup",
+        title = "Export Backup (JSON)",
+        subtitle = "Save all Onyx settings and watch history to a portable JSON backup file",
+        breadcrumb = "Settings › General & Tools",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("export", "backup", "json", "save", "settings", "history", "migrate")
+    ),
+    SettingsSearchItem(
+        id = "gen_import_backup",
+        title = "Import Backup (JSON)",
+        subtitle = "Restore Onyx settings and optionally watch history from a JSON backup",
+        breadcrumb = "Settings › General & Tools",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("import", "restore", "backup", "json", "settings", "history")
+    ),
+    SettingsSearchItem(
+        id = "gen_clear_history",
+        title = "Clear Watch History & Playback Positions",
+        subtitle = "Wipe saved resume timestamps, watch counts, and recent history",
+        breadcrumb = "Settings › General & Tools",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("clear", "wipe", "delete", "history", "watch history", "positions", "timestamps")
+    ),
+    SettingsSearchItem(
+        id = "gen_factory_reset",
+        title = "Reset All Settings to Factory Defaults",
+        subtitle = "Restore all List, Player, Audio, Subtitle, Equalizer & Gesture settings",
+        breadcrumb = "Settings › General & Tools",
+        category = SettingsCategory.GENERAL,
+        keywords = listOf("reset", "factory", "defaults", "restore", "wipe", "settings")
+    ),
+
+    // ── ABOUT & PRIVACY ──────────────────────────────────────────────────────
+    SettingsSearchItem(
+        id = "about_version",
+        title = "Onyx Version & Device Info",
+        subtitle = "View Onyx app version, build number, and Android OS details",
+        breadcrumb = "Settings › About",
+        category = SettingsCategory.ABOUT,
+        keywords = listOf("about", "version", "build", "android", "info", "onyx")
+    ),
+    SettingsSearchItem(
+        id = "about_engine",
+        title = "Engine & Architecture",
+        subtitle = "AndroidX Media3, NextLib FFmpeg audio pipeline, and subtitle capabilities",
+        breadcrumb = "Settings › About",
+        category = SettingsCategory.ABOUT,
+        keywords = listOf("engine", "media3", "exoplayer", "ffmpeg", "nextlib", "hardware", "decoder", "architecture")
+    ),
+    SettingsSearchItem(
+        id = "about_licenses",
+        title = "Open-Source Licenses & Credits",
+        subtitle = "View Media3, NextLib/FFmpeg, Jetpack Compose, Haze & OpenSubtitles credits",
+        breadcrumb = "Settings › About",
+        category = SettingsCategory.ABOUT,
+        keywords = listOf("license", "licenses", "open source", "credits", "apache", "lgpl")
+    ),
+    SettingsSearchItem(
+        id = "about_diagnostics",
+        title = "Diagnostics & Crash Log",
+        subtitle = "Inspect, copy, or clear local Onyx crash logs for troubleshooting",
+        breadcrumb = "Settings › About",
+        category = SettingsCategory.ABOUT,
+        keywords = listOf("crash", "log", "diagnostics", "bug", "error", "report", "troubleshoot")
+    ),
+    SettingsSearchItem(
+        id = "vault_private",
+        title = "Private Vault (PIN & Hidden Videos)",
+        subtitle = "Open the PIN-protected Private Vault to lock, unlock, or manage hidden videos",
+        breadcrumb = "Library › Private Vault",
+        category = SettingsCategory.ROOT,
+        keywords = listOf("vault", "private", "pin", "lock", "hide", "hidden", "secret", "password", "recovery"),
+        action = SettingsSearchAction.OPEN_VAULT
+    )
+)
+
+private fun scoreSettingsSearchMatch(item: SettingsSearchItem, rawQuery: String): Int {
+    val q = rawQuery.trim().lowercase(Locale.ROOT)
+    if (q.isEmpty()) return 0
+
+    val titleLower = item.title.lowercase(Locale.ROOT)
+    val subtitleLower = item.subtitle.lowercase(Locale.ROOT)
+    val breadcrumbLower = item.breadcrumb.lowercase(Locale.ROOT)
+    val keywordsLower = item.keywords.map { it.lowercase(Locale.ROOT) }
+
+    var score = 0
+    when {
+        titleLower == q -> score = 120
+        titleLower.startsWith(q) -> score = 100
+        titleLower.contains(q) -> score = 80
+        keywordsLower.any { it == q } -> score = 70
+        keywordsLower.any { it.startsWith(q) } -> score = 60
+        keywordsLower.any { it.contains(q) } -> score = 50
+        breadcrumbLower.contains(q) -> score = 45
+        subtitleLower.contains(q) -> score = 40
+    }
+
+    if (score > 0) return score
+
+    val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (tokens.size > 1) {
+        val haystack = buildString {
+            append(titleLower).append(' ')
+            append(subtitleLower).append(' ')
+            append(breadcrumbLower).append(' ')
+            keywordsLower.forEach { append(it).append(' ') }
+        }
+        if (tokens.all { token -> haystack.contains(token) }) {
+            val titleHits = tokens.count { titleLower.contains(it) }
+            return 25 + titleHits * 8
+        }
+    }
+
+    return 0
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OnyxSettingsSearchOverlay(
+    onDismiss: () -> Unit,
+    onSelectItem: (SettingsSearchItem) -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val accentColor = onyxTheme.accentColor
+    val isLight = onyxTheme.isLightTheme
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+    var query by remember { mutableStateOf("") }
+
+    val results = remember(query) {
+        if (query.isBlank()) {
+            emptyList()
+        } else {
+            SETTINGS_SEARCH_REGISTRY
+                .mapNotNull { item ->
+                    val score = scoreSettingsSearchMatch(item, query)
+                    if (score > 0) item to score else null
+                }
+                .sortedWith(
+                    compareByDescending<Pair<SettingsSearchItem, Int>> { it.second }
+                        .thenBy { it.first.title.length }
+                )
+                .map { it.first }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { focusRequester.requestFocus() }
+        keyboardController?.show()
+    }
+
+    Dialog(
+        onDismissRequest = {
+            keyboardController?.hide()
+            onDismiss()
+        },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(onyxTheme.canvasBackgroundBrush)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .testTag("settings_search_overlay")
+        ) {
+            // Top Search Bar Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        keyboardController?.hide()
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                        .testTag("settings_search_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Close Settings Search",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .onyxGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false
+                        )
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "Search Onyx settings…",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 15.sp,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.sp,
+                                color = TextPrimary
+                            ),
+                            cursorBrush = SolidColor(accentColor),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    results.firstOrNull()?.let { first ->
+                                        keyboardController?.hide()
+                                        onSelectItem(first)
+                                    } ?: keyboardController?.hide()
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .testTag("settings_search_input")
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        IconButton(
+                            onClick = { query = "" },
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("settings_search_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear Search Query",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                color = onyxTheme.glassBorderColor.copy(alpha = 0.45f),
+                thickness = 0.6.dp
+            )
+
+            when {
+                query.isBlank() -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "QUICK SEARCHES",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = accentColor
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    SETTINGS_SEARCH_SUGGESTIONS.forEach { chip ->
+                                        val chipBg = if (isLight) Color(0xFFEBF0F7) else NocturneCardElevated
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(chipBg)
+                                                .border(0.9.dp, onyxTheme.glassBorderColor, CircleShape)
+                                                .clickable { query = chip }
+                                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                                                .testTag("settings_search_chip_${chip.lowercase().replace(" ", "_")}")
+                                        ) {
+                                            Text(
+                                                text = chip,
+                                                fontFamily = SpaceGroteskFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.5.sp,
+                                                color = TextPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Text(
+                                text = "Search across UI & Themes, List & Scanner, Player & Gestures, Background & PiP, Audio, Subtitles, Backup, and About.",
+                                fontSize = 12.5.sp,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                results.isEmpty() -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp)
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = TextMuted,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Text(
+                                text = "No matching settings found",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Try searching for PiP, Language, Backup, Gestures, Brightness, or Subtitles.",
+                                fontSize = 12.5.sp,
+                                color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.16f))
+                                    .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape)
+                                    .clickable { query = "" }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Clear search",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    color = accentColor
+                                )
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("settings_search_results_list")
+                    ) {
+                        item {
+                            Text(
+                                text = "${results.size} ${if (results.size == 1) "RESULT" else "RESULTS"}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                color = TextMuted,
+                                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+                            )
+                        }
+                        items(items = results, key = { it.id }) { item ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onyxGlassSurface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        theme = onyxTheme,
+                                        useLiveBackdropBlur = false
+                                    )
+                                    .clickable {
+                                        keyboardController?.hide()
+                                        onSelectItem(item)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("settings_search_result_${item.id}")
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = item.title,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.breadcrumb,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 10.5.sp,
+                                        color = accentColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.subtitle,
+                                        fontSize = 11.5.sp,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = TextMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

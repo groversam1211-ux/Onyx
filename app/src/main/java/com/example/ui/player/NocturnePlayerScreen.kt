@@ -4898,7 +4898,6 @@ private fun formatSignedSeekDelta(deltaMs: Long): String {
 }
 
 /**
-/**
  * Computes a center-crop + rotation transform [Matrix] for the Seek Preview Card's [TextureView]
  * so videos encoded with 0, 90, 180, or 270 degree rotation metadata render upright with zero
  * stretching and zero black bars.
