@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -71,7 +72,7 @@ fun OnyxStyledSubtitleCue(
             else -> FontWeight.Medium
         }
     } else {
-        if (customization.isBold) FontWeight.Bold else FontWeight.Normal
+        if (customization.isBold) FontWeight.SemiBold else FontWeight.Medium
     }
 
     val maxPreviewLines = if (isMiniPreview) 1 else Int.MAX_VALUE
@@ -579,6 +580,13 @@ private fun StyledSubtitleTextContent(
     overflow: TextOverflow = TextOverflow.Clip,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    val fontSizeSp = baseTextStyle.fontSize.value.coerceAtLeast(9.5f)
+    val fontSizePx = with(density) { baseTextStyle.fontSize.toPx() }
+    val normalizedStyle = baseTextStyle.copy(
+        lineHeight = (fontSizeSp * 1.25f).sp
+    )
+
     val showCrispOutline = when {
         isLightPreview -> false
         isMiniPreview -> defaultFloatingOutline
@@ -586,72 +594,119 @@ private fun StyledSubtitleTextContent(
     }
     val showDropShadow = when {
         isLightPreview -> false
-        isMiniPreview -> defaultFloatingOutline
+        isMiniPreview -> false
         else -> borderStyle == SubtitleBorderStyle.DROP_SHADOW
     }
 
-    val effectiveShadow = when {
-        isLightPreview -> null
-        isMiniPreview && defaultFloatingOutline -> Shadow(
-            color = Color(0xCC000000),
-            offset = Offset(1f, 1.5f),
-            blurRadius = 3f
-        )
-        showDropShadow -> Shadow(
-            color = Color(0xF0000000),
-            offset = Offset(3f, 3.5f),
-            blurRadius = 8f
-        )
-        else -> null
-    }
+    when {
+        showCrispOutline -> {
+            // Cinema-grade dual-layer Crisp Outline: refined scaled dark stroke + diffused shadow
+            // underneath a crisp foreground fill so text stays effortless to read on pure white,
+            // pure black, and grey/textured frames without looking thick or cartoonish.
+            val strokeWidthPx = if (isMiniPreview) {
+                (fontSizePx * 0.11f).coerceIn(2.0f, 3.2f)
+            } else {
+                (fontSizePx * 0.11f).coerceIn(3f, 6.5f)
+            }
+            val edgeShadow = if (isMiniPreview) {
+                Shadow(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    offset = Offset(0f, 1.5f),
+                    blurRadius = 4f
+                )
+            } else {
+                Shadow(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    offset = Offset(0f, 2f),
+                    blurRadius = 8f
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = modifier
+            ) {
+                // 1) Bottom Edge Layer (scaled stroke + subtle diffused shadow)
+                Text(
+                    text = text,
+                    maxLines = maxLines,
+                    overflow = overflow,
+                    style = normalizedStyle.copy(
+                        color = Color.Black.copy(alpha = 0.88f),
+                        drawStyle = Stroke(
+                            width = strokeWidthPx,
+                            join = StrokeJoin.Round,
+                            miter = 2f
+                        ),
+                        shadow = edgeShadow
+                    )
+                )
+                // 2) Top Fill Layer (crisp foreground text, zero extra shadow)
+                Text(
+                    text = text,
+                    maxLines = maxLines,
+                    overflow = overflow,
+                    style = normalizedStyle.copy(
+                        color = textColor,
+                        drawStyle = Fill,
+                        shadow = null
+                    )
+                )
+            }
+        }
 
-    if (showCrispOutline) {
-        val strokeWidthPx = if (isMiniPreview) 2.4f else 5f
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = modifier
-        ) {
-            Text(
-                text = text,
-                maxLines = maxLines,
-                overflow = overflow,
-                style = baseTextStyle.copy(
-                    color = Color.Black,
-                    drawStyle = Stroke(
-                        width = strokeWidthPx,
-                        join = StrokeJoin.Round
-                    ),
-                    shadow = if (isMiniPreview) {
-                        Shadow(
-                            color = Color(0xE6000000),
-                            offset = Offset(1.5f, 2f),
-                            blurRadius = 4f
+        showDropShadow -> {
+            // Refined Soft Cinema Drop Shadow: whisper-thin dark halo underneath a crisp foreground
+            // fill with a tight, high-contrast soft drop shadow so text stays readable over bright
+            // highlights without turning into a hard outline.
+            val haloStrokePx = (fontSizePx * 0.055f).coerceIn(1.5f, 3.0f)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = modifier
+            ) {
+                Text(
+                    text = text,
+                    maxLines = maxLines,
+                    overflow = overflow,
+                    style = normalizedStyle.copy(
+                        color = Color.Black.copy(alpha = 0.35f),
+                        drawStyle = Stroke(
+                            width = haloStrokePx,
+                            join = StrokeJoin.Round,
+                            miter = 2f
+                        ),
+                        shadow = null
+                    )
+                )
+                Text(
+                    text = text,
+                    maxLines = maxLines,
+                    overflow = overflow,
+                    style = normalizedStyle.copy(
+                        color = textColor,
+                        drawStyle = Fill,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.90f),
+                            offset = Offset(0f, 2f),
+                            blurRadius = 6f
                         )
-                    } else {
-                        null
-                    }
+                    )
                 )
-            )
+            }
+        }
+
+        else -> {
+            // Glass Pill Box (clean container padding/corners handled above) or explicit None (bare text)
             Text(
                 text = text,
                 maxLines = maxLines,
                 overflow = overflow,
-                style = baseTextStyle.copy(
+                style = normalizedStyle.copy(
                     color = textColor,
-                    shadow = effectiveShadow
-                )
+                    drawStyle = Fill,
+                    shadow = null
+                ),
+                modifier = modifier
             )
         }
-    } else {
-        Text(
-            text = text,
-            maxLines = maxLines,
-            overflow = overflow,
-            style = baseTextStyle.copy(
-                color = textColor,
-                shadow = effectiveShadow
-            ),
-            modifier = modifier
-        )
     }
 }

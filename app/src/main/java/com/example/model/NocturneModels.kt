@@ -300,9 +300,9 @@ data class SavedVideoSubtitlePreference(
 data class SubtitleCustomization(
     val fontSizeSp: Float = 22f,
     val textColorHex: Long = SubtitleColorOption.PURE_WHITE.hexColor,
-    val borderStyle: SubtitleBorderStyle = SubtitleBorderStyle.GLASS_PILL,
+    val borderStyle: SubtitleBorderStyle = SubtitleBorderStyle.CRISP_OUTLINE,
     val style: OnyxSubtitleStyle = OnyxSubtitleStyle.ONYX_PILL,
-    val backgroundOpacity: Float = 0.65f,
+    val backgroundOpacity: Float = 0f,
     val bottomMarginDp: Float = 42f,
     val subtitleVerticalPosition: Float = 0.10f,
     val isBold: Boolean = true

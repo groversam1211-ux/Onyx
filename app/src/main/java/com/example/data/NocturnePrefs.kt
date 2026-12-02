@@ -530,8 +530,18 @@ class NocturnePrefs(context: Context) {
 
     var subtitleCustomization: SubtitleCustomization
         get() {
-            val styleRaw = prefs.getString("stage2_sub_border_style", SubtitleBorderStyle.GLASS_PILL.name)
-            val border = SubtitleBorderStyle.entries.find { it.name == styleRaw } ?: SubtitleBorderStyle.GLASS_PILL
+            val migratedV2 = prefs.getBoolean("subtitle_style_v2_migrated", false)
+            var styleRaw = prefs.getString("stage2_sub_border_style", SubtitleBorderStyle.CRISP_OUTLINE.name)
+            if (!migratedV2) {
+                val editor = prefs.edit().putBoolean("subtitle_style_v2_migrated", true)
+                if (styleRaw == SubtitleBorderStyle.NONE.name) {
+                    styleRaw = SubtitleBorderStyle.CRISP_OUTLINE.name
+                    editor.putString("stage2_sub_border_style", styleRaw)
+                }
+                editor.apply()
+            }
+            val border = SubtitleBorderStyle.entries.find { it.name == styleRaw }
+                ?: SubtitleBorderStyle.CRISP_OUTLINE
             val onyxStyleRaw = prefs.getString("stage2_sub_onyx_style", OnyxSubtitleStyle.ONYX_PILL.name)
             val onyxStyle = OnyxSubtitleStyle.entries.find { it.name == onyxStyleRaw } ?: OnyxSubtitleStyle.ONYX_PILL
             val savedBottomMargin = prefs.getFloat("stage2_sub_bottom_margin", 42f)
@@ -547,7 +557,7 @@ class NocturnePrefs(context: Context) {
                 textColorHex = prefs.getLong("stage2_sub_color_hex", SubtitleColorOption.PURE_WHITE.hexColor),
                 borderStyle = border,
                 style = onyxStyle,
-                backgroundOpacity = prefs.getFloat("stage2_sub_bg_opacity", 0.65f),
+                backgroundOpacity = prefs.getFloat("stage2_sub_bg_opacity", 0f),
                 bottomMarginDp = savedBottomMargin,
                 subtitleVerticalPosition = verticalPosition,
                 isBold = prefs.getBoolean("stage2_sub_bold", true)
@@ -555,6 +565,7 @@ class NocturnePrefs(context: Context) {
         }
         set(value) {
             prefs.edit()
+                .putBoolean("subtitle_style_v2_migrated", true)
                 .putFloat("stage2_sub_font_size", value.fontSizeSp)
                 .putLong("stage2_sub_color_hex", value.textColorHex)
                 .putString("stage2_sub_border_style", value.borderStyle.name)
