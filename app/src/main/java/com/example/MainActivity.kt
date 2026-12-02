@@ -12,8 +12,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.OpenableColumns
-import android.view.Display
-import android.view.Window
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -116,29 +114,6 @@ internal fun isActionableExternalVideoIntent(intent: Intent?): Boolean {
     if (intent.data == null) return false
     val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
     return !launchedFromHistory
-}
-
-internal fun applyPlayerWindowColorMode(
-    window: Window,
-    display: Display?,
-    isPlayerOpen: Boolean
-) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    val targetColorMode = if (!isPlayerOpen) {
-        ActivityInfo.COLOR_MODE_DEFAULT
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && display?.isHdr == true) {
-        ActivityInfo.COLOR_MODE_HDR
-    } else if (display?.isWideColorGamut == true) {
-        ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
-    } else {
-        ActivityInfo.COLOR_MODE_DEFAULT
-    }
-    if (window.colorMode != targetColorMode) {
-        try {
-            window.colorMode = targetColorMode
-        } catch (_: Exception) {
-        }
-    }
 }
 
 internal fun resolveExternalIntentMeta(context: Context, uri: Uri): Pair<String, Long> {
@@ -715,14 +690,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Preserve HDR / Wide Color Gamut brightness & contrast and release peak refresh-rate lock while VideoPlayerScreen is open
+            // Release peak refresh-rate lock while VideoPlayerScreen is open
             LaunchedEffect(isPlayerOpen) {
                 applyAdaptivePeakRefreshRate(isPlayerOpen = isPlayerOpen)
-                applyPlayerWindowColorMode(
-                    window = window,
-                    display = getActiveDisplayCompat(),
-                    isPlayerOpen = isPlayerOpen
-                )
             }
 
             // Point 6.1: Whenever Vault locks (e.g., 5-second background timer triggers isVaultUnlocked = false)
@@ -1048,11 +1018,6 @@ class MainActivity : ComponentActivity() {
         }
         val isPlayerOpen = viewModel.isPlayerFullScreenOpen.value
         applyAdaptivePeakRefreshRate(isPlayerOpen = isPlayerOpen)
-        applyPlayerWindowColorMode(
-            window = window,
-            display = getActiveDisplayCompat(),
-            isPlayerOpen = isPlayerOpen
-        )
         val inSystemPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         viewModel.setSystemPipMode(inSystemPip)
         if (!isPlayerOpen) {

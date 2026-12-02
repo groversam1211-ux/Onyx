@@ -3084,31 +3084,10 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun setVirtualBrightness(value: Float) {
-        val maxAllowed = if (playerEngine.isBrightnessBoostEnabled.value && !playerEngine.isCurrentVideoHdr.value) {
-            1.5f
-        } else {
-            1.0f
-        }
-        val clamped = value.coerceIn(0f, maxAllowed)
+        val clamped = value.coerceIn(0f, 1.0f)
         _virtualBrightness.value = clamped
         if (_globalSettings.value.rememberState.screenBrightness) {
-            prefs.virtualBrightness = clamped.coerceIn(0f, 1.0f)
-        }
-    }
-
-    fun clampVirtualBrightnessToStandard() {
-        if (_virtualBrightness.value > 1.0f) {
-            _virtualBrightness.value = 1.0f
-            if (_globalSettings.value.rememberState.screenBrightness) {
-                prefs.virtualBrightness = 1.0f
-            }
-        }
-    }
-
-    fun toggleBrightnessBoostEnabled(enabled: Boolean) {
-        playerEngine.toggleBrightnessBoostEnabled(enabled)
-        if (!enabled) {
-            clampVirtualBrightnessToStandard()
+            prefs.virtualBrightness = clamped
         }
     }
 
@@ -4010,7 +3989,6 @@ class NocturneViewModel @JvmOverloads constructor(
         _hudSlotAssignments.value = prefs.getHudSlotAssignments()
         playerEngine.switchDecoder(DecoderMode.HW_PLUS)
         playerEngine.resetEqualizer()
-        toggleBrightnessBoostEnabled(false)
         refreshLibrary()
         playerEngine.showGlassToast("All Settings Reset to Factory Defaults")
     }
@@ -4083,7 +4061,6 @@ class NocturneViewModel @JvmOverloads constructor(
         playerEngine.applyGlobalSettingsToPlayer(refreshedGlobal)
         playerEngine.toggleVolumeBoostEnabled(prefs.volumeBoostEnabled)
         playerEngine.toggleSwAudioPreferred(prefs.swAudioPreferred)
-        toggleBrightnessBoostEnabled(prefs.brightnessBoostEnabled)
 
         if (includeHistory) {
             _totalWatchedMinutes.value = (prefs.totalWatchedMs / 60_000L).toInt()

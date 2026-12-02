@@ -135,11 +135,6 @@ class ExternalPlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        applyPlayerWindowColorMode(
-            window = window,
-            display = getActiveDisplayCompat(),
-            isPlayerOpen = true
-        )
     }
 
     private fun cleanupExternalSessionOnce() {
@@ -361,11 +356,6 @@ class ExternalPlayerActivity : ComponentActivity() {
         val inSystemPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         viewModel.setSystemPipMode(inSystemPip)
         applyAdaptivePeakRefreshRate()
-        applyPlayerWindowColorMode(
-            window = window,
-            display = getActiveDisplayCompat(),
-            isPlayerOpen = true
-        )
         if (!inSystemPip) {
             WindowInsetsControllerCompat(window, window.decorView).apply {
                 isAppearanceLightStatusBars = false

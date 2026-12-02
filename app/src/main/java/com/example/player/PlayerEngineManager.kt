@@ -22,7 +22,6 @@ import android.webkit.CookieManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -888,14 +887,6 @@ class PlayerEngineManager(
     private val _isVolumeBoostEnabled = MutableStateFlow(prefs.volumeBoostEnabled)
     val isVolumeBoostEnabled: StateFlow<Boolean> = _isVolumeBoostEnabled.asStateFlow()
 
-    private val _isBrightnessBoostEnabled = MutableStateFlow(prefs.brightnessBoostEnabled)
-    val isBrightnessBoostEnabled: StateFlow<Boolean> = _isBrightnessBoostEnabled.asStateFlow()
-
-    private val _isCurrentVideoHdr = MutableStateFlow(false)
-    val isCurrentVideoHdr: StateFlow<Boolean> = _isCurrentVideoHdr.asStateFlow()
-
-    private val brightnessBoostEffect = BrightnessBoostEffect()
-
     private val _liveTelemetry = MutableStateFlow(LiveDecoderTelemetry())
     val liveTelemetry: StateFlow<LiveDecoderTelemetry> = _liveTelemetry.asStateFlow()
 
@@ -990,14 +981,6 @@ class PlayerEngineManager(
     private var totalDroppedVideoFrames: Long = 0L
     private var statsPollerJob: Job? = null
     private var boundSurfaceViewRef: WeakReference<SurfaceView>? = null
-    private var isBrightnessEffectAttachedToPlayer: Boolean = false
-    private var pausedBrightnessAnchorMs: Long? = null
-    private var pausedNudgeToggle: Boolean = false
-    private var isPausedBrightnessNudgeActive: Boolean = false
-    private var pausedBrightnessCommitJob: Job? = null
-    private var pausedNudgeCleanupJob: Job? = null
-    private var pendingPausedBrightnessRestoreSeekParams: SeekParameters? = null
-    private var lastPausedBrightnessCommitRealtimeMs: Long = 0L
 
     fun registerBoundSurfaceView(surfaceView: SurfaceView?) {
         boundSurfaceViewRef = surfaceView?.let { WeakReference(it) }
@@ -1146,7 +1129,6 @@ class PlayerEngineManager(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady && !isUserScrubbing) {
-                cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
                 seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
                 _exoPlayerFlow.value?.let { player ->
                     if (player.isScrubbingModeEnabled) {
@@ -1182,10 +1164,6 @@ class PlayerEngineManager(
             val player = _exoPlayerFlow.value ?: return
             updateEffectivePlayingState(player)
             if (playbackState == Player.STATE_READY) {
-                if (isPausedBrightnessNudgeActive) {
-                    finishPausedBrightnessNudge(player)
-                    return
-                }
                 if (pendingRestorePreviousSyncAfterReady || pendingRestorePostScrubSeekParams) {
                     pendingRestorePreviousSyncAfterReady = false
                     pendingRestorePostScrubSeekParams = false
@@ -1223,7 +1201,7 @@ class PlayerEngineManager(
                 reason == Player.DISCONTINUITY_REASON_SEEK
             ) {
                 val newPos = newPosition.positionMs.coerceAtLeast(0L)
-                if (!isUserScrubbing && !isPausedBrightnessNudgeActive) {
+                if (!isUserScrubbing) {
                     _currentPositionMs.value = newPos
                 }
                 if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && externalAudioActive) {
@@ -1239,13 +1217,6 @@ class PlayerEngineManager(
             if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
                 attachAudioEffectsIfReady(audioSessionId)
             }
-        }
-
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
-            brightnessBoostEffect.boostFactor = 0f
-            brightnessBoostEffect.lastRenderedBoostFactor = 0f
-            _isCurrentVideoHdr.value = false
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1266,9 +1237,6 @@ class PlayerEngineManager(
             } else {
                 seekPreviewExtractor.schedulePreWarmAfterFirstFrame()
             }
-            if (isPausedBrightnessNudgeActive && !isUserScrubbing) {
-                finishPausedBrightnessNudge(_exoPlayerFlow.value)
-            }
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
             _playbackErrorMessage.value = null
@@ -1279,7 +1247,6 @@ class PlayerEngineManager(
         override fun onTracksChanged(tracks: Tracks) {
             if (isUserScrubbing) return
             _hasVideoTrack.value = tracks.containsType(C.TRACK_TYPE_VIDEO)
-            updateCurrentVideoHdrState(tracks)
             parseTracks(tracks)
             extractChaptersFromTracks(tracks, _durationMs.value)
             maybeRestoreSavedSubtitleTrack(tracks)
@@ -2487,9 +2454,6 @@ class PlayerEngineManager(
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
             releaseForCoordinatorHandoff()
         }
-        _isCurrentVideoHdr.value = false
-        brightnessBoostEffect.boostFactor = 0f
-        applyVideoEffectsBeforePrepare(player)
         if (startPosMs > 0L && fastKeyframeScrubbingEnabled) {
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         }
@@ -2537,10 +2501,8 @@ class PlayerEngineManager(
     fun pauseForWarmStandby() {
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
-        cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
-        brightnessBoostEffect.boostFactor = 0f
         seekPreviewExtractor.clearAndRelease()
         _exoPlayerFlow.value?.let { player ->
             if (player.isScrubbingModeEnabled) {
@@ -2857,8 +2819,6 @@ class PlayerEngineManager(
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
             releaseForCoordinatorHandoff()
         }
-        _isCurrentVideoHdr.value = false
-        applyVideoEffectsBeforePrepare(player)
         player.playWhenReady = false
         player.prepare()
         _currentPositionMs.value = clampedPos
@@ -3238,8 +3198,6 @@ class PlayerEngineManager(
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
             releaseForCoordinatorHandoff()
         }
-        _isCurrentVideoHdr.value = false
-        applyVideoEffectsBeforePrepare(player)
         _playWhenReady.value = playWhenReady
         player.playWhenReady = playWhenReady
         player.prepare()
@@ -3319,7 +3277,6 @@ class PlayerEngineManager(
 
     fun pause() {
         _exoPlayerFlow.value?.let { player ->
-            cancelPausedBrightnessNudgeImmediate(player)
             player.playWhenReady = false
             player.pause()
             _playWhenReady.value = false
@@ -3332,7 +3289,6 @@ class PlayerEngineManager(
 
     fun play() {
         _exoPlayerFlow.value?.let { player ->
-            cancelPausedBrightnessNudgeImmediate(player)
             seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
             resetScrubTrackingFields()
             pendingRestorePostScrubSeekParams = false
@@ -3373,7 +3329,6 @@ class PlayerEngineManager(
         cancelSmoothSwitchAudioFadeImmediate()
         clearAbRepeat(showToast = false)
         stopExternalAudioFallback()
-        cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         _exoPlayerFlow.value?.let { player ->
@@ -3487,7 +3442,6 @@ class PlayerEngineManager(
     }
 
     fun disableScrubbingMode() {
-        cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
         val savedSeekParams = preScrubSeekParameters
         resetScrubTrackingFields()
         seekPreviewExtractor.onScrubStop()
@@ -3562,7 +3516,6 @@ class PlayerEngineManager(
      */
     fun beginScrubbing(initialPosMs: Long? = null, allowPreviewCard: Boolean = true) {
         val player = _exoPlayerFlow.value
-        cancelPausedBrightnessNudgeImmediate(player)
         if (!isUserScrubbing) {
             val previewCardMode = allowPreviewCard && useSeekPreviewCardEnabled
             scrubWatchdogJob?.cancel()
@@ -3740,7 +3693,6 @@ class PlayerEngineManager(
         updateActiveSubtitleCue(clamped)
 
         _exoPlayerFlow.value?.let { player ->
-            cancelPausedBrightnessNudgeImmediate(player)
             resetScrubTrackingFields()
             pendingRestorePostScrubSeekParams = false
             if (player.isScrubbingModeEnabled) {
@@ -4088,216 +4040,6 @@ class PlayerEngineManager(
         }
     }
 
-    fun toggleBrightnessBoostEnabled(enabled: Boolean) {
-        val changed = _isBrightnessBoostEnabled.value != enabled
-        _isBrightnessBoostEnabled.value = enabled
-        prefs.brightnessBoostEnabled = enabled
-        cancelPausedBrightnessNudgeImmediate(_exoPlayerFlow.value)
-        brightnessBoostEffect.boostFactor = 0f
-        brightnessBoostEffect.lastRenderedBoostFactor = 0f
-        isBrightnessEffectAttachedToPlayer = false
-        if (changed) {
-            warmLoadedVideoUri = null
-        }
-    }
-
-    fun setBrightnessBoostFactor(factor: Float) {
-        val effective = if (_isBrightnessBoostEnabled.value && !_isCurrentVideoHdr.value) {
-            factor.coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        brightnessBoostEffect.boostFactor = effective
-    }
-
-    fun setBrightnessBoostPercent(percent: Float) {
-        val effectivePercent = if (_isBrightnessBoostEnabled.value) {
-            percent.coerceIn(0f, 150f)
-        } else {
-            100f
-        }
-        brightnessBoostEffect.boostPercent = effectivePercent
-        if (effectivePercent > 100.5f && !isBrightnessEffectAttachedToPlayer) {
-            val player = _exoPlayerFlow.value
-            if (player != null) {
-                runCatching {
-                    player.setVideoEffects(listOf(brightnessBoostEffect))
-                    isBrightnessEffectAttachedToPlayer = true
-                }
-            }
-        }
-    }
-
-    fun beginBrightnessGestureIfPaused() {
-        val player = _exoPlayerFlow.value ?: return
-        if (!player.playWhenReady && !player.isPlaying && !isUserScrubbing) {
-            if (pausedBrightnessAnchorMs == null) {
-                pausedBrightnessAnchorMs = player.currentPosition.coerceAtLeast(0L)
-            }
-        }
-    }
-
-    fun clearPausedBrightnessAnchor() {
-        pausedBrightnessAnchorMs = null
-    }
-
-    fun hasPendingPausedBrightnessShaderDiff(): Boolean {
-        return kotlin.math.abs(
-            brightnessBoostEffect.boostFactor - brightnessBoostEffect.lastRenderedBoostFactor
-        ) > 0.001f
-    }
-
-    fun schedulePausedBrightnessFrameCommit(immediate: Boolean = false) {
-        val player = _exoPlayerFlow.value ?: return
-        if (!isBrightnessEffectAttachedToPlayer) return
-        if (player.playWhenReady || player.isPlaying || isUserScrubbing || player.playbackState != Player.STATE_READY) {
-            pausedBrightnessCommitJob?.cancel()
-            pausedBrightnessCommitJob = null
-            return
-        }
-        if (!hasPendingPausedBrightnessShaderDiff()) {
-            if (immediate) {
-                pausedBrightnessCommitJob?.cancel()
-                pausedBrightnessCommitJob = null
-            }
-            return
-        }
-        if (immediate) {
-            pausedBrightnessCommitJob?.cancel()
-            pausedBrightnessCommitJob = null
-            lastPausedBrightnessCommitRealtimeMs = android.os.SystemClock.elapsedRealtime()
-            commitPausedBrightnessFrame()
-            return
-        }
-        val now = android.os.SystemClock.elapsedRealtime()
-        val elapsed = now - lastPausedBrightnessCommitRealtimeMs
-        if (elapsed >= 150L) {
-            pausedBrightnessCommitJob?.cancel()
-            pausedBrightnessCommitJob = null
-            lastPausedBrightnessCommitRealtimeMs = now
-            commitPausedBrightnessFrame()
-        } else if (pausedBrightnessCommitJob?.isActive != true) {
-            val waitMs = (150L - elapsed).coerceIn(16L, 150L)
-            pausedBrightnessCommitJob = scope.launch {
-                delay(waitMs)
-                lastPausedBrightnessCommitRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                commitPausedBrightnessFrame()
-            }
-        }
-    }
-
-    /**
-     * Forces Media3's attached [BrightnessBoostEffect] GL shader to immediately render a fresh frame
-     * while paused by alternating ±42ms around [pausedBrightnessAnchorMs] with SeekParameters.EXACT,
-     * restoring previous SeekParameters cleanly and NEVER entering Media3 scrubbing mode.
-     */
-    fun commitPausedBrightnessFrame() {
-        val player = _exoPlayerFlow.value ?: return
-        if (!isBrightnessEffectAttachedToPlayer) return
-        if (player.playWhenReady || player.isPlaying || isUserScrubbing || player.playbackState != Player.STATE_READY) {
-            return
-        }
-        if (!hasPendingPausedBrightnessShaderDiff()) return
-
-        val currentPos = player.currentPosition.coerceAtLeast(0L)
-        val anchor = pausedBrightnessAnchorMs ?: currentPos.also { pausedBrightnessAnchorMs = it }
-        val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
-        pausedNudgeToggle = !pausedNudgeToggle
-        var targetMs = if (pausedNudgeToggle) {
-            (anchor + 42L).coerceAtMost(duration)
-        } else {
-            (anchor - 42L).coerceAtLeast(0L)
-        }
-        if (targetMs == currentPos) {
-            targetMs = if (anchor > 42L) {
-                (anchor - 42L).coerceAtLeast(0L)
-            } else {
-                (anchor + 42L).coerceAtMost(duration)
-            }
-        }
-
-        if (pendingPausedBrightnessRestoreSeekParams == null) {
-            pendingPausedBrightnessRestoreSeekParams = player.seekParameters
-        }
-        isPausedBrightnessNudgeActive = true
-        player.setSeekParameters(SeekParameters.EXACT)
-        player.seekTo(targetMs)
-
-        pausedNudgeCleanupJob?.cancel()
-        pausedNudgeCleanupJob = scope.launch {
-            delay(220L)
-            finishPausedBrightnessNudge(_exoPlayerFlow.value)
-        }
-    }
-
-    private fun finishPausedBrightnessNudge(player: ExoPlayer?) {
-        if (!isPausedBrightnessNudgeActive && pendingPausedBrightnessRestoreSeekParams == null) return
-        isPausedBrightnessNudgeActive = false
-        pausedNudgeCleanupJob?.cancel()
-        pausedNudgeCleanupJob = null
-        val restoreParams = pendingPausedBrightnessRestoreSeekParams
-        pendingPausedBrightnessRestoreSeekParams = null
-        if (player != null && !isUserScrubbing && restoreParams != null) {
-            player.setSeekParameters(restoreParams)
-        }
-    }
-
-    private fun cancelPausedBrightnessNudgeImmediate(player: ExoPlayer?) {
-        pausedBrightnessCommitJob?.cancel()
-        pausedBrightnessCommitJob = null
-        pausedNudgeCleanupJob?.cancel()
-        pausedNudgeCleanupJob = null
-        pausedBrightnessAnchorMs = null
-        isPausedBrightnessNudgeActive = false
-        val restoreParams = pendingPausedBrightnessRestoreSeekParams
-        pendingPausedBrightnessRestoreSeekParams = null
-        if (player != null && !isUserScrubbing && restoreParams != null) {
-            player.setSeekParameters(restoreParams)
-        }
-    }
-
-    private fun applyVideoEffectsBeforePrepare(player: ExoPlayer) {
-        // True Zero-Copy Hardware Video Fast-Path: NEVER call player.setVideoEffects(...)
-        // (not even with emptyList()) during creation, load, prepare, or normal 0%-100% playback,
-        // so Media3 never initializes PlaybackVideoGraphWrapper / OpenGL DefaultVideoFrameProcessor
-        // and keeps direct zero-copy MediaCodec -> SurfaceView -> Hardware Composer output.
-        cancelPausedBrightnessNudgeImmediate(player)
-        brightnessBoostEffect.boostFactor = 0f
-        brightnessBoostEffect.lastRenderedBoostFactor = 0f
-        isBrightnessEffectAttachedToPlayer = false
-    }
-
-    private fun isFormatNativeHdr(format: Format?): Boolean {
-        if (format == null) return false
-        if (ColorInfo.isTransferHdr(format.colorInfo)) return true
-        val mime = format.sampleMimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        val codecs = format.codecs?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        return mime == MimeTypes.VIDEO_DOLBY_VISION ||
-            codecs.contains("dvhe") || codecs.contains("dvh1") ||
-            codecs.contains("dvav") || codecs.contains("dva1") ||
-            codecs.contains("dav1")
-    }
-
-    private fun updateCurrentVideoHdrState(tracks: Tracks) {
-        var selectedVideoFormat: Format? = null
-        for (group in tracks.groups) {
-            if (group.type == C.TRACK_TYPE_VIDEO) {
-                for (i in 0 until group.length) {
-                    if (group.isTrackSelected(i)) {
-                        selectedVideoFormat = group.getTrackFormat(i)
-                        break
-                    }
-                }
-            }
-            if (selectedVideoFormat != null) break
-        }
-        val isHdr = isFormatNativeHdr(selectedVideoFormat)
-        _isCurrentVideoHdr.value = isHdr
-        if (isHdr) {
-            brightnessBoostEffect.boostFactor = 0f
-        }
-    }
-
     fun toggleDialogueDrc(enabled: Boolean) {
         _dialogueDrcEnabled.value = enabled
         prefs.dialogueDrcEnabled = enabled
@@ -4513,7 +4255,6 @@ class PlayerEngineManager(
                         val updatedItem = currentMediaItem.buildUpon()
                             .setSubtitleConfigurations(listOf(subConfig))
                             .build()
-                        applyVideoEffectsBeforePrepare(player)
                         if (resumePos > 0L && fastKeyframeScrubbingEnabled) {
                             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                         }
@@ -4598,7 +4339,6 @@ class PlayerEngineManager(
                         .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .build()
-                    applyVideoEffectsBeforePrepare(player)
                     if (resumePos > 0L && fastKeyframeScrubbingEnabled) {
                         player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                     }
@@ -6448,11 +6188,6 @@ class PlayerEngineManager(
         totalDroppedVideoFrames = 0L
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
-        cancelPausedBrightnessNudgeImmediate(null)
-        isBrightnessEffectAttachedToPlayer = false
-        brightnessBoostEffect.boostFactor = 0f
-        brightnessBoostEffect.lastRenderedBoostFactor = 0f
-        _isCurrentVideoHdr.value = false
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE

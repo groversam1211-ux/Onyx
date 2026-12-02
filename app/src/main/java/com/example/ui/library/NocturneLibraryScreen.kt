@@ -132,6 +132,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -373,6 +374,15 @@ fun NocturneLibraryScreen(
     }
     val rootTab = activeBottomTabs.firstOrNull() ?: BottomTab.HOME
     val isSettingsInBottomBar = BottomTab.SETTINGS in activeBottomTabs
+    var isSettingsSearchOpen by rememberSaveable { mutableStateOf(false) }
+    val isSettingsScreenActive = activeSubScreen == LibrarySubScreen.SETTINGS_SUITE ||
+        (activeSubScreen == LibrarySubScreen.NONE && activeTab == BottomTab.SETTINGS)
+
+    LaunchedEffect(isSettingsScreenActive) {
+        if (!isSettingsScreenActive && isSettingsSearchOpen) {
+            isSettingsSearchOpen = false
+        }
+    }
 
     BackHandler(
         enabled = isMultiSelectActive ||
@@ -623,7 +633,9 @@ fun NocturneLibraryScreen(
                         saveableStateHolder = settingsSaveableStateHolder,
                         onOpenNetworkStream = { viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) },
                         onOpenExternalFilePicker = { openDocumentLauncher.launch(arrayOf("video/*")) },
-                        onOpenVault = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) }
+                        onOpenVault = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
+                        isSearchOpen = isSettingsSearchOpen,
+                        onDismissSearch = { isSettingsSearchOpen = false }
                     )
                 }
 
@@ -817,7 +829,9 @@ fun NocturneLibraryScreen(
                                 },
                                 onOpenVault = {
                                     viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT)
-                                }
+                                },
+                                isSearchOpen = isSettingsSearchOpen,
+                                onDismissSearch = { isSettingsSearchOpen = false }
                             )
                         }
 
@@ -1039,6 +1053,7 @@ fun NocturneLibraryScreen(
             !isMultiSelectActive &&
             !isInAppPipActive &&
             !isVaultScreenOpen &&
+            !isSettingsScreenActive &&
             (activeTab == BottomTab.HOME ||
                 activeTab == BottomTab.HISTORY ||
                 activeTab == BottomTab.ALL_VIDEOS ||
@@ -1063,6 +1078,23 @@ fun NocturneLibraryScreen(
                     // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
                     viewModel.reopenActivePlayer()
                 },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .zIndex(1f)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(end = 16.dp, bottom = 94.dp)
+            )
+        }
+
+        // 3B-2. SETTINGS-ONLY FLOATING SEARCH FAB — Exact visual & positional twin of Home's Floating Resume FAB
+        val showSettingsSearchFab = isSettingsScreenActive &&
+            !isPlayerOpen &&
+            !isInAppPipActive &&
+            !isSettingsSearchOpen
+
+        if (showSettingsSearchFab) {
+            OnyxFloatingSettingsSearchFab(
+                onClick = { isSettingsSearchOpen = true },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .zIndex(1f)
@@ -1790,6 +1822,119 @@ private fun OnyxFloatingResumeFab(
             modifier = Modifier
                 .size(24.dp)
                 .offset(x = 1.dp)
+        )
+    }
+}
+
+@Composable
+private fun OnyxFloatingSettingsSearchFab(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val palette = onyxTheme.appThemePalette
+    val isLight = onyxTheme.isLightTheme
+    val isDarkMode = onyxTheme.baseThemeMode == com.example.model.AppBaseThemeMode.DARK
+    val ambientTint = palette.themeAmbientTint
+    val interactionSource = remember { MutableInteractionSource() }
+
+    val discTopColor = if (isLight) {
+        Color.White
+    } else {
+        val baseTop = if (isDarkMode) Color(0xFF232732) else Color(0xFF1A1D24)
+        androidx.compose.ui.graphics.lerp(baseTop, ambientTint, 0.22f)
+    }
+    val discBottomColor = if (isLight) {
+        androidx.compose.ui.graphics.lerp(Color(0xFFEEF1F6), ambientTint, 0.18f)
+    } else {
+        val baseBottom = if (isDarkMode) Color(0xFF151820) else Color(0xFF0E1016)
+        androidx.compose.ui.graphics.lerp(baseBottom, ambientTint, 0.12f)
+    }
+    val rimColor = if (isLight) {
+        androidx.compose.ui.graphics.lerp(Color(0x28111318), ambientTint, 0.25f)
+    } else {
+        androidx.compose.ui.graphics.lerp(Color(0x30FFFFFF), ambientTint, 0.35f)
+    }
+    val rimWidthDp = if (isLight) 1.0.dp else 0.85.dp
+    val trackColor = if (isLight) {
+        Color(0x20111318)
+    } else {
+        androidx.compose.ui.graphics.lerp(Color(0x22FFFFFF), ambientTint.copy(alpha = 0.34f), 0.15f)
+    }
+    val iconTint = if (isLight) Color(0xFF111318) else Color.White
+    val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(56.dp)
+            .then(
+                if (isBackdropGlass) {
+                    Modifier.onyxGlassSurface(
+                        shape = CircleShape,
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = true,
+                        isElevated = true
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(
+                    bounded = true,
+                    radius = 28.dp,
+                    color = if (isLight) Color(0xFF111318) else Color.White
+                ),
+                onClick = onClick
+            )
+            .testTag("floating_settings_search_fab")
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val baseRadius = size.minDimension / 2f - 0.5.dp.toPx()
+
+            if (!isBackdropGlass) {
+                drawCircle(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(discTopColor, discBottomColor),
+                        startY = 0f,
+                        endY = size.height
+                    ),
+                    radius = baseRadius,
+                    center = center
+                )
+                drawCircle(
+                    color = rimColor,
+                    radius = baseRadius,
+                    center = center,
+                    style = Stroke(width = rimWidthDp.toPx())
+                )
+            }
+
+            val strokeWidthPx = 2.2.dp.toPx()
+            val ringInset = strokeWidthPx / 2f + 2.2.dp.toPx()
+            val arcTopLeft = Offset(ringInset, ringInset)
+            val arcSize = Size(
+                width = (size.width - ringInset * 2f).coerceAtLeast(1f),
+                height = (size.height - ringInset * 2f).coerceAtLeast(1f)
+            )
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = strokeWidthPx)
+            )
+        }
+
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = "Search Settings",
+            tint = iconTint,
+            modifier = Modifier.size(24.dp)
         )
     }
 }

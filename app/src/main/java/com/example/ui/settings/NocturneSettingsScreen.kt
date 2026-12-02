@@ -195,7 +195,6 @@ fun NocturneSettingsScreen(
     val allDiscoveredFolders by viewModel.allDiscoveredFolders.collectAsState()
     val swAudioPreferred by viewModel.playerEngine.swAudioPreferred.collectAsState()
     val volumeBoostEnabled by viewModel.playerEngine.isVolumeBoostEnabled.collectAsState()
-    val brightnessBoostEnabled by viewModel.playerEngine.isBrightnessBoostEnabled.collectAsState()
 
     var showGesturesModal by remember { mutableStateOf(false) }
     var showFolderScanDialog by remember { mutableStateOf(false) }
@@ -444,7 +443,6 @@ fun NocturneSettingsScreen(
                     gestureConfig = gestureConfig,
                     showBatteryAndClock = displaySettings.showBatteryAndClock,
                     doubleTapBackToExit = gestureConfig.doubleTapBackToExit,
-                    brightnessBoostEnabled = brightnessBoostEnabled,
                     accentColor = accentColor,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
                     onToggleBatteryClock = { checked ->
@@ -452,9 +450,6 @@ fun NocturneSettingsScreen(
                     },
                     onToggleDoubleTapBack = { checked ->
                         viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
-                    },
-                    onToggleBrightnessBoost = { checked ->
-                        viewModel.toggleBrightnessBoostEnabled(checked)
                     },
                     onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
                     onOpenRememberStateDialog = { showRememberStateDialog = true },
@@ -2318,12 +2313,10 @@ private fun PlayerSettingsSubScreen(
     gestureConfig: GestureCustomizationConfig,
     showBatteryAndClock: Boolean,
     doubleTapBackToExit: Boolean,
-    brightnessBoostEnabled: Boolean,
     accentColor: Color,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onToggleBatteryClock: (Boolean) -> Unit,
     onToggleDoubleTapBack: (Boolean) -> Unit,
-    onToggleBrightnessBoost: (Boolean) -> Unit,
     onOpenAspectRatiosDialog: () -> Unit,
     onOpenRememberStateDialog: () -> Unit,
     onOpenBackgroundPip: () -> Unit,
@@ -2439,14 +2432,6 @@ private fun PlayerSettingsSubScreen(
                         onUpdate { it.copy(rememberBrightnessAcrossSessions = checked) }
                     },
                     testTag = "setting_remember_brightness"
-                )
-                SettingsCheckboxRow(
-                    title = "Brightness Boost (Up to 150%)",
-                    subtitle = "Lifts dark scenes & unlocks OLED HDR headroom past 100% on SDR videos. May increase battery consumption.",
-                    checked = brightnessBoostEnabled,
-                    accentColor = NocturneAmber,
-                    onCheckedChange = onToggleBrightnessBoost,
-                    testTag = "setting_brightness_boost"
                 )
                 SettingsCheckboxRow(
                     title = "Seek Preview Card (Instant)",

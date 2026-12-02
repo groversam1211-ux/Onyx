@@ -558,9 +558,6 @@ fun NocturnePlayerScreen(
     val bassBoostStrength by playerEngine.bassBoostStrength.collectAsState()
     val virtualVolume by playerEngine.virtualVolume.collectAsState()
     val isBoostEnabled by playerEngine.isVolumeBoostEnabled.collectAsState()
-    val isBrightnessBoostEnabled by playerEngine.isBrightnessBoostEnabled.collectAsState()
-    val isCurrentVideoHdr by playerEngine.isCurrentVideoHdr.collectAsState()
-    val hdrBrightnessBoostHelper = remember { com.example.player.HdrBrightnessBoostHelper() }
 
     val virtualBrightness by viewModel.virtualBrightness.collectAsState()
     val isBackgroundPlay by viewModel.isBackgroundPlayEnabled.collectAsState()
@@ -1007,47 +1004,27 @@ fun NocturnePlayerScreen(
 
     var isBrightnessGestureActive by remember { mutableStateOf(false) }
     var activeVirtualBrightness by remember(playerSessionId) {
-        mutableFloatStateOf(virtualBrightness)
+        mutableFloatStateOf(virtualBrightness.coerceIn(0f, 1.0f))
     }
-    LaunchedEffect(virtualBrightness, isBrightnessBoostEnabled) {
+    LaunchedEffect(virtualBrightness) {
         if (!isBrightnessGestureActive) {
-            val maxAllowed = if (isBrightnessBoostEnabled) 1.5f else 1.0f
-            val preserveHdrOverdrive = isBrightnessBoostEnabled &&
-                playerEngine.isCurrentVideoHdr.value &&
-                activeVirtualBrightness > 1.0f &&
-                virtualBrightness >= 0.999f
-            if (!preserveHdrOverdrive) {
-                activeVirtualBrightness = virtualBrightness.coerceIn(0f, maxAllowed)
-            }
+            activeVirtualBrightness = virtualBrightness.coerceIn(0f, 1.0f)
         }
     }
 
-    // Unified atomic brightness controller: Single Source of Truth for Window brightness,
-    // lazy Media3 BrightnessBoostEffect GL shader (HDR & SDR), and hardware HDR headroom.
-    val applyBrightnessState: (
-        rawPercent: Float,
-        isDragging: Boolean,
-        isDragEnd: Boolean,
-        forceReapplyHdr: Boolean
-    ) -> Unit = { rawPercent, isDragging, isDragEnd, forceReapplyHdr ->
+    // Native Window brightness controller (strictly 0%..100%)
+    val applyBrightnessState: (rawPercent: Float) -> Unit = { rawPercent ->
         val activity = context as? Activity
-        val pv = playerViewRefState ?: playerViewRef
-        val boostEnabled = playerEngine.isBrightnessBoostEnabled.value
-        val videoHdr = playerEngine.isCurrentVideoHdr.value
-        val canBoost = boostEnabled
-        val effectivePercent = rawPercent.coerceIn(0f, if (canBoost) 150f else 100f)
+        val effectivePercent = rawPercent.coerceIn(0f, 100f)
 
         val shouldOverrideWindow =
             viewModel.globalSettings.value.rememberState.screenBrightness || hasUserAdjustedBrightness
-        val windowBrightness = if (!shouldOverrideWindow && effectivePercent <= 100f) {
+        val windowBrightness = if (!shouldOverrideWindow) {
             WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        } else if (effectivePercent > 100f || (videoHdr && effectivePercent >= 95f && shouldOverrideWindow)) {
-            1.0f
         } else {
             (effectivePercent / 100f).coerceIn(0.01f, 1.0f)
         }
 
-        // 1) Window brightness layer (only mutate WindowManager when value changes)
         if (activity != null) {
             val lp = activity.window.attributes
             if (lp.screenBrightness != windowBrightness) {
@@ -1055,61 +1032,25 @@ fun NocturnePlayerScreen(
                 activity.window.attributes = lp
             }
         }
-
-        // 2) Lazy GL Shader layer (NEVER attached at 0%-100%; activates > 100.5% for BOTH HDR & SDR)
-        playerEngine.setBrightnessBoostPercent(if (canBoost) effectivePercent else 100f)
-
-        // 3) Hardware-first HDR headroom & SDR extended range layer
-        hdrBrightnessBoostHelper.apply(
-            activity = activity,
-            playerView = pv,
-            brightnessPercent = effectivePercent,
-            boostEnabled = canBoost,
-            isCurrentVideoHdr = videoHdr,
-            forceReapply = forceReapplyHdr
-        )
-
-        // 4) Paused-frame GL shader commit (no-op while playing or when boost did not change)
-        if (isDragEnd) {
-            playerEngine.schedulePausedBrightnessFrameCommit(immediate = true)
-        } else if (isDragging) {
-            playerEngine.schedulePausedBrightnessFrameCommit(immediate = false)
-        } else {
-            playerEngine.schedulePausedBrightnessFrameCommit(immediate = true)
-        }
     }
     val applyBrightnessStateRef by rememberUpdatedState(applyBrightnessState)
 
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(windowInfo.isWindowFocused) {
         if (windowInfo.isWindowFocused) {
-            applyBrightnessStateRef(activeVirtualBrightness * 100f, false, false, true)
+            applyBrightnessStateRef(activeVirtualBrightness * 100f)
         }
     }
 
     val currentOrientation = LocalConfiguration.current.orientation
     LaunchedEffect(
         activeVirtualBrightness,
-        isBrightnessBoostEnabled,
-        isCurrentVideoHdr,
-        playerViewRef,
         currentVideo?.uri,
         currentOrientation,
         globalSettings.rememberState.screenBrightness,
         hasUserAdjustedBrightness
     ) {
-        val canBoost = isBrightnessBoostEnabled
-        if (!canBoost && activeVirtualBrightness > 1.0f) {
-            activeVirtualBrightness = 1.0f
-            viewModel.clampVirtualBrightnessToStandard()
-        }
-        val activePercent = (if (canBoost) activeVirtualBrightness else activeVirtualBrightness.coerceAtMost(1.0f)) * 100f
-        applyBrightnessStateRef(
-            activePercent,
-            isBrightnessGestureActive,
-            false,
-            !isBrightnessGestureActive
-        )
+        applyBrightnessStateRef(activeVirtualBrightness.coerceIn(0f, 1.0f) * 100f)
     }
 
     // Re-apply active brightness state whenever SurfaceView creates/recreates its SurfaceControl
@@ -1121,7 +1062,7 @@ fun NocturnePlayerScreen(
         } else {
             val callback = object : android.view.SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-                    applyBrightnessStateRef(activeVirtualBrightness * 100f, false, false, true)
+                    applyBrightnessStateRef(activeVirtualBrightness * 100f)
                 }
 
                 override fun surfaceChanged(
@@ -1130,7 +1071,7 @@ fun NocturnePlayerScreen(
                     width: Int,
                     height: Int
                 ) {
-                    applyBrightnessStateRef(activeVirtualBrightness * 100f, false, false, true)
+                    applyBrightnessStateRef(activeVirtualBrightness * 100f)
                 }
 
                 override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {}
@@ -1158,18 +1099,6 @@ fun NocturnePlayerScreen(
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     wasBackgroundedSinceLastResume = true
                     backgroundedLaunchId = viewModel.activeLaunchId.value
-                    // NEVER reset brightness boost on ON_PAUSE (notification shade pull-down);
-                    // tear down strictly on ON_STOP (app backgrounded / screen locked) and onDispose.
-                    if (event == Lifecycle.Event.ON_STOP) {
-                        activeVirtualBrightness = activeVirtualBrightness.coerceAtMost(1.0f)
-                        playerEngine.setBrightnessBoostPercent(100f)
-                        hdrBrightnessBoostHelper.reset(
-                            activity = activity,
-                            playerView = playerViewRefState,
-                            restoreDefaultColorMode = true
-                        )
-                        viewModel.clampVirtualBrightnessToStandard()
-                    }
                     val activeExo = exoPlayerState
                     val exoPos = activeExo?.currentPosition?.takeIf { it > 0L }
                     val exactPos = (exoPos ?: timelineClock.positionMs).coerceAtLeast(0L)
@@ -1297,7 +1226,7 @@ fun NocturnePlayerScreen(
                     if (event == Lifecycle.Event.ON_RESUME) {
                         backgroundedLaunchId = 0L
                         wasBackgroundedSinceLastResume = false
-                        applyBrightnessStateRef(activeVirtualBrightness * 100f, false, false, true)
+                        applyBrightnessStateRef(activeVirtualBrightness * 100f)
                     }
                 }
                 else -> {}
@@ -1310,15 +1239,7 @@ fun NocturnePlayerScreen(
     }
 
     val restoreSystemBrightness: () -> Unit = {
-        activeVirtualBrightness = activeVirtualBrightness.coerceAtMost(1.0f)
-        playerEngine.setBrightnessBoostPercent(100f)
         val activity = context as? Activity
-        hdrBrightnessBoostHelper.reset(
-            activity = activity,
-            playerView = playerViewRefState,
-            restoreDefaultColorMode = true
-        )
-        viewModel.clampVirtualBrightnessToStandard()
         activity?.window?.let { win ->
             val lp = win.attributes
             if (lp.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
@@ -2450,9 +2371,6 @@ fun NocturnePlayerScreen(
             virtualVolume = virtualVolume,
             isBoostEnabled = isBoostEnabled,
             virtualBrightness = activeVirtualBrightness,
-            isBrightnessBoostEnabled = isBrightnessBoostEnabled,
-            // Allow 101%-150% brightness overdrive gesture & meter on BOTH HDR and SDR videos
-            isCurrentVideoHdr = false,
             applyWindowBrightnessOverride = globalSettings.rememberState.screenBrightness || hasUserAdjustedBrightness,
             gestureConfig = gestureConfig,
             playerControlsTheme = globalSettings.playerControlsTheme,
@@ -2612,24 +2530,20 @@ fun NocturnePlayerScreen(
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright ->
-                if (!isBrightnessGestureActive) {
-                    playerEngine.beginBrightnessGestureIfPaused()
-                }
                 isBrightnessGestureActive = true
                 hasUserAdjustedBrightness = true
-                val clampedBright = bright.coerceIn(0f, if (isBrightnessBoostEnabled) 1.5f else 1.0f)
+                val clampedBright = bright.coerceIn(0f, 1.0f)
                 activeVirtualBrightness = clampedBright
                 viewModel.setVirtualBrightness(clampedBright)
-                applyBrightnessState(clampedBright * 100f, true, false, false)
+                applyBrightnessState(clampedBright * 100f)
             },
             onBrightnessDragEnd = { finalBright ->
                 isBrightnessGestureActive = false
                 hasUserAdjustedBrightness = true
-                val clampedBright = finalBright.coerceIn(0f, if (isBrightnessBoostEnabled) 1.5f else 1.0f)
+                val clampedBright = finalBright.coerceIn(0f, 1.0f)
                 activeVirtualBrightness = clampedBright
                 viewModel.setVirtualBrightness(clampedBright)
-                applyBrightnessState(clampedBright * 100f, false, true, false)
-                playerEngine.clearPausedBrightnessAnchor()
+                applyBrightnessState(clampedBright * 100f)
             },
             onSpeedHoldChange = { active, mult ->
                 isSpeedHoldPillVisible = active
@@ -4983,6 +4897,7 @@ private fun formatSignedSeekDelta(deltaMs: Long): String {
     }
 }
 
+/**
 /**
  * Computes a center-crop + rotation transform [Matrix] for the Seek Preview Card's [TextureView]
  * so videos encoded with 0, 90, 180, or 270 degree rotation metadata render upright with zero

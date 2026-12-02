@@ -131,8 +131,6 @@ fun CrossScreenGestureLayer(
     virtualVolume: Float,
     isBoostEnabled: Boolean,
     virtualBrightness: Float,
-    isBrightnessBoostEnabled: Boolean = false,
-    isCurrentVideoHdr: Boolean = false,
     applyWindowBrightnessOverride: Boolean = true,
     gestureConfig: GestureCustomizationConfig,
     playerControlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
@@ -178,8 +176,6 @@ fun CrossScreenGestureLayer(
     val virtualVolState by rememberUpdatedState(virtualVolume)
     val virtualBrightState by rememberUpdatedState(virtualBrightness)
     val isBoostState by rememberUpdatedState(isBoostEnabled)
-    val isBrightnessBoostState by rememberUpdatedState(isBrightnessBoostEnabled)
-    val isCurrentVideoHdrState by rememberUpdatedState(isCurrentVideoHdr)
     val configState by rememberUpdatedState(gestureConfig)
     val quickZoomState by rememberUpdatedState(quickZoomEnabled)
     val viewportWidthPxState by rememberUpdatedState(viewportWidthPx)
@@ -214,7 +210,7 @@ fun CrossScreenGestureLayer(
     var seekDeltaMs by remember { mutableLongStateOf(0L) }
     // Point 6: Continuous unquantized 144Hz volume & brightness floats driven directly by drag deltas
     var continuousVolumeFloat by remember { mutableFloatStateOf(virtualVolume) }
-    var continuousBrightnessFloat by remember { mutableFloatStateOf(virtualBrightness) }
+    var continuousBrightnessFloat by remember { mutableFloatStateOf(virtualBrightness.coerceIn(0f, 1.0f)) }
 
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
     var lastTapSide by remember { mutableIntStateOf(0) } // -1 Left, 0 Center, 1 Right
@@ -239,13 +235,13 @@ fun CrossScreenGestureLayer(
 
     LaunchedEffect(virtualBrightness) {
         if (!isBrightnessDragging) {
-            continuousBrightnessFloat = virtualBrightness
+            continuousBrightnessFloat = virtualBrightness.coerceIn(0f, 1.0f)
         }
     }
 
     val hostView = LocalView.current
     val windowInfo = LocalWindowInfo.current
-    var activePreDragBrightness by remember { mutableFloatStateOf(virtualBrightness) }
+    var activePreDragBrightness by remember { mutableFloatStateOf(virtualBrightness.coerceIn(0f, 1.0f)) }
     var activeBrightnessDragStartMs by remember { mutableLongStateOf(0L) }
 
     // If Android SystemUI steals window focus within ~250ms of a brightness drag starting
@@ -302,7 +298,6 @@ fun CrossScreenGestureLayer(
     val ribbonZoneBottomPx = with(density) { 124.dp.toPx() }
     val defaultCollapsedRightPx = with(density) { 340.dp.toPx() }
     val touchSlopPx = with(density) { 10.dp.toPx() }
-    val brightnessDetentPx = with(density) { 20.dp.toPx() }
     val maxDoubleTapDistancePx = with(density) { 42.dp.toPx() }
 
     Box(
@@ -377,8 +372,6 @@ fun CrossScreenGestureLayer(
                     var preDragBrightness = virtualBrightState
                     var brightnessDragStartRealtimeMs = 0L
                     var brightnessDragEndedByNormalLift = false
-                    var brightnessDetentAccumPx = 0f
-                    var brightnessBoostUnlockedInGesture = false
                     var localScale = zoomScaleState
                     var localOffX = zoomOffsetXState
                     var localOffY = zoomOffsetYState
@@ -569,19 +562,12 @@ fun CrossScreenGestureLayer(
                                             gestureWasDragOrPinch = true
                                             isBrightnessDragging = true
                                             singleTapJob?.cancel()
-                                            val canBoostBright = isBrightnessBoostState && !isCurrentVideoHdrState
-                                            localVirtualBright = if (canBoostBright) {
-                                                virtualBrightState.coerceIn(0f, 1.5f)
-                                            } else {
-                                                virtualBrightState.coerceIn(0f, 1.0f)
-                                            }
+                                            localVirtualBright = virtualBrightState.coerceIn(0f, 1.0f)
                                             preDragBrightness = localVirtualBright
                                             brightnessDragStartRealtimeMs = android.os.SystemClock.elapsedRealtime()
                                             brightnessDragEndedByNormalLift = false
                                             activePreDragBrightness = preDragBrightness
                                             activeBrightnessDragStartMs = brightnessDragStartRealtimeMs
-                                            brightnessDetentAccumPx = 0f
-                                            brightnessBoostUnlockedInGesture = canBoostBright && localVirtualBright > 1.0f
                                             continuousBrightnessFloat = localVirtualBright
                                             activeGesture = GestureState.VERTICAL_BRIGHTNESS
                                         }
@@ -624,49 +610,8 @@ fun CrossScreenGestureLayer(
                                     change.consume()
                                     // Point 5: Live Brightness Swipe Sensitivity (0.5x .. 2.5x)
                                     val brightnessSensitivity = cfg.brightnessSwipeSensitivity.coerceIn(0.5f, 2.5f)
-                                    val canBoostBright = isBrightnessBoostState && !isCurrentVideoHdrState
                                     val deltaBright = (-delta.y / (screenH * 0.65f)) * brightnessSensitivity
-                                    if (!canBoostBright) {
-                                        brightnessDetentAccumPx = 0f
-                                        brightnessBoostUnlockedInGesture = false
-                                        localVirtualBright = (localVirtualBright + deltaBright).coerceIn(0f, 1.0f)
-                                    } else if (brightnessBoostUnlockedInGesture || localVirtualBright > 1.0f) {
-                                        val candidate = (localVirtualBright + deltaBright).coerceIn(0f, 1.5f)
-                                        localVirtualBright = candidate
-                                        if (candidate <= 1.0f) {
-                                            brightnessBoostUnlockedInGesture = false
-                                            brightnessDetentAccumPx = 0f
-                                        }
-                                    } else if (delta.y < 0f) {
-                                        // Dragging upward at or below 100%: gentle ~20dp detent at 100% before entering 101%–150%
-                                        val upwardPx = -delta.y
-                                        if (localVirtualBright < 1.0f) {
-                                            val next = localVirtualBright + deltaBright
-                                            if (next >= 1.0f) {
-                                                val neededBright = (1.0f - localVirtualBright).coerceAtLeast(0f)
-                                                val pxPerUnit = (screenH * 0.65f) / brightnessSensitivity
-                                                val excessUpPx = (upwardPx - neededBright * pxPerUnit).coerceAtLeast(0f)
-                                                localVirtualBright = 1.0f
-                                                brightnessDetentAccumPx += excessUpPx
-                                            } else {
-                                                localVirtualBright = next.coerceIn(0f, 1.0f)
-                                                brightnessDetentAccumPx = 0f
-                                            }
-                                        } else {
-                                            brightnessDetentAccumPx += upwardPx
-                                        }
-                                        if (localVirtualBright >= 1.0f && brightnessDetentAccumPx >= brightnessDetentPx) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            brightnessBoostUnlockedInGesture = true
-                                            val overflowPx = (brightnessDetentAccumPx - brightnessDetentPx).coerceAtLeast(0f)
-                                            val overflowBright = (overflowPx / (screenH * 0.65f)) * brightnessSensitivity
-                                            localVirtualBright = (1.0f + overflowBright).coerceIn(1.006f, 1.5f)
-                                            brightnessDetentAccumPx = 0f
-                                        }
-                                    } else {
-                                        brightnessDetentAccumPx = 0f
-                                        localVirtualBright = (localVirtualBright + deltaBright).coerceIn(0f, 1.0f)
-                                    }
+                                    localVirtualBright = (localVirtualBright + deltaBright).coerceIn(0f, 1.0f)
                                     continuousBrightnessFloat = localVirtualBright
                                     onBrightnessChangeState(localVirtualBright)
                                 }
@@ -1041,24 +986,16 @@ fun CrossScreenGestureLayer(
                     }
                 )
         ) {
-            val canBoostBright = isBrightnessBoostEnabled && !isCurrentVideoHdr
-            val liveBright = continuousBrightnessFloat
-            val maxBrightPercent = if (canBoostBright) 150 else 100
-            val brightnessPercent = (liveBright * 100f).roundToInt().coerceIn(0, maxBrightPercent)
-            val isBrightBoostActive = canBoostBright && brightnessPercent > 100
-            val normalizedFill = if (canBoostBright) {
-                (liveBright / 1.5f).coerceIn(0f, 1f)
-            } else {
-                liveBright.coerceIn(0f, 1f)
-            }
+            val liveBright = continuousBrightnessFloat.coerceIn(0f, 1f)
+            val brightnessPercent = (liveBright * 100f).roundToInt().coerceIn(0, 100)
 
             ThemedVerticalGestureMeter(
                 theme = playerControlsTheme,
-                readoutText = if (isBrightBoostActive) "$brightnessPercent%" else "$brightnessPercent",
-                fillFraction = normalizedFill,
+                readoutText = "$brightnessPercent",
+                fillFraction = liveBright,
                 icon = Icons.Default.LightMode,
                 accentColor = accentColor,
-                isOverdrive = isBrightBoostActive,
+                isOverdrive = false,
                 isBrightness = true,
                 meterHeightDp = verticalMeterHeightDp
             )
@@ -1575,9 +1512,7 @@ private fun ThemedVerticalGestureMeter(
                             .fillMaxHeight(fillFraction)
                             .clip(CircleShape)
                             .background(
-                                brush = if (isOverdrive && isBrightness) {
-                                    Brush.verticalGradient(listOf(Color(0xFFFFDF6B), NocturneAmber, Color(0xFFFF9100)))
-                                } else if (isOverdrive) {
+                                brush = if (isOverdrive) {
                                     Brush.verticalGradient(listOf(NocturneCoral, NocturneAmber, NocturneViolet))
                                 } else if (isBrightness) {
                                     Brush.verticalGradient(listOf(NocturneAmber, NocturneCyan))
