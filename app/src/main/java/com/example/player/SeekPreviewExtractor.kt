@@ -50,12 +50,13 @@ import kotlin.math.roundToInt
  *    lightweight C++ `MediaExtractor` on `Dispatchers.IO` (zero `MediaCodec`, zero OpenGL) to keep the
  *    container's keyframe Cues index hot in RAM (<2ms seeks).
  * 2. Lazily configures ONE hardware `MediaCodec` directly onto the preview `TextureView` `Surface` ONLY
- *    while actively dragging the SeekBar slider (`onScrubStart()`), feeding single keyframes with a
- *    monotonically increasing synthetic PTS and NO `MediaCodec.flush()` between consecutive keyframes.
- * 3. Includes a 40ms settled-frame guarantee for OEM decoders with a 1-frame reorder buffer.
- * 4. On `onScrubStop()`, schedules releasing ONLY the preview `MediaCodec` after 800ms of inactivity
- *    (keeping `MediaExtractor` open until video close).
- * 5. On playback resume or horizontal screen-swipe live scrubbing (`cancelPendingDecodeForPlaybackResume()`),
+ *    while actively dragging the SeekBar slider (`onScrubStart()`), requesting SDR tone-mapping on API 31+
+ *    for HDR10/HLG/Dolby Vision videos, feeding single keyframes with a monotonically increasing synthetic
+ *    PTS and NO `MediaCodec.flush()` between consecutive keyframes.
+ * 3. Includes a 45ms resting-frame guarantee so any OEM decoder reorder queue always flushes the final frame.
+ * 4. On `onScrubStop()`, keeps the preview `MediaCodec` warm for 3,500ms (cancelling release if the user
+ *    scrubs again within 3.5s, while keeping `MediaExtractor` open until video close).
+ * 5. On ExoPlayer errors or horizontal screen-swipe live scrubbing (`cancelPendingDecodeForPlaybackResume()`),
  *    releases the preview `MediaCodec` immediately so 100% of HW decoder bandwidth belongs to ExoPlayer.
  * 6. On video close / Private Vault exit (`clearAndRelease()`), releases BOTH `MediaCodec` and
  *    `MediaExtractor` asynchronously off the Main Thread and clears any fallback bitmap cache.
@@ -104,6 +105,9 @@ class SeekPreviewExtractor(context: Context) {
     private val _previewVideoRotation = MutableStateFlow(0)
     val previewVideoRotation: StateFlow<Int> = _previewVideoRotation.asStateFlow()
 
+    private val _isPreviewHdr = MutableStateFlow(false)
+    val isPreviewHdr: StateFlow<Boolean> = _isPreviewHdr.asStateFlow()
+
     @Volatile
     private var currentUri: Uri? = null
 
@@ -132,6 +136,7 @@ class SeekPreviewExtractor(context: Context) {
     private var videoTrackIndex: Int = -1
     private var videoTrackFormat: MediaFormat? = null
     private var videoTrackMime: String? = null
+    private var videoTrackIsHdr: Boolean = false
     private var sampleBuffer: ByteBuffer? = null
     private var lastKeyframeBytes: Int = 0
 
@@ -140,8 +145,9 @@ class SeekPreviewExtractor(context: Context) {
     private var previewCodecSurfaceToken: Long = -1L
     private var directCodecFailedGen: Long = -1L
     private var syntheticPtsUs: Long = 0L
-    private var lastDecodedSyncTimeUs: Long = Long.MIN_VALUE
-    private var lastDecodedNeedsSettleFlush: Boolean = false
+    private var lastFedSyncTimeUs: Long = Long.MIN_VALUE
+    private var lastFedPtsUs: Long = Long.MIN_VALUE
+    private var lastRenderedPtsUs: Long = Long.MIN_VALUE
     private val outputBufferInfo = MediaCodec.BufferInfo()
 
     // Fallback MediaMetadataRetriever state — accessed strictly on previewDispatcher
@@ -196,6 +202,7 @@ class SeekPreviewExtractor(context: Context) {
         _previewVideoWidth.value = 0
         _previewVideoHeight.value = 0
         _previewVideoRotation.value = 0
+        _isPreviewHdr.value = false
 
         cancelJobsOnMain()
         mainScope.launch(previewDispatcher) {
@@ -253,6 +260,7 @@ class SeekPreviewExtractor(context: Context) {
         if (wasActive) {
             activeSurface = null
             activeSurfaceToken = 0L
+            _hasRenderedSurfaceFrame.value = false
         }
         mainScope.launch(previewDispatcher) {
             if (wasActive) {
@@ -264,7 +272,7 @@ class SeekPreviewExtractor(context: Context) {
 
     /**
      * Called strictly on SeekBar slider drag start (when `useSeekPreviewCard == true`).
-     * Cancels any pending 800ms idle codec teardown and spins up the continuous keyframe pump.
+     * Cancels any pending 3,500ms idle codec teardown and spins up the continuous keyframe pump.
      */
     fun onScrubStart() {
         if (!sourceSupported || !_isPreviewAvailable.value) return
@@ -272,6 +280,7 @@ class SeekPreviewExtractor(context: Context) {
         idleCodecReleaseJob = null
         preWarmJob?.cancel()
         preWarmJob = null
+        _hasRenderedSurfaceFrame.value = false
         isScrubbingActive = true
         ensureWorkerRunningForCurrentSource()
         wakeChannel?.trySend(Unit)
@@ -302,8 +311,8 @@ class SeekPreviewExtractor(context: Context) {
 
     /**
      * Called when SeekBar slider drag finishes or cancels.
-     * Immediately halts pending scrub decodes and schedules releasing ONLY the preview `MediaCodec`
-     * after 800ms of inactivity (cancelling if the user touches the SeekBar again within 800ms;
+     * Immediately halts pending scrub decodes and keeps ONLY the preview `MediaCodec` warm for
+     * 3,500ms of inactivity (cancelling if the user touches the SeekBar again within 3.5s, while
      * keeping `MediaExtractor` hot in RAM until video close).
      */
     fun onScrubStop() {
@@ -378,6 +387,7 @@ class SeekPreviewExtractor(context: Context) {
         _previewVideoWidth.value = 0
         _previewVideoHeight.value = 0
         _previewVideoRotation.value = 0
+        _isPreviewHdr.value = false
 
         cancelJobsOnMain()
         mainScope.launch(previewDispatcher) {
@@ -470,17 +480,18 @@ class SeekPreviewExtractor(context: Context) {
                             continue
                         }
 
-                        // Settled-Frame Guarantee: if the OEM hardware decoder buffered this keyframe
-                        // in its 1-frame reorder queue without outputting immediately, wait up to 40ms
-                        // for targetUs to settle; if still unchanged, re-queue/flush once so the preview
-                        // card ALWAYS lands on the exact resting frame.
-                        if (latestTargetUs.get() == targetUs && lastDecodedNeedsSettleFlush) {
+                        // Exact Resting-Frame Guarantee: when the finger stops/slows (>= 45ms without
+                        // targetUs changing) and the OEM hardware decoder still holds the latest fed
+                        // keyframe in its reorder queue (lastRenderedPtsUs < lastFedPtsUs), flush it
+                        // cleanly onto the preview Surface so the card ALWAYS lands on the exact frame.
+                        if (latestTargetUs.get() == targetUs && lastFedPtsUs > lastRenderedPtsUs) {
                             val woken = withTimeoutOrNull(SETTLED_FRAME_WAIT_MS) { channel.receive() }
                             if (woken == null &&
                                 generation.get() == gen &&
                                 isScrubbingActive &&
                                 latestTargetUs.get() == targetUs &&
-                                directCodecFailedGen != gen
+                                directCodecFailedGen != gen &&
+                                lastFedPtsUs > lastRenderedPtsUs
                             ) {
                                 val currentSurface = activeSurface
                                 if (currentSurface != null && currentSurface.isValid && activeSurfaceToken == surfaceToken) {
@@ -575,6 +586,8 @@ class SeekPreviewExtractor(context: Context) {
                 0
             }
 
+            val detectedHdr = detectHdrFromMediaFormat(selectedFmt, selectedMime)
+
             if (generation.get() != gen) {
                 runCatching { extractor.release() }
                 return null
@@ -585,8 +598,10 @@ class SeekPreviewExtractor(context: Context) {
             videoTrackIndex = selectedIdx
             videoTrackFormat = selectedFmt
             videoTrackMime = selectedMime
-            lastDecodedSyncTimeUs = Long.MIN_VALUE
-            lastDecodedNeedsSettleFlush = false
+            videoTrackIsHdr = detectedHdr
+            lastFedSyncTimeUs = Long.MIN_VALUE
+            lastFedPtsUs = Long.MIN_VALUE
+            lastRenderedPtsUs = Long.MIN_VALUE
             lastKeyframeBytes = 0
 
             if (width > 0 && height > 0) {
@@ -594,12 +609,30 @@ class SeekPreviewExtractor(context: Context) {
                 _previewVideoHeight.value = height
             }
             _previewVideoRotation.value = normalizeRotationDegrees(rotation)
+            _isPreviewHdr.value = detectedHdr
             extractor
         } catch (_: Throwable) {
             runCatching { extractor.release() }
             extractorFailedGen = gen
             null
         }
+    }
+
+    private fun detectHdrFromMediaFormat(format: MediaFormat, mime: String): Boolean {
+        if (mime.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)
+        ) {
+            val transfer = runCatching { format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) }.getOrDefault(-1)
+            if (transfer == MediaFormat.COLOR_TRANSFER_ST2084 ||
+                transfer == MediaFormat.COLOR_TRANSFER_HLG
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun releaseMediaExtractorLocked() {
@@ -609,10 +642,12 @@ class SeekPreviewExtractor(context: Context) {
         videoTrackIndex = -1
         videoTrackFormat = null
         videoTrackMime = null
+        videoTrackIsHdr = false
         sampleBuffer = null
         lastKeyframeBytes = 0
-        lastDecodedSyncTimeUs = Long.MIN_VALUE
-        lastDecodedNeedsSettleFlush = false
+        lastFedSyncTimeUs = Long.MIN_VALUE
+        lastFedPtsUs = Long.MIN_VALUE
+        lastRenderedPtsUs = Long.MIN_VALUE
         if (old != null) {
             runCatching { old.release() }
         }
@@ -662,30 +697,36 @@ class SeekPreviewExtractor(context: Context) {
             }
             if (syncSampleTimeUs < 0L) return true
 
-            // Zero wasted decodes if we already rendered this exact sync keyframe
-            if (syncSampleTimeUs == lastDecodedSyncTimeUs && !lastDecodedNeedsSettleFlush) {
-                return true
+            // Feed new keyframe when syncSampleTimeUs changed or first frame of this scrub hasn't rendered yet (NO flush() while dragging!)
+            if (syncSampleTimeUs != lastFedSyncTimeUs || !_hasRenderedSurfaceFrame.value) {
+                val buf = ensureSampleBufferLocked(rawFormat)
+                buf.clear()
+                val sampleSize = extractor.readSampleData(buf, 0)
+                if (sampleSize > 0) {
+                    buf.position(0)
+                    buf.limit(sampleSize)
+                    lastKeyframeBytes = sampleSize
+
+                    val queuedPtsUs = queueSingleKeyframeLocked(codec, buf, sampleSize)
+                    if (queuedPtsUs >= 0L) {
+                        lastFedSyncTimeUs = syncSampleTimeUs
+                        lastFedPtsUs = queuedPtsUs
+                    }
+                }
             }
 
-            val buf = ensureSampleBufferLocked(rawFormat)
-            buf.clear()
-            val sampleSize = extractor.readSampleData(buf, 0)
-            if (sampleSize <= 0) return true
-            buf.position(0)
-            buf.limit(sampleSize)
-            lastKeyframeBytes = sampleSize
-
-            val queuedPtsUs = queueSingleKeyframeLocked(codec, buf, sampleSize)
-            if (queuedPtsUs < 0L) return true
-
-            val renderedTarget = drainCodecOutputsToSurfaceLocked(
+            // Pipelined non-blocking drain: wait slightly longer ONLY for the very first surface frame,
+            // then use a tight 2ms non-blocking poll during continuous dragging so consecutive keyframes
+            // pipeline smoothly at 60fps without stalling.
+            val drainTimeoutUs = if (_hasRenderedSurfaceFrame.value) {
+                OUTPUT_DRAIN_TIMEOUT_US
+            } else {
+                FIRST_FRAME_DRAIN_TIMEOUT_US
+            }
+            drainCodecOutputsToSurfaceLocked(
                 codec = codec,
-                expectedPtsUs = queuedPtsUs,
-                initialTimeoutUs = OUTPUT_DRAIN_TIMEOUT_US
+                initialTimeoutUs = drainTimeoutUs
             )
-
-            lastDecodedSyncTimeUs = syncSampleTimeUs
-            lastDecodedNeedsSettleFlush = !renderedTarget
             true
         } catch (_: Throwable) {
             releasePreviewCodecLocked()
@@ -696,45 +737,45 @@ class SeekPreviewExtractor(context: Context) {
     }
 
     /**
-     * Settled-Frame Guarantee: when an OEM hardware decoder holds the latest keyframe in a 1-frame
-     * reorder queue while the user stops moving their finger, re-queue that same keyframe once
-     * (and if still buffered, flush + re-queue once) so the resting frame ALWAYS renders cleanly.
+     * Exact Resting-Frame Guarantee: when the finger pauses (>= 45ms) and an OEM hardware decoder
+     * still holds the latest fed keyframe in its reorder buffer (`lastRenderedPtsUs < lastFedPtsUs`),
+     * first drain with 15ms timeout, then re-queue the last keyframe 1–2 times (draining with 15ms
+     * timeout), and only flush + re-feed once as a last resort so the resting frame ALWAYS renders.
      */
     private fun flushSettledKeyframeToSurfaceLocked(gen: Long) {
         val codec = previewCodec ?: return
         val buf = sampleBuffer ?: return
         val size = lastKeyframeBytes
         if (size <= 0 || previewCodecGen != gen) return
+        val targetPtsUs = lastFedPtsUs
+        if (targetPtsUs <= lastRenderedPtsUs) return
         try {
-            val secondPtsUs = queueSingleKeyframeLocked(codec, buf, size)
-            var rendered = if (secondPtsUs >= 0L) {
-                drainCodecOutputsToSurfaceLocked(
-                    codec = codec,
-                    expectedPtsUs = secondPtsUs - SYNTHETIC_PTS_STEP_US,
-                    initialTimeoutUs = SETTLED_DRAIN_TIMEOUT_US
-                )
-            } else {
-                false
+            // 1. First check if the frame completed decoding during the 45ms settle wait
+            drainCodecOutputsToSurfaceLocked(codec = codec, initialTimeoutUs = SETTLED_DRAIN_TIMEOUT_US)
+            if (lastRenderedPtsUs >= targetPtsUs) return
+
+            // 2. Push 1–2 duplicate keyframe packets to push the buffered frame through the reorder queue
+            repeat(2) {
+                val dupPts = queueSingleKeyframeLocked(codec, buf, size)
+                if (dupPts >= 0L) {
+                    drainCodecOutputsToSurfaceLocked(codec = codec, initialTimeoutUs = SETTLED_DRAIN_TIMEOUT_US)
+                    if (lastRenderedPtsUs >= targetPtsUs) return
+                }
             }
-            if (!rendered) {
+
+            // 3. Last resort only if still undrained: flush once + feed twice + drain
+            if (lastRenderedPtsUs < targetPtsUs) {
                 codec.flush()
                 val retryPts1 = queueSingleKeyframeLocked(codec, buf, size)
                 val retryPts2 = queueSingleKeyframeLocked(codec, buf, size)
-                val targetPts = if (retryPts1 >= 0L) retryPts1 else retryPts2
-                if (targetPts >= 0L) {
-                    rendered = drainCodecOutputsToSurfaceLocked(
-                        codec = codec,
-                        expectedPtsUs = targetPts,
-                        initialTimeoutUs = SETTLED_DRAIN_TIMEOUT_US
-                    )
+                val finalTarget = if (retryPts1 >= 0L) retryPts1 else retryPts2
+                if (finalTarget >= 0L) {
+                    lastFedPtsUs = maxOf(retryPts1, retryPts2)
+                    drainCodecOutputsToSurfaceLocked(codec = codec, initialTimeoutUs = SETTLED_DRAIN_TIMEOUT_US)
                 }
-            }
-            if (rendered) {
-                lastDecodedNeedsSettleFlush = false
             }
         } catch (_: Throwable) {
             // Non-fatal; next scrub move or fallback handles recovery
-            lastDecodedNeedsSettleFlush = false
         }
     }
 
@@ -746,7 +787,7 @@ class SeekPreviewExtractor(context: Context) {
         var inIndex = codec.dequeueInputBuffer(INPUT_DEQUEUE_TIMEOUT_US)
         if (inIndex < 0) {
             // Drain any backed-up output frames to free an input slot, then retry once
-            drainCodecOutputsToSurfaceLocked(codec, expectedPtsUs = Long.MAX_VALUE, initialTimeoutUs = 4_000L)
+            drainCodecOutputsToSurfaceLocked(codec, initialTimeoutUs = OUTPUT_DRAIN_TIMEOUT_US)
             inIndex = codec.dequeueInputBuffer(INPUT_DEQUEUE_TIMEOUT_US)
         }
         if (inIndex < 0) return -1L
@@ -774,10 +815,9 @@ class SeekPreviewExtractor(context: Context) {
 
     private fun drainCodecOutputsToSurfaceLocked(
         codec: MediaCodec,
-        expectedPtsUs: Long,
         initialTimeoutUs: Long
     ): Boolean {
-        var renderedExpected = false
+        var renderedAny = false
         var timeoutUs = initialTimeoutUs
         var iterations = 0
         while (iterations < MAX_DRAIN_ITERATIONS) {
@@ -787,10 +827,11 @@ class SeekPreviewExtractor(context: Context) {
                 outIndex >= 0 -> {
                     val outPtsUs = outputBufferInfo.presentationTimeUs
                     codec.releaseOutputBuffer(outIndex, /* render = */ true)
-                    _hasRenderedSurfaceFrame.value = true
-                    if (outPtsUs >= expectedPtsUs) {
-                        renderedExpected = true
+                    if (outPtsUs > lastRenderedPtsUs) {
+                        lastRenderedPtsUs = outPtsUs
                     }
+                    _hasRenderedSurfaceFrame.value = true
+                    renderedAny = true
                     // Immediately drain any additional ready output buffers with 0us wait
                     timeoutUs = 0L
                 }
@@ -805,8 +846,15 @@ class SeekPreviewExtractor(context: Context) {
                 }
             }
         }
-        return renderedExpected
+        return renderedAny
     }
+
+    private data class CodecConfigureAttempt(
+        val operatingRate: Int,
+        val setPriority: Boolean,
+        val setLowLatency: Boolean,
+        val requestSdrToneMap: Boolean
+    )
 
     private fun ensurePreviewCodecReadyLocked(
         gen: Long,
@@ -833,29 +881,43 @@ class SeekPreviewExtractor(context: Context) {
         // portrait/180° clips without OEM double-rotation glitches.
         baseFormat.setInteger(MediaFormat.KEY_ROTATION, 0)
 
-        // Attempt 1: Full low-latency hardware speed flags (KEY_OPERATING_RATE = Short.MAX_VALUE)
-        // Attempt 2: 120fps operating rate fallback (for OEMs rejecting Short.MAX_VALUE)
-        // Attempt 3: Clean baseline format without optional low-latency keys
-        val configureAttempts = listOf(
-            Triple(Short.MAX_VALUE.toInt(), true, true),
-            Triple(120, true, true),
-            Triple(-1, false, false)
-        )
+        val wantsHdrToneMap = videoTrackIsHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-        for ((operatingRate, setPriority, setLowLatency) in configureAttempts) {
+        // Attempt 1: Full low-latency hardware speed flags (KEY_OPERATING_RATE = Short.MAX_VALUE) + SDR tone-map
+        // Attempt 2: 120fps operating rate fallback + SDR tone-map (for OEMs rejecting Short.MAX_VALUE)
+        // Attempt 3: Clean baseline format with SDR tone-map (if HDR)
+        // Attempt 4: Bare baseline format without optional flags
+        val configureAttempts = buildList {
+            add(CodecConfigureAttempt(Short.MAX_VALUE.toInt(), true, true, wantsHdrToneMap))
+            add(CodecConfigureAttempt(120, true, true, wantsHdrToneMap))
+            if (wantsHdrToneMap) {
+                add(CodecConfigureAttempt(-1, false, false, true))
+            }
+            add(CodecConfigureAttempt(-1, false, false, false))
+        }
+
+        for (attempt in configureAttempts) {
             var candidate: MediaCodec? = null
             try {
                 candidate = MediaCodec.createByCodecName(codecName)
                 val attemptFormat = cloneMediaFormat(baseFormat, overrideMime = effectiveMime)
                 attemptFormat.setInteger(MediaFormat.KEY_ROTATION, 0)
-                if (setPriority) {
+                if (attempt.setPriority) {
                     runCatching { attemptFormat.setInteger(MediaFormat.KEY_PRIORITY, 0) }
                 }
-                if (operatingRate > 0) {
-                    runCatching { attemptFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, operatingRate) }
+                if (attempt.operatingRate > 0) {
+                    runCatching { attemptFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, attempt.operatingRate) }
                 }
-                if (setLowLatency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (attempt.setLowLatency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     runCatching { attemptFormat.setInteger(MediaFormat.KEY_LOW_LATENCY, 1) }
+                }
+                if (attempt.requestSdrToneMap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        attemptFormat.setInteger(
+                            MediaFormat.KEY_COLOR_TRANSFER_REQUEST,
+                            MediaFormat.COLOR_TRANSFER_SDR_VIDEO
+                        )
+                    }
                 }
                 candidate.configure(attemptFormat, surface, null, 0)
                 candidate.start()
@@ -870,8 +932,9 @@ class SeekPreviewExtractor(context: Context) {
                 previewCodecGen = gen
                 previewCodecSurfaceToken = surfaceToken
                 syntheticPtsUs = 0L
-                lastDecodedSyncTimeUs = Long.MIN_VALUE
-                lastDecodedNeedsSettleFlush = false
+                lastFedSyncTimeUs = Long.MIN_VALUE
+                lastFedPtsUs = Long.MIN_VALUE
+                lastRenderedPtsUs = Long.MIN_VALUE
                 return candidate
             } catch (ce: MediaCodec.CodecException) {
                 runCatching { candidate?.release() }
@@ -893,8 +956,9 @@ class SeekPreviewExtractor(context: Context) {
         previewCodec = null
         previewCodecGen = -1L
         previewCodecSurfaceToken = -1L
-        lastDecodedSyncTimeUs = Long.MIN_VALUE
-        lastDecodedNeedsSettleFlush = false
+        lastFedSyncTimeUs = Long.MIN_VALUE
+        lastFedPtsUs = Long.MIN_VALUE
+        lastRenderedPtsUs = Long.MIN_VALUE
         if (old != null) {
             runCatching { old.stop() }
             runCatching { old.release() }
@@ -1188,13 +1252,14 @@ class SeekPreviewExtractor(context: Context) {
     companion object {
         private const val NO_TARGET = -1L
         private const val PREWARM_AFTER_FIRST_FRAME_DELAY_MS = 500L
-        private const val IDLE_CODEC_RELEASE_DELAY_MS = 800L
-        private const val SETTLED_FRAME_WAIT_MS = 40L
+        private const val IDLE_CODEC_RELEASE_DELAY_MS = 3_500L
+        private const val SETTLED_FRAME_WAIT_MS = 45L
         private const val SYNTHETIC_PTS_STEP_US = 33_333L
-        private const val INPUT_DEQUEUE_TIMEOUT_US = 10_000L
-        private const val OUTPUT_DRAIN_TIMEOUT_US = 12_000L
-        private const val SETTLED_DRAIN_TIMEOUT_US = 24_000L
-        private const val MAX_DRAIN_ITERATIONS = 8
+        private const val INPUT_DEQUEUE_TIMEOUT_US = 4_000L
+        private const val OUTPUT_DRAIN_TIMEOUT_US = 2_000L
+        private const val FIRST_FRAME_DRAIN_TIMEOUT_US = 10_000L
+        private const val SETTLED_DRAIN_TIMEOUT_US = 15_000L
+        private const val MAX_DRAIN_ITERATIONS = 10
         private const val MIN_SAMPLE_BUFFER_BYTES = 2 * 1024 * 1024 // 2 MB floor for 4K HEVC IDR keyframes
         private const val MAX_SAMPLE_BUFFER_BYTES = 8 * 1024 * 1024 // 8 MB ceiling for high-bitrate UHD Remux
         private const val FALLBACK_WIDTH_PX = 360

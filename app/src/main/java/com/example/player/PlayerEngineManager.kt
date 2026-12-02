@@ -22,6 +22,7 @@ import android.webkit.CookieManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -942,6 +943,10 @@ class PlayerEngineManager(
     val seekPreviewVideoWidth: StateFlow<Int> = seekPreviewExtractor.previewVideoWidth
     val seekPreviewVideoHeight: StateFlow<Int> = seekPreviewExtractor.previewVideoHeight
     val seekPreviewVideoRotation: StateFlow<Int> = seekPreviewExtractor.previewVideoRotation
+    val isSeekPreviewHdr: StateFlow<Boolean> = seekPreviewExtractor.isPreviewHdr
+
+    private val _isCurrentVideoHdr = MutableStateFlow(false)
+    val isCurrentVideoHdr: StateFlow<Boolean> = _isCurrentVideoHdr.asStateFlow()
 
     private var isUserScrubbing: Boolean = false
     private var isPreviewCardScrubActive: Boolean = false
@@ -1129,7 +1134,6 @@ class PlayerEngineManager(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady && !isUserScrubbing) {
-                seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
                 _exoPlayerFlow.value?.let { player ->
                     if (player.isScrubbingModeEnabled) {
                         player.setScrubbingModeEnabled(false)
@@ -1237,6 +1241,7 @@ class PlayerEngineManager(
             } else {
                 seekPreviewExtractor.schedulePreWarmAfterFirstFrame()
             }
+            updateCurrentVideoHdrState(_exoPlayerFlow.value)
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
             _playbackErrorMessage.value = null
@@ -1248,6 +1253,7 @@ class PlayerEngineManager(
             if (isUserScrubbing) return
             _hasVideoTrack.value = tracks.containsType(C.TRACK_TYPE_VIDEO)
             parseTracks(tracks)
+            updateCurrentVideoHdrState(_exoPlayerFlow.value)
             extractChaptersFromTracks(tracks, _durationMs.value)
             maybeRestoreSavedSubtitleTrack(tracks)
             maybeRestoreSavedAudioTrack(tracks)
@@ -1277,6 +1283,9 @@ class PlayerEngineManager(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // Immediately release any warm preview MediaCodec on ExoPlayer error so full HW decoder
+            // capacity is available for recovery.
+            seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
             val formattedError =
                 "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: "Unable to play video"}"
             val current = _currentVideo.value
@@ -2209,6 +2218,7 @@ class PlayerEngineManager(
             _videoWidth.value = 0
             _videoHeight.value = 0
         }
+        _isCurrentVideoHdr.value = false
         if (video.durationMs > 0L) {
             _durationMs.value = video.durationMs
         }
@@ -3289,7 +3299,7 @@ class PlayerEngineManager(
 
     fun play() {
         _exoPlayerFlow.value?.let { player ->
-            seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
+            seekPreviewExtractor.onScrubStop()
             resetScrubTrackingFields()
             pendingRestorePostScrubSeekParams = false
             if (player.isScrubbingModeEnabled) {
@@ -5621,6 +5631,17 @@ class PlayerEngineManager(
         }
     }
 
+    private fun updateCurrentVideoHdrState(player: ExoPlayer?) {
+        val videoFormat = player?.videoFormat ?: findSelectedTrackFormat(player, C.TRACK_TYPE_VIDEO)
+        val isHdr = if (videoFormat != null) {
+            ColorInfo.isTransferHdr(videoFormat.colorInfo) ||
+                resolveDynamicRangeLabel(videoFormat) != "SDR"
+        } else {
+            false
+        }
+        _isCurrentVideoHdr.value = isHdr || seekPreviewExtractor.isPreviewHdr.value
+    }
+
     private fun resolveDynamicRangeLabel(format: Format?): String {
         if (format == null) return "SDR"
         val mime = format.sampleMimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
@@ -6204,6 +6225,7 @@ class PlayerEngineManager(
         toastDismissJob?.cancel()
         statsPollerJob?.cancel()
         statsPollerJob = null
+        _isCurrentVideoHdr.value = false
         seekPreviewExtractor.clearAndRelease()
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
