@@ -49,12 +49,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -95,6 +97,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
@@ -114,6 +117,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -122,6 +126,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -131,6 +136,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -167,7 +173,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -281,7 +291,10 @@ fun NocturneLibraryScreen(
     var videoToRename by remember { mutableStateOf<VideoItem?>(null) }
     var videosToDelete by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var pendingPlaylistAddUris by remember { mutableStateOf<List<String>?>(null) }
+    var folderForOptionsSheet by remember { mutableStateOf<VideoFolder?>(null) }
+    var inspectedFolder by remember { mutableStateOf<VideoFolder?>(null) }
     var hasAutoPromptedPermission by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
 
     val isMultiSelectActive = selectedVideoUris.isNotEmpty()
     val onyxTheme = LocalOnyxThemeState.current
@@ -668,6 +681,7 @@ fun NocturneLibraryScreen(
                             viewModel.selectTab(BottomTab.HOME)
                             viewModel.openFolder(folder)
                         },
+                        onFolderLongClick = { folder -> folderForOptionsSheet = folder },
                         onPlayVideo = { video, queue ->
                             viewModel.openLibraryVideoSafely(video, queue)
                         },
@@ -740,6 +754,7 @@ fun NocturneLibraryScreen(
                                 onManagePartialAccess = launchRuntimeVideoPermission,
                                 onOpenAppSettings = openAppPermissionSettings,
                                 onOpenFolder = { folder -> viewModel.openFolder(folder) },
+                                onFolderLongClick = { folder -> folderForOptionsSheet = folder },
                                 onPlayVideo = { video, queue ->
                                     viewModel.openLibraryVideoSafely(video, queue)
                                 },
@@ -801,6 +816,7 @@ fun NocturneLibraryScreen(
                                     viewModel.selectTab(BottomTab.HOME)
                                     viewModel.openFolder(folder)
                                 },
+                                onFolderLongClick = { folder -> folderForOptionsSheet = folder },
                                 onPlayVideo = { video, queue ->
                                     viewModel.openLibraryVideoSafely(video, queue)
                                 },
@@ -1363,6 +1379,74 @@ fun NocturneLibraryScreen(
             VideoFileInfoDialog(
                 video = inspectedVideo!!,
                 onDismiss = { inspectedVideo = null }
+            )
+        }
+
+        if (folderForOptionsSheet != null) {
+            val targetFolder = folderForOptionsSheet!!
+            val allWatched = targetFolder.videos.isNotEmpty() &&
+                targetFolder.videos.all { it.watchStatus == WatchStatus.WATCHED }
+            OnyxFolderOptionsBottomSheet(
+                folder = targetFolder,
+                allVideosWatched = allWatched,
+                onPlayFolder = {
+                    folderForOptionsSheet = null
+                    val queue = targetFolder.videos
+                    val startVideo = queue
+                        .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
+                        .maxByOrNull { it.lastPlayedTimestamp }
+                        ?: queue.firstOrNull()
+                    if (startVideo != null) {
+                        viewModel.openLibraryVideoSafely(startVideo, queue)
+                    }
+                },
+                onHideFolder = {
+                    folderForOptionsSheet = null
+                    if (targetFolder.bucketId !in globalSettings.hiddenFolderBucketIds) {
+                        viewModel.toggleFolderHidden(targetFolder.bucketId)
+                    }
+                    viewModel.playerEngine.showGlassToast(
+                        "Folder hidden — unhide anytime in Settings → Scan → Folders Whitelist"
+                    )
+                },
+                onToggleMarkAllWatched = {
+                    folderForOptionsSheet = null
+                    val targetWatched = !allWatched
+                    val toUpdate = targetFolder.videos.filter {
+                        (it.watchStatus == WatchStatus.WATCHED) != targetWatched
+                    }
+                    if (toUpdate.isNotEmpty()) {
+                        coroutineScope.launch {
+                            withContext(Dispatchers.IO) {
+                                toUpdate.dropLast(1).forEach { v ->
+                                    viewModel.prefs.setExplicitWatched(v.uri, targetWatched)
+                                }
+                            }
+                            viewModel.toggleVideoWatchedStatus(toUpdate.last())
+                            val countText = if (targetFolder.videoCount == 1) {
+                                "1 video"
+                            } else {
+                                "${targetFolder.videoCount} videos"
+                            }
+                            viewModel.playerEngine.showGlassToast(
+                                if (targetWatched) "Marked $countText as Watched"
+                                else "Marked $countText as Unwatched"
+                            )
+                        }
+                    }
+                },
+                onFolderInfo = {
+                    folderForOptionsSheet = null
+                    inspectedFolder = targetFolder
+                },
+                onDismiss = { folderForOptionsSheet = null }
+            )
+        }
+
+        if (inspectedFolder != null) {
+            OnyxFolderPropertiesDialog(
+                folder = inspectedFolder!!,
+                onDismiss = { inspectedFolder = null }
             )
         }
 
@@ -2146,6 +2230,7 @@ private fun OnyxHomeTabContent(
     onManagePartialAccess: () -> Unit = onRequestPermission,
     onOpenAppSettings: () -> Unit,
     onOpenFolder: (VideoFolder) -> Unit,
+    onFolderLongClick: (VideoFolder) -> Unit = {},
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
@@ -2355,7 +2440,8 @@ private fun OnyxHomeTabContent(
                         OnyxCinemaFolderGridCard(
                             folder = folder,
                             globalSettings = globalSettings,
-                            onClick = { onOpenFolder(folder) }
+                            onClick = { onOpenFolder(folder) },
+                            onLongClick = { onFolderLongClick(folder) }
                         )
                     }
                 }
@@ -2376,7 +2462,8 @@ private fun OnyxHomeTabContent(
                             folder = folder,
                             compact = compactFolder,
                             globalSettings = globalSettings,
-                            onClick = { onOpenFolder(folder) }
+                            onClick = { onOpenFolder(folder) },
+                            onLongClick = { onFolderLongClick(folder) }
                         )
                         HorizontalDivider(
                             color = OnyxHairlineDivider,
@@ -2649,14 +2736,17 @@ private fun OnyxEmptyStorageScreen(
 // SECTION 2 & 5: BORDERLESS FOLDER ROW, COMPACT FOLDER ROW & CINEMA FOLDER GRID
 // ============================================================================
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OnyxBorderlessFolderRow(
     folder: VideoFolder,
     compact: Boolean = false,
     globalSettings: NocturneGlobalSettings,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val haptic = LocalHapticFeedback.current
     val latestVideo = folder.latestVideo
 
     val metaParts = buildList {
@@ -2690,7 +2780,15 @@ private fun OnyxBorderlessFolderRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+            )
             .padding(horizontal = 16.dp, vertical = rowVerticalPadding)
             .testTag("folder_row_${folder.bucketId}")
     ) {
@@ -2808,13 +2906,16 @@ private fun OnyxBorderlessFolderRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OnyxCinemaFolderGridCard(
     folder: VideoFolder,
     globalSettings: NocturneGlobalSettings,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val haptic = LocalHapticFeedback.current
     val latestVideo = folder.latestVideo
     val gridShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
 
@@ -2830,7 +2931,15 @@ private fun OnyxCinemaFolderGridCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+            )
             .testTag("folder_grid_card_${folder.bucketId}")
     ) {
         Box(
@@ -4133,6 +4242,7 @@ private fun OnyxSearchTabContent(
     onQueryChange: (String) -> Unit,
     onPillToggle: (SearchQuickFilterPill) -> Unit,
     onOpenFolder: (VideoFolder) -> Unit,
+    onFolderLongClick: (VideoFolder) -> Unit = {},
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
@@ -4276,7 +4386,8 @@ private fun OnyxSearchTabContent(
                     OnyxBorderlessFolderRow(
                         folder = folder,
                         globalSettings = globalSettings,
-                        onClick = { onOpenFolder(folder) }
+                        onClick = { onOpenFolder(folder) },
+                        onLongClick = { onFolderLongClick(folder) }
                     )
                     HorizontalDivider(
                         color = OnyxHairlineDivider,
@@ -4604,6 +4715,255 @@ fun VideoAsyncThumbnail(
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OnyxFolderOptionsBottomSheet(
+    folder: VideoFolder,
+    allVideosWatched: Boolean,
+    onPlayFolder: () -> Unit,
+    onHideFolder: () -> Unit,
+    onToggleMarkAllWatched: () -> Unit,
+    onFolderInfo: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = onyxTheme.modalSurfaceColor,
+        contentColor = TextPrimary,
+        scrimColor = Color(0xAA000000),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .testTag("folder_options_bottom_sheet")
+        ) {
+            // Sheet Header: Folder icon + Name + Video count & size
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = onyxTheme.accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = folder.name,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "$countLabel • ${formatFileSize(folder.totalSizeBytes)}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.5.sp,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(color = OnyxHairlineDivider, thickness = 0.7.dp)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            FolderOptionSheetRow(
+                icon = Icons.Default.PlayArrow,
+                title = "Play Folder",
+                subtitle = "Play folder queue from recent or first video",
+                iconTint = onyxTheme.accentColor,
+                testTag = "folder_action_play",
+                onClick = onPlayFolder
+            )
+            FolderOptionSheetRow(
+                icon = Icons.Default.VisibilityOff,
+                title = "Hide Folder",
+                subtitle = "Hide from library scan without deleting files",
+                iconTint = TextPrimary,
+                testTag = "folder_action_hide",
+                onClick = onHideFolder
+            )
+            FolderOptionSheetRow(
+                icon = Icons.Default.DoneAll,
+                title = if (allVideosWatched) "Mark All as Unwatched" else "Mark All as Watched",
+                subtitle = if (allVideosWatched) "Reset watched status for all videos in folder" else "Mark every video in this folder as watched",
+                iconTint = TextPrimary,
+                testTag = "folder_action_toggle_watched",
+                onClick = onToggleMarkAllWatched
+            )
+            FolderOptionSheetRow(
+                icon = Icons.Default.Info,
+                title = "Folder Properties",
+                subtitle = "View directory path, size, count, and total duration",
+                iconTint = TextPrimary,
+                testTag = "folder_action_info",
+                onClick = onFolderInfo
+            )
+        }
+    }
+}
+
+@Composable
+private fun FolderOptionSheetRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    iconTint: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = iconTint,
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun OnyxFolderPropertiesDialog(
+    folder: VideoFolder,
+    onDismiss: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val totalDurationMs = remember(folder.videos) {
+        folder.videos.sumOf { it.durationMs.coerceAtLeast(0L) }
+    }
+    val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
+                .padding(22.dp)
+                .testTag("folder_properties_dialog")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = onyxTheme.accentColor
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Folder Properties",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = TextPrimary
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = TextSecondary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            FolderDetailLine("Folder", folder.name)
+            FolderDetailLine("Videos", countLabel)
+            FolderDetailLine("Total Size", formatFileSize(folder.totalSizeBytes))
+            FolderDetailLine("Duration", formatDuration(totalDurationMs))
+            FolderDetailLine("Location", folder.path)
+        }
+    }
+}
+
+@Composable
+private fun FolderDetailLine(label: String, value: String) {
+    Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = TextSecondary,
+            modifier = Modifier.width(96.dp)
+        )
+        Text(
+            text = value,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 12.sp,
+            color = TextPrimary,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

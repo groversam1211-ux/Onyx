@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -5227,68 +5228,122 @@ private fun FolderWhitelistDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = onyxTheme.modalSurfaceColor,
-        title = {
-            Text(
-                text = "Scan → Folders Whitelist",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Dialog(onDismissRequest = onDismiss) {
+        BoxWithConstraints(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val maxDialogHeight = (maxHeight * 0.82f).coerceAtMost(620.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxDialogHeight)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(onyxTheme.modalSurfaceColor)
+                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
+                    .padding(top = 22.dp, start = 20.dp, end = 20.dp, bottom = 14.dp)
+                    .testTag("folder_whitelist_dialog")
+            ) {
+                Text(
+                    text = "Scan → Folders Whitelist",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Uncheck any folder to hide it from the public library scan:",
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
-                folders.forEach { folder ->
-                    val isVisible = folder.bucketId !in hiddenBucketIds
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (folders.isEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(NocturneCard)
-                            .clickable { onToggleFolder(folder.bucketId) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(vertical = 24.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 10.dp)
-                        ) {
-                            Text(
-                                text = folder.name,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "${folder.videoCount} videos • ${folder.path}",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 10.sp,
-                                color = TextSecondary
-                            )
-                        }
-                        OnyxSwitch(
-                            checked = isVisible,
-                            onCheckedChange = { onToggleFolder(folder.bucketId) }
+                        Text(
+                            text = "No device video folders discovered yet.",
+                            fontSize = 13.sp,
+                            color = TextSecondary
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .testTag("folder_whitelist_lazy_list")
+                    ) {
+                        items(folders, key = { it.bucketId }) { folder ->
+                            val isVisible = folder.bucketId !in hiddenBucketIds
+                            val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 58.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(NocturneCard)
+                                    .clickable { onToggleFolder(folder.bucketId) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("folder_whitelist_row_${folder.bucketId}")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp)
+                                ) {
+                                    Text(
+                                        text = folder.name,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "$countLabel • ${folder.path}",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.5.sp,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                OnyxSwitch(
+                                    checked = isVisible,
+                                    onCheckedChange = { onToggleFolder(folder.bucketId) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("folder_whitelist_done_button")
+                    ) {
+                        Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
-            }
         }
-    )
+    }
 }
 
 @Composable
