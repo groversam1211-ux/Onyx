@@ -96,16 +96,25 @@ fun OnyxStyledSubtitleCue(
             val hPad = if (isMiniPreview) 10.dp else 16.dp
             val vPad = if (isMiniPreview) 4.dp else 6.dp
 
+            val showPillBackdrop = lightMini || isGlassPillBorder || fillAlpha > 0.01f
+
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
-                    .clip(shape)
-                    .background(fillColor)
                     .then(
-                        when {
-                            lightMini -> Modifier.border(0.9.dp, Color(0x22111318), shape)
-                            isGlassPillBorder -> Modifier.border(1.dp, Color(0x55FFFFFF), shape)
-                            else -> Modifier
+                        if (showPillBackdrop) {
+                            Modifier
+                                .clip(shape)
+                                .background(fillColor)
+                                .then(
+                                    when {
+                                        lightMini -> Modifier.border(0.9.dp, Color(0x22111318), shape)
+                                        isGlassPillBorder -> Modifier.border(1.dp, Color(0x55FFFFFF), shape)
+                                        else -> Modifier
+                                    }
+                                )
+                        } else {
+                            Modifier
                         }
                     )
                     .padding(horizontal = hPad, vertical = vPad)
