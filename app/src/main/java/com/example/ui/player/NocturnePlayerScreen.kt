@@ -4520,11 +4520,13 @@ fun NocturnePlayerScreen(
         }
 
         // 9B. TOP-CENTER HOLD-TO-SPEED PILL (Direct child of outermost unpadded BoxWithConstraints — exact 50% horizontal center)
-        val speedHoldStatusTopDp = with(layoutDensity) {
-            WindowInsets.statusBars.getTop(layoutDensity).toDp()
-        }
         val speedHoldCutoutTopDp = with(layoutDensity) {
             WindowInsets.displayCutout.getTop(layoutDensity).toDp()
+        }
+        val speedHoldTopPaddingDp = if (isLandscape) {
+            22.dp
+        } else {
+            maxOf(speedHoldCutoutTopDp + 8.dp, 44.dp)
         }
         Box(
             contentAlignment = Alignment.TopCenter,
@@ -4532,7 +4534,7 @@ fun NocturnePlayerScreen(
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .zIndex(15f)
-                .padding(top = speedHoldStatusTopDp + speedHoldCutoutTopDp + 12.dp)
+                .padding(top = speedHoldTopPaddingDp)
         ) {
             AnimatedVisibility(
                 visible = isSpeedHoldPillVisible && !isLocked && !isSystemPipMode,
