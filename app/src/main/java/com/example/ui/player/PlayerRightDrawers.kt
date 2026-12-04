@@ -300,25 +300,20 @@ fun AudioTrackRightDrawer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 54.dp)
+                            .heightIn(min = 50.dp)
                             .clickable { onSetAudioDisabled(false) }
-                            .padding(vertical = 10.dp)
+                            .padding(vertical = 12.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Audio Track 1",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 15.sp,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "AAC • 2ch",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.55f)
-                            )
-                        }
+                        Text(
+                            text = "Audio Track 1",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = Color.White,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        )
                         MinimalRadioIndicator(selected = selected)
                     }
                 }
@@ -333,25 +328,20 @@ fun AudioTrackRightDrawer(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 54.dp)
+                            .heightIn(min = 50.dp)
                             .clickable { onSelectTrack(track) }
-                            .padding(vertical = 10.dp)
+                            .padding(vertical = 12.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.label,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 15.sp,
-                                color = Color.White
-                            )
-                            Text(
-                                text = track.codecInfo,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.55f)
-                            )
-                        }
+                        Text(
+                            text = track.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 15.sp,
+                            color = Color.White,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        )
                         MinimalRadioIndicator(selected = selected)
                     }
                 }

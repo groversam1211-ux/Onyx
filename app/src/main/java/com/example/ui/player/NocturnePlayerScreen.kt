@@ -2816,6 +2816,15 @@ fun NocturnePlayerScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
             val hudAlpha = globalSettings.hudGlassStyle.alpha
+            val topCutoutInsets = WindowInsets.displayCutout
+            val topStatusInsets = WindowInsets.statusBars
+            val topLayoutDirection = LocalLayoutDirection.current
+            val topCutoutLeftDp = with(layoutDensity) { topCutoutInsets.getLeft(layoutDensity, topLayoutDirection).toDp() }
+            val topCutoutRightDp = with(layoutDensity) { topCutoutInsets.getRight(layoutDensity, topLayoutDirection).toDp() }
+            val topHudHorizontalPadDp = maxOf(24.dp, maxOf(topCutoutLeftDp, topCutoutRightDp) + 8.dp)
+            val topStatusInsetDp = with(layoutDensity) { topStatusInsets.getTop(layoutDensity).toDp() }
+            val topCutoutInsetDp = with(layoutDensity) { topCutoutInsets.getTop(layoutDensity).toDp() }
+            val topHudSafeTopDp = maxOf(topStatusInsetDp, topCutoutInsetDp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2851,8 +2860,12 @@ fun NocturnePlayerScreen(
                             )
                         )
                     )
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(
+                        start = topHudHorizontalPadDp,
+                        end = topHudHorizontalPadDp,
+                        top = topHudSafeTopDp + 8.dp,
+                        bottom = 8.dp
+                    )
             ) {
                 // Top Row: Locked Back Button (←) + Video Title + 3 Swappable Top HUD Slots + Locked Three Dots (⋮)
                 Row(

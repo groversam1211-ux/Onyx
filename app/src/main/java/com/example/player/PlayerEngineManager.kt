@@ -678,6 +678,70 @@ fun resolveLanguageName(rawLang: String?): String? {
     return null
 }
 
+private val STANDALONE_AD_AUDIO_REGEX = Regex("""(?:^|[^a-z0-9])ad(?:$|[^a-z0-9])""")
+
+@OptIn(UnstableApi::class)
+internal fun isCommentaryOrDescriptiveAudio(format: Format): Boolean {
+    val descriptiveRoleMask =
+        C.ROLE_FLAG_COMMENTARY or
+            C.ROLE_FLAG_DESCRIBES_VIDEO or
+            C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND
+    if ((format.roleFlags and descriptiveRoleMask) != 0) return true
+    val label = format.label.orEmpty().lowercase(Locale.ROOT)
+    if (label.isEmpty()) return false
+    return label.contains("commentary") ||
+        label.contains("director") ||
+        label.contains("interview") ||
+        label.contains("cast") ||
+        label.contains("crew") ||
+        label.contains("audio description") ||
+        label.contains("descriptive") ||
+        label.contains("narration") ||
+        label.contains("visually impaired") ||
+        label.contains("for the blind") ||
+        label.contains("(ad)") ||
+        label.contains("[ad]") ||
+        STANDALONE_AD_AUDIO_REGEX.containsMatchIn(label)
+}
+
+@OptIn(UnstableApi::class)
+internal fun audioQualityTier(format: Format): Int {
+    val mime = format.sampleMimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    val codecs = format.codecs?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    return when {
+        mime == MimeTypes.AUDIO_TRUEHD ||
+            mime == "audio/mlp" ||
+            mime == "audio/mlpa" ||
+            mime == MimeTypes.AUDIO_DTS_HD ||
+            mime == MimeTypes.AUDIO_DTS_X ||
+            mime.startsWith("audio/vnd.dts.hd") ||
+            mime.startsWith("audio/vnd.dts.uhd") ||
+            mime == MimeTypes.AUDIO_FLAC ||
+            mime == MimeTypes.AUDIO_ALAC ||
+            mime == MimeTypes.AUDIO_RAW ||
+            mime == "audio/g711-alaw" ||
+            mime == "audio/g711-mlaw" ||
+            mime == "audio/pcm" ||
+            mime.startsWith("audio/l16") ||
+            mime.startsWith("audio/l24") ||
+            codecs.contains("truehd") ||
+            codecs.contains("mlpa") ||
+            codecs.contains("dtshd") ||
+            codecs.contains("dts-hd") -> 4
+        mime == MimeTypes.AUDIO_DTS ||
+            mime == MimeTypes.AUDIO_DTS_EXPRESS ||
+            mime == MimeTypes.AUDIO_E_AC3 ||
+            mime == MimeTypes.AUDIO_E_AC3_JOC ||
+            codecs.contains("ec-3") ||
+            codecs.contains("eac3") -> 3
+        mime == MimeTypes.AUDIO_AC3 ||
+            mime == MimeTypes.AUDIO_OPUS ||
+            codecs.contains("ac-3") ||
+            codecs.contains("opus") -> 2
+        else -> 1
+    }
+}
+
 @OptIn(UnstableApi::class)
 class PlayerEngineManager(
     private val context: Context,
@@ -1683,6 +1747,7 @@ class PlayerEngineManager(
                 .setExceedRendererCapabilitiesIfNecessary(true)
                 .setExceedAudioConstraintsIfNecessary(true)
                 .setExceedVideoConstraintsIfNecessary(true)
+                .setMaxAudioChannelCount(Int.MAX_VALUE)
             if (initialAudioLangs.isNotEmpty()) {
                 paramsBuilder.setPreferredAudioLanguages(*initialAudioLangs)
             } else {
@@ -4794,6 +4859,10 @@ class PlayerEngineManager(
 
     private fun maybeRestoreSavedAudioTrack(tracks: Tracks) {
         if (hasRestoredSavedAudioTrackForCurrentMedia) return
+        if (_isAudioTrackDisabled.value) {
+            hasRestoredSavedAudioTrackForCurrentMedia = true
+            return
+        }
         val player = _exoPlayerFlow.value ?: return
 
         data class CandidateAudioTrack(
@@ -4828,26 +4897,22 @@ class PlayerEngineManager(
         val restoreForRebuild = isRebuildAudioRestore
         isRebuildAudioRestore = false
 
-        if (!restoreForRebuild && !prefs.globalSettings.rememberState.audioTrack) {
-            if (player.trackSelectionParameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO }) {
-                player.trackSelectionParameters = player.trackSelectionParameters
-                    .buildUpon()
-                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                    .build()
-            }
-            return
+        val saved = if (restoreForRebuild || prefs.globalSettings.rememberState.audioTrack) {
+            pendingSavedAudioPref
+        } else {
+            null
         }
-
-        val saved = pendingSavedAudioPref ?: return
-        val savedId = saved.trackId?.trim()?.takeIf { it.isNotEmpty() }
-        val savedLang = normalizeAudioLanguageCode(saved.language)
-        val savedLabel = saved.label?.trim()?.takeIf { it.isNotEmpty() }
-        val savedChannels = saved.channelCount
-        val savedMime = saved.mimeType?.trim()?.takeIf { it.isNotEmpty() }
-        val savedAudioIdx = saved.audioIndex
+        val savedId = saved?.trackId?.trim()?.takeIf { it.isNotEmpty() }
+        val savedLang = normalizeAudioLanguageCode(saved?.language)
+        val savedLabel = saved?.label?.trim()?.takeIf { it.isNotEmpty() }
+        val savedChannels = saved?.channelCount ?: -1
+        val savedMime = saved?.mimeType?.trim()?.takeIf { it.isNotEmpty() }
+        val savedAudioIdx = saved?.audioIndex ?: -1
 
         // Priority (a): Exact format.id match (disambiguated by language/channelCount/mimeType if multiple)
-        val matched: CandidateAudioTrack? = run {
+        val matched: CandidateAudioTrack? = if (saved == null) {
+            null
+        } else run {
             val byId = if (savedId != null) {
                 candidates.filter { it.format.id?.trim() == savedId }
             } else {
@@ -4940,6 +5005,60 @@ class PlayerEngineManager(
             _audioTracks.value = _audioTracks.value.map { item ->
                 item.copy(isSelected = item.groupIndex == matched.groupIndex && item.trackIndex == matched.trackIndex)
             }
+            return
+        }
+
+        // Auto-start master audio selection when no saved track was restored
+        val supported = candidates.filter { it.group.isTrackSupported(it.trackIndex) }
+            .ifEmpty { candidates }
+        val nonCommentary = supported.filter { !isCommentaryOrDescriptiveAudio(it.format) }
+        val selectionPool = nonCommentary.ifEmpty { supported }
+
+        val preferredLangSetting = prefs.globalSettings.preferredAudioLanguage.trim().lowercase(Locale.ROOT)
+        val preferredTags = OnyxMediaLanguages.resolveMedia3LanguageTags(preferredLangSetting)
+        val langMatches = if (preferredTags.isNotEmpty()) {
+            selectionPool.filter { cand ->
+                preferredTags.any { tag -> audioLanguagesMatch(cand.format.language, tag) }
+            }
+        } else {
+            emptyList()
+        }
+
+        val winner = if (langMatches.isNotEmpty()) {
+            langMatches.sortedWith(
+                compareByDescending<CandidateAudioTrack> { it.format.channelCount.coerceAtLeast(0) }
+                    .thenByDescending { audioQualityTier(it.format) }
+                    .thenByDescending { it.format.bitrate.coerceAtLeast(0) }
+                    .thenBy { it.sequentialAudioIndex }
+            ).first()
+        } else {
+            val systemLang = normalizeAudioLanguageCode(Locale.getDefault().language)
+            selectionPool.sortedWith(
+                compareByDescending<CandidateAudioTrack> { it.format.channelCount.coerceAtLeast(0) }
+                    .thenByDescending { audioQualityTier(it.format) }
+                    .thenByDescending { it.format.bitrate.coerceAtLeast(0) }
+                    .thenByDescending {
+                        if (systemLang != null && audioLanguagesMatch(it.format.language, systemLang)) 1 else 0
+                    }
+                    .thenByDescending {
+                        if ((it.format.selectionFlags and C.SELECTION_FLAG_DEFAULT) != 0) 1 else 0
+                    }
+                    .thenBy { it.sequentialAudioIndex }
+            ).first()
+        }
+
+        if (winner.group.isTrackSelected(winner.trackIndex)) {
+            return
+        }
+
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .addOverride(TrackSelectionOverride(winner.group.mediaTrackGroup, winner.trackIndex))
+            .build()
+        _audioTracks.value = _audioTracks.value.map { item ->
+            item.copy(isSelected = item.groupIndex == winner.groupIndex && item.trackIndex == winner.trackIndex)
         }
     }
 
@@ -5443,7 +5562,16 @@ class PlayerEngineManager(
     }
 
     private fun parseTracks(tracks: Tracks) {
-        val audioList = mutableListOf<TrackItem>()
+        data class ParsedAudioEntry(
+            val item: TrackItem,
+            val isCommentary: Boolean,
+            val channelCount: Int,
+            val qualityTier: Int,
+            val bitrate: Int,
+            val originalOrder: Int
+        )
+
+        val audioEntries = mutableListOf<ParsedAudioEntry>()
         val subList = mutableListOf<TrackItem>()
         var videoCodecLabel = "c2.qti.avc.decoder (${_activeDecoder.value.badge})"
         var audioCodecLabel = "c2.android.aac.decoder"
@@ -5473,7 +5601,7 @@ class PlayerEngineManager(
                         }
                         val rawLabel = format.label?.trim()?.takeIf { it.isNotEmpty() }
                         val langName = resolveLanguageName(format.language)
-                        val trackIndexNumber = audioList.size + 1
+                        val trackIndexNumber = audioEntries.size + 1
                         val formattedTitle = when {
                             rawLabel != null && langName != null -> {
                                 if (rawLabel.contains(langName, ignoreCase = true)) {
@@ -5494,15 +5622,23 @@ class PlayerEngineManager(
                             in 1..Int.MAX_VALUE -> "${format.channelCount}ch"
                             else -> "2ch"
                         }
-                        audioList.add(
-                            TrackItem(
-                                groupIndex = groupIdx,
-                                trackIndex = trackIdx,
-                                id = "${groupIdx}_$trackIdx",
-                                label = formattedTitle,
-                                language = lang,
-                                codecInfo = "$codec • $ch",
-                                isSelected = isSelected
+                        val item = TrackItem(
+                            groupIndex = groupIdx,
+                            trackIndex = trackIdx,
+                            id = "${groupIdx}_$trackIdx",
+                            label = formattedTitle,
+                            language = lang,
+                            codecInfo = "$codec • $ch",
+                            isSelected = isSelected
+                        )
+                        audioEntries.add(
+                            ParsedAudioEntry(
+                                item = item,
+                                isCommentary = isCommentaryOrDescriptiveAudio(format),
+                                channelCount = format.channelCount.coerceAtLeast(0),
+                                qualityTier = audioQualityTier(format),
+                                bitrate = format.bitrate.coerceAtLeast(0),
+                                originalOrder = audioEntries.size
                             )
                         )
                     }
@@ -5545,6 +5681,15 @@ class PlayerEngineManager(
             }
         }
 
+        val audioList = audioEntries
+            .sortedWith(
+                compareBy<ParsedAudioEntry> { it.isCommentary }
+                    .thenByDescending { it.channelCount }
+                    .thenByDescending { it.qualityTier }
+                    .thenByDescending { it.bitrate }
+                    .thenBy { it.originalOrder }
+            )
+            .map { it.item }
         _audioTracks.value = audioList
         _subtitleTracks.value = subList
         _liveTelemetry.value = _liveTelemetry.value.copy(
