@@ -2821,7 +2821,12 @@ fun NocturnePlayerScreen(
             val topLayoutDirection = LocalLayoutDirection.current
             val topCutoutLeftDp = with(layoutDensity) { topCutoutInsets.getLeft(layoutDensity, topLayoutDirection).toDp() }
             val topCutoutRightDp = with(layoutDensity) { topCutoutInsets.getRight(layoutDensity, topLayoutDirection).toDp() }
-            val topHudHorizontalPadDp = maxOf(24.dp, maxOf(topCutoutLeftDp, topCutoutRightDp) + 8.dp)
+            val topSymmetricCutoutDp = maxOf(topCutoutLeftDp, topCutoutRightDp)
+            val topHudHorizontalPadDp = if (isLandscape) {
+                maxOf(8.dp, topSymmetricCutoutDp - 6.dp)
+            } else {
+                maxOf(24.dp, topSymmetricCutoutDp + 8.dp)
+            }
             val topStatusInsetDp = with(layoutDensity) { topStatusInsets.getTop(layoutDensity).toDp() }
             val topCutoutInsetDp = with(layoutDensity) { topCutoutInsets.getTop(layoutDensity).toDp() }
             val topHudSafeTopDp = maxOf(topStatusInsetDp, topCutoutInsetDp)
