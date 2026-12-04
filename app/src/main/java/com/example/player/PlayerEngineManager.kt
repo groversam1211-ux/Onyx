@@ -986,6 +986,10 @@ class PlayerEngineManager(
     private var totalDroppedVideoFrames: Long = 0L
     private var statsPollerJob: Job? = null
     private var boundSurfaceViewRef: WeakReference<SurfaceView>? = null
+    private var isStoppingMediaForCloseOrSwap: Boolean = false
+    private var lastAsyncSavedUri: String? = null
+    private var lastAsyncSavedPosMs: Long = -1L
+    private var lastAsyncSavedRealtimeMs: Long = 0L
 
     fun registerBoundSurfaceView(surfaceView: SurfaceView?) {
         boundSurfaceViewRef = surfaceView?.let { WeakReference(it) }
@@ -1127,7 +1131,9 @@ class PlayerEngineManager(
                 syncExternalAudioPlayState(play = true)
             } else {
                 stopPositionPolling()
-                saveCurrentProgressSnapshot()
+                if (!isStoppingMediaForCloseOrSwap && warmLoadedVideoUri != null) {
+                    saveCurrentProgressSnapshot()
+                }
                 syncExternalAudioPlayState(play = false)
             }
         }
@@ -2085,7 +2091,9 @@ class PlayerEngineManager(
         streamQuality: StreamQualityOption? = null,
         isNewPlayerSession: Boolean = true
     ) {
-        saveCurrentProgressSnapshot()
+        if (warmLoadedVideoUri != null || (_exoPlayerFlow.value?.mediaItemCount ?: 0) > 0) {
+            saveCurrentProgressSnapshot()
+        }
         stopPositionPolling()
         stopExternalAudioFallback()
         resetScrubTrackingFields()
@@ -2110,13 +2118,22 @@ class PlayerEngineManager(
         _isEffectivelyPlaying.value = false
 
         _exoPlayerFlow.value?.let { player ->
-            detachSurfaceFromPlayer(player)
-            if (player.isScrubbingModeEnabled) {
-                player.setScrubbingModeEnabled(false)
+            isStoppingMediaForCloseOrSwap = true
+            try {
+                detachSurfaceFromPlayer(player)
+                if (player.isScrubbingModeEnabled) {
+                    player.setScrubbingModeEnabled(false)
+                }
+                if (player.playWhenReady) {
+                    player.playWhenReady = false
+                }
+                if (player.playbackState != Player.STATE_IDLE || player.mediaItemCount > 0) {
+                    player.stop()
+                    player.clearMediaItems()
+                }
+            } finally {
+                isStoppingMediaForCloseOrSwap = false
             }
-            player.playWhenReady = false
-            player.stop()
-            player.clearMediaItems()
         }
         seekPreviewExtractor.clearAndRelease()
         warmLoadedVideoUri = null
@@ -2172,7 +2189,9 @@ class PlayerEngineManager(
         isNewPlayerSession: Boolean = false
     ) {
         stagedVideoLaunch = null
-        saveCurrentProgressSnapshot()
+        if (warmLoadedVideoUri != null || (_exoPlayerFlow.value?.mediaItemCount ?: 0) > 0) {
+            saveCurrentProgressSnapshot()
+        }
         stopExternalAudioFallback()
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
@@ -2293,9 +2312,16 @@ class PlayerEngineManager(
         }
 
         // Synchronously flush any previous video's hardware MediaCodec session on the reused ExoPlayer
-        // instance before binding the new MediaItem to eliminate 4-5s MediaCodec release contention.
-        player.stop()
-        player.clearMediaItems()
+        // instance before binding the new MediaItem to eliminate MediaCodec release contention.
+        if (player.playbackState != Player.STATE_IDLE || player.mediaItemCount > 0) {
+            isStoppingMediaForCloseOrSwap = true
+            try {
+                player.stop()
+                player.clearMediaItems()
+            } finally {
+                isStoppingMediaForCloseOrSwap = false
+            }
+        }
         if (!needsFreshSurfaceBufferQueue) {
             val sv = boundSurfaceViewRef?.get()
             if (sv != null && sv.holder.surface?.isValid == true) {
@@ -2470,10 +2496,9 @@ class PlayerEngineManager(
         _playWhenReady.value = true
         player.playWhenReady = true
         player.prepare()
-        player.play()
         _isEffectivelyPlaying.value = true
 
-        // Defer all non-critical startup work until AFTER prepare() + play() are dispatched
+        // Defer all non-critical startup work until AFTER prepare() is dispatched
         // so nothing delays Frame #1 or the open transition animation.
         bindSeekPreviewExtractorForVideo(video, streamQuality)
         syncMediaSessionForVideo(video, connectService = true)
@@ -2509,20 +2534,31 @@ class PlayerEngineManager(
     }
 
     fun pauseForWarmStandby() {
+        if (warmLoadedVideoUri != null || (_exoPlayerFlow.value?.mediaItemCount ?: 0) > 0) {
+            saveCurrentProgressSnapshot()
+        }
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         seekPreviewExtractor.clearAndRelease()
         _exoPlayerFlow.value?.let { player ->
-            if (player.isScrubbingModeEnabled) {
-                player.setScrubbingModeEnabled(false)
+            isStoppingMediaForCloseOrSwap = true
+            try {
+                if (player.isScrubbingModeEnabled) {
+                    player.setScrubbingModeEnabled(false)
+                }
+                if (player.playWhenReady) {
+                    player.playWhenReady = false
+                }
+                if (player.playbackState != Player.STATE_IDLE || player.mediaItemCount > 0) {
+                    player.stop()
+                    player.clearMediaItems()
+                }
+                detachSurfaceFromPlayer(player)
+            } finally {
+                isStoppingMediaForCloseOrSwap = false
             }
-            player.playWhenReady = false
-            player.pause()
-            player.stop()
-            player.clearMediaItems()
-            detachSurfaceFromPlayer(player)
         }
         warmLoadedVideoUri = null
         syncExternalAudioPlayState(play = false)
@@ -2982,7 +3018,9 @@ class PlayerEngineManager(
 
     fun prepareForImmediateMediaSwap() {
         stagedVideoLaunch = null
-        saveCurrentProgressSnapshot()
+        if (warmLoadedVideoUri != null || (_exoPlayerFlow.value?.mediaItemCount ?: 0) > 0) {
+            saveCurrentProgressSnapshot()
+        }
         stopPositionPolling()
         stopExternalAudioFallback()
         resetScrubTrackingFields()
@@ -2991,13 +3029,22 @@ class PlayerEngineManager(
         _playbackState.value = Player.STATE_IDLE
         _playWhenReady.value = false
         _exoPlayerFlow.value?.let { player ->
-            detachSurfaceFromPlayer(player)
-            if (player.isScrubbingModeEnabled) {
-                player.setScrubbingModeEnabled(false)
+            isStoppingMediaForCloseOrSwap = true
+            try {
+                detachSurfaceFromPlayer(player)
+                if (player.isScrubbingModeEnabled) {
+                    player.setScrubbingModeEnabled(false)
+                }
+                if (player.playWhenReady) {
+                    player.playWhenReady = false
+                }
+                if (player.playbackState != Player.STATE_IDLE || player.mediaItemCount > 0) {
+                    player.stop()
+                    player.clearMediaItems()
+                }
+            } finally {
+                isStoppingMediaForCloseOrSwap = false
             }
-            player.playWhenReady = false
-            player.stop()
-            player.clearMediaItems()
         }
         seekPreviewExtractor.clearAndRelease()
         warmLoadedVideoUri = null
@@ -3024,13 +3071,22 @@ class PlayerEngineManager(
         _playbackState.value = Player.STATE_IDLE
         _playWhenReady.value = false
         _exoPlayerFlow.value?.let { player ->
-            detachSurfaceFromPlayer(player)
-            if (player.isScrubbingModeEnabled) {
-                player.setScrubbingModeEnabled(false)
+            isStoppingMediaForCloseOrSwap = true
+            try {
+                detachSurfaceFromPlayer(player)
+                if (player.isScrubbingModeEnabled) {
+                    player.setScrubbingModeEnabled(false)
+                }
+                if (player.playWhenReady) {
+                    player.playWhenReady = false
+                }
+                if (player.playbackState != Player.STATE_IDLE || player.mediaItemCount > 0) {
+                    player.stop()
+                    player.clearMediaItems()
+                }
+            } finally {
+                isStoppingMediaForCloseOrSwap = false
             }
-            player.playWhenReady = false
-            player.stop()
-            player.clearMediaItems()
         }
         seekPreviewExtractor.clearAndRelease()
         warmLoadedVideoUri = null
@@ -3334,7 +3390,9 @@ class PlayerEngineManager(
     }
 
     fun stopAndClearAfterExit() {
-        saveCurrentProgressSnapshot()
+        if (warmLoadedVideoUri != null || (_exoPlayerFlow.value?.mediaItemCount ?: 0) > 0) {
+            saveCurrentProgressSnapshot()
+        }
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
         clearAbRepeat(showToast = false)
@@ -3342,12 +3400,22 @@ class PlayerEngineManager(
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         _exoPlayerFlow.value?.let { player ->
-            if (player.isScrubbingModeEnabled) {
-                player.setScrubbingModeEnabled(false)
+            isStoppingMediaForCloseOrSwap = true
+            try {
+                if (player.isScrubbingModeEnabled) {
+                    player.setScrubbingModeEnabled(false)
+                }
+                if (player.playWhenReady) {
+                    player.playWhenReady = false
+                }
+                if (player.playbackState != Player.STATE_IDLE || player.mediaItemCount > 0) {
+                    player.stop()
+                    player.clearMediaItems()
+                }
+                detachSurfaceFromPlayer(player)
+            } finally {
+                isStoppingMediaForCloseOrSwap = false
             }
-            player.playWhenReady = false
-            player.stop()
-            player.clearMediaItems()
         }
         seekPreviewExtractor.clearAndRelease()
         warmLoadedVideoUri = null
@@ -6118,11 +6186,23 @@ class PlayerEngineManager(
         val safeDur = durationMs.coerceAtLeast(current.durationMs)
         if (safePos <= 1_000L) return
 
+        val uriStr = current.uri.toString()
         if (!current.isExternalIntent) {
-            inMemoryProgressCache[current.uri.toString()] = safePos to safeDur
+            inMemoryProgressCache[uriStr] = safePos to safeDur
         } else if (!current.matchedInternalUriString.isNullOrBlank()) {
             inMemoryProgressCache[current.matchedInternalUriString] = safePos to safeDur
         }
+
+        val nowRealtimeMs = SystemClock.elapsedRealtime()
+        if (uriStr == lastAsyncSavedUri &&
+            kotlin.math.abs(safePos - lastAsyncSavedPosMs) < 500L &&
+            nowRealtimeMs - lastAsyncSavedRealtimeMs < 1_500L
+        ) {
+            return
+        }
+        lastAsyncSavedUri = uriStr
+        lastAsyncSavedPosMs = safePos
+        lastAsyncSavedRealtimeMs = nowRealtimeMs
 
         val shouldNotifySaved = !current.isExternalIntent || !current.matchedInternalUriString.isNullOrBlank()
         scope.launch(Dispatchers.IO) {
