@@ -1181,15 +1181,22 @@ fun NocturnePlayerScreen(
                             isBackgroundPlayEnabled = false,
                             isInPipMode = false
                         )
-                        if (isPlayingFromVaultState) {
+                        com.example.player.OnyxMediaSessionBridge.stopSessionService(
+                            context = context,
+                            owner = playerEngine,
+                            clearActivePlayer = false
+                        )
+                    } else if (allowBackgroundContinue && !inPip && event == Lifecycle.Event.ON_PAUSE) {
+                        val isActivePlayback = activeExo?.isPlaying == true || activeExo?.playWhenReady == true
+                        if (isBackgroundPlayState || playerEngine.isMusicOnlyMode.value || isActivePlayback) {
+                            com.example.player.OnyxMediaSessionBridge.ensureServiceConnected(context)
+                        } else {
                             com.example.player.OnyxMediaSessionBridge.stopSessionService(
                                 context = context,
                                 owner = playerEngine,
                                 clearActivePlayer = false
                             )
                         }
-                    } else if (allowBackgroundContinue && !inPip && event == Lifecycle.Event.ON_PAUSE) {
-                        com.example.player.OnyxMediaSessionBridge.ensureServiceConnected(context)
                     }
                 }
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
@@ -1286,6 +1293,13 @@ fun NocturnePlayerScreen(
                         backgroundedLaunchId = 0L
                         wasBackgroundedSinceLastResume = false
                         applyBrightnessStateRef(activeVirtualBrightness * 100f)
+                        if (!isBackgroundPlayState && !playerEngine.isMusicOnlyMode.value && !inCustomPopupNow) {
+                            com.example.player.OnyxMediaSessionBridge.stopSessionService(
+                                context = context,
+                                owner = playerEngine,
+                                clearActivePlayer = false
+                            )
+                        }
                     }
                 }
                 else -> {}
@@ -1294,6 +1308,17 @@ fun NocturnePlayerScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            if (!isBackgroundPlayState &&
+                !playerEngine.isMusicOnlyMode.value &&
+                !isCustomPopupState &&
+                !com.example.player.OnyxFloatingPopupManager.isShowing
+            ) {
+                com.example.player.OnyxMediaSessionBridge.stopSessionService(
+                    context = context,
+                    owner = playerEngine,
+                    clearActivePlayer = false
+                )
+            }
         }
     }
 

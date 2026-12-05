@@ -1,14 +1,17 @@
 package com.example.player
 
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.OnyxMediaPlaybackService
@@ -77,6 +80,9 @@ object OnyxMediaSessionBridge {
     @Volatile
     private var hasPreviousProvider: (() -> Boolean)? = null
 
+    @Volatile
+    private var isServiceSessionRequested: Boolean = false
+
     val activePlayer: ExoPlayer?
         get() = activePlayerRef
 
@@ -91,6 +97,30 @@ object OnyxMediaSessionBridge {
                 isCustomPopupActive ||
                 isMusicOnlyMode
             )
+    }
+
+    /**
+     * True ONLY when an explicit foreground-persistent background mode is toggled ON
+     * (manual BG Play ribbon toggle, Music-Only mode, or active Custom Resizable Popup).
+     * Plain foreground playback with Auto-Switch = Background Audio Only returns FALSE
+     * so no MediaSession / Control Center card is published until the user actually leaves the app.
+     */
+    fun shouldKeepSessionAliveInForeground(): Boolean {
+        return !isVaultPlaybackActive && (
+            isBackgroundPlayEnabled ||
+                isCustomPopupActive ||
+                isMusicOnlyMode
+            )
+    }
+
+    /**
+     * Authoritative gate consulted by OnyxMediaPlaybackService before creating or publishing
+     * a MediaSession / MediaStyle notification.
+     */
+    fun isSessionAllowedNow(): Boolean {
+        return isServiceSessionRequested &&
+            !isVaultPlaybackActive &&
+            canContinueInBackground()
     }
 
     fun setBackgroundPlayEnabled(enabled: Boolean) {
@@ -136,7 +166,7 @@ object OnyxMediaSessionBridge {
             activePlayerRef = player
             service = attachedServiceRef?.get()
         }
-        if (service != null) {
+        if (service != null && isSessionAllowedNow()) {
             runOnMain {
                 service.attachOrUpdatePlayer(player)
             }
@@ -149,7 +179,7 @@ object OnyxMediaSessionBridge {
             attachedServiceRef = WeakReference(service)
             player = activePlayerRef
         }
-        if (player != null) {
+        if (player != null && isSessionAllowedNow()) {
             runOnMain {
                 service.attachOrUpdatePlayer(player)
             }
@@ -165,12 +195,23 @@ object OnyxMediaSessionBridge {
     }
 
     /**
-     * Safely binds/starts OnyxMediaPlaybackService via Media3 MediaController while in foreground.
+     * Safely binds/starts OnyxMediaPlaybackService via Media3 MediaController ONLY when
+     * background playback is genuinely engaged (and never for Private Vault videos).
      * Guarded against ForegroundServiceStartNotAllowedException on Android 12-16.
      */
     fun ensureServiceConnected(context: Context) {
         val appContext = context.applicationContext
+        if (isVaultPlaybackActive || !canContinueInBackground()) {
+            stopSessionService(appContext, clearActivePlayer = false)
+            return
+        }
+        synchronized(lock) {
+            isServiceSessionRequested = true
+        }
         runOnMain {
+            if (!isSessionAllowedNow()) {
+                return@runOnMain
+            }
             val currentPlayer = activePlayerRef ?: return@runOnMain
             val existingService = attachedServiceRef?.get()
             if (existingService != null) {
@@ -185,7 +226,14 @@ object OnyxMediaSessionBridge {
                 )
                 val future = MediaController.Builder(appContext, sessionToken).buildAsync()
                 synchronized(lock) {
-                    controllerFutureRef = future
+                    if (isServiceSessionRequested) {
+                        controllerFutureRef = future
+                    } else {
+                        try {
+                            MediaController.releaseFuture(future)
+                        } catch (_: Exception) {
+                        }
+                    }
                 }
             } catch (_: Exception) {
                 // Guard against ForegroundServiceStartNotAllowedException / SecurityException
@@ -194,16 +242,19 @@ object OnyxMediaSessionBridge {
     }
 
     /**
-     * Disconnects the controller and asks OnyxMediaPlaybackService to release its MediaSession
-     * and stopSelf() cleanly WITHOUT releasing ExoPlayer (PlayerEngineManager retains ownership).
+     * Disconnects the controller, cancels any playback notification, and asks
+     * OnyxMediaPlaybackService to release its MediaSession and stopSelf() cleanly
+     * WITHOUT releasing ExoPlayer (PlayerEngineManager retains ownership).
      */
     fun stopSessionService(
         context: Context,
         owner: Any? = null,
         clearActivePlayer: Boolean = false
     ) {
+        val appContext = context.applicationContext
         val futureToRelease: ListenableFuture<MediaController>?
         val serviceToStop: OnyxMediaPlaybackService?
+        val wasRequested: Boolean
         synchronized(lock) {
             if (owner != null) {
                 val currentOwner = activeOwnerRef?.get()
@@ -211,6 +262,8 @@ object OnyxMediaSessionBridge {
                     return
                 }
             }
+            wasRequested = isServiceSessionRequested
+            isServiceSessionRequested = false
             futureToRelease = controllerFutureRef
             controllerFutureRef = null
             serviceToStop = attachedServiceRef?.get()
@@ -234,14 +287,25 @@ object OnyxMediaSessionBridge {
             }
             if (serviceToStop != null) {
                 serviceToStop.stopAndReleaseSessionOnly()
-            } else {
+            }
+            if (wasRequested || futureToRelease != null || serviceToStop != null) {
                 try {
-                    context.applicationContext.stopService(
+                    appContext.stopService(
                         android.content.Intent(
-                            context.applicationContext,
+                            appContext,
                             OnyxMediaPlaybackService::class.java
                         )
                     )
+                } catch (_: Exception) {
+                }
+                try {
+                    NotificationManagerCompat.from(appContext)
+                        .cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+                } catch (_: Exception) {
+                }
+                try {
+                    appContext.getSystemService(NotificationManager::class.java)
+                        ?.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
                 } catch (_: Exception) {
                 }
             }

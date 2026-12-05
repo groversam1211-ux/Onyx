@@ -1,5 +1,12 @@
 package com.example.ui.library
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +48,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ViewHeadline
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -66,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -247,6 +257,11 @@ fun OnyxSortAndViewBottomSheet(
             ) {
                 LayoutMode.entries.forEach { mode ->
                     val active = selectedLayoutMode == mode
+                    val layoutLabel = when (mode) {
+                        LayoutMode.LIST -> "Clean List"
+                        LayoutMode.COMPACT_LIST -> "Compact List"
+                        LayoutMode.GRID -> "Cinema Grid"
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
@@ -264,7 +279,7 @@ fun OnyxSortAndViewBottomSheet(
                                 val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
                                 onApplyViewSort(vmToApply, mode, selectedSortField, selectedSortOrder)
                             }
-                            .padding(vertical = 10.dp, horizontal = 6.dp)
+                            .padding(vertical = 10.dp, horizontal = 4.dp)
                             .testTag("layout_mode_${mode.name.lowercase()}")
                     ) {
                         Icon(
@@ -273,18 +288,20 @@ fun OnyxSortAndViewBottomSheet(
                                 LayoutMode.COMPACT_LIST -> Icons.Default.ViewHeadline
                                 LayoutMode.GRID -> Icons.Default.GridView
                             },
-                            contentDescription = mode.label,
+                            contentDescription = layoutLabel,
                             tint = if (active) TextPrimary else TextSecondary,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = mode.label,
+                            text = layoutLabel,
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             color = if (active) TextPrimary else TextSecondary,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -300,16 +317,19 @@ fun OnyxSortAndViewBottomSheet(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
+            val isAscending = selectedSortOrder == SortOrder.OLDEST_FIRST
+            val nameDirectionSuffix = if (isAscending) "(A–Z)" else "(Z–A)"
+            val slideOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
             val contextSortFields: List<Pair<SortField, String>> = if (isFoldersContext) {
                 listOf(
-                    SortField.TITLE to "Name (A–Z)",
+                    SortField.TITLE to "Name $nameDirectionSuffix",
                     SortField.DATE to "Date Modified",
                     SortField.SIZE to "Total Size",
                     SortField.VIDEO_COUNT to "Video Count"
                 )
             } else {
                 listOf(
-                    SortField.TITLE to "Name (A–Z)",
+                    SortField.TITLE to "Name $nameDirectionSuffix",
                     SortField.DATE to "Date Added",
                     SortField.SIZE to "File Size",
                     SortField.LENGTH to "Duration",
@@ -350,37 +370,89 @@ fun OnyxSortAndViewBottomSheet(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = displayLabel,
-                            fontSize = 12.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) TextPrimary else TextSecondary,
-                            maxLines = 1
-                        )
+                        if (field == SortField.TITLE) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Name ",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) TextPrimary else TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                AnimatedContent(
+                                    targetState = isAscending,
+                                    transitionSpec = {
+                                        val enterOffset = if (targetState) -slideOffsetPx else slideOffsetPx
+                                        val exitOffset = if (targetState) slideOffsetPx else -slideOffsetPx
+                                        (fadeIn(animationSpec = tween(durationMillis = 160)) +
+                                            slideInVertically(animationSpec = tween(durationMillis = 160)) { enterOffset })
+                                            .togetherWith(
+                                                fadeOut(animationSpec = tween(durationMillis = 160)) +
+                                                    slideOutVertically(animationSpec = tween(durationMillis = 160)) { exitOffset }
+                                            )
+                                    },
+                                    label = "name_sort_direction_suffix"
+                                ) { asc ->
+                                    Text(
+                                        text = if (asc) "(A–Z)" else "(Z–A)",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (active) TextPrimary else TextSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = displayLabel,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Ascending / Descending Toggle
+            // 3B. Sort Order Segmented Toggle (Ascending | Descending) matching VIEW MODE style
+            Text(
+                text = "SORT ORDER",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(onyxTheme.glassElevatedColor)
+                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                    .padding(4.dp)
             ) {
-                SortOrder.entries.forEach { order ->
+                val sortOrderOptions = listOf(
+                    SortOrder.OLDEST_FIRST to "Ascending",
+                    SortOrder.NEWEST_FIRST to "Descending"
+                )
+                sortOrderOptions.forEach { (order, label) ->
                     val active = selectedSortOrder == order
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
-                            .border(
-                                width = onyxTheme.glassBorderWidth,
-                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
-                                shape = RoundedCornerShape(12.dp)
-                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) OnyxActivePill else Color.Transparent)
                             .clickable {
                                 selectedSortOrder = order
                                 val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
@@ -389,11 +461,22 @@ fun OnyxSortAndViewBottomSheet(
                             .padding(vertical = 10.dp)
                             .testTag("sort_order_${order.name.lowercase()}")
                     ) {
+                        Icon(
+                            imageVector = if (order == SortOrder.OLDEST_FIRST) {
+                                Icons.Rounded.ArrowUpward
+                            } else {
+                                Icons.Rounded.ArrowDownward
+                            },
+                            contentDescription = label,
+                            tint = if (active) TextPrimary else TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = order.label,
-                            fontFamily = JetBrainsMonoFontFamily,
+                            text = label,
+                            fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             color = if (active) TextPrimary else TextSecondary
                         )
                     }
@@ -411,59 +494,64 @@ fun OnyxSortAndViewBottomSheet(
                 fontSize = 11.sp,
                 color = TextSecondary
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            if (isFoldersContext) {
-                MetadataCheckboxRow(
-                    label = "Video Count",
-                    checked = globalSettings.showFolderVideoCount,
-                    onCheckedChange = { checked ->
-                        onUpdateMetadataSettings { it.copy(showFolderVideoCount = checked) }
-                    }
-                )
-                MetadataCheckboxRow(
-                    label = "Folder Size",
-                    checked = globalSettings.showFolderTotalSize,
-                    onCheckedChange = { checked ->
-                        onUpdateMetadataSettings { it.copy(showFolderTotalSize = checked) }
-                    }
-                )
-                MetadataCheckboxRow(
-                    label = "NEW Tag on Recent Folders",
-                    checked = globalSettings.showFolderNewTag,
-                    onCheckedChange = { checked ->
-                        onUpdateMetadataSettings { it.copy(showFolderNewTag = checked) }
-                    }
-                )
-            } else {
-                MetadataCheckboxRow(
-                    label = "Resolution Badge (4K / 1080p)",
-                    checked = globalSettings.showResolutionBadge,
-                    onCheckedChange = { checked ->
-                        onUpdateMetadataSettings { it.copy(showResolutionBadge = checked) }
-                    }
-                )
-                MetadataCheckboxRow(
-                    label = "File Size (MB / GB)",
-                    checked = globalSettings.showFileSize,
-                    onCheckedChange = { checked ->
-                        onUpdateMetadataSettings { it.copy(showFileSize = checked) }
-                    }
-                )
-                MetadataCheckboxRow(
-                    label = "File Extension (MKV / MP4)",
-                    checked = globalSettings.showFileExtension,
-                    onCheckedChange = { checked ->
-                        onUpdateMetadataSettings { it.copy(showFileExtension = checked) }
-                    }
-                )
-                MetadataCheckboxRow(
-                    label = "NEW Tag on Recent Videos",
-                    checked = globalSettings.showNewTag,
-                    onCheckedChange = { checked ->
-                        onUpdateMetadataSettings { it.copy(showNewTag = checked) }
-                    }
-                )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isFoldersContext) {
+                    MetadataCheckboxRow(
+                        label = "Video Count",
+                        checked = globalSettings.showFolderVideoCount,
+                        onCheckedChange = { checked ->
+                            onUpdateMetadataSettings { it.copy(showFolderVideoCount = checked) }
+                        }
+                    )
+                    MetadataCheckboxRow(
+                        label = "Folder Size",
+                        checked = globalSettings.showFolderTotalSize,
+                        onCheckedChange = { checked ->
+                            onUpdateMetadataSettings { it.copy(showFolderTotalSize = checked) }
+                        }
+                    )
+                    MetadataCheckboxRow(
+                        label = "NEW Tag on Recent Folders",
+                        checked = globalSettings.showFolderNewTag,
+                        onCheckedChange = { checked ->
+                            onUpdateMetadataSettings { it.copy(showFolderNewTag = checked) }
+                        }
+                    )
+                } else {
+                    MetadataCheckboxRow(
+                        label = "Resolution Badge (4K / 1080p)",
+                        checked = globalSettings.showResolutionBadge,
+                        onCheckedChange = { checked ->
+                            onUpdateMetadataSettings { it.copy(showResolutionBadge = checked) }
+                        }
+                    )
+                    MetadataCheckboxRow(
+                        label = "File Size (MB / GB)",
+                        checked = globalSettings.showFileSize,
+                        onCheckedChange = { checked ->
+                            onUpdateMetadataSettings { it.copy(showFileSize = checked) }
+                        }
+                    )
+                    MetadataCheckboxRow(
+                        label = "File Extension (MKV / MP4)",
+                        checked = globalSettings.showFileExtension,
+                        onCheckedChange = { checked ->
+                            onUpdateMetadataSettings { it.copy(showFileExtension = checked) }
+                        }
+                    )
+                    MetadataCheckboxRow(
+                        label = "NEW Tag on Recent Videos",
+                        checked = globalSettings.showNewTag,
+                        onCheckedChange = { checked ->
+                            onUpdateMetadataSettings { it.copy(showNewTag = checked) }
+                        }
+                    )
+                }
             }
         }
     }

@@ -1876,7 +1876,12 @@ class PlayerEngineManager(
         _exoPlayerFlow.value?.let { player ->
             OnyxMediaSessionBridge.updateActivePlayer(owner = this, player = player)
         }
-        if (connectService) {
+        if (vault) {
+            OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
+        } else if (connectService &&
+            (OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground() ||
+                OnyxMediaSessionBridge.isSessionAllowedNow())
+        ) {
             OnyxMediaSessionBridge.ensureServiceConnected(context)
         }
     }
@@ -2566,7 +2571,11 @@ class PlayerEngineManager(
         // Defer all non-critical startup work until AFTER prepare() is dispatched
         // so nothing delays Frame #1 or the open transition animation.
         bindSeekPreviewExtractorForVideo(video, streamQuality)
-        syncMediaSessionForVideo(video, connectService = true)
+        syncMediaSessionForVideo(
+            video,
+            connectService = OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground() ||
+                OnyxMediaSessionBridge.isSessionAllowedNow()
+        )
 
         // Attach external or matching sibling subtitles asynchronously AFTER prepare() so zero I/O blocks Frame 1
         if (deferredExternalSubtitleUri != null) {
@@ -2632,9 +2641,7 @@ class PlayerEngineManager(
         _hasRenderedFirstFrame.value = false
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
-        if (!OnyxMediaSessionBridge.canContinueInBackground()) {
-            OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
-        }
+        OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
     }
 
     fun resumeFromWarmStandby(queue: List<VideoItem> = emptyList()): Boolean {
@@ -2717,7 +2724,11 @@ class PlayerEngineManager(
         syncExternalAudioPlayState(play = true)
         startPositionPolling()
         _currentVideo.value?.let { vid ->
-            syncMediaSessionForVideo(vid, connectService = true)
+            syncMediaSessionForVideo(
+                vid,
+                connectService = OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground() ||
+                    OnyxMediaSessionBridge.isSessionAllowedNow()
+            )
         }
         return true
     }
@@ -3332,7 +3343,11 @@ class PlayerEngineManager(
         _playWhenReady.value = playWhenReady
         player.playWhenReady = playWhenReady
         player.prepare()
-        syncMediaSessionForVideo(video, connectService = true)
+        syncMediaSessionForVideo(
+            video,
+            connectService = OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground() ||
+                OnyxMediaSessionBridge.isSessionAllowedNow()
+        )
     }
 
     fun switchDecoder(newMode: DecoderMode) {
@@ -3354,6 +3369,9 @@ class PlayerEngineManager(
     fun setMusicOnlyMode(enabled: Boolean) {
         _isMusicOnlyMode.value = enabled
         OnyxMediaSessionBridge.setMusicOnlyMode(enabled)
+        if (!enabled && !OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground()) {
+            OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
+        }
     }
 
     fun showGlassToast(message: String, isCritical: Boolean = false) {

@@ -1476,6 +1476,17 @@ class NocturneViewModel @JvmOverloads constructor(
                 // Keep _isVaultUnlocked.value = true so quick app switches under 5 seconds don't force re-entering PIN
             }
         }
+        if (!_isBackgroundPlayEnabled.value &&
+            !playerEngine.isMusicOnlyMode.value &&
+            !_isCustomPopupActive.value &&
+            !com.example.player.OnyxFloatingPopupManager.isShowing
+        ) {
+            OnyxMediaSessionBridge.stopSessionService(
+                context = getApplication(),
+                owner = playerEngine,
+                clearActivePlayer = false
+            )
+        }
     }
 
     @Volatile
@@ -2025,6 +2036,7 @@ class NocturneViewModel @JvmOverloads constructor(
         if (musicOnly && !isFromVault) {
             _isBackgroundPlayEnabled.value = true
             OnyxMediaSessionBridge.setBackgroundPlayEnabled(true)
+            OnyxMediaSessionBridge.ensureServiceConnected(getApplication())
             if (_globalSettings.value.rememberState.backgroundPlay) {
                 prefs.backgroundPlayEnabled = true
             }
@@ -2350,11 +2362,21 @@ class NocturneViewModel @JvmOverloads constructor(
         playerEngine.saveCurrentProgressSnapshot()
         if (_isPlayingFromVault.value) {
             playerEngine.pause()
+            OnyxMediaSessionBridge.stopSessionService(
+                context = getApplication(),
+                owner = playerEngine,
+                clearActivePlayer = false
+            )
             return
         }
         val pauseOnDismiss = _globalSettings.value.pipAutoPauseWhenDismissed
         if (pauseOnDismiss && !_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
             playerEngine.pause()
+            OnyxMediaSessionBridge.stopSessionService(
+                context = getApplication(),
+                owner = playerEngine,
+                clearActivePlayer = false
+            )
         } else {
             // Smoothly hand off to Background Audio when user turned off "Pause When PiP Dismissed"
             _isBackgroundPlayEnabled.value = true
@@ -2444,6 +2466,13 @@ class NocturneViewModel @JvmOverloads constructor(
         } else {
             OnyxMediaSessionBridge.setCustomPopupActive(false)
             _isCustomPopupActive.value = false
+            if (!_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
+                OnyxMediaSessionBridge.stopSessionService(
+                    context = appContext,
+                    owner = playerEngine,
+                    clearActivePlayer = false
+                )
+            }
         }
         return shown
     }
@@ -2475,10 +2504,22 @@ class NocturneViewModel @JvmOverloads constructor(
             _isInAppPipActive.value = false
             _isPlayerFullScreenOpen.value = true
             playerEngine.triggerSmoothSwitchAudioFade()
+            if (!_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
+                OnyxMediaSessionBridge.stopSessionService(
+                    context = getApplication(),
+                    owner = playerEngine,
+                    clearActivePlayer = false
+                )
+            }
         } else if (pauseIfConfigured) {
             val pauseOnDismiss = _globalSettings.value.pipAutoPauseWhenDismissed
             if (pauseOnDismiss && !_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
                 playerEngine.pause()
+                OnyxMediaSessionBridge.stopSessionService(
+                    context = getApplication(),
+                    owner = playerEngine,
+                    clearActivePlayer = false
+                )
             } else if (!_isPlayingFromVault.value) {
                 _isBackgroundPlayEnabled.value = true
                 OnyxMediaSessionBridge.setBackgroundPlayEnabled(true)
@@ -2512,6 +2553,13 @@ class NocturneViewModel @JvmOverloads constructor(
         }
         playerEngine.saveCurrentProgressSnapshot()
         playerEngine.pause()
+        if (!_isBackgroundPlayEnabled.value && !playerEngine.isMusicOnlyMode.value) {
+            OnyxMediaSessionBridge.stopSessionService(
+                context = getApplication(),
+                owner = playerEngine,
+                clearActivePlayer = false
+            )
+        }
     }
 
     private fun buildInternalResumeHistoryChain(primaryTarget: VideoItem?): List<VideoItem> {
@@ -3040,6 +3088,11 @@ class NocturneViewModel @JvmOverloads constructor(
         if (_isPlayingFromVault.value) {
             _isBackgroundPlayEnabled.value = false
             OnyxMediaSessionBridge.setBackgroundPlayEnabled(false)
+            OnyxMediaSessionBridge.stopSessionService(
+                context = getApplication(),
+                owner = playerEngine,
+                clearActivePlayer = false
+            )
             playerEngine.showGlassToast("Background play disabled for Private Vault", isCritical = true)
             return
         }
@@ -3051,6 +3104,12 @@ class NocturneViewModel @JvmOverloads constructor(
         }
         if (next && playerEngine.currentVideo.value != null) {
             OnyxMediaSessionBridge.ensureServiceConnected(getApplication())
+        } else if (!next && !playerEngine.isMusicOnlyMode.value && !_isCustomPopupActive.value) {
+            OnyxMediaSessionBridge.stopSessionService(
+                context = getApplication(),
+                owner = playerEngine,
+                clearActivePlayer = false
+            )
         }
         playerEngine.showGlassToast(
             if (next) "Background Audio Play: ON" else "Background Audio Play: OFF"
@@ -3872,9 +3931,16 @@ class NocturneViewModel @JvmOverloads constructor(
             _activeTab.value = sanitizedBottomTabs.first()
         }
         playerEngine.applyGlobalSettingsToPlayer(updated)
-        OnyxMediaSessionBridge.setAutoBackgroundAudioEnabled(
-            updated.backgroundPipBehavior == com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO
-        )
+        val allowAutoBg = updated.backgroundPipBehavior ==
+            com.example.model.BackgroundPipBehavior.BACKGROUND_AUDIO
+        OnyxMediaSessionBridge.setAutoBackgroundAudioEnabled(allowAutoBg)
+        if (!allowAutoBg && !OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground()) {
+            OnyxMediaSessionBridge.stopSessionService(
+                context = getApplication(),
+                owner = playerEngine,
+                clearActivePlayer = false
+            )
+        }
 
         if (prev.rememberState != updated.rememberState) {
             val rem = updated.rememberState
@@ -3979,6 +4045,11 @@ class NocturneViewModel @JvmOverloads constructor(
         _isBackgroundPlayEnabled.value = false
         OnyxMediaSessionBridge.setBackgroundPlayEnabled(false)
         OnyxMediaSessionBridge.setAutoBackgroundAudioEnabled(false)
+        OnyxMediaSessionBridge.stopSessionService(
+            context = getApplication(),
+            owner = playerEngine,
+            clearActivePlayer = false
+        )
         _isNightModeEnabled.value = false
         _isPipPreferenceEnabled.value = false
         _subtitleCustomization.value = prefs.subtitleCustomization

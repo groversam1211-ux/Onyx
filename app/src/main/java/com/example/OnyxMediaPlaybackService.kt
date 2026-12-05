@@ -1,12 +1,16 @@
 package com.example
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.player.OnyxMediaSessionBridge
@@ -14,7 +18,7 @@ import com.example.player.OnyxSessionForwardingPlayer
 
 /**
  * Media3 MediaSessionService powering lockscreen media controls, Bluetooth/headset buttons,
- * and foreground mediaPlayback resilience when Background Play is enabled.
+ * and foreground mediaPlayback resilience ONLY when Background Play / Background Audio is engaged.
  *
  * Strictly borrows the active ExoPlayer managed by PlayerEngineManager via OnyxMediaSessionBridge
  * and supports seamless HW <-> SW decoder replacement via `mediaSession.player = ...`.
@@ -28,6 +32,11 @@ class OnyxMediaPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         OnyxMediaSessionBridge.attachService(this)
+        if (!OnyxMediaSessionBridge.isSessionAllowedNow()) {
+            clearForegroundAndNotificationsInternal()
+            stopSelf()
+            return
+        }
         OnyxMediaSessionBridge.activePlayer?.let { activePlayer ->
             attachOrUpdatePlayer(activePlayer)
         }
@@ -36,6 +45,10 @@ class OnyxMediaPlaybackService : MediaSessionService() {
     fun attachOrUpdatePlayer(newPlayer: ExoPlayer) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { attachOrUpdatePlayer(newPlayer) }
+            return
+        }
+        if (!OnyxMediaSessionBridge.isSessionAllowedNow()) {
+            stopAndReleaseSessionOnly()
             return
         }
         val existing = mediaSession
@@ -55,6 +68,11 @@ class OnyxMediaPlaybackService : MediaSessionService() {
     }
 
     private fun createNewMediaSession(activePlayer: ExoPlayer) {
+        if (!OnyxMediaSessionBridge.isSessionAllowedNow()) {
+            releaseSessionOnlyInternal()
+            clearForegroundAndNotificationsInternal()
+            return
+        }
         // Always release any prior session before creating a new one with the same SESSION_ID
         // so Media3 never throws a duplicate session ID IllegalStateException.
         releaseSessionOnlyInternal()
@@ -92,6 +110,10 @@ class OnyxMediaPlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        if (!OnyxMediaSessionBridge.isSessionAllowedNow()) {
+            stopAndReleaseSessionOnly()
+            return null
+        }
         if (mediaSession == null) {
             OnyxMediaSessionBridge.activePlayer?.let { activePlayer ->
                 attachOrUpdatePlayer(activePlayer)
@@ -104,6 +126,10 @@ class OnyxMediaPlaybackService : MediaSessionService() {
         session: MediaSession,
         startInForegroundRequired: Boolean
     ) {
+        if (!OnyxMediaSessionBridge.isSessionAllowedNow()) {
+            stopAndReleaseSessionOnly()
+            return
+        }
         try {
             super.onUpdateNotification(session, startInForegroundRequired)
         } catch (_: Exception) {
@@ -113,7 +139,7 @@ class OnyxMediaPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        val allowContinue = OnyxMediaSessionBridge.canContinueInBackground() &&
+        val allowContinue = OnyxMediaSessionBridge.isSessionAllowedNow() &&
             player?.playWhenReady == true
         if (!allowContinue) {
             try {
@@ -122,6 +148,7 @@ class OnyxMediaPlaybackService : MediaSessionService() {
             } catch (_: Exception) {
             }
             releaseSessionOnlyInternal()
+            clearForegroundAndNotificationsInternal()
             stopSelf()
         }
     }
@@ -132,6 +159,7 @@ class OnyxMediaPlaybackService : MediaSessionService() {
             return
         }
         releaseSessionOnlyInternal()
+        clearForegroundAndNotificationsInternal()
         stopSelf()
     }
 
@@ -149,9 +177,27 @@ class OnyxMediaPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun clearForegroundAndNotificationsInternal() {
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
+        try {
+            NotificationManagerCompat.from(this)
+                .cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
+        try {
+            getSystemService(NotificationManager::class.java)
+                ?.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onDestroy() {
         OnyxMediaSessionBridge.detachService(this)
         releaseSessionOnlyInternal()
+        clearForegroundAndNotificationsInternal()
         super.onDestroy()
     }
 
