@@ -130,7 +130,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -184,6 +183,7 @@ import com.example.diagnostics.OnyxCrashLogger
 import com.example.ui.NocturneViewModel
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.player.ControlsAndGesturesDialog
+import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
 import com.example.ui.theme.LocalOnyxDockBottomClearance
@@ -229,7 +229,6 @@ fun NocturneSettingsScreen(
     onOpenExternalFilePicker: () -> Unit = {},
     onOpenVault: () -> Unit = {},
     isSearchOpen: Boolean = false,
-    onOpenSearch: () -> Unit = {},
     onDismissSearch: () -> Unit = {}
 ) {
     val activeCategory by viewModel.activeSettingsCategory.collectAsState()
@@ -390,30 +389,10 @@ fun NocturneSettingsScreen(
                     )
                     Text(
                         text = activeCategory.subtitle,
-                        fontFamily = FontFamily.Default,
+                        fontFamily = InterFontFamily,
                         fontSize = 12.sp,
                         color = TextSecondary
                     )
-                }
-
-                // Top-right Search action on standalone Settings root header
-                if (!isEmbeddedTab && activeCategory == SettingsCategory.ROOT) {
-                    IconButton(
-                        onClick = onOpenSearch,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(onyxTheme.glassElevatedColor)
-                            .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
-                            .testTag("settings_standalone_search_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search Settings",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
                 }
 
                 // Point 1: Top-right "Reset" button on Gesture Sensitivity sub-page
@@ -1161,7 +1140,7 @@ private fun UiAndThemesSettingsSubScreen(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = activeTabLabels,
-                        fontFamily = FontFamily.Default,
+                        fontFamily = InterFontFamily,
                         fontSize = 12.sp,
                         color = TextSecondary,
                         maxLines = 1,
@@ -1229,7 +1208,7 @@ private fun UiAndThemesSettingsSubScreen(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Accent palette, glass surface & glow, player controls & timeline slider",
-                        fontFamily = FontFamily.Default,
+                        fontFamily = InterFontFamily,
                         fontSize = 12.sp,
                         color = TextSecondary,
                         maxLines = 2,
@@ -2444,7 +2423,7 @@ private fun ListSettingsSubScreen(
                         )
                         Text(
                             text = "$discoveredFoldersCount folders discovered • ${settings.hiddenFolderBucketIds.size} hidden",
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = TextSecondary,
                             maxLines = 1,
@@ -2482,7 +2461,7 @@ private fun ListSettingsSubScreen(
                         )
                         Text(
                             text = "${settings.enabledFileExtensions.size} extensions enabled",
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = TextSecondary,
                             maxLines = 1,
@@ -2822,7 +2801,7 @@ private fun PlayerSettingsSubScreen(
                         )
                         Text(
                             text = enabledSummaryText,
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = TextSecondary,
                             maxLines = 1,
@@ -2936,7 +2915,6 @@ private fun BackgroundPipSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "AUTO-SWITCH BEHAVIOR (ON APP EXIT)",
-                subtitle = "Choose what Onyx does automatically when you press Home or switch apps while playing.",
                 isHighlighted = highlightedSettingId == "pip_auto_switch"
             ) {
                 com.example.model.BackgroundPipBehavior.entries.forEach { behavior ->
@@ -2976,7 +2954,6 @@ private fun BackgroundPipSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "PICTURE-IN-PICTURE ENGINE",
-                subtitle = "Select native Android System PiP or Onyx's true OS-level Custom Resizable Popup.",
                 isHighlighted = highlightedSettingId == "pip_engine" || highlightedSettingId == "pip_overlay_permission"
             ) {
                 com.example.model.PipWindowMode.entries.forEach { mode ->
@@ -3087,8 +3064,7 @@ private fun BackgroundPipSettingsSubScreen(
 
         item {
             SettingsSectionCard(
-                title = "SMOOTH SWITCH & POPUP CONTROLS",
-                subtitle = "Fine-tune audio transitions and floating window behavior."
+                title = "SMOOTH SWITCH & POPUP CONTROLS"
             ) {
                 SettingsCheckboxRow(
                     title = "Smooth Switch Audio Fade",
@@ -3369,14 +3345,14 @@ private fun AudioSettingsSubScreen(
                             )
                             Text(
                                 text = OnyxMediaLanguages.resolveAudioDisplayLabel(settings.preferredAudioLanguage),
-                                fontFamily = FontFamily.Default,
+                                fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = accentColor
                             )
                             Text(
                                 text = "Auto-selects matching audio tracks (per-video Remember State takes priority)",
-                                fontFamily = FontFamily.Default,
+                                fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
                             )
@@ -3717,14 +3693,14 @@ private fun SubtitleSettingsSubScreen(
                             )
                             Text(
                                 text = OnyxMediaLanguages.resolveSubtitleDisplayLabel(settings.preferredSubtitleLanguage),
-                                fontFamily = FontFamily.Default,
+                                fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = accentColor
                             )
                             Text(
                                 text = "Choose default subtitle language or keep subtitles disabled by default",
-                                fontFamily = FontFamily.Default,
+                                fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
                             )
@@ -3949,7 +3925,7 @@ private fun GeneralSettingsSubScreen(
                         )
                         Text(
                             text = "Open direct video URLs and manage recent network streams",
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
@@ -3984,7 +3960,7 @@ private fun GeneralSettingsSubScreen(
                         )
                         Text(
                             text = "Open unindexed local video files from any device folder",
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
@@ -4039,7 +4015,7 @@ private fun GeneralSettingsSubScreen(
                             )
                             Text(
                                 text = "Show live FPS, dropped frames, active decoder, bitrate & buffer in top-left of player",
-                                fontFamily = FontFamily.Default,
+                                fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
                             )
@@ -4094,7 +4070,7 @@ private fun GeneralSettingsSubScreen(
                             )
                             Text(
                                 text = "Save all settings & watch history. Vault & OpenSubtitles credentials are excluded.",
-                                fontFamily = FontFamily.Default,
+                                fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
                             )
@@ -4146,7 +4122,7 @@ private fun GeneralSettingsSubScreen(
                             )
                             Text(
                                 text = "Restore settings and optionally watch history without restarting Onyx",
-                                fontFamily = FontFamily.Default,
+                                fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary
                             )
@@ -4175,7 +4151,7 @@ private fun GeneralSettingsSubScreen(
                     ) {
                         Text(
                             text = statusMsg,
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = statusTint
                         )
@@ -4214,7 +4190,7 @@ private fun GeneralSettingsSubScreen(
                         )
                         Text(
                             text = "Wipe saved resume positions and watch statistics",
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
@@ -4251,7 +4227,7 @@ private fun GeneralSettingsSubScreen(
                         )
                         Text(
                             text = "Restore all library, player, audio & subtitle settings to defaults",
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
@@ -4302,7 +4278,6 @@ private fun VisualStylingSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "CURATED ACCENT PALETTE",
-                subtitle = "Primary highlight & active indicator colors",
                 isHighlighted = highlightedSettingId == "visual_accent_palette"
             ) {
                 FlowRow(
@@ -4364,7 +4339,6 @@ private fun VisualStylingSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "GLASS SURFACE STYLE & BORDER GLOW",
-                subtitle = "Translucent card blur, tint & edge sheen",
                 isHighlighted = highlightedSettingId == "visual_glass_style" || highlightedSettingId == "visual_border_glow"
             ) {
                 Text(
@@ -4459,7 +4433,6 @@ private fun VisualStylingSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "PLAYER CONTROLS THEME",
-                subtitle = "Playback overlay buttons & icon styling",
                 isHighlighted = highlightedSettingId == "visual_player_controls"
             ) {
                 val styles = PlayerControlsTheme.entries
@@ -4497,7 +4470,6 @@ private fun VisualStylingSettingsSubScreen(
         item {
             SettingsSectionCard(
                 title = "PLAYER TIMELINE SLIDER",
-                subtitle = "Seekbar track style, thickness & thumb appearance",
                 isHighlighted = highlightedSettingId == "visual_timeline_slider"
             ) {
                 val sliderStyles = PlayerSliderTheme.entries
@@ -4731,7 +4703,7 @@ private fun AboutSettingsSubScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "Media3, NextLib/FFmpeg, Compose, Haze & OpenSubtitles",
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary,
                             maxLines = 1,
@@ -4783,7 +4755,7 @@ private fun AboutSettingsSubScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "Open-source under GNU GPL v3.0. Built with AndroidX Media3, NextLib, and FFmpeg.",
-                            fontFamily = FontFamily.Default,
+                            fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary
                         )
@@ -5032,7 +5004,7 @@ private fun AboutKeyValueRow(
         )
         Text(
             text = value,
-            fontFamily = FontFamily.Default,
+            fontFamily = InterFontFamily,
             fontSize = 12.sp,
             color = TextSecondary
         )
@@ -5172,7 +5144,7 @@ private fun SettingsSectionCard(
         if (!subtitle.isNullOrBlank()) {
             Text(
                 text = subtitle,
-                fontFamily = FontFamily.Default,
+                fontFamily = InterFontFamily,
                 fontSize = 12.sp,
                 color = TextSecondary,
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
@@ -5505,7 +5477,7 @@ private fun AspectRatiosSelectionDialog(
                     ) {
                         Text(
                             text = displayTitle,
-                            fontFamily = FontFamily.Default,
+                            fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp,
                             color = TextPrimary
@@ -5682,7 +5654,7 @@ private fun RememberStateSelectionDialog(
                     ) {
                         Text(
                             text = row.label,
-                            fontFamily = FontFamily.Default,
+                            fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp,
                             color = TextPrimary,
@@ -7218,7 +7190,7 @@ private fun OnyxSettingsSearchOverlay(
                                     )
                                     Text(
                                         text = item.breadcrumb,
-                                        fontFamily = FontFamily.Default,
+                                        fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 11.sp,
                                         color = accentColor,
