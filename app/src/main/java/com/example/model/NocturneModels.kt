@@ -43,7 +43,7 @@ enum class ViewMode(val label: String) {
 enum class LayoutMode(val label: String) {
     LIST("Clean List"),
     COMPACT_LIST("Compact List"),
-    GRID("Cinema Grid")
+    GRID("Grid")
 }
 
 enum class SortField(val label: String) {
@@ -246,32 +246,32 @@ enum class OnyxSubtitleStyle(
     val subtitle: String
 ) {
     ONYX_PILL(
-        label = "Onyx Pill (Default)",
-        subtitle = "Smoked translucent rounded pill"
+        label = "Rounded Pill",
+        subtitle = "Translucent dark rounded pill"
     ),
     OBSIDIAN_GLASS(
-        label = "Obsidian Glass",
-        subtitle = "Glass capsule with platinum rim"
+        label = "Glass Pill",
+        subtitle = "Frosted pill with thin border"
     ),
     MINIMALIST_BAR(
-        label = "Minimalist Bar",
-        subtitle = "Lower-third strip with accent bar"
+        label = "Minimal Bar",
+        subtitle = "Clean bar with left accent"
     ),
     CINEMA_BRACKETS(
-        label = "Cinema Brackets",
-        subtitle = "Viewfinder platinum corner brackets"
+        label = "Corner Frame",
+        subtitle = "Subtle corner brackets around text"
     ),
     SOFT_CINEMA_RIBBON(
-        label = "Soft Cinema Ribbon",
-        subtitle = "Feathered band & hairline rules"
+        label = "Soft Ribbon",
+        subtitle = "Feathered dark band with thin rules"
     ),
     CHAMFERED_PLATE(
-        label = "Chamfered Plate",
-        subtitle = "45° angled obsidian tech plate"
+        label = "Dark Box",
+        subtitle = "Angled dark caption plate"
     ),
     PURE_FLOATING(
-        label = "Pure Floating",
-        subtitle = "Borderless outlined cinema text"
+        label = "Outline",
+        subtitle = "Borderless outlined text"
     )
 }
 
@@ -881,8 +881,8 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     BACKGROUND_PIP("Background & PiP", "Auto-switch behavior, System PiP, resizable popup & smooth fade"),
     GESTURE_SENSITIVITY("Gesture Sensitivity", "Swipe seek, volume, brightness, double-tap & zoom"),
     AUDIO("Audio & Volume Boost", "200% boost limit, output channels, focus & headphone rules"),
-    SUBTITLE("Subtitles", "7 Onyx subtitle styles, font size, position & auto-load .srt"),
-    GENERAL("General & Tools", "Network stream, external file picker, clear history & telemetry HUD"),
+    SUBTITLE("Subtitles", "Subtitle styles, font size, position & auto-load .srt"),
+    GENERAL("General & Tools", "Network stream, external file picker, backup & diagnostics"),
     ABOUT("About", "Version, playback engine, open-source credits & diagnostics")
 }
 

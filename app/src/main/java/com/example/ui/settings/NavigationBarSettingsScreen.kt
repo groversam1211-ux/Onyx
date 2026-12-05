@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.sp
 import com.example.model.BottomTab
 import com.example.ui.components.navIcon
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneCardElevated
 import com.example.ui.theme.OnyxActivePill
@@ -83,7 +82,7 @@ internal fun NavigationBarSettingsSubScreen(
             start = 16.dp,
             end = 16.dp,
             top = 12.dp,
-            bottom = 24.dp + LocalOnyxDockBottomClearance.current
+            bottom = settingsBottomContentPadding()
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier

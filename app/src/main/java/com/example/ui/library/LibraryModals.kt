@@ -415,14 +415,14 @@ fun OnyxSortAndViewBottomSheet(
 
             if (isFoldersContext) {
                 MetadataCheckboxRow(
-                    label = "Video Count (e.g., 14 videos)",
+                    label = "Video Count",
                     checked = globalSettings.showFolderVideoCount,
                     onCheckedChange = { checked ->
                         onUpdateMetadataSettings { it.copy(showFolderVideoCount = checked) }
                     }
                 )
                 MetadataCheckboxRow(
-                    label = "Total Folder Size (MB / GB)",
+                    label = "Folder Size",
                     checked = globalSettings.showFolderTotalSize,
                     onCheckedChange = { checked ->
                         onUpdateMetadataSettings { it.copy(showFolderTotalSize = checked) }
