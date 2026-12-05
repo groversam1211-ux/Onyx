@@ -2614,7 +2614,7 @@ fun NocturnePlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 5. Point 3: REPOSITIONED & REDESIGNED ONYX SMOKED-OBSIDIAN & PLATINUM SCREEN LOCK MEDALLION
+        // 5. Point 3: THEME-AWARE FLOATING SCREEN LOCK MEDALLION (All 7 PlayerControlsTheme Variants)
         AnimatedVisibility(
             visible = isLocked && showLockedPadlock && !isSystemPipMode,
             enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)),
@@ -2626,139 +2626,296 @@ fun NocturnePlayerScreen(
         ) {
             val medallionScale = remember { androidx.compose.animation.core.Animatable(1.0f) }
             val medallionScope = rememberCoroutineScope()
+            val lockTheme = globalSettings.playerControlsTheme
+            val lockAccent = onyxTheme.cinemaSafeAccent
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(50.dp)
-                    .graphicsLayer {
-                        scaleX = medallionScale.value
-                        scaleY = medallionScale.value
-                    }
-                    .clip(CircleShape)
-                    .background(Color(0xD90D0F14))
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color(0x28FFFFFF),
-                                Color(0x0AFFFFFF),
-                                Color.Transparent
-                            )
-                        )
+            val handleUnlockClick: () -> Unit = {
+                medallionScope.launch {
+                    medallionScale.animateTo(
+                        targetValue = 0.88f,
+                        animationSpec = tween(durationMillis = 55)
                     )
-                    .border(
-                        width = 1.2.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xB3FFFFFF),
-                                Color(0x26FFFFFF),
-                                Color(0x80FFFFFF)
-                            )
+                    medallionScale.animateTo(
+                        targetValue = 1.08f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f)
+                    )
+                    medallionScale.animateTo(
+                        targetValue = 1.0f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f)
+                    )
+                    isLocked = false
+                    showLockedPadlock = false
+                    isHudVisible = true
+                    playerEngine.showGlassToast("Controls Unlocked")
+                }
+            }
+
+            val scaleModifier = Modifier.graphicsLayer {
+                scaleX = medallionScale.value
+                scaleY = medallionScale.value
+            }
+
+            val padlockContent: @Composable () -> Unit = {
+                // Custom crisp monochrome platinum vector Lock icon (22.dp) with subtle glowing silver keyhole accent
+                Canvas(modifier = Modifier.size(22.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val plat = Color(0xFFF5F7FA)
+
+                    // Padlock shackle arch
+                    val shackleW = w * 0.46f
+                    val shackleH = h * 0.38f
+                    val shackleLeft = (w - shackleW) / 2f
+                    val shackleTop = h * 0.11f
+                    drawArc(
+                        color = plat,
+                        startAngle = 180f,
+                        sweepAngle = 180f,
+                        useCenter = false,
+                        topLeft = Offset(shackleLeft, shackleTop),
+                        size = Size(shackleW, shackleH * 1.45f),
+                        style = Stroke(width = 1.85.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    // Shackle vertical legs
+                    val legStartY = shackleTop + shackleH * 0.72f
+                    val bodyTop = h * 0.45f
+                    drawLine(
+                        color = plat,
+                        start = Offset(shackleLeft, legStartY),
+                        end = Offset(shackleLeft, bodyTop),
+                        strokeWidth = 1.85.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = plat,
+                        start = Offset(shackleLeft + shackleW, legStartY),
+                        end = Offset(shackleLeft + shackleW, bodyTop),
+                        strokeWidth = 1.85.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+
+                    // Precision beveled rounded lock body
+                    val bodyW = w * 0.70f
+                    val bodyH = h * 0.44f
+                    val bodyLeft = (w - bodyW) / 2f
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0xFFFFFFFF), Color(0xFFD5DBE6))
                         ),
-                        shape = CircleShape
+                        topLeft = Offset(bodyLeft, bodyTop),
+                        size = Size(bodyW, bodyH),
+                        cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx())
                     )
-                    .clickable {
-                        medallionScope.launch {
-                            medallionScale.animateTo(
-                                targetValue = 0.88f,
-                                animationSpec = tween(durationMillis = 55)
+
+                    // Subtle glowing silver keyhole accent
+                    val keyCx = w / 2f
+                    val keyCy = bodyTop + bodyH * 0.44f
+                    drawCircle(
+                        color = Color(0xFF141820),
+                        radius = 1.8.dp.toPx(),
+                        center = Offset(keyCx, keyCy)
+                    )
+                    drawCircle(
+                        color = Color(0x66FFFFFF),
+                        radius = 3.2.dp.toPx(),
+                        center = Offset(keyCx, keyCy),
+                        style = Stroke(width = 0.7.dp.toPx())
+                    )
+                    drawLine(
+                        color = Color(0xFF141820),
+                        start = Offset(keyCx, keyCy + 1.2.dp.toPx()),
+                        end = Offset(keyCx, bodyTop + bodyH * 0.76f),
+                        strokeWidth = 1.4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            when (lockTheme) {
+                PlayerControlsTheme.TACTILE_MATTE -> {
+                    // 1. Tactile Matte: Exact preserved smoked-obsidian concentric double-ring tactile medallion
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .then(scaleModifier)
+                            .clip(CircleShape)
+                            .background(Color(0xD90D0F14))
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0x28FFFFFF),
+                                        Color(0x0AFFFFFF),
+                                        Color.Transparent
+                                    )
+                                )
                             )
-                            medallionScale.animateTo(
-                                targetValue = 1.08f,
-                                animationSpec = spring(dampingRatio = 0.55f, stiffness = 550f)
+                            .border(
+                                width = 1.2.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xB3FFFFFF),
+                                        Color(0x26FFFFFF),
+                                        Color(0x80FFFFFF)
+                                    )
+                                ),
+                                shape = CircleShape
                             )
-                            medallionScale.animateTo(
-                                targetValue = 1.0f,
-                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f)
-                            )
-                            isLocked = false
-                            showLockedPadlock = false
-                            isHudVisible = true
-                            playerEngine.showGlassToast("Controls Unlocked")
+                            .clickable(onClick = handleUnlockClick)
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .border(0.8.dp, Color(0x22FFFFFF), CircleShape)
+                        ) {
+                            padlockContent()
                         }
                     }
-                    .testTag("unlock_padlock_button")
-            ) {
-                // 40.dp Concentric Hairline Inner Ring (0.8.dp, Color(0x22FFFFFF))
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .border(0.8.dp, Color(0x22FFFFFF), CircleShape)
-                ) {
-                    // Custom crisp monochrome platinum vector Lock icon (22.dp) with subtle glowing silver keyhole accent
-                    Canvas(modifier = Modifier.size(22.dp)) {
-                        val w = size.width
-                        val h = size.height
-                        val plat = Color(0xFFF5F7FA)
+                }
 
-                        // Padlock shackle arch
-                        val shackleW = w * 0.46f
-                        val shackleH = h * 0.38f
-                        val shackleLeft = (w - shackleW) / 2f
-                        val shackleTop = h * 0.11f
-                        drawArc(
-                            color = plat,
-                            startAngle = 180f,
-                            sweepAngle = 180f,
-                            useCenter = false,
-                            topLeft = Offset(shackleLeft, shackleTop),
-                            size = Size(shackleW, shackleH * 1.45f),
-                            style = Stroke(width = 1.85.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                        // Shackle vertical legs
-                        val legStartY = shackleTop + shackleH * 0.72f
-                        val bodyTop = h * 0.45f
-                        drawLine(
-                            color = plat,
-                            start = Offset(shackleLeft, legStartY),
-                            end = Offset(shackleLeft, bodyTop),
-                            strokeWidth = 1.85.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            color = plat,
-                            start = Offset(shackleLeft + shackleW, legStartY),
-                            end = Offset(shackleLeft + shackleW, bodyTop),
-                            strokeWidth = 1.85.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
+                PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+                    // 2. Default Onyx Classic: Clean translucent dark circle with single subtle thin rim
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .then(scaleModifier)
+                            .clip(CircleShape)
+                            .background(Color(0xD912141A))
+                            .border(1.dp, Color(0x36FFFFFF), CircleShape)
+                            .clickable(onClick = handleUnlockClick)
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        padlockContent()
+                    }
+                }
 
-                        // Precision beveled rounded lock body
-                        val bodyW = w * 0.70f
-                        val bodyH = h * 0.44f
-                        val bodyLeft = (w - bodyW) / 2f
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color(0xFFFFFFFF), Color(0xFFD5DBE6))
-                            ),
-                            topLeft = Offset(bodyLeft, bodyTop),
-                            size = Size(bodyW, bodyH),
-                            cornerRadius = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx())
-                        )
+                PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+                    // 3. Frosted Squircle: Matching frosted dark squircle with top-to-bottom specular border
+                    val squircleShape = RoundedCornerShape(16.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .then(scaleModifier)
+                            .clip(squircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xDD202430), Color(0xD414161E))
+                                )
+                            )
+                            .border(
+                                width = 1.1.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.42f),
+                                        Color.White.copy(alpha = 0.14f)
+                                    )
+                                ),
+                                shape = squircleShape
+                            )
+                            .clickable(onClick = handleUnlockClick)
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        padlockContent()
+                    }
+                }
 
-                        // Subtle glowing silver keyhole accent
-                        val keyCx = w / 2f
-                        val keyCy = bodyTop + bodyH * 0.44f
-                        drawCircle(
-                            color = Color(0xFF141820),
-                            radius = 1.8.dp.toPx(),
-                            center = Offset(keyCx, keyCy)
-                        )
-                        drawCircle(
-                            color = Color(0x66FFFFFF),
-                            radius = 3.2.dp.toPx(),
-                            center = Offset(keyCx, keyCy),
-                            style = Stroke(width = 0.7.dp.toPx())
-                        )
-                        drawLine(
-                            color = Color(0xFF141820),
-                            start = Offset(keyCx, keyCy + 1.2.dp.toPx()),
-                            end = Offset(keyCx, bodyTop + bodyH * 0.76f),
-                            strokeWidth = 1.4.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
+                PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+                    // 4. Minimal Wireframe: Ultra-faint hollow circle with crisp 1.25dp white wireframe outline
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .then(scaleModifier)
+                            .clip(CircleShape)
+                            .background(Color(0x3306070A))
+                            .border(1.25.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                            .clickable(onClick = handleUnlockClick)
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        padlockContent()
+                    }
+                }
+
+                PlayerControlsTheme.CINEMA_DOCK -> {
+                    // 5. Cinema Dock: Matching dark glass mini-dock capsule with crisp dock rim & subtle inner disc
+                    val dockCapsuleShape = RoundedCornerShape(22.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(50.dp)
+                            .then(scaleModifier)
+                            .clip(dockCapsuleShape)
+                            .background(Color(0xE814161E))
+                            .border(1.dp, lockAccent.copy(alpha = 0.45f), dockCapsuleShape)
+                            .clickable(onClick = handleUnlockClick)
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(0.7.dp, Color(0x1EFFFFFF), CircleShape)
+                        ) {
+                            padlockContent()
+                        }
+                    }
+                }
+
+                PlayerControlsTheme.SEGMENTED_PILL -> {
+                    // 6. Segmented Pill: Compact horizontal stadium pill (64dp x 48dp) with matching dark fill & subtle rim
+                    val pillShape = RoundedCornerShape(50)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(48.dp)
+                            .then(scaleModifier)
+                            .clip(pillShape)
+                            .background(Color(0xDE161822))
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), pillShape)
+                            .clickable(onClick = handleUnlockClick)
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        padlockContent()
+                    }
+                }
+
+                PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+                    // 7. Dynamic Accent Glow: Dark translucent circle with crisp active-accent ring & soft glow
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .then(scaleModifier)
+                            .shadow(
+                                elevation = 14.dp,
+                                shape = CircleShape,
+                                ambientColor = lockAccent,
+                                spotColor = lockAccent
+                            )
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xDE12141A))
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        lockAccent.copy(alpha = 0.30f),
+                                        lockAccent.copy(alpha = 0.08f)
+                                    )
+                                )
+                            )
+                            .border(1.4.dp, lockAccent.copy(alpha = 0.88f), CircleShape)
+                            .clickable(onClick = handleUnlockClick)
+                            .testTag("unlock_padlock_button")
+                    ) {
+                        padlockContent()
                     }
                 }
             }
