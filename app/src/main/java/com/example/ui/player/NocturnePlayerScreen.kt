@@ -6502,6 +6502,7 @@ private data class RibbonButtonSpec(
     val iconTint: Color
 )
 
+@Composable
 private fun resolveRibbonButtonSpec(
     controlsTheme: PlayerControlsTheme,
     isLit: Boolean,
