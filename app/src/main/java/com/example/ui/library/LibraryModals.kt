@@ -1,6 +1,7 @@
 package com.example.ui.library
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,8 +49,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ViewHeadline
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -75,7 +74,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -317,19 +315,16 @@ fun OnyxSortAndViewBottomSheet(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val isAscending = selectedSortOrder == SortOrder.OLDEST_FIRST
-            val nameDirectionSuffix = if (isAscending) "(A–Z)" else "(Z–A)"
-            val slideOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
             val contextSortFields: List<Pair<SortField, String>> = if (isFoldersContext) {
                 listOf(
-                    SortField.TITLE to "Name $nameDirectionSuffix",
+                    SortField.TITLE to "Name",
                     SortField.DATE to "Date Modified",
                     SortField.SIZE to "Total Size",
                     SortField.VIDEO_COUNT to "Video Count"
                 )
             } else {
                 listOf(
-                    SortField.TITLE to "Name $nameDirectionSuffix",
+                    SortField.TITLE to "Name",
                     SortField.DATE to "Date Added",
                     SortField.SIZE to "File Size",
                     SortField.LENGTH to "Duration",
@@ -370,60 +365,31 @@ fun OnyxSortAndViewBottomSheet(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        if (field == SortField.TITLE) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Name ",
-                                    fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) TextPrimary else TextSecondary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                AnimatedContent(
-                                    targetState = isAscending,
-                                    transitionSpec = {
-                                        val enterOffset = if (targetState) -slideOffsetPx else slideOffsetPx
-                                        val exitOffset = if (targetState) slideOffsetPx else -slideOffsetPx
-                                        (fadeIn(animationSpec = tween(durationMillis = 160)) +
-                                            slideInVertically(animationSpec = tween(durationMillis = 160)) { enterOffset })
-                                            .togetherWith(
-                                                fadeOut(animationSpec = tween(durationMillis = 160)) +
-                                                    slideOutVertically(animationSpec = tween(durationMillis = 160)) { exitOffset }
-                                            )
-                                    },
-                                    label = "name_sort_direction_suffix"
-                                ) { asc ->
-                                    Text(
-                                        text = if (asc) "(A–Z)" else "(Z–A)",
-                                        fontSize = 12.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (active) TextPrimary else TextSecondary,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = displayLabel,
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) TextPrimary else TextSecondary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = displayLabel,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) TextPrimary else TextSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 3B. Sort Order Segmented Toggle (Ascending | Descending) matching VIEW MODE style
+            // 3B. Context-Aware Sort Order Segmented Toggle matching VIEW MODE style
+            val (ascendingLabel, descendingLabel) = when (selectedSortField) {
+                SortField.TITLE -> "A → Z" to "Z → A"
+                SortField.DATE -> "Oldest First" to "Newest First"
+                SortField.PLAYED_TIME -> "Oldest First" to "Recent First"
+                SortField.SIZE -> "Smallest First" to "Largest First"
+                SortField.VIDEO_COUNT -> "Fewest First" to "Most First"
+                SortField.LENGTH -> "Shortest First" to "Longest First"
+                else -> "Ascending" to "Descending"
+            }
             Text(
                 text = "SORT ORDER",
                 fontFamily = JetBrainsMonoFontFamily,
@@ -441,14 +407,13 @@ fun OnyxSortAndViewBottomSheet(
                     .padding(4.dp)
             ) {
                 val sortOrderOptions = listOf(
-                    SortOrder.OLDEST_FIRST to "Ascending",
-                    SortOrder.NEWEST_FIRST to "Descending"
+                    SortOrder.OLDEST_FIRST to ascendingLabel,
+                    SortOrder.NEWEST_FIRST to descendingLabel
                 )
                 sortOrderOptions.forEach { (order, label) ->
                     val active = selectedSortOrder == order
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
@@ -461,24 +426,28 @@ fun OnyxSortAndViewBottomSheet(
                             .padding(vertical = 10.dp)
                             .testTag("sort_order_${order.name.lowercase()}")
                     ) {
-                        Icon(
-                            imageVector = if (order == SortOrder.OLDEST_FIRST) {
-                                Icons.Rounded.ArrowUpward
-                            } else {
-                                Icons.Rounded.ArrowDownward
+                        AnimatedContent(
+                            targetState = label,
+                            transitionSpec = {
+                                (fadeIn(animationSpec = tween(180)) +
+                                    slideInVertically(animationSpec = tween(180)) { it / 3 }) togetherWith
+                                    (fadeOut(animationSpec = tween(140)) +
+                                        slideOutVertically(animationSpec = tween(140)) { -it / 3 }) using
+                                    SizeTransform(clip = false)
                             },
-                            contentDescription = label,
-                            tint = if (active) TextPrimary else TextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = label,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = if (active) TextPrimary else TextSecondary
-                        )
+                            contentAlignment = Alignment.Center,
+                            label = "sort_order_label"
+                        ) { text ->
+                            Text(
+                                text = text,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                color = if (active) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
