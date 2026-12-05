@@ -3080,9 +3080,19 @@ fun NocturnePlayerScreen(
                             }
                     ) {
                         val ribbonViewportWidthDp = maxWidth
-                        // 5 primary items (48dp each) + 5 gaps (8dp each) + 40dp `>` button + 8dp horizontal row padding
+                        val activeControlsTheme = globalSettings.playerControlsTheme
+                        val isCinemaDockRibbon = activeControlsTheme == PlayerControlsTheme.CINEMA_DOCK
+                        val expandBtnSpec = resolveRibbonButtonSpec(
+                            controlsTheme = activeControlsTheme,
+                            isLit = false,
+                            isAbPendingA = false,
+                            isAbLoopActiveItem = false,
+                            userAccentColor = onyxTheme.cinemaSafeAccent
+                        )
+                        val dockExtraHorizontalPadDp = if (isCinemaDockRibbon) 8.dp else 0.dp
+                        // 5 primary items (48dp each) + 5 gaps (8dp each) + themed `>` button + horizontal row padding
                         val collapsedClusterWidthDp =
-                            (primaryTools.size * 48).dp + (primaryTools.size * 8).dp + 40.dp + 8.dp
+                            (primaryTools.size * 48).dp + (primaryTools.size * 8).dp + expandBtnSpec.width + 8.dp + dockExtraHorizontalPadDp
                         val collapsedClusterWidthPx = with(density) { collapsedClusterWidthDp.toPx() }
                         LaunchedEffect(collapsedClusterWidthPx) {
                             collapsedRibbonMaxWidthPx = collapsedClusterWidthPx + with(density) { 16.dp.toPx() }
@@ -3096,6 +3106,7 @@ fun NocturnePlayerScreen(
                         }
                         val trailingSpacerWidthDp =
                             (activeRowWidthDp - collapsedClusterWidthDp).coerceAtLeast(0.dp)
+                        val cinemaDockAccent = onyxTheme.cinemaSafeAccent
 
                         Row(
                             verticalAlignment = Alignment.Top,
@@ -3109,11 +3120,37 @@ fun NocturnePlayerScreen(
                                         collapsedClusterWidthPx + (size.width - collapsedClusterWidthPx) * expandProgress
                                     } else {
                                         size.width
+                                    }.coerceAtMost(size.width)
+
+                                    if (isCinemaDockRibbon) {
+                                        val capsuleRadiusPx = 24.dp.toPx().coerceAtMost(size.height / 2f)
+                                        val borderPx = 1.dp.toPx()
+                                        val halfBorderPx = borderPx * 0.5f
+                                        drawRoundRect(
+                                            color = Color(0xD814161E),
+                                            topLeft = Offset.Zero,
+                                            size = Size(clipRight.coerceAtLeast(0f), size.height),
+                                            cornerRadius = CornerRadius(capsuleRadiusPx, capsuleRadiusPx)
+                                        )
+                                        drawRoundRect(
+                                            color = cinemaDockAccent.copy(alpha = 0.42f),
+                                            topLeft = Offset(halfBorderPx, halfBorderPx),
+                                            size = Size(
+                                                (clipRight - borderPx).coerceAtLeast(0f),
+                                                (size.height - borderPx).coerceAtLeast(0f)
+                                            ),
+                                            cornerRadius = CornerRadius(
+                                                (capsuleRadiusPx - halfBorderPx).coerceAtLeast(2f),
+                                                (capsuleRadiusPx - halfBorderPx).coerceAtLeast(2f)
+                                            ),
+                                            style = Stroke(width = borderPx)
+                                        )
                                     }
+
                                     clipRect(
                                         left = 0f,
                                         top = 0f,
-                                        right = clipRight.coerceAtMost(size.width),
+                                        right = clipRight,
                                         bottom = size.height
                                     ) {
                                         this@drawWithContent.drawContent()
@@ -3123,7 +3160,10 @@ fun NocturnePlayerScreen(
                                     state = scrollState,
                                     enabled = true
                                 )
-                                .padding(horizontal = 4.dp)
+                                .padding(
+                                    horizontal = if (isCinemaDockRibbon) 8.dp else 4.dp,
+                                    vertical = if (isCinemaDockRibbon) 5.dp else 0.dp
+                                )
                                 .testTag(
                                     if (isCurrentlyExpanded) "quick_ribbon_expanded_container"
                                     else "quick_ribbon_collapsed_row"
@@ -3189,17 +3229,26 @@ fun NocturnePlayerScreen(
                                 )
                             }
 
-                            // `>` Expand circle button immediately following the 5 primary tools
+                            // `>` Expand toggle button inheriting the exact active PlayerControlsTheme surface
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .width(expandBtnSpec.width)
+                                    .height(expandBtnSpec.height)
                                     .graphicsLayer {
                                         alpha = expandArrowAlpha
                                     }
-                                    .clip(CircleShape)
-                                    .background(Color(0xCC16161B))
-                                    .border(0.7.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                    .drawThemedRibbonButtonSurface(
+                                        controlsTheme = activeControlsTheme,
+                                        isRoundedRect = expandBtnSpec.isRoundedRect,
+                                        cornerRadiusDp = expandBtnSpec.cornerRadius,
+                                        coreFillColor = expandBtnSpec.coreFill,
+                                        rimColor = expandBtnSpec.rimColor,
+                                        rimWidthDp = expandBtnSpec.rimWidth,
+                                        coreInsetDp = expandBtnSpec.coreInset,
+                                        isLit = false,
+                                        userAccentColor = onyxTheme.cinemaSafeAccent
+                                    )
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -3221,7 +3270,7 @@ fun NocturnePlayerScreen(
                                 Icon(
                                     imageVector = Icons.Default.ChevronRight,
                                     contentDescription = "Expand Quick Tools",
-                                    tint = TextPrimary,
+                                    tint = expandBtnSpec.iconTint,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -5729,9 +5778,9 @@ private fun ThemedTransportCluster(
         }
 
         PlayerControlsTheme.SEGMENTED_PILL -> {
-            // Symmetric Prev & Next buttons (44.dp x 44.dp) with 18.dp spacing around 60.dp center Play/Pause pill
-            val leftPill = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp, topEnd = 10.dp, bottomEnd = 10.dp)
-            val rightPill = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 22.dp, bottomEnd = 22.dp)
+            // Matching horizontal stadium Play/Pause pill (74.dp x 52.dp) flanked by compact rounded-pill Prev & Next buttons
+            val sidePillShape = RoundedCornerShape(18.dp)
+            val centerPillShape = RoundedCornerShape(50)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(spacing),
                 verticalAlignment = Alignment.CenterVertically
@@ -5739,10 +5788,11 @@ private fun ThemedTransportCluster(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(leftPill)
-                        .background(Color(0xDD1C1E28))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), leftPill)
+                        .width(48.dp)
+                        .height(40.dp)
+                        .clip(sidePillShape)
+                        .background(Color(0xDE161822))
+                        .border(0.9.dp, Color.White.copy(alpha = 0.22f), sidePillShape)
                         .clickable(onClick = onPrevious)
                         .testTag("previous_video_button")
                 ) {
@@ -5757,8 +5807,9 @@ private fun ThemedTransportCluster(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(centerSize)
-                        .clip(RoundedCornerShape(30.dp))
+                        .width(74.dp)
+                        .height(52.dp)
+                        .clip(centerPillShape)
                         .background(Color.White)
                         .clickable(onClick = onPlayPause)
                         .testTag("play_pause_button")
@@ -5774,10 +5825,11 @@ private fun ThemedTransportCluster(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(rightPill)
-                        .background(Color(0xDD1C1E28))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), rightPill)
+                        .width(48.dp)
+                        .height(40.dp)
+                        .clip(sidePillShape)
+                        .background(Color(0xDE161822))
+                        .border(0.9.dp, Color.White.copy(alpha = 0.22f), sidePillShape)
                         .clickable(onClick = onNext)
                         .testTag("next_video_button")
                 ) {
@@ -6438,6 +6490,224 @@ private fun OnyxCapsuleTimelineScrubber(
 // SECTION 1 & 3: RIGHT-ANCHORED CONTINUOUS RIBBON TOOL ITEM (CONSTANT 48DP WIDTH, 7 STYLES)
 // ============================================================================
 
+private data class RibbonButtonSpec(
+    val width: Dp,
+    val height: Dp,
+    val isRoundedRect: Boolean,
+    val cornerRadius: Dp,
+    val coreFill: Color,
+    val rimColor: Color,
+    val rimWidth: Dp,
+    val coreInset: Dp,
+    val iconTint: Color
+)
+
+private fun resolveRibbonButtonSpec(
+    controlsTheme: PlayerControlsTheme,
+    isLit: Boolean,
+    isAbPendingA: Boolean,
+    isAbLoopActiveItem: Boolean,
+    userAccentColor: Color
+): RibbonButtonSpec {
+    val isRoundedRect = controlsTheme == PlayerControlsTheme.FROSTED_SQUIRCLE ||
+        controlsTheme == PlayerControlsTheme.SEGMENTED_PILL
+    val cornerRadius = when (controlsTheme) {
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> 13.dp
+        PlayerControlsTheme.SEGMENTED_PILL -> 17.dp
+        else -> 20.dp
+    }
+    val width = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
+    val height = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
+
+    val coreFill = if (isAbPendingA) {
+        NocturneAmber.copy(alpha = 0.24f)
+    } else when (controlsTheme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
+            if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
+        PlayerControlsTheme.FROSTED_SQUIRCLE ->
+            if (isLit) Color(0xFFF5F7FA) else Color(0xD41A1D26)
+        PlayerControlsTheme.MINIMAL_WIREFRAME ->
+            if (isLit) Color.White else Color.Transparent
+        PlayerControlsTheme.CINEMA_DOCK ->
+            if (isLit) Color(0xFFF5F7FA) else Color.White.copy(alpha = 0.08f)
+        PlayerControlsTheme.SEGMENTED_PILL ->
+            if (isLit) Color.White else Color(0xDE161822)
+        PlayerControlsTheme.TACTILE_MATTE ->
+            if (isLit) Color(0xFFEEF1F6) else Color(0xF20B0B0E)
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
+            if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
+    }
+
+    val rimColor = when {
+        isAbPendingA -> NocturneAmber
+        isAbLoopActiveItem -> NocturneCyan
+        else -> when (controlsTheme) {
+            PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
+                if (isLit) Color(0x52FFFFFF) else Color(0x2EFFFFFF)
+            PlayerControlsTheme.FROSTED_SQUIRCLE ->
+                if (isLit) Color(0x66FFFFFF) else Color(0x45FFFFFF)
+            PlayerControlsTheme.MINIMAL_WIREFRAME ->
+                Color(0xCCFFFFFF)
+            PlayerControlsTheme.CINEMA_DOCK ->
+                if (isLit) Color(0x66FFFFFF) else Color(0x22FFFFFF)
+            PlayerControlsTheme.SEGMENTED_PILL ->
+                if (isLit) Color(0x52FFFFFF) else Color(0x38FFFFFF)
+            PlayerControlsTheme.TACTILE_MATTE ->
+                if (isLit) Color(0x66D0D6E0) else Color(0xFF2B2E3A)
+            PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
+                if (isLit) userAccentColor else userAccentColor.copy(alpha = 0.78f)
+        }
+    }
+
+    val iconTint = if (isAbPendingA) {
+        NocturneAmber
+    } else when (controlsTheme) {
+        PlayerControlsTheme.MINIMAL_WIREFRAME ->
+            if (isLit) Color(0xFF0A0C10) else Color.White
+        PlayerControlsTheme.TACTILE_MATTE ->
+            if (isLit) Color(0xFF0B0B0F) else Color(0xFFF2F5FA)
+        else ->
+            if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
+    }
+
+    val rimWidth = if (isAbPendingA || isAbLoopActiveItem) {
+        1.6.dp
+    } else when (controlsTheme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> if (isLit) 1.5.dp else 1.dp
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> if (isLit) 1.4.dp else 1.1.dp
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> if (isLit) 1.dp else 1.2.dp
+        PlayerControlsTheme.CINEMA_DOCK -> if (isLit) 1.4.dp else 0.8.dp
+        PlayerControlsTheme.SEGMENTED_PILL -> if (isLit) 1.2.dp else 1.dp
+        PlayerControlsTheme.TACTILE_MATTE -> if (isLit) 1.5.dp else 1.3.dp
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> if (isLit) 1.8.dp else 1.3.dp
+    }
+
+    val coreInset = if (isLit || isAbPendingA) rimWidth else 0.5.dp
+
+    return RibbonButtonSpec(
+        width = width,
+        height = height,
+        isRoundedRect = isRoundedRect,
+        cornerRadius = cornerRadius,
+        coreFill = coreFill,
+        rimColor = rimColor,
+        rimWidth = rimWidth,
+        coreInset = coreInset,
+        iconTint = iconTint
+    )
+}
+
+private fun Modifier.drawThemedRibbonButtonSurface(
+    controlsTheme: PlayerControlsTheme,
+    isRoundedRect: Boolean,
+    cornerRadiusDp: Dp,
+    coreFillColor: Color,
+    rimColor: Color,
+    rimWidthDp: Dp,
+    coreInsetDp: Dp,
+    isLit: Boolean,
+    userAccentColor: Color
+): Modifier = this.drawBehind {
+    val rimPx = rimWidthDp.toPx()
+    val halfRimPx = rimPx * 0.5f
+    val coreInsetPx = coreInsetDp.toPx()
+    val cornerPx = cornerRadiusDp.toPx()
+
+    if (isRoundedRect) {
+        // 1. Core fill strictly inset inside button bounds
+        if (coreFillColor.alpha > 0.004f) {
+            val insetCorner = (cornerPx - coreInsetPx).coerceAtLeast(2f)
+            drawRoundRect(
+                color = coreFillColor,
+                topLeft = Offset(coreInsetPx, coreInsetPx),
+                size = Size(
+                    (size.width - coreInsetPx * 2f).coerceAtLeast(0f),
+                    (size.height - coreInsetPx * 2f).coerceAtLeast(0f)
+                ),
+                cornerRadius = CornerRadius(insetCorner, insetCorner)
+            )
+        }
+        // 2. Outer rim drawn strictly inside button bounds
+        if (rimColor.alpha > 0.004f) {
+            val strokeCorner = (cornerPx - halfRimPx).coerceAtLeast(2f)
+            if (controlsTheme == PlayerControlsTheme.FROSTED_SQUIRCLE && !isLit) {
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.42f),
+                            Color.White.copy(alpha = 0.14f)
+                        )
+                    ),
+                    topLeft = Offset(halfRimPx, halfRimPx),
+                    size = Size(
+                        (size.width - rimPx).coerceAtLeast(0f),
+                        (size.height - rimPx).coerceAtLeast(0f)
+                    ),
+                    cornerRadius = CornerRadius(strokeCorner, strokeCorner),
+                    style = Stroke(width = rimPx)
+                )
+            } else {
+                drawRoundRect(
+                    color = rimColor,
+                    topLeft = Offset(halfRimPx, halfRimPx),
+                    size = Size(
+                        (size.width - rimPx).coerceAtLeast(0f),
+                        (size.height - rimPx).coerceAtLeast(0f)
+                    ),
+                    cornerRadius = CornerRadius(strokeCorner, strokeCorner),
+                    style = Stroke(width = rimPx)
+                )
+            }
+        }
+    } else {
+        val outerRadius = size.minDimension / 2f
+        // 1. Core circle fill strictly inset inside button bounds
+        if (coreFillColor.alpha > 0.004f) {
+            val coreRadius = (outerRadius - coreInsetPx).coerceAtLeast(0f)
+            drawCircle(
+                color = coreFillColor,
+                radius = coreRadius,
+                center = center
+            )
+            // Subtle accent glow tint for inactive Dynamic Accent Glow discs (including trailing `>`)
+            if (controlsTheme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW && !isLit) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            userAccentColor.copy(alpha = 0.22f),
+                            userAccentColor.copy(alpha = 0.06f)
+                        ),
+                        center = center,
+                        radius = coreRadius.coerceAtLeast(1f)
+                    ),
+                    radius = coreRadius,
+                    center = center
+                )
+            }
+        }
+        // 2. Precision concentric inner bevel ring for Tactile Matte discs (including trailing `>`)
+        if (controlsTheme == PlayerControlsTheme.TACTILE_MATTE && !isLit) {
+            val innerBezelStroke = 0.85.dp.toPx()
+            val innerBezelRadius = (outerRadius - rimPx - 1.4.dp.toPx()).coerceAtLeast(0f)
+            drawCircle(
+                color = userAccentColor.copy(alpha = 0.36f),
+                radius = innerBezelRadius,
+                center = center,
+                style = Stroke(width = innerBezelStroke)
+            )
+        }
+        // 3. Outer rim / active halo ring drawn strictly inside button bounds
+        if (rimColor.alpha > 0.004f) {
+            drawCircle(
+                color = rimColor,
+                radius = (outerRadius - halfRimPx).coerceAtLeast(0f),
+                center = center,
+                style = Stroke(width = rimPx)
+            )
+        }
+    }
+}
+
 @Composable
 private fun ContinuousRibbonToolItem(
     item: QuickActionItem,
@@ -6459,68 +6729,13 @@ private fun ContinuousRibbonToolItem(
     val isAbLoopActiveItem = item == QuickActionItem.AB_REPEAT && abLoopState == 2
     val isLit = isActive || isAccentHighlighted || isAbLoopActiveItem
 
-    val isRoundedRect = controlsTheme == PlayerControlsTheme.FROSTED_SQUIRCLE ||
-        controlsTheme == PlayerControlsTheme.SEGMENTED_PILL
-    val cornerRadiusDp = when (controlsTheme) {
-        PlayerControlsTheme.FROSTED_SQUIRCLE -> 12.dp
-        PlayerControlsTheme.SEGMENTED_PILL -> 14.dp
-        else -> 20.dp
-    }
-    val btnWidth = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
-    val btnHeight = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
-
-    // Points 2 & 4: Theme-aware styling across all 7 PlayerControlsTheme styles with
-    // 100% uniform crisp inactive visibility and strictly inset active rims (ZERO top clipping & ZERO shift).
-    val targetCoreFill = if (isAbPendingA) {
-        NocturneAmber.copy(alpha = 0.24f)
-    } else when (controlsTheme) {
-        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
-            if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
-        PlayerControlsTheme.FROSTED_SQUIRCLE ->
-            if (isLit) Color(0xFFF5F7FA) else Color(0xCC181C24)
-        PlayerControlsTheme.MINIMAL_WIREFRAME ->
-            if (isLit) Color.White else Color.Transparent
-        PlayerControlsTheme.CINEMA_DOCK ->
-            if (isLit) Color(0xFFF5F7FA) else Color(0xD915171F)
-        PlayerControlsTheme.SEGMENTED_PILL ->
-            if (isLit) Color.White else Color(0xDE13151B)
-        PlayerControlsTheme.TACTILE_MATTE ->
-            if (isLit) Color(0xFFEEF1F6) else Color(0xEB0B0B0F)
-        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
-            if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
-    }
-
-    val targetRimColor = when {
-        isAbPendingA -> NocturneAmber
-        isAbLoopActiveItem -> NocturneCyan
-        else -> when (controlsTheme) {
-            PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
-                if (isLit) Color(0x52FFFFFF) else Color(0x2EFFFFFF)
-            PlayerControlsTheme.FROSTED_SQUIRCLE ->
-                if (isLit) Color(0x55FFFFFF) else Color(0x45FFFFFF)
-            PlayerControlsTheme.MINIMAL_WIREFRAME ->
-                Color(0xCCFFFFFF)
-            PlayerControlsTheme.CINEMA_DOCK ->
-                if (isLit) Color(0x66FFFFFF) else Color(0x3DFFFFFF)
-            PlayerControlsTheme.SEGMENTED_PILL ->
-                if (isLit) Color(0x4DFFFFFF) else Color(0x30FFFFFF)
-            PlayerControlsTheme.TACTILE_MATTE ->
-                if (isLit) Color(0x66D0D6E0) else Color(0x38FFFFFF)
-            PlayerControlsTheme.DYNAMIC_ACCENT_GLOW ->
-                if (isLit) userAccentColor else userAccentColor.copy(alpha = 0.65f)
-        }
-    }
-
-    val targetIconTint = if (isAbPendingA) {
-        NocturneAmber
-    } else when (controlsTheme) {
-        PlayerControlsTheme.MINIMAL_WIREFRAME ->
-            if (isLit) Color(0xFF0A0C10) else Color.White
-        PlayerControlsTheme.TACTILE_MATTE ->
-            if (isLit) Color(0xFF0B0B0F) else Color(0xFFF2F5FA)
-        else ->
-            if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
-    }
+    val spec = resolveRibbonButtonSpec(
+        controlsTheme = controlsTheme,
+        isLit = isLit,
+        isAbPendingA = isAbPendingA,
+        isAbLoopActiveItem = isAbLoopActiveItem,
+        userAccentColor = userAccentColor
+    )
 
     val targetLabelColor = when {
         isAbPendingA -> NocturneAmber
@@ -6529,33 +6744,18 @@ private fun ContinuousRibbonToolItem(
         else -> Color(0xFFD8DCE6)
     }
 
-    val rimWidthDp = if (isAbPendingA || isAbLoopActiveItem) {
-        1.6.dp
-    } else when (controlsTheme) {
-        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> if (isLit) 1.5.dp else 1.dp
-        PlayerControlsTheme.FROSTED_SQUIRCLE -> if (isLit) 1.5.dp else 1.1.dp
-        PlayerControlsTheme.MINIMAL_WIREFRAME -> if (isLit) 1.dp else 1.2.dp
-        PlayerControlsTheme.CINEMA_DOCK -> if (isLit) 1.5.dp else 1.dp
-        PlayerControlsTheme.SEGMENTED_PILL -> if (isLit) 1.2.dp else 1.dp
-        PlayerControlsTheme.TACTILE_MATTE -> if (isLit) 1.5.dp else 1.dp
-        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> if (isLit) 1.8.dp else 1.2.dp
-    }
-
-    // Active solid white core is strictly inset inside the fixed buttonSize so total outer diameter never grows
-    val coreInsetDp = if (isLit || isAbPendingA) rimWidthDp else 0.5.dp
-
     val coreFillColor by animateColorAsState(
-        targetValue = targetCoreFill,
+        targetValue = spec.coreFill,
         animationSpec = tween(durationMillis = 200),
         label = "ribbonDiscFill_${item.id}"
     )
     val rimColor by animateColorAsState(
-        targetValue = targetRimColor,
+        targetValue = spec.rimColor,
         animationSpec = tween(durationMillis = 200),
         label = "ribbonRim_${item.id}"
     )
     val iconTintColor by animateColorAsState(
-        targetValue = targetIconTint,
+        targetValue = spec.iconTint,
         animationSpec = tween(durationMillis = 200),
         label = "ribbonIconTint_${item.id}"
     )
@@ -6579,8 +6779,8 @@ private fun ContinuousRibbonToolItem(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .width(btnWidth)
-                .height(btnHeight)
+                .width(spec.width)
+                .height(spec.height)
                 .then(
                     if (onDiscPositioned != null) {
                         Modifier.onGloballyPositioned(onDiscPositioned)
@@ -6588,73 +6788,17 @@ private fun ContinuousRibbonToolItem(
                         Modifier
                     }
                 )
-                .drawBehind {
-                    val rimPx = rimWidthDp.toPx()
-                    val halfRimPx = rimPx * 0.5f
-                    val coreInsetPx = coreInsetDp.toPx()
-                    val cornerPx = cornerRadiusDp.toPx()
-
-                    if (isRoundedRect) {
-                        // 1. Core fill strictly inset inside buttonSize
-                        if (coreFillColor.alpha > 0.004f) {
-                            val insetCorner = (cornerPx - coreInsetPx).coerceAtLeast(2f)
-                            drawRoundRect(
-                                color = coreFillColor,
-                                topLeft = Offset(coreInsetPx, coreInsetPx),
-                                size = Size(
-                                    (size.width - coreInsetPx * 2f).coerceAtLeast(0f),
-                                    (size.height - coreInsetPx * 2f).coerceAtLeast(0f)
-                                ),
-                                cornerRadius = CornerRadius(insetCorner, insetCorner)
-                            )
-                        }
-                        // 2. Outer rim drawn strictly inside buttonSize bounds [halfRimPx .. size - halfRimPx]
-                        if (rimColor.alpha > 0.004f) {
-                            val strokeCorner = (cornerPx - halfRimPx).coerceAtLeast(2f)
-                            drawRoundRect(
-                                color = rimColor,
-                                topLeft = Offset(halfRimPx, halfRimPx),
-                                size = Size(
-                                    (size.width - rimPx).coerceAtLeast(0f),
-                                    (size.height - rimPx).coerceAtLeast(0f)
-                                ),
-                                cornerRadius = CornerRadius(strokeCorner, strokeCorner),
-                                style = Stroke(width = rimPx)
-                            )
-                        }
-                    } else {
-                        val outerRadius = (size.minDimension / 2f)
-                        // 1. Core circle fill strictly inset inside buttonSize
-                        if (coreFillColor.alpha > 0.004f) {
-                            val coreRadius = (outerRadius - coreInsetPx).coerceAtLeast(0f)
-                            drawCircle(
-                                color = coreFillColor,
-                                radius = coreRadius,
-                                center = center
-                            )
-                        }
-                        // 2. Precision inner bevel ring for inactive Tactile Matte theme
-                        if (controlsTheme == PlayerControlsTheme.TACTILE_MATTE && !isLit) {
-                            val innerBezelStroke = 0.85.dp.toPx()
-                            val innerBezelRadius = (outerRadius - rimPx - 1.2.dp.toPx()).coerceAtLeast(0f)
-                            drawCircle(
-                                color = Color(0x1AFFFFFF),
-                                radius = innerBezelRadius,
-                                center = center,
-                                style = Stroke(width = innerBezelStroke)
-                            )
-                        }
-                        // 3. Outer rim / active halo ring drawn strictly inside buttonSize (never overflows top edge!)
-                        if (rimColor.alpha > 0.004f) {
-                            drawCircle(
-                                color = rimColor,
-                                radius = (outerRadius - halfRimPx).coerceAtLeast(0f),
-                                center = center,
-                                style = Stroke(width = rimPx)
-                            )
-                        }
-                    }
-                }
+                .drawThemedRibbonButtonSurface(
+                    controlsTheme = controlsTheme,
+                    isRoundedRect = spec.isRoundedRect,
+                    cornerRadiusDp = spec.cornerRadius,
+                    coreFillColor = coreFillColor,
+                    rimColor = rimColor,
+                    rimWidthDp = spec.rimWidth,
+                    coreInsetDp = spec.coreInset,
+                    isLit = isLit,
+                    userAccentColor = userAccentColor
+                )
         ) {
             when (item) {
                 QuickActionItem.SPEED -> {

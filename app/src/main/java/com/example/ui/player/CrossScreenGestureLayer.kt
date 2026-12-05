@@ -84,6 +84,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1175,41 +1176,26 @@ private fun ThemedCenterPlayPauseOverlay(
 
     when (theme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
-            // 1. Default Onyx Classic: Translucent smoked obsidian circular medallion with platinum specular rim
+            // 1. Default Onyx Classic: Clean dark translucent circle with subtle thin rim
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(78.dp)
                     .clip(CircleShape)
                     .background(Color(0xDD0D0F14))
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(Color(0x28FFFFFF), Color.Transparent)
-                        )
-                    )
                     .border(
-                        width = 1.3.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(Color(0xB3FFFFFF), Color(0x26FFFFFF), Color(0x80FFFFFF))
-                        ),
+                        width = 1.1.dp,
+                        color = Color.White.copy(alpha = 0.24f),
                         shape = CircleShape
                     )
                     .testTag("center_play_pause_feedback_circle")
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .border(0.8.dp, Color(0x22FFFFFF), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = glyphIcon,
-                        contentDescription = glyphDescription,
-                        tint = Color(0xFFF7F9FC),
-                        modifier = Modifier.size(38.dp)
-                    )
-                }
+                Icon(
+                    imageVector = glyphIcon,
+                    contentDescription = glyphDescription,
+                    tint = Color(0xFFF7F9FC),
+                    modifier = Modifier.size(38.dp)
+                )
             }
         }
 
@@ -1346,24 +1332,23 @@ private fun ThemedCenterPlayPauseOverlay(
         }
 
         PlayerControlsTheme.TACTILE_MATTE -> {
-            // 6. Tactile Matte: Deep carbon-matte #0B0B0E machined squircle with dual bevel rings
-            val matteShape = RoundedCornerShape(18.dp)
+            // 6. Tactile Matte: Deep carbon-matte #0B0B0E circle with concentric dual bevel rings matching bottom controls
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(76.dp)
-                    .clip(matteShape)
-                    .background(Color(0xF20B0B0E))
-                    .border(1.6.dp, Color(0xFF2B2E39), matteShape)
-                    .padding(3.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .border(0.9.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(15.dp))
+                    .clip(CircleShape)
+                    .background(Color(0xFF0B0B0E))
+                    .border(1.5.dp, Color(0xFF2C2E3A), CircleShape)
+                    .padding(4.dp)
+                    .clip(CircleShape)
+                    .border(0.9.dp, accentColor, CircleShape)
                     .testTag("center_play_pause_feedback_circle")
             ) {
                 Icon(
                     imageVector = glyphIcon,
                     contentDescription = glyphDescription,
-                    tint = Color(0xFFEAECEF),
+                    tint = accentColor,
                     modifier = Modifier.size(36.dp)
                 )
             }
@@ -1591,7 +1576,8 @@ private fun ThemedVerticalGestureMeter(
         }
 
         PlayerControlsTheme.MINIMAL_WIREFRAME -> {
-            // Ultra-minimal 4dp exposed vertical track with a floating numeric percentage badge beside the thumb
+            // Ultra-minimal 4dp exposed vertical track with a fixed-width percentage badge & fixed-width slider column
+            // so 2-digit -> 3-digit boost transitions (97% -> 200%) and icon swaps never shift the track horizontally
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1600,10 +1586,11 @@ private fun ThemedVerticalGestureMeter(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .width(52.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xCC0A0A0E))
                         .border(1.2.dp, activeFillColor, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = if (readoutText.endsWith("%")) readoutText else "$readoutText%",
@@ -1611,6 +1598,7 @@ private fun ThemedVerticalGestureMeter(
                         fontWeight = FontWeight.Bold,
                         fontSize = readoutFontSize,
                         lineHeight = readoutLineHeight,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
                         color = activeFillColor
@@ -1618,7 +1606,9 @@ private fun ThemedVerticalGestureMeter(
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxHeight()
+                    modifier = Modifier
+                        .width(24.dp)
+                        .fillMaxHeight()
                 ) {
                     Box(
                         modifier = Modifier
