@@ -111,8 +111,9 @@ class UiThemesScrollCrashTest {
                 assertEquals(style, viewModel.globalSettings.value.hudGlassStyle)
             }
 
-            // Exercise 0% and 100% glow across AMOLED, DARK, and LIGHT with all 3 backdrop glass styles
+            // Exercise 0% and 100% glow across AMOLED, DARK, and LIGHT with all 4 backdrop glass styles
             listOf(
+                HudGlassStyle.SIMPLE_LIQUID_GLASS,
                 HudGlassStyle.SUSPENDED_LIQUID_GLASS,
                 HudGlassStyle.CRYSTAL_CLEAR_GLASS,
                 HudGlassStyle.OBSIDIAN_ACRYLIC

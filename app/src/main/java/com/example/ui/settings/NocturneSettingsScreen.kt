@@ -33,12 +33,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -845,24 +845,12 @@ private fun SettingsRootOverview(
         contentPadding = PaddingValues(
             start = 18.dp,
             end = 18.dp,
-            top = 10.dp,
+            top = 8.dp,
             bottom = settingsBottomContentPadding()
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        item(contentType = "settings_header") {
-            Text(
-                text = "SETTINGS CATEGORIES",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.sp,
-                letterSpacing = 1.4.sp,
-                color = TextSecondary,
-                modifier = Modifier.padding(bottom = 2.dp)
-            )
-        }
-
         items(
             items = categories,
             key = { it.first.name },
@@ -5156,10 +5144,12 @@ private fun SettingsSectionCard(
                 .clip(containerShape)
                 .background(onyxTheme.glassSurfaceColor)
                 .then(
-                    if (onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme) {
-                        Modifier.border(0.7.dp, onyxTheme.glassBorderColor.copy(alpha = 0.55f), containerShape)
-                    } else {
-                        Modifier
+                    when {
+                        onyxTheme.glassStyle == HudGlassStyle.SIMPLE_LIQUID_GLASS ->
+                            Modifier.border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, containerShape)
+                        onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme ->
+                            Modifier.border(0.7.dp, onyxTheme.glassBorderColor.copy(alpha = 0.55f), containerShape)
+                        else -> Modifier
                     }
                 )
                 .settingsHighlightPulse(
@@ -6912,13 +6902,15 @@ private fun OnyxSettingsSearchOverlay(
             decorFitsSystemWindows = false
         )
     ) {
+        val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime)
+            .asPaddingValues()
+            .calculateBottomPadding()
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
                 .testTag("settings_search_overlay")
         ) {
             // Top Search Bar Header
@@ -7036,9 +7028,16 @@ private fun OnyxSettingsSearchOverlay(
             when {
                 query.isBlank() -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            top = 18.dp,
+                            end = 16.dp,
+                            bottom = bottomInset + 28.dp
+                        ),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
                     ) {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -7093,8 +7092,14 @@ private fun OnyxSettingsSearchOverlay(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp)
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(
+                                start = 32.dp,
+                                top = 32.dp,
+                                end = 32.dp,
+                                bottom = 32.dp + bottomInset
+                            )
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -7141,10 +7146,16 @@ private fun OnyxSettingsSearchOverlay(
 
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            top = 14.dp,
+                            end = 16.dp,
+                            bottom = bottomInset + 28.dp
+                        ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("settings_search_results_list")
                     ) {
                         item {

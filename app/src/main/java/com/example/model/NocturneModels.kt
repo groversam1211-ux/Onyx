@@ -431,13 +431,14 @@ enum class HudGlassStyle(val label: String, val alpha: Float) {
     DEEP_OBSIDIAN("Smoked Charcoal", 0.94f),
     LIGHT_BLUR("Deep Frosted Glass", 0.84f),
     ULTRA_TRANSPARENT("Ultra-Minimal Matte", 0.72f),
-    HIGH_CONTRAST_BORDERED("High-Contrast Bordered", 0.96f),
+    SIMPLE_LIQUID_GLASS("Simple Liquid Glass", 0.70f),
     SUSPENDED_LIQUID_GLASS("Suspended Liquid Glass", 0.46f),
     CRYSTAL_CLEAR_GLASS("Crystal Clear Glass", 0.32f),
     OBSIDIAN_ACRYLIC("Obsidian Acrylic", 0.67f);
 
     val isBackdropGlass: Boolean
-        get() = this == SUSPENDED_LIQUID_GLASS ||
+        get() = this == SIMPLE_LIQUID_GLASS ||
+            this == SUSPENDED_LIQUID_GLASS ||
             this == CRYSTAL_CLEAR_GLASS ||
             this == OBSIDIAN_ACRYLIC
 
@@ -445,6 +446,12 @@ enum class HudGlassStyle(val label: String, val alpha: Float) {
         val SMOKED_CHARCOAL get() = DEEP_OBSIDIAN
         val DEEP_FROSTED_GLASS get() = LIGHT_BLUR
         val ULTRA_MINIMAL_MATTE get() = ULTRA_TRANSPARENT
+        val HIGH_CONTRAST_BORDERED get() = SIMPLE_LIQUID_GLASS
+
+        fun fromStorageName(raw: String?): HudGlassStyle = when (raw) {
+            "HIGH_CONTRAST_BORDERED" -> SIMPLE_LIQUID_GLASS
+            else -> entries.find { it.name == raw } ?: DEEP_OBSIDIAN
+        }
     }
 }
 

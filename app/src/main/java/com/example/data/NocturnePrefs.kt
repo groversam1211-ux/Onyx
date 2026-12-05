@@ -1172,7 +1172,7 @@ class NocturnePrefs(context: Context) {
                     ?: com.example.model.PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
                 playerSliderTheme = com.example.model.PlayerSliderTheme.entries.find { it.name == sliderThemeRaw }
                     ?: com.example.model.PlayerSliderTheme.DEFAULT,
-                hudGlassStyle = HudGlassStyle.entries.find { it.name == hudStyleRaw } ?: HudGlassStyle.DEEP_OBSIDIAN,
+                hudGlassStyle = HudGlassStyle.fromStorageName(hudStyleRaw),
                 glassBorderGlowIntensity = prefs.getFloat("onyx_glass_border_glow", 0.35f),
                 thumbnailCornerStyle = com.example.model.ThumbnailCornerStyle.entries.find { it.name == cornerStyleRaw }
                     ?: com.example.model.ThumbnailCornerStyle.BALANCED_10DP,

@@ -704,7 +704,7 @@ fun NocturneLibraryScreen(
                         OnyxCleanHeaderBar(
                             title = when {
                                 activeTab == BottomTab.HOME && selectedFolder != null -> selectedFolder!!.name
-                                activeTab == BottomTab.HISTORY -> "History"
+                                activeTab == BottomTab.HISTORY -> "Watch History"
                                 activeTab == BottomTab.SETTINGS -> "Settings"
                                 activeTab == BottomTab.ALL_VIDEOS -> "All Videos"
                                 activeTab == BottomTab.PLAYLISTS -> "Playlists"
@@ -3971,18 +3971,11 @@ private fun OnyxHistoryTabContent(
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 12.dp)
         ) {
-            Text(
-                text = "WATCH HISTORY",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = TextSecondary
-            )
             TextButton(
                 onClick = onClearAllHistory,
                 modifier = Modifier.testTag("clear_all_history_button")
