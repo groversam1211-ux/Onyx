@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -127,8 +126,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -6892,6 +6895,8 @@ private fun OnyxSettingsSearchOverlay(
         keyboardController?.show()
     }
 
+    val hostView = LocalView.current
+
     Dialog(
         onDismissRequest = {
             keyboardController?.hide()
@@ -6902,9 +6907,24 @@ private fun OnyxSettingsSearchOverlay(
             decorFitsSystemWindows = false
         )
     ) {
-        val bottomInset = WindowInsets.navigationBars.union(WindowInsets.ime)
-            .asPaddingValues()
-            .calculateBottomPadding()
+        val view = LocalView.current
+        val density = LocalDensity.current
+        val rawNavBarBottomDp = remember(view, hostView, density) {
+            val dialogBottomPx = ViewCompat.getRootWindowInsets(view)
+                ?.getInsets(WindowInsetsCompat.Type.navigationBars())
+                ?.bottom ?: 0
+            val hostBottomPx = ViewCompat.getRootWindowInsets(hostView)
+                ?.getInsets(WindowInsetsCompat.Type.navigationBars())
+                ?.bottom ?: 0
+            with(density) { maxOf(dialogBottomPx, hostBottomPx).toDp() }
+        }
+        val composeNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val effectiveBottomInset = maxOf(
+            maxOf(rawNavBarBottomDp, composeNavBottom),
+            maxOf(imeBottom, 28.dp)
+        )
+        val finalBottomClearance = effectiveBottomInset + 36.dp
 
         Column(
             modifier = Modifier
@@ -7032,7 +7052,7 @@ private fun OnyxSettingsSearchOverlay(
                             start = 16.dp,
                             top = 18.dp,
                             end = 16.dp,
-                            bottom = bottomInset + 28.dp
+                            bottom = finalBottomClearance
                         ),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier
@@ -7098,7 +7118,7 @@ private fun OnyxSettingsSearchOverlay(
                                 start = 32.dp,
                                 top = 32.dp,
                                 end = 32.dp,
-                                bottom = 32.dp + bottomInset
+                                bottom = 32.dp + effectiveBottomInset
                             )
                     ) {
                         Column(
@@ -7150,7 +7170,7 @@ private fun OnyxSettingsSearchOverlay(
                             start = 16.dp,
                             top = 14.dp,
                             end = 16.dp,
-                            bottom = bottomInset + 28.dp
+                            bottom = finalBottomClearance
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
