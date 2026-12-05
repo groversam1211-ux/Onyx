@@ -11,19 +11,22 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    // LOCKED IN: This is your permanent package name for Onyx updates
-    applicationId = "com.aistudio.onyx"
+    // LOCKED IN: Permanent public package ID for Onyx v1.0.0+ releases
+    applicationId = "io.github.groversam.onyx"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
-    versionName = "1.0"
+    versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     val openSubtitlesApiKey = run {
       val fromEnv = System.getenv("OPENSUBTITLES_API_KEY")?.trim().orEmpty()
+      val fromProp = (project.findProperty("OPENSUBTITLES_API_KEY") as? String)?.trim().orEmpty()
       if (fromEnv.isNotEmpty()) {
         fromEnv
+      } else if (fromProp.isNotEmpty()) {
+        fromProp
       } else {
         val fromLocalProps = rootProject.file("local.properties").takeIf { it.isFile }?.let { propsFile ->
           Properties().apply {

@@ -1,0 +1,48 @@
+name: One-Time Release Keystore Generator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-keystore:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Generate Release Keystore
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing required signing secrets (KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
+            exit 1
+          fi
+
+          mkdir -p "${{ runner.temp }}/keygen"
+          keytool -genkeypair -noprompt \
+            -keystore "${{ runner.temp }}/keygen/onyx-release.jks" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias "$KEY_ALIAS" \
+            -storepass:env KEYSTORE_PASSWORD \
+            -keypass:env KEY_PASSWORD \
+            -dname "CN=Onyx, OU=Android, O=Sameer Grover, C=IN"
+
+          base64 -w 0 "${{ runner.temp }}/keygen/onyx-release.jks" > "${{ runner.temp }}/keygen/keystore_base64.txt"
+          echo "Release keystore generated in runner temp directory."
+
+      - name: Upload Private Keystore Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: onyx-release-keystore-PRIVATE
+          path: ${{ runner.temp }}/keygen/
+          retention-days: 1

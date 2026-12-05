@@ -1,4 +1,4 @@
-name: Build Signed Release APK
+name: Build Release APK
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -25,31 +25,41 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Create Permanent Keystore (First Run Only)
-        run: |
-          if [ ! -f onyx-permanent.jks ]; then
-            keytool -genkey -v -keystore onyx-permanent.jks -alias onyx -keyalg RSA -keysize 2048 -validity 10000 -storepass onyx1234 -keypass onyx1234 -dname "CN=Onyx, OU=Dev, O=Onyx, L=NewDelhi, ST=Delhi, C=IN"
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add onyx-permanent.jks
-            git commit -m "Save permanent signing keystore"
-            git push
-          fi
-
-      - name: Build Signed Release APK
+      - name: Build Release APK
         env:
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
           OPENSUBTITLES_BASE_URL: ${{ secrets.OPENSUBTITLES_BASE_URL }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           gradle wrapper --gradle-version 9.3.1
           chmod +x gradlew
           ./gradlew assembleRelease -x lintVitalRelease
 
-          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          $BUILD_TOOLS/zipalign -p -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app-release-aligned.apk
-          $BUILD_TOOLS/apksigner sign --ks onyx-permanent.jks --ks-pass pass:onyx1234 --key-pass pass:onyx1234 --out Onyx-Player-Release.apk app-release-aligned.apk
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/zipalign" -p -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app-release-aligned.apk
 
-      - name: Upload Signed Release APK
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="${{ runner.temp }}/onyx-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$KEYSTORE_FILE" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KEYSTORE_PASSWORD \
+              --key-pass env:KEY_PASSWORD \
+              --out Onyx-Player-Release.apk \
+              app-release-aligned.apk
+            rm -f "$KEYSTORE_FILE"
+            echo "Signed release APK built successfully."
+          else
+            cp app-release-aligned.apk Onyx-Player-Release.apk
+            echo "Signing secrets not configured; produced aligned unsigned release APK."
+          fi
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: Onyx-Player-Release-APK

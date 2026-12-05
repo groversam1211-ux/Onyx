@@ -4165,12 +4165,20 @@ private fun OnyxHistoryVideoRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(3.dp))
+            val watchedSubtitle = if (video.durationMs > 0L) {
+                "Watched up to ${formatDuration(video.lastPositionMs)} / ${formatDuration(video.durationMs)}"
+            } else {
+                "Watched up to ${formatDuration(video.lastPositionMs)}"
+            }
             Text(
-                text = "Watched up to ${formatDuration(video.lastPositionMs)} / ${formatDuration(video.durationMs)}",
+                text = watchedSubtitle,
                 fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
+                letterSpacing = (-0.3).sp,
                 color = TextSecondary,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
