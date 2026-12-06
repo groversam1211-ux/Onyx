@@ -25,42 +25,82 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Build Release APK
+      - name: Build Release APKs
         env:
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
           OPENSUBTITLES_BASE_URL: ${{ secrets.OPENSUBTITLES_BASE_URL }}
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           gradle wrapper --gradle-version 9.3.1
           chmod +x gradlew
           ./gradlew assembleRelease -x lintVitalRelease
 
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS/zipalign" -p -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app-release-aligned.apk
+      - name: Align, Sign & Package Release APKs
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
 
+          RAW_VERSION=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
+          RAW_VERSION="${RAW_VERSION:-1.0.0}"
+          VERSION_TAG="v${RAW_VERSION#v}"
+
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          ALIGN_DIR="${{ runner.temp }}/release-aligned"
+          mkdir -p "$ALIGN_DIR" release-apks
+          rm -f release-apks/*.apk release-apks/*.idsig
+
+          KEYSTORE_FILE=""
+          trap 'if [ -n "$KEYSTORE_FILE" ]; then rm -f "$KEYSTORE_FILE"; fi' EXIT
+
+          HAS_SIGNING_SECRETS=false
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             KEYSTORE_FILE="${{ runner.temp }}/onyx-release.jks"
             printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
-            "$BUILD_TOOLS/apksigner" sign \
-              --ks "$KEYSTORE_FILE" \
-              --ks-key-alias "$KEY_ALIAS" \
-              --ks-pass env:KEYSTORE_PASSWORD \
-              --key-pass env:KEY_PASSWORD \
-              --out Onyx-Player-Release.apk \
-              app-release-aligned.apk
-            rm -f "$KEYSTORE_FILE"
-            echo "Signed release APK built successfully."
-          else
-            cp app-release-aligned.apk Onyx-Player-Release.apk
-            echo "Signing secrets not configured; produced aligned unsigned release APK."
+            HAS_SIGNING_SECRETS=true
           fi
 
-      - name: Upload Release APK
+          for ABI in arm64-v8a armeabi-v7a universal; do
+            MATCHES=(app/build/outputs/apk/release/*"${ABI}"*release*.apk)
+            if [ "${#MATCHES[@]}" -eq 0 ]; then
+              echo "::error::Expected release APK for ABI '${ABI}' not found in app/build/outputs/apk/release/"
+              ls -la app/build/outputs/apk/release/ || true
+              exit 1
+            fi
+
+            SRC_APK="${MATCHES[0]}"
+            ALIGNED_APK="${ALIGN_DIR}/app-${ABI}-aligned.apk"
+            OUT_APK="release-apks/Onyx-${VERSION_TAG}-${ABI}.apk"
+
+            "$BUILD_TOOLS/zipalign" -p -f -v 4 "$SRC_APK" "$ALIGNED_APK"
+
+            if [ "$HAS_SIGNING_SECRETS" = true ]; then
+              "$BUILD_TOOLS/apksigner" sign \
+                --ks "$KEYSTORE_FILE" \
+                --ks-key-alias "$KEY_ALIAS" \
+                --ks-pass env:KEYSTORE_PASSWORD \
+                --key-pass env:KEY_PASSWORD \
+                --out "$OUT_APK" \
+                "$ALIGNED_APK"
+              rm -f "${OUT_APK}.idsig"
+            else
+              cp "$ALIGNED_APK" "$OUT_APK"
+            fi
+          done
+
+          if [ "$HAS_SIGNING_SECRETS" = true ]; then
+            echo "Signed release APKs built successfully:"
+          else
+            echo "Signing secrets not configured; produced aligned unsigned release APKs:"
+          fi
+          ls -lh release-apks/*.apk
+
+      - name: Upload Release APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Onyx-Player-Release-APK
-          path: Onyx-Player-Release.apk
+          name: Onyx-Player-Release-APKs
+          path: release-apks/*.apk
