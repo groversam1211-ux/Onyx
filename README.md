@@ -24,7 +24,7 @@ Onyx is a free, ad-free, open-source offline Android video player built with And
 
 ## Download
 
-Download the latest signed APK from [GitHub Releases](https://github.com/groversam/Onyx/releases/latest).
+Download the latest signed APK from [GitHub Releases](https://github.com/groversam1211-ux/Onyx/releases/latest).
 
 ## Building from Source
 
