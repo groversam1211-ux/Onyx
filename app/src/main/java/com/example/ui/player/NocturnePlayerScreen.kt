@@ -1149,6 +1149,7 @@ fun NocturnePlayerScreen(
             val activity = context as? Activity
             val inSystemPipNow = isSystemPipState ||
                 com.example.player.OnyxSystemPipController.isPendingPipEntry ||
+                com.example.player.OnyxPipSessionHolder.isPipSessionActive ||
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true)
             val inCustomPopupNow = isCustomPopupState ||
                 com.example.player.OnyxFloatingPopupManager.isShowing
@@ -1881,19 +1882,28 @@ fun NocturnePlayerScreen(
                         }
                         com.example.model.PipWindowMode.SYSTEM_PIP -> {
                             if (activity != null && com.example.player.OnyxSystemPipController.isSystemPipSupported(context)) {
-                                val playingNow = playerEngine.isPlaying.value || playerEngine.playWhenReady.value
-                                playerEngine.triggerSmoothSwitchAudioFade()
-                                val entered = com.example.player.OnyxSystemPipController.enterSystemPip(
-                                    activity = activity,
-                                    videoWidth = playerEngine.videoWidth.value,
-                                    videoHeight = playerEngine.videoHeight.value,
-                                    isPlaying = playingNow,
-                                    autoEnterEnabled = globalSettings.backgroundPipBehavior ==
-                                        com.example.model.BackgroundPipBehavior.AUTO_PIP
-                                )
-                                if (entered) {
-                                    viewModel.setSystemPipMode(true)
+                                val entered = if (activity is com.example.MainActivity) {
+                                    viewModel.enterDedicatedSystemPip(
+                                        activity = activity,
+                                        initiatedByUserLeave = false
+                                    )
                                 } else {
+                                    val playingNow = playerEngine.isPlaying.value || playerEngine.playWhenReady.value
+                                    playerEngine.triggerSmoothSwitchAudioFade()
+                                    val enteredExternal = com.example.player.OnyxSystemPipController.enterSystemPip(
+                                        activity = activity,
+                                        videoWidth = playerEngine.videoWidth.value,
+                                        videoHeight = playerEngine.videoHeight.value,
+                                        isPlaying = playingNow,
+                                        autoEnterEnabled = globalSettings.backgroundPipBehavior ==
+                                            com.example.model.BackgroundPipBehavior.AUTO_PIP
+                                    )
+                                    if (enteredExternal) {
+                                        viewModel.setSystemPipMode(true)
+                                    }
+                                    enteredExternal
+                                }
+                                if (!entered) {
                                     viewModel.enterInAppPipMode()
                                 }
                             } else if (activity != null && com.example.player.OnyxFloatingPopupManager.canDrawOverlays(context)) {

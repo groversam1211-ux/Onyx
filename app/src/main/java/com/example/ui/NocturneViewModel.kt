@@ -1455,6 +1455,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 !playerEngine.isMusicOnlyMode.value &&
                 !_isInAppPipActive.value &&
                 !_isSystemPipMode.value &&
+                !com.example.player.OnyxPipSessionHolder.isPipSessionActive &&
                 !_isCustomPopupActive.value &&
                 !com.example.player.OnyxFloatingPopupManager.isShowing &&
                 !_isPlayerFullScreenOpen.value
@@ -1971,6 +1972,26 @@ class NocturneViewModel @JvmOverloads constructor(
 
         // Spec 7.3: Track if user started playing a video from inside the Private Vault
         val isFromVault = !video.isExternalIntent && isVaultVideoItem(video)
+
+        // If a dedicated System PiP window is active, cleanly close it before switching or restoring.
+        if (com.example.player.OnyxPipSessionHolder.isPipSessionActive || _isSystemPipMode.value) {
+            val isSameLivePipVideo = !isFromVault &&
+                !startFromBeginning &&
+                overrideDecoder == null &&
+                streamQuality == null &&
+                !musicOnly &&
+                playerEngine.currentVideo.value?.uri == video.uri &&
+                playerEngine.exoPlayerFlow.value != null
+            closeDedicatedSystemPipIfActive(pausePlayback = false)
+            if (isSameLivePipVideo) {
+                _isPlayingFromVault.value = false
+                _isInAppPipActive.value = false
+                playerEngine.triggerSmoothSwitchAudioFade()
+                _isPlayerFullScreenOpen.value = true
+                return
+            }
+        }
+
         _isPlayingFromVault.value = isFromVault
 
         // Point 2A: Strictly scope active queue to External Intent (single item), Vault (if Vault), or current video's folder
@@ -2386,6 +2407,104 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    fun enterDedicatedSystemPip(
+        activity: android.app.Activity,
+        initiatedByUserLeave: Boolean = false
+    ): Boolean {
+        if (_isPlayingFromVault.value) {
+            playerEngine.showGlassToast("PiP is disabled for Private Vault", isCritical = true)
+            return false
+        }
+        if (!com.example.player.OnyxSystemPipController.isSystemPipSupported(activity)) {
+            return false
+        }
+        if (playerEngine.exoPlayerFlow.value == null) {
+            return false
+        }
+        playerEngine.saveCurrentProgressSnapshot()
+        playerEngine.triggerSmoothSwitchAudioFade()
+        com.example.player.OnyxSystemPipController.markPendingPipEntry()
+        _isSystemPipMode.value = true
+        _isInAppPipActive.value = false
+
+        com.example.player.OnyxPipSessionHolder.beginSession(
+            com.example.player.OnyxPipSessionHolder.Session(
+                playerEngine = playerEngine,
+                isVaultVideo = { _isPlayingFromVault.value },
+                onEnteredPip = {
+                    _isSystemPipMode.value = true
+                },
+                onExpandToFullscreen = {
+                    expandFromDedicatedSystemPip()
+                },
+                onPipFailedRestoreFullscreen = {
+                    expandFromDedicatedSystemPip()
+                },
+                onDismissed = {
+                    handleSystemPipDismissed()
+                },
+                onPlayPause = {
+                    playerEngine.togglePlayPause()
+                },
+                onPrevious = {
+                    playerEngine.playPrevious()
+                },
+                onNext = {
+                    playerEngine.playNext()
+                }
+            )
+        )
+
+        // Return MainActivity cleanly to Onyx Homepage so it stays right underneath System PiP
+        // (and reopening Onyx from the launcher opens Homepage while PiP stays floating).
+        _isPlayerFullScreenOpen.value = false
+
+        return try {
+            val pipIntent = android.content.Intent(activity, com.example.OnyxPipActivity::class.java).apply {
+                addFlags(
+                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                        android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION
+                )
+            }
+            activity.startActivity(pipIntent)
+            @Suppress("DEPRECATION")
+            activity.overridePendingTransition(0, 0)
+            if (initiatedByUserLeave) {
+                try {
+                    activity.moveTaskToBack(true)
+                } catch (_: Exception) {
+                }
+            }
+            true
+        } catch (_: Exception) {
+            com.example.player.OnyxPipSessionHolder.closeActivePip(suppressDismissCallback = true)
+            com.example.player.OnyxSystemPipController.clearPendingPipEntry()
+            _isSystemPipMode.value = false
+            _isPlayerFullScreenOpen.value = true
+            false
+        }
+    }
+
+    fun expandFromDedicatedSystemPip() {
+        _isSystemPipMode.value = false
+        _isInAppPipActive.value = false
+        com.example.player.OnyxSystemPipController.clearPendingPipEntry()
+        if (playerEngine.currentVideo.value != null && !_isPlayingFromVault.value) {
+            playerEngine.triggerSmoothSwitchAudioFade()
+            _isPlayerFullScreenOpen.value = true
+        }
+    }
+
+    fun closeDedicatedSystemPipIfActive(pausePlayback: Boolean = false) {
+        val wasActive = _isSystemPipMode.value || com.example.player.OnyxPipSessionHolder.isPipSessionActive
+        com.example.player.OnyxPipSessionHolder.closeActivePip(suppressDismissCallback = true)
+        com.example.player.OnyxSystemPipController.clearPendingPipEntry()
+        _isSystemPipMode.value = false
+        if (wasActive && pausePlayback) {
+            playerEngine.pause()
+        }
+    }
+
     fun enterCustomResizablePopup(
         activity: android.app.Activity,
         moveToBack: Boolean = true
@@ -2394,6 +2513,7 @@ class NocturneViewModel @JvmOverloads constructor(
             playerEngine.showGlassToast("PiP is disabled for Private Vault", isCritical = true)
             return false
         }
+        closeDedicatedSystemPipIfActive(pausePlayback = false)
         val player = playerEngine.exoPlayerFlow.value ?: return false
         val appContext = getApplication<Application>()
         if (!com.example.player.OnyxFloatingPopupManager.canDrawOverlays(appContext)) {
@@ -3119,6 +3239,7 @@ class NocturneViewModel @JvmOverloads constructor(
     fun reopenActiveBackgroundPlayerIfPresent() {
         if (_isPlayingFromVault.value || _isExternalIntentSession.value) return
         if (playerEngine.currentVideo.value != null) {
+            closeDedicatedSystemPipIfActive(pausePlayback = false)
             dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = false)
             _isInAppPipActive.value = false
             _isPlayerFullScreenOpen.value = true
@@ -4236,6 +4357,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         super.onCleared()
+        closeDedicatedSystemPipIfActive(pausePlayback = true)
         dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = false)
         if (!isExternalPlayerOnly) {
             try {

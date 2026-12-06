@@ -68,6 +68,7 @@ object OnyxPlayerCoordinator {
      * ExternalPlayerActivity prepares its video.
      */
     fun releaseActivePlayer() {
+        OnyxPipSessionHolder.closeActivePip(suppressDismissCallback = true)
         val action: (() -> Unit)?
         synchronized(lock) {
             action = activeReleaseAction
