@@ -19,11 +19,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -90,6 +88,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -1105,83 +1104,56 @@ fun CrossScreenGestureLayer(
             }
         }
 
-        // 6 & 7. LEFT / RIGHT DOUBLE-TAP SKIP BADGES (Theme-Matched, Compact, Safe Middle-Corridor Positioned)
-        BoxWithConstraints(
+        // Preserve last non-zero skip delta while fading out so badges never flash "0s"
+        val lastNonZeroLeftSkipSec = remember { intArrayOf(-10) }
+        val lastNonZeroRightSkipSec = remember { intArrayOf(10) }
+        val displayLeftSkipSec = if (accumulatedSkipSec < 0) {
+            lastNonZeroLeftSkipSec[0] = accumulatedSkipSec
+            accumulatedSkipSec
+        } else {
+            lastNonZeroLeftSkipSec[0]
+        }
+        val displayRightSkipSec = if (accumulatedSkipSec > 0) {
+            lastNonZeroRightSkipSec[0] = accumulatedSkipSec
+            accumulatedSkipSec
+        } else {
+            lastNonZeroRightSkipSec[0]
+        }
+
+        // 6. LEFT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
+        AnimatedVisibility(
+            visible = showLeftRipple,
+            enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
+            exit = fadeOut(),
             modifier = Modifier
-                .fillMaxSize()
-                .displayCutoutPadding()
+                .align(Alignment.CenterStart)
+                .padding(start = 42.dp)
         ) {
-            val isCompactSkipLayout = isLandscape || maxHeight < 480.dp
-            val skipHorizontalInset = if (isLandscape) {
-                (maxWidth * 0.08f).coerceIn(36.dp, 68.dp)
-            } else {
-                (maxWidth * 0.055f).coerceIn(16.dp, 28.dp)
-            }
-            val safeTopClearance = when {
-                isLandscape -> (maxHeight * 0.16f).coerceIn(28.dp, 72.dp)
-                isRibbonZoneActive -> 108.dp
-                else -> 64.dp
-            }
-            val safeBottomClearance = when {
-                isLandscape -> (maxHeight * 0.16f).coerceIn(28.dp, 72.dp)
-                isRibbonZoneActive -> 148.dp
-                else -> 64.dp
-            }
-            val corridorAvailableHeightDp = (verticalMeterHeightDp - 16.dp).coerceAtLeast(56.dp)
-            val safeZoneAvailableHeightDp = (maxHeight - safeTopClearance - safeBottomClearance).coerceAtLeast(56.dp)
-            val maxBadgeHeightDp = minOf(corridorAvailableHeightDp, safeZoneAvailableHeightDp)
+            ThemedDoubleTapSkipBadge(
+                theme = playerControlsTheme,
+                icon = Icons.Default.FastRewind,
+                label = "${displayLeftSkipSec}s",
+                accentColor = accentColor,
+                isForward = false
+            )
+        }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = safeTopClearance, bottom = safeBottomClearance)
-            ) {
-                // 6. LEFT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
-                AnimatedVisibility(
-                    visible = showLeftRipple,
-                    enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = skipHorizontalInset)
-                        .graphicsLayer {
-                            translationY = if (isLandscape) verticalMeterShiftYPx else 0f
-                        }
-                ) {
-                    ThemedDoubleTapSkipBadge(
-                        theme = playerControlsTheme,
-                        icon = Icons.Default.FastRewind,
-                        label = "${accumulatedSkipSec}s",
-                        accentColor = accentColor,
-                        isForward = false,
-                        isCompact = isCompactSkipLayout,
-                        maxHeightDp = maxBadgeHeightDp
-                    )
-                }
-
-                // 7. RIGHT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
-                AnimatedVisibility(
-                    visible = showRightRipple,
-                    enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = skipHorizontalInset)
-                        .graphicsLayer {
-                            translationY = if (isLandscape) verticalMeterShiftYPx else 0f
-                        }
-                ) {
-                    ThemedDoubleTapSkipBadge(
-                        theme = playerControlsTheme,
-                        icon = Icons.Default.FastForward,
-                        label = "+${accumulatedSkipSec}s",
-                        accentColor = accentColor,
-                        isForward = true,
-                        isCompact = isCompactSkipLayout,
-                        maxHeightDp = maxBadgeHeightDp
-                    )
-                }
-            }
+        // 7. RIGHT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
+        AnimatedVisibility(
+            visible = showRightRipple,
+            enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 42.dp)
+        ) {
+            ThemedDoubleTapSkipBadge(
+                theme = playerControlsTheme,
+                icon = Icons.Default.FastForward,
+                label = "+${displayRightSkipSec}s",
+                accentColor = accentColor,
+                isForward = true
+            )
         }
 
         // 8. Point 7: THEME-AWARE CENTER DOUBLE-TAP PLAY/PAUSE OVERLAY (All 7 PlayerControlsTheme Designs)
@@ -1935,7 +1907,7 @@ private fun DoubleTapSkipBadgeContent(
     iconTint: Color,
     textColor: Color,
     iconSize: Dp,
-    labelFontSize: androidx.compose.ui.unit.TextUnit,
+    labelFontSize: TextUnit,
     textShadow: Shadow
 ) {
     Column(
@@ -1971,9 +1943,7 @@ private fun ThemedDoubleTapSkipBadge(
     icon: ImageVector,
     label: String,
     accentColor: Color,
-    isForward: Boolean,
-    isCompact: Boolean = false,
-    maxHeightDp: Dp = 84.dp
+    isForward: Boolean
 ) {
     val badgeTestTag = if (isForward) "double_tap_skip_forward_badge" else "double_tap_skip_rewind_badge"
     val legibleTextShadow = remember {
@@ -1983,18 +1953,18 @@ private fun ThemedDoubleTapSkipBadge(
             blurRadius = 4f
         )
     }
-    val stackedIconSize = if (isCompact) 23.dp else 25.dp
-    val capsuleIconSize = if (isCompact) 21.dp else 23.dp
-    val labelFontSize = if (isCompact) 12.5.sp else 13.5.sp
+    val stackedIconSize = 24.dp
+    val capsuleIconSize = 22.dp
+    val stackedLabelSize = 13.5.sp
+    val capsuleLabelSize = 13.sp
 
     when (theme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
             // 1. Default Onyx Classic: Translucent obsidian circle with subtle top sheen & thin platinum rim
-            val diameter = (if (isCompact) 74.dp else 82.dp).coerceAtMost(maxHeightDp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(diameter)
+                    .size(80.dp)
                     .clip(CircleShape)
                     .background(Color(0xDD11131A))
                     .background(
@@ -2015,7 +1985,7 @@ private fun ThemedDoubleTapSkipBadge(
                     iconTint = Color(0xFFF7F9FC),
                     textColor = Color(0xFFF7F9FC),
                     iconSize = stackedIconSize,
-                    labelFontSize = labelFontSize,
+                    labelFontSize = stackedLabelSize,
                     textShadow = legibleTextShadow
                 )
             }
@@ -2023,13 +1993,11 @@ private fun ThemedDoubleTapSkipBadge(
 
         PlayerControlsTheme.FROSTED_SQUIRCLE -> {
             // 2. Frosted Squircle: Liquid-glass frosted squircle with top-to-bottom specular border
-            val badgeHeight = (if (isCompact) 72.dp else 80.dp).coerceAtMost(maxHeightDp)
-            val badgeWidth = badgeHeight + 6.dp
-            val squircleShape = RoundedCornerShape(if (isCompact) 18.dp else 20.dp)
+            val squircleShape = RoundedCornerShape(20.dp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(width = badgeWidth, height = badgeHeight)
+                    .size(width = 82.dp, height = 78.dp)
                     .clip(squircleShape)
                     .background(
                         Brush.verticalGradient(
@@ -2051,7 +2019,7 @@ private fun ThemedDoubleTapSkipBadge(
                     iconTint = Color.White,
                     textColor = Color(0xFFF7F9FC),
                     iconSize = stackedIconSize,
-                    labelFontSize = labelFontSize,
+                    labelFontSize = stackedLabelSize,
                     textShadow = legibleTextShadow
                 )
             }
@@ -2059,11 +2027,10 @@ private fun ThemedDoubleTapSkipBadge(
 
         PlayerControlsTheme.MINIMAL_WIREFRAME -> {
             // 3. Minimal Wireframe: Translucent hollow circle with razor-crisp accent wireframe ring
-            val diameter = (if (isCompact) 72.dp else 78.dp).coerceAtMost(maxHeightDp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(diameter)
+                    .size(78.dp)
                     .clip(CircleShape)
                     .background(Color(0x6606070A))
                     .border(
@@ -2079,7 +2046,7 @@ private fun ThemedDoubleTapSkipBadge(
                     iconTint = accentColor,
                     textColor = Color(0xFFF7F9FC),
                     iconSize = stackedIconSize,
-                    labelFontSize = labelFontSize,
+                    labelFontSize = stackedLabelSize,
                     textShadow = legibleTextShadow
                 )
             }
@@ -2087,13 +2054,11 @@ private fun ThemedDoubleTapSkipBadge(
 
         PlayerControlsTheme.CINEMA_DOCK -> {
             // 4. Cinema Dock: Floating smoked-glass stadium dock capsule with warm studio tick accents
-            val badgeHeight = (if (isCompact) 60.dp else 66.dp).coerceAtMost(maxHeightDp)
-            val badgeWidth = if (isCompact) 90.dp else 96.dp
-            val dockShape = RoundedCornerShape(badgeHeight / 2f)
+            val dockShape = RoundedCornerShape(33.dp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(width = badgeWidth, height = badgeHeight)
+                    .size(width = 94.dp, height = 66.dp)
                     .clip(dockShape)
                     .background(Color(0xEA14161E))
                     .border(
@@ -2106,7 +2071,7 @@ private fun ThemedDoubleTapSkipBadge(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val cy = size.height / 2f
                     val tickColor = accentColor.copy(alpha = 0.45f)
-                    val tickInset = 11.dp.toPx()
+                    val tickInset = 12.dp.toPx()
                     val tickHalfH = 5.5.dp.toPx()
                     val tickStroke = 1.5.dp.toPx()
                     drawLine(
@@ -2130,7 +2095,7 @@ private fun ThemedDoubleTapSkipBadge(
                     iconTint = Color.White,
                     textColor = Color(0xFFF7F9FC),
                     iconSize = capsuleIconSize,
-                    labelFontSize = labelFontSize,
+                    labelFontSize = capsuleLabelSize,
                     textShadow = legibleTextShadow
                 )
             }
@@ -2138,13 +2103,11 @@ private fun ThemedDoubleTapSkipBadge(
 
         PlayerControlsTheme.SEGMENTED_PILL -> {
             // 5. Segmented Pill: Compact stadium capsule pill with recessed dark core & glowing side rim accents
-            val badgeHeight = (if (isCompact) 58.dp else 62.dp).coerceAtMost(maxHeightDp)
-            val badgeWidth = if (isCompact) 94.dp else 100.dp
             val pillShape = RoundedCornerShape(50)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(width = badgeWidth, height = badgeHeight)
+                    .size(width = 98.dp, height = 62.dp)
                     .clip(pillShape)
                     .background(Color(0xEA161822))
                     .border(
@@ -2173,7 +2136,7 @@ private fun ThemedDoubleTapSkipBadge(
                         iconTint = Color.White,
                         textColor = Color(0xFFF7F9FC),
                         iconSize = capsuleIconSize,
-                        labelFontSize = labelFontSize,
+                        labelFontSize = capsuleLabelSize,
                         textShadow = legibleTextShadow
                     )
                     Box(
@@ -2188,11 +2151,10 @@ private fun ThemedDoubleTapSkipBadge(
 
         PlayerControlsTheme.TACTILE_MATTE -> {
             // 6. Tactile Matte: Carbon-matte #0B0B0E circle with precision dual concentric bevel rings
-            val diameter = (if (isCompact) 76.dp else 82.dp).coerceAtMost(maxHeightDp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(diameter)
+                    .size(80.dp)
                     .clip(CircleShape)
                     .background(Color(0xF50B0B0E))
                     .background(
@@ -2220,7 +2182,7 @@ private fun ThemedDoubleTapSkipBadge(
                     iconTint = accentColor,
                     textColor = Color(0xFFF5F7FA),
                     iconSize = stackedIconSize,
-                    labelFontSize = labelFontSize,
+                    labelFontSize = stackedLabelSize,
                     textShadow = legibleTextShadow
                 )
             }
@@ -2228,7 +2190,6 @@ private fun ThemedDoubleTapSkipBadge(
 
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
             // 7. Dynamic Accent Glow: Luminous floating medallion adopting active Curated Accent Color with radial glow
-            val diameter = (if (isCompact) 76.dp else 82.dp).coerceAtMost(maxHeightDp)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -2238,7 +2199,7 @@ private fun ThemedDoubleTapSkipBadge(
                         ambientColor = accentColor,
                         spotColor = accentColor
                     )
-                    .size(diameter)
+                    .size(82.dp)
                     .clip(CircleShape)
                     .background(Color(0xE211131B))
                     .background(
@@ -2262,7 +2223,7 @@ private fun ThemedDoubleTapSkipBadge(
                     iconTint = Color.White,
                     textColor = Color(0xFFF7F9FC),
                     iconSize = stackedIconSize,
-                    labelFontSize = labelFontSize,
+                    labelFontSize = stackedLabelSize,
                     textShadow = legibleTextShadow
                 )
             }
