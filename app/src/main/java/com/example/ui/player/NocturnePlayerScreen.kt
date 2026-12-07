@@ -2418,11 +2418,20 @@ fun NocturnePlayerScreen(
             cachedRibbonDiscBottomYPx > 0f &&
             sliderTrackCenterFromBottomPx > 0f
 
+        val cinemaDockExtraTopClearanceDp = if (
+            globalSettings.playerControlsTheme == PlayerControlsTheme.CINEMA_DOCK
+        ) {
+            12.dp
+        } else {
+            0.dp
+        }
+
         val hudFittedMeterGeometry = remember(
             rootHeightPx,
             cachedRibbonDiscBottomYPx,
             sliderTrackCenterFromBottomPx,
             originalPillHeightDp,
+            cinemaDockExtraTopClearanceDp,
             layoutDensity.density
         ) {
             computeHudFittedMeterGeometry(
@@ -2430,7 +2439,8 @@ fun NocturnePlayerScreen(
                 cachedRibbonDiscBottomYPx = cachedRibbonDiscBottomYPx,
                 cachedSliderCenterFromBottomPx = sliderTrackCenterFromBottomPx,
                 originalPillHeightDp = originalPillHeightDp,
-                densityPxPerDp = layoutDensity.density
+                densityPxPerDp = layoutDensity.density,
+                extraTopClearanceDp = cinemaDockExtraTopClearanceDp
             )
         }
 
@@ -2950,33 +2960,57 @@ fun NocturnePlayerScreen(
                 }
 
                 PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
-                    // 7. Dynamic Accent Glow: Dark translucent circle with crisp active-accent ring & soft glow
+                    // 7. Dynamic Accent Glow: Dark translucent circle with clip-free circular halo and clean dark interior
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .then(scaleModifier)
-                            .shadow(
-                                elevation = 14.dp,
-                                shape = CircleShape,
-                                ambientColor = lockAccent,
-                                spotColor = lockAccent
-                            )
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xDE12141A))
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        lockAccent.copy(alpha = 0.30f),
-                                        lockAccent.copy(alpha = 0.08f)
-                                    )
+                            .size(68.dp)
+                            .drawBehind {
+                                val haloRadius = size.minDimension / 2f
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        0.00f to Color.Transparent,
+                                        0.74f to Color.Transparent,
+                                        0.79f to lockAccent.copy(alpha = 0.28f),
+                                        0.89f to lockAccent.copy(alpha = 0.10f),
+                                        0.96f to lockAccent.copy(alpha = 0.02f),
+                                        1.00f to Color.Transparent,
+                                        center = center,
+                                        radius = haloRadius
+                                    ),
+                                    radius = haloRadius,
+                                    center = center
                                 )
-                            )
-                            .border(1.4.dp, lockAccent.copy(alpha = 0.88f), CircleShape)
-                            .clickable(onClick = handleUnlockClick)
-                            .testTag("unlock_padlock_button")
+                            }
                     ) {
-                        padlockContent()
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xE811131B))
+                                .drawBehind {
+                                    val r = size.minDimension / 2f
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            0.00f to Color.Transparent,
+                                            0.55f to Color.Transparent,
+                                            0.85f to lockAccent.copy(alpha = 0.10f),
+                                            1.00f to lockAccent.copy(alpha = 0.22f),
+                                            center = center,
+                                            radius = r
+                                        ),
+                                        radius = r,
+                                        center = center
+                                    )
+                                }
+                                .border(1.4.dp, lockAccent.copy(alpha = 0.88f), CircleShape)
+                                .clickable(onClick = handleUnlockClick)
+                                .testTag("unlock_padlock_button")
+                        ) {
+                            padlockContent()
+                        }
                     }
                 }
             }

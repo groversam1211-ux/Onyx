@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.Canvas
@@ -1364,35 +1365,60 @@ private fun ThemedCenterPlayPauseOverlay(
         }
 
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
-            // 7. Dynamic Accent Glow: Floating luminous medallion adopting active Curated Accent Color with radial glow
+            // 7. Dynamic Accent Glow: Floating luminous medallion with clip-free circular halo and clean dark interior
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .shadow(
-                        elevation = 20.dp,
-                        shape = CircleShape,
-                        ambientColor = accentColor,
-                        spotColor = accentColor
-                    )
-                    .size(80.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = 0.36f),
-                                Color(0xE011131B)
-                            )
+                    .size(104.dp)
+                    .drawBehind {
+                        val haloRadius = size.minDimension / 2f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0.00f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                0.77f to accentColor.copy(alpha = 0.28f),
+                                0.88f to accentColor.copy(alpha = 0.10f),
+                                0.96f to accentColor.copy(alpha = 0.02f),
+                                1.00f to Color.Transparent,
+                                center = center,
+                                radius = haloRadius
+                            ),
+                            radius = haloRadius,
+                            center = center
                         )
-                    )
-                    .border(1.5.dp, accentColor.copy(alpha = 0.90f), CircleShape)
-                    .testTag("center_play_pause_feedback_circle")
+                    }
             ) {
-                Icon(
-                    imageVector = glyphIcon,
-                    contentDescription = glyphDescription,
-                    tint = Color.White,
-                    modifier = Modifier.size(38.dp)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(80.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xE811131B))
+                        .drawBehind {
+                            val r = size.minDimension / 2f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0.00f to Color.Transparent,
+                                    0.55f to Color.Transparent,
+                                    0.85f to accentColor.copy(alpha = 0.10f),
+                                    1.00f to accentColor.copy(alpha = 0.22f),
+                                    center = center,
+                                    radius = r
+                                ),
+                                radius = r,
+                                center = center
+                            )
+                        }
+                        .border(1.5.dp, accentColor.copy(alpha = 0.90f), CircleShape)
+                        .testTag("center_play_pause_feedback_circle")
+                ) {
+                    Icon(
+                        imageVector = glyphIcon,
+                        contentDescription = glyphDescription,
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
             }
         }
     }
@@ -1418,7 +1444,8 @@ internal fun computeHudFittedMeterGeometry(
     cachedRibbonDiscBottomYPx: Float,
     cachedSliderCenterFromBottomPx: Float,
     originalPillHeightDp: Dp,
-    densityPxPerDp: Float
+    densityPxPerDp: Float,
+    extraTopClearanceDp: Dp = 0.dp
 ): HudFittedMeterGeometry {
     if (
         rootHeightPx <= 0f ||
@@ -1429,11 +1456,12 @@ internal fun computeHudFittedMeterGeometry(
         return HudFittedMeterGeometry(heightDp = originalPillHeightDp, shiftYPx = 0f)
     }
     val clearancePx = 5f * densityPxPerDp
+    val extraTopPx = extraTopClearanceDp.value * densityPxPerDp
     val sliderHalfVisualPx = 8f * densityPxPerDp
-    val safeTopYPx = cachedRibbonDiscBottomYPx + clearancePx
+    val safeTopYPx = cachedRibbonDiscBottomYPx + clearancePx + extraTopPx
     val safeBottomYPx = ((rootHeightPx - cachedSliderCenterFromBottomPx - sliderHalfVisualPx) - clearancePx)
         .coerceAtLeast(safeTopYPx)
-    val minCorridorPx = 116f * densityPxPerDp
+    val minCorridorPx = (116f - extraTopClearanceDp.value).coerceAtLeast(98f) * densityPxPerDp
     val openCorridorHeightPx = (safeBottomYPx - safeTopYPx).coerceAtLeast(minCorridorPx)
     val hudFittedHeightDp = (openCorridorHeightPx / densityPxPerDp).dp.coerceAtMost(originalPillHeightDp)
     val corridorMidYPx = (safeTopYPx + safeBottomYPx) / 2f
@@ -2189,43 +2217,67 @@ private fun ThemedDoubleTapSkipBadge(
         }
 
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
-            // 7. Dynamic Accent Glow: Luminous floating medallion adopting active Curated Accent Color with radial glow
+            // 7. Dynamic Accent Glow: Luminous floating medallion with clip-free circular halo and clean dark interior
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .shadow(
-                        elevation = 16.dp,
-                        shape = CircleShape,
-                        ambientColor = accentColor,
-                        spotColor = accentColor
-                    )
-                    .size(82.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xE211131B))
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = 0.34f),
-                                accentColor.copy(alpha = 0.06f)
-                            )
+                    .size(94.dp)
+                    .drawBehind {
+                        val haloRadius = size.minDimension / 2f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0.00f to Color.Transparent,
+                                0.78f to Color.Transparent,
+                                0.83f to accentColor.copy(alpha = 0.28f),
+                                0.91f to accentColor.copy(alpha = 0.10f),
+                                0.97f to accentColor.copy(alpha = 0.02f),
+                                1.00f to Color.Transparent,
+                                center = center,
+                                radius = haloRadius
+                            ),
+                            radius = haloRadius,
+                            center = center
                         )
-                    )
-                    .border(
-                        width = 1.45.dp,
-                        color = accentColor.copy(alpha = 0.88f),
-                        shape = CircleShape
-                    )
-                    .testTag(badgeTestTag)
+                    }
             ) {
-                DoubleTapSkipBadgeContent(
-                    icon = icon,
-                    label = label,
-                    iconTint = Color.White,
-                    textColor = Color(0xFFF7F9FC),
-                    iconSize = stackedIconSize,
-                    labelFontSize = stackedLabelSize,
-                    textShadow = legibleTextShadow
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(78.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xE811131B))
+                        .drawBehind {
+                            val r = size.minDimension / 2f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0.00f to Color.Transparent,
+                                    0.55f to Color.Transparent,
+                                    0.85f to accentColor.copy(alpha = 0.10f),
+                                    1.00f to accentColor.copy(alpha = 0.22f),
+                                    center = center,
+                                    radius = r
+                                ),
+                                radius = r,
+                                center = center
+                            )
+                        }
+                        .border(
+                            width = 1.45.dp,
+                            color = accentColor.copy(alpha = 0.88f),
+                            shape = CircleShape
+                        )
+                        .testTag(badgeTestTag)
+                ) {
+                    DoubleTapSkipBadgeContent(
+                        icon = icon,
+                        label = label,
+                        iconTint = Color.White,
+                        textColor = Color(0xFFF7F9FC),
+                        iconSize = stackedIconSize,
+                        labelFontSize = stackedLabelSize,
+                        textShadow = legibleTextShadow
+                    )
+                }
             }
         }
     }
