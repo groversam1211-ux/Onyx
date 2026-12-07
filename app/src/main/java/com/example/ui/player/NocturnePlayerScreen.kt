@@ -89,6 +89,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -163,6 +164,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -176,6 +178,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -3269,6 +3272,11 @@ fun NocturnePlayerScreen(
 
                     val density = LocalDensity.current
                     val fadeThresholdPx = with(density) { 96.dp.toPx() }.coerceAtLeast(1f)
+                    val effectiveFadeThresholdPx = if (scrollState.maxValue > 0) {
+                        minOf(fadeThresholdPx, scrollState.maxValue.toFloat()).coerceAtLeast(1f)
+                    } else {
+                        fadeThresholdPx
+                    }
                     val isCurrentlyExpanded = scrollState.maxValue > 0 && scrollState.value < (scrollState.maxValue - 8)
 
                     LaunchedEffect(isCurrentlyExpanded) {
@@ -3278,7 +3286,7 @@ fun NocturnePlayerScreen(
                     }
 
                     val expandProgress = if (scrollState.maxValue > 0) {
-                        ((scrollState.maxValue - scrollState.value).toFloat() / fadeThresholdPx).coerceIn(0f, 1f)
+                        ((scrollState.maxValue - scrollState.value).toFloat() / effectiveFadeThresholdPx).coerceIn(0f, 1f)
                     } else {
                         0f
                     }
@@ -3287,6 +3295,7 @@ fun NocturnePlayerScreen(
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .wrapContentHeight()
                             .graphicsLayer {
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             }
@@ -3304,38 +3313,67 @@ fun NocturnePlayerScreen(
                             isAbLoopActiveItem = false,
                             userAccentColor = onyxTheme.cinemaSafeAccent
                         )
-                        val dockExtraHorizontalPadDp = if (isCinemaDockRibbon) 8.dp else 0.dp
-                        // 5 primary items (48dp each) + 5 gaps (8dp each) + themed `>` button + horizontal row padding
-                        val collapsedClusterWidthDp =
-                            (primaryTools.size * 48).dp + (primaryTools.size * 8).dp + expandBtnSpec.width + 8.dp + dockExtraHorizontalPadDp
+                        val horizontalPadDp = if (isCinemaDockRibbon) 8.dp else 4.dp
+                        val verticalPadDp = if (isCinemaDockRibbon) 6.dp else 0.dp
+                        val itemSpacingDp = 8.dp
+                        val totalToolCount = reverseIndexedRibbonTools.size
+
+                        // Exact collapsed width: primary items + gaps + themed `>` button + symmetric horizontal padding
+                        val collapsedClusterWidthDp = (
+                            (primaryTools.size * 48).dp +
+                                (primaryTools.size * 8).dp +
+                                expandBtnSpec.width +
+                                horizontalPadDp * 2
+                            ).coerceAtMost(ribbonViewportWidthDp)
                         val collapsedClusterWidthPx = with(density) { collapsedClusterWidthDp.toPx() }
                         LaunchedEffect(collapsedClusterWidthPx) {
                             collapsedRibbonMaxWidthPx = collapsedClusterWidthPx + with(density) { 16.dp.toPx() }
                         }
-                        // Spec 6: When collapsed, restrict the Row width to collapsedClusterWidthDp on the left side only
-                        // so swiping on the empty right side triggers normal player gestures instead of scrolling the ribbon
-                        val activeRowWidthDp = if (isCurrentlyExpanded) {
-                            ribbonViewportWidthDp
+
+                        // Exact expanded width hugging actual tools (no empty tail past last tool), bounded by safe viewport width
+                        val expandedToolsContentWidthDp = if (totalToolCount > 0) {
+                            (totalToolCount * 48).dp +
+                                ((totalToolCount - 1) * 8).dp +
+                                horizontalPadDp * 2
                         } else {
-                            collapsedClusterWidthDp.coerceAtMost(ribbonViewportWidthDp)
+                            collapsedClusterWidthDp
+                        }
+                        val maxExpandedVisibleWidthDp = expandedToolsContentWidthDp
+                            .coerceAtLeast(collapsedClusterWidthDp)
+                            .coerceAtMost(ribbonViewportWidthDp)
+
+                        val expandedToolsContentWidthPx = with(density) { expandedToolsContentWidthDp.toPx() }
+                        val expectedScrollAnchorPx = with(density) { (secondaryTools.size * 56).dp.toPx() }
+                        val arrowSlotWidthPx = with(density) { (itemSpacingDp + expandBtnSpec.width).toPx() }
+
+                        // Restrict Row to collapsed width when collapsed, and strictly to maxExpandedVisibleWidthDp
+                        // (never full-width empty void) when expanded while keeping scrollState.maxValue invariant
+                        val activeRowWidthDp = if (isCurrentlyExpanded) {
+                            maxExpandedVisibleWidthDp
+                        } else {
+                            collapsedClusterWidthDp
                         }
                         val trailingSpacerWidthDp =
                             (activeRowWidthDp - collapsedClusterWidthDp).coerceAtLeast(0.dp)
                         val cinemaDockAccent = onyxTheme.cinemaSafeAccent
 
                         Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(itemSpacingDp),
                             modifier = Modifier
                                 .width(activeRowWidthDp)
+                                .wrapContentHeight()
                                 .align(Alignment.CenterStart)
                                 .drawWithContent {
-                                    // Clip right edge right after the `>` button when collapsed so the right side of the video stays open
-                                    val clipRight = if (expandProgress < 0.99f) {
-                                        collapsedClusterWidthPx + (size.width - collapsedClusterWidthPx) * expandProgress
+                                    // Lock visual dock right edge 1:1 to the actual rightmost visible button + symmetric end padding
+                                    val effectiveScrollPx = if (scrollState.maxValue > 0) {
+                                        scrollState.value.toFloat()
                                     } else {
-                                        size.width
-                                    }.coerceAtMost(size.width)
+                                        expectedScrollAnchorPx
+                                    }
+                                    val arrowTrailingPx = arrowSlotWidthPx * expandArrowAlpha
+                                    val clipRight = (expandedToolsContentWidthPx - effectiveScrollPx + arrowTrailingPx)
+                                        .coerceIn(0f, size.width)
 
                                     if (isCinemaDockRibbon) {
                                         val capsuleRadiusPx = 24.dp.toPx().coerceAtMost(size.height / 2f)
@@ -3344,9 +3382,23 @@ fun NocturnePlayerScreen(
                                         drawRoundRect(
                                             color = Color(0xD814161E),
                                             topLeft = Offset.Zero,
-                                            size = Size(clipRight.coerceAtLeast(0f), size.height),
+                                            size = Size(clipRight, size.height),
                                             cornerRadius = CornerRadius(capsuleRadiusPx, capsuleRadiusPx)
                                         )
+                                        val dockClipPath = Path().apply {
+                                            addRoundRect(
+                                                RoundRect(
+                                                    left = 0f,
+                                                    top = 0f,
+                                                    right = clipRight,
+                                                    bottom = size.height,
+                                                    cornerRadius = CornerRadius(capsuleRadiusPx, capsuleRadiusPx)
+                                                )
+                                            )
+                                        }
+                                        clipPath(dockClipPath) {
+                                            this@drawWithContent.drawContent()
+                                        }
                                         drawRoundRect(
                                             color = cinemaDockAccent.copy(alpha = 0.42f),
                                             topLeft = Offset(halfBorderPx, halfBorderPx),
@@ -3360,15 +3412,15 @@ fun NocturnePlayerScreen(
                                             ),
                                             style = Stroke(width = borderPx)
                                         )
-                                    }
-
-                                    clipRect(
-                                        left = 0f,
-                                        top = 0f,
-                                        right = clipRight,
-                                        bottom = size.height
-                                    ) {
-                                        this@drawWithContent.drawContent()
+                                    } else {
+                                        clipRect(
+                                            left = 0f,
+                                            top = 0f,
+                                            right = clipRight,
+                                            bottom = size.height
+                                        ) {
+                                            this@drawWithContent.drawContent()
+                                        }
                                     }
                                 }
                                 .horizontalScroll(
@@ -3376,8 +3428,8 @@ fun NocturnePlayerScreen(
                                     enabled = true
                                 )
                                 .padding(
-                                    horizontal = if (isCinemaDockRibbon) 8.dp else 4.dp,
-                                    vertical = if (isCinemaDockRibbon) 5.dp else 0.dp
+                                    horizontal = horizontalPadDp,
+                                    vertical = verticalPadDp
                                 )
                                 .testTag(
                                     if (isCurrentlyExpanded) "quick_ribbon_expanded_container"
@@ -3444,55 +3496,63 @@ fun NocturnePlayerScreen(
                                 )
                             }
 
-                            // `>` Expand toggle button inheriting the exact active PlayerControlsTheme surface
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .width(expandBtnSpec.width)
-                                    .height(expandBtnSpec.height)
-                                    .graphicsLayer {
-                                        alpha = expandArrowAlpha
-                                    }
-                                    .drawThemedRibbonButtonSurface(
-                                        controlsTheme = activeControlsTheme,
-                                        isRoundedRect = expandBtnSpec.isRoundedRect,
-                                        cornerRadiusDp = expandBtnSpec.cornerRadius,
-                                        coreFillColor = expandBtnSpec.coreFill,
-                                        rimColor = expandBtnSpec.rimColor,
-                                        rimWidthDp = expandBtnSpec.rimWidth,
-                                        coreInsetDp = expandBtnSpec.coreInset,
-                                        isLit = false,
-                                        userAccentColor = onyxTheme.cinemaSafeAccent
-                                    )
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        enabled = expandArrowAlpha > 0.15f
-                                    ) {
-                                        uiScope.launch {
-                                            isRibbonExpanded = true
-                                            scrollState.animateScrollTo(
-                                                value = 0,
-                                                animationSpec = tween(
-                                                    durationMillis = 320,
-                                                    easing = FastOutSlowInEasing
-                                                )
+                            // `>` Expand toggle button + trailing scroll-anchor spacer grouped in one child Row
+                            // so Arrangement.spacedBy(8.dp) never adds an extra 8dp gap when expanding/collapsing
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .width(expandBtnSpec.width)
+                                            .height(expandBtnSpec.height)
+                                            .graphicsLayer {
+                                                alpha = expandArrowAlpha
+                                            }
+                                            .drawThemedRibbonButtonSurface(
+                                                controlsTheme = activeControlsTheme,
+                                                isRoundedRect = expandBtnSpec.isRoundedRect,
+                                                cornerRadiusDp = expandBtnSpec.cornerRadius,
+                                                coreFillColor = expandBtnSpec.coreFill,
+                                                rimColor = expandBtnSpec.rimColor,
+                                                rimWidthDp = expandBtnSpec.rimWidth,
+                                                coreInsetDp = expandBtnSpec.coreInset,
+                                                isLit = false,
+                                                userAccentColor = onyxTheme.cinemaSafeAccent
                                             )
-                                        }
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                enabled = expandArrowAlpha > 0.15f
+                                            ) {
+                                                uiScope.launch {
+                                                    isRibbonExpanded = true
+                                                    scrollState.animateScrollTo(
+                                                        value = 0,
+                                                        animationSpec = tween(
+                                                            durationMillis = 320,
+                                                            easing = FastOutSlowInEasing
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                            .testTag("ribbon_expand_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = "Expand Quick Tools",
+                                            tint = expandBtnSpec.iconTint,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
-                                    .testTag("ribbon_expand_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ChevronRight,
-                                    contentDescription = "Expand Quick Tools",
-                                    tint = expandBtnSpec.iconTint,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                                    if (expandProgress > 0.005f) {
+                                        Spacer(modifier = Modifier.height(17.dp * expandProgress.coerceIn(0f, 1f)))
+                                    }
+                                }
 
-                            // Trailing spacer so `scrollState.maxValue` anchors the 5 primary icons + `>` button at the left edge of the screen
-                            if (trailingSpacerWidthDp > 0.dp) {
-                                Spacer(modifier = Modifier.width(trailingSpacerWidthDp))
+                                // Trailing spacer keeps `scrollState.maxValue` invariant across collapsed/expanded widths
+                                if (trailingSpacerWidthDp > 0.dp) {
+                                    Spacer(modifier = Modifier.width(trailingSpacerWidthDp))
+                                }
                             }
                         }
                     }
@@ -7048,33 +7108,38 @@ private fun ContinuousRibbonToolItem(
             }
         }
 
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .height(17.dp)
-                .graphicsLayer {
-                    alpha = expandProgress.coerceIn(0f, 1f)
-                }
-        ) {
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = if (item == QuickActionItem.AB_REPEAT) {
-                    when (abLoopState) {
-                        1 -> "A set"
-                        2 -> "A↔B"
-                        else -> "A-B"
+        val labelProgress = expandProgress.coerceIn(0f, 1f)
+        if (labelProgress > 0.005f) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .height(17.dp * labelProgress)
+                    .clipToBounds()
+                    .graphicsLayer {
+                        alpha = ((labelProgress - 0.12f) / 0.88f).coerceIn(0f, 1f)
                     }
-                } else {
-                    shortRibbonLabel(item)
-                },
-                fontFamily = InterFontFamily,
-                fontWeight = if (isLit || isAbPendingA) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 10.sp,
-                color = labelColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            ) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = if (item == QuickActionItem.AB_REPEAT) {
+                        when (abLoopState) {
+                            1 -> "A set"
+                            2 -> "A↔B"
+                            else -> "A-B"
+                        }
+                    } else {
+                        shortRibbonLabel(item)
+                    },
+                    fontFamily = InterFontFamily,
+                    fontWeight = if (isLit || isAbPendingA) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
