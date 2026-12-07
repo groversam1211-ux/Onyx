@@ -384,8 +384,8 @@ private fun createConfiguredPlayerView(
         subtitleView?.visibility = View.GONE
         // Permanently locked to RESIZE_MODE_FIT; all 9 aspect ratios & zoom/pan run on one unified GPU graphicsLayer transform.
         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        setShutterBackgroundColor(android.graphics.Color.BLACK)
-        setKeepContentOnPlayerReset(true)
+        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+        setKeepContentOnPlayerReset(false)
         setEnableComposeSurfaceSyncWorkaround(true)
         keepScreenOn = true
     }
@@ -588,7 +588,6 @@ fun NocturnePlayerScreen(
     var hasUserAdjustedBrightness by remember(playerSessionId) { mutableStateOf(false) }
     val activeLaunchId by viewModel.activeLaunchId.collectAsState()
     val surfaceGeneration by viewModel.surfaceGeneration.collectAsState()
-    val surfaceResetGeneration by playerEngine.surfaceResetGeneration.collectAsState()
     val hasRenderedFirstFrame by playerEngine.hasRenderedFirstFrame.collectAsState()
     val hasVideoTrack by playerEngine.hasVideoTrack.collectAsState()
     val playbackState by playerEngine.playbackState.collectAsState()
@@ -746,10 +745,24 @@ fun NocturnePlayerScreen(
         }
     }
 
-    // Once video rendering begins, switch shutter to transparent so rapid scrub seeks never flash black frames
-    LaunchedEffect(hasRenderedFirstFrame, playerViewRef) {
-        if (hasRenderedFirstFrame) {
-            playerViewRef?.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+    // Ensure Media3's internal shutter never stays stuck opaque black across clip switches
+    LaunchedEffect(
+        hasRenderedFirstFrame,
+        playbackState,
+        hasVideoTrack,
+        videoWidth,
+        videoHeight,
+        currentVideo?.uri,
+        playerViewRef
+    ) {
+        val pv = playerViewRef ?: return@LaunchedEffect
+        pv.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+        val readyWithVideo = playbackState == Player.STATE_READY &&
+            hasVideoTrack &&
+            videoWidth > 0 &&
+            videoHeight > 0
+        if (hasRenderedFirstFrame || readyWithVideo) {
+            pv.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.INVISIBLE
         }
     }
 
@@ -1042,7 +1055,6 @@ fun NocturnePlayerScreen(
         activeLaunchId,
         playerSessionId,
         surfaceGeneration,
-        surfaceResetGeneration,
         playerViewRef
     ) {
         val pv = playerViewRef
@@ -2138,8 +2150,8 @@ fun NocturnePlayerScreen(
         ) {
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
                 // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding & stays permanently locked to RESIZE_MODE_FIT.
-                // All 9 aspect ratios + 25%-800% Zoom & Pan run on one unified GPU graphicsLayer transform (zero flash, zero snap-back).
-                key(playerSessionId, surfaceGeneration, surfaceResetGeneration) {
+                // Never recreate PlayerView on clip switches (Next/Previous); only re-key on a fresh player session/surface generation.
+                key(playerSessionId, surfaceGeneration) {
                     val layoutChangeListener = remember {
                         View.OnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
                             val newW = right - left

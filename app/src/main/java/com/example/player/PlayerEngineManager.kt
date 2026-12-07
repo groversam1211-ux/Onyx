@@ -1045,15 +1045,57 @@ class PlayerEngineManager(
     private var sessionAutoSwFallbackActive: Boolean = false
     private var currentPlayerForceSoftwareVideo: Boolean = false
     private var lastVideoUsedSwDecoder: Boolean = false
+    private var lastVideoUsedCpuFfmpegSurface: Boolean = false
     private var activeVideoDecoderName: String? = null
     private var activeAudioDecoderName: String? = null
     private var totalDroppedVideoFrames: Long = 0L
     private var statsPollerJob: Job? = null
+    private var firstFrameSurfaceWatchdogJob: Job? = null
     private var boundSurfaceViewRef: WeakReference<SurfaceView>? = null
     private var isStoppingMediaForCloseOrSwap: Boolean = false
     private var lastAsyncSavedUri: String? = null
     private var lastAsyncSavedPosMs: Long = -1L
     private var lastAsyncSavedRealtimeMs: Long = 0L
+
+    private fun cancelFirstFrameSurfaceWatchdog() {
+        firstFrameSurfaceWatchdogJob?.cancel()
+        firstFrameSurfaceWatchdogJob = null
+    }
+
+    private fun scheduleFirstFrameSurfaceWatchdog(expectedPlayer: ExoPlayer) {
+        if (_hasRenderedFirstFrame.value) return
+        if (firstFrameSurfaceWatchdogJob?.isActive == true) return
+        val expectedUri = _currentVideo.value?.uri
+        firstFrameSurfaceWatchdogJob = scope.launch {
+            delay(220L)
+            val livePlayer = _exoPlayerFlow.value
+            if (livePlayer !== expectedPlayer ||
+                _currentVideo.value?.uri != expectedUri ||
+                _hasRenderedFirstFrame.value ||
+                !_hasVideoTrack.value ||
+                livePlayer.playbackState != Player.STATE_READY ||
+                isUserScrubbing
+            ) {
+                return@launch
+            }
+            if (OnyxPipSessionHolder.isPipSessionActive || OnyxFloatingPopupManager.isShowing) {
+                return@launch
+            }
+            val sv = boundSurfaceViewRef?.get()
+            if (sv != null && sv.holder.surface?.isValid == true) {
+                runCatching {
+                    livePlayer.clearVideoSurfaceView(sv)
+                    livePlayer.setVideoSurfaceView(sv)
+                }
+            }
+            val vs = livePlayer.videoSize
+            if (vs.width > 0 && vs.height > 0) {
+                _videoWidth.value = vs.width
+                _videoHeight.value = vs.height
+                _hasRenderedFirstFrame.value = true
+            }
+        }
+    }
 
     fun registerBoundSurfaceView(surfaceView: SurfaceView?) {
         boundSurfaceViewRef = surfaceView?.let { WeakReference(it) }
@@ -1099,6 +1141,10 @@ class PlayerEngineManager(
             activeVideoDecoderName = decoderName
             val hwSwTag = classifyVideoDecoderHwSwTag(decoderName)
             lastVideoUsedSwDecoder = (hwSwTag == "SW")
+            val lower = decoderName.lowercase(Locale.ROOT)
+            lastVideoUsedCpuFfmpegSurface = lower.contains("ffmpeg") ||
+                lower.contains("dav1d") ||
+                lower.contains("nextlib")
             _liveTelemetry.value = _liveTelemetry.value.copy(
                 videoCodecName = "$decoderName ($hwSwTag)"
             )
@@ -1249,7 +1295,16 @@ class PlayerEngineManager(
                     seekPreviewExtractor.updateDuration(dur)
                 }
                 _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
-                _hasVideoTrack.value = player.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
+                val hasVideo = player.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
+                _hasVideoTrack.value = hasVideo
+                if (hasVideo && !_hasRenderedFirstFrame.value) {
+                    val vs = player.videoSize
+                    if (vs.width > 0 && vs.height > 0) {
+                        _videoWidth.value = vs.width
+                        _videoHeight.value = vs.height
+                    }
+                    scheduleFirstFrameSurfaceWatchdog(player)
+                }
                 attachAudioEffectsIfReady(player.audioSessionId)
                 verifyAndRecoverMissingAudioTrack(player)
                 updateTelemetrySnapshot(player)
@@ -1306,6 +1361,7 @@ class PlayerEngineManager(
         }
 
         override fun onRenderedFirstFrame() {
+            cancelFirstFrameSurfaceWatchdog()
             if (isUserScrubbing) {
                 onScrubFrameOrWatchdogComplete()
             } else {
@@ -2284,11 +2340,11 @@ class PlayerEngineManager(
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
         _playbackErrorMessage.value = null
+        cancelFirstFrameSurfaceWatchdog()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
 
-        val previousUsedSwVideo = lastVideoUsedSwDecoder ||
-            _activeDecoder.value == DecoderMode.SW ||
+        val previousUsedCpuFfmpeg = lastVideoUsedCpuFfmpegSurface ||
             currentPlayerForceSoftwareVideo
         if (overrideDecoder == null && sessionAutoSwFallbackActive) {
             sessionAutoSwFallbackActive = false
@@ -2316,8 +2372,9 @@ class PlayerEngineManager(
         val desiredForceSoftwareVideo = (targetDecoder == DecoderMode.SW)
         val decoderChanged = _activeDecoder.value != targetDecoder ||
             currentPlayerForceSoftwareVideo != desiredForceSoftwareVideo
-        val needsFreshSurfaceBufferQueue = previousUsedSwVideo || decoderChanged
+        val needsSurfaceRebind = previousUsedCpuFfmpeg || decoderChanged
         lastVideoUsedSwDecoder = false
+        lastVideoUsedCpuFfmpegSurface = false
         activeVideoDecoderName = null
         activeAudioDecoderName = null
 
@@ -2326,20 +2383,13 @@ class PlayerEngineManager(
         val loadControlChanged = existingPlayer != null &&
             currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl
 
-        if (existingPlayer != null && (decoderChanged || loadControlChanged || needsFreshSurfaceBufferQueue)) {
+        if (existingPlayer != null && (decoderChanged || loadControlChanged)) {
             detachSurfaceFromPlayer(existingPlayer)
         }
 
         if (existingPlayer == null || decoderChanged || loadControlChanged) {
             _activeDecoder.value = targetDecoder
             initializeExoPlayer(targetDecoder, useNetworkLoadControl = needsNetworkLoadControl)
-            if (needsFreshSurfaceBufferQueue) {
-                _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
-            }
-        } else if (needsFreshSurfaceBufferQueue) {
-            // Transitioning away from an FFmpeg SW-decoded video (e.g., Hi10P anime -> 4K HDR movie):
-            // detach & recreate SurfaceView BufferQueue so MediaCodec never collides with a CPU-connected Surface.
-            _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
         }
 
         val player = _exoPlayerFlow.value ?: return
@@ -2381,9 +2431,11 @@ class PlayerEngineManager(
             return
         }
 
-        // Synchronously flush any previous video's hardware MediaCodec session on the reused ExoPlayer
-        // instance before binding the new MediaItem to eliminate MediaCodec release contention.
-        if (player.playbackState != Player.STATE_IDLE || player.mediaItemCount > 0) {
+        // Synchronously stop & clear the previous MediaItem, then cleanly cycle SurfaceView binding
+        // BEFORE setMediaItem() + prepare() so strict OEM hardware decoders (MediaTek / Exynos / MIUI)
+        // cleanly reinitialize the video codec and surface across resolution, codec, or HDR/SDR switches.
+        val hadPreviousMedia = player.playbackState != Player.STATE_IDLE || player.mediaItemCount > 0
+        if (hadPreviousMedia) {
             isStoppingMediaForCloseOrSwap = true
             try {
                 player.stop()
@@ -2392,9 +2444,12 @@ class PlayerEngineManager(
                 isStoppingMediaForCloseOrSwap = false
             }
         }
-        if (!needsFreshSurfaceBufferQueue) {
+        if (!OnyxFloatingPopupManager.isShowing) {
             val sv = boundSurfaceViewRef?.get()
             if (sv != null && sv.holder.surface?.isValid == true) {
+                if (hadPreviousMedia || needsSurfaceRebind) {
+                    runCatching { player.clearVideoSurfaceView(sv) }
+                }
                 runCatching { player.setVideoSurfaceView(sv) }
             }
         }
@@ -3269,10 +3324,9 @@ class PlayerEngineManager(
         playWhenReady: Boolean,
         forceFreshSurfaceView: Boolean = false
     ) {
-        val shouldResetSurfaceView = forceFreshSurfaceView ||
-            lastVideoUsedSwDecoder ||
-            _activeDecoder.value == DecoderMode.SW
+        cancelFirstFrameSurfaceWatchdog()
         lastVideoUsedSwDecoder = false
+        lastVideoUsedCpuFfmpegSurface = false
         activeVideoDecoderName = null
         activeAudioDecoderName = null
         _hasRenderedFirstFrame.value = false
@@ -3294,9 +3348,6 @@ class PlayerEngineManager(
             mode = _activeDecoder.value,
             useNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
         )
-        if (shouldResetSurfaceView) {
-            _surfaceResetGeneration.value = _surfaceResetGeneration.value + 1L
-        }
         val player = _exoPlayerFlow.value ?: return
         if (_isAudioTrackDisabled.value) {
             player.trackSelectionParameters = player.trackSelectionParameters
@@ -3304,7 +3355,7 @@ class PlayerEngineManager(
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
         }
-        if (!shouldResetSurfaceView) {
+        if (!OnyxFloatingPopupManager.isShowing) {
             val sv = boundSurfaceViewRef?.get()
             if (sv != null && sv.holder.surface?.isValid == true) {
                 runCatching { player.setVideoSurfaceView(sv) }
@@ -6389,6 +6440,7 @@ class PlayerEngineManager(
     }
 
     private fun releasePlayerInternal() {
+        cancelFirstFrameSurfaceWatchdog()
         resetScrubTrackingFields()
         playWhenReadyBeforeScrub = null
         pendingRestorePostScrubSeekParams = false
