@@ -19,9 +19,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +69,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,6 +86,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -1101,40 +1105,83 @@ fun CrossScreenGestureLayer(
             }
         }
 
-        // 6. LEFT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
-        AnimatedVisibility(
-            visible = showLeftRipple,
-            enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
-            exit = fadeOut(),
+        // 6 & 7. LEFT / RIGHT DOUBLE-TAP SKIP BADGES (Theme-Matched, Compact, Safe Middle-Corridor Positioned)
+        BoxWithConstraints(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 42.dp)
+                .fillMaxSize()
+                .displayCutoutPadding()
         ) {
-            ThemedDoubleTapSkipBadge(
-                theme = playerControlsTheme,
-                icon = Icons.Default.FastRewind,
-                label = "${accumulatedSkipSec}s",
-                accentColor = accentColor,
-                isForward = false
-            )
-        }
+            val isCompactSkipLayout = isLandscape || maxHeight < 480.dp
+            val skipHorizontalInset = if (isLandscape) {
+                (maxWidth * 0.08f).coerceIn(36.dp, 68.dp)
+            } else {
+                (maxWidth * 0.055f).coerceIn(16.dp, 28.dp)
+            }
+            val safeTopClearance = when {
+                isLandscape -> (maxHeight * 0.16f).coerceIn(28.dp, 72.dp)
+                isRibbonZoneActive -> 108.dp
+                else -> 64.dp
+            }
+            val safeBottomClearance = when {
+                isLandscape -> (maxHeight * 0.16f).coerceIn(28.dp, 72.dp)
+                isRibbonZoneActive -> 148.dp
+                else -> 64.dp
+            }
+            val corridorAvailableHeightDp = (verticalMeterHeightDp - 16.dp).coerceAtLeast(56.dp)
+            val safeZoneAvailableHeightDp = (maxHeight - safeTopClearance - safeBottomClearance).coerceAtLeast(56.dp)
+            val maxBadgeHeightDp = minOf(corridorAvailableHeightDp, safeZoneAvailableHeightDp)
 
-        // 7. RIGHT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
-        AnimatedVisibility(
-            visible = showRightRipple,
-            enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 42.dp)
-        ) {
-            ThemedDoubleTapSkipBadge(
-                theme = playerControlsTheme,
-                icon = Icons.Default.FastForward,
-                label = "+${accumulatedSkipSec}s",
-                accentColor = accentColor,
-                isForward = true
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = safeTopClearance, bottom = safeBottomClearance)
+            ) {
+                // 6. LEFT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
+                AnimatedVisibility(
+                    visible = showLeftRipple,
+                    enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = skipHorizontalInset)
+                        .graphicsLayer {
+                            translationY = if (isLandscape) verticalMeterShiftYPx else 0f
+                        }
+                ) {
+                    ThemedDoubleTapSkipBadge(
+                        theme = playerControlsTheme,
+                        icon = Icons.Default.FastRewind,
+                        label = "${accumulatedSkipSec}s",
+                        accentColor = accentColor,
+                        isForward = false,
+                        isCompact = isCompactSkipLayout,
+                        maxHeightDp = maxBadgeHeightDp
+                    )
+                }
+
+                // 7. RIGHT DOUBLE-TAP SKIP BADGE (Styled by PlayerControlsTheme)
+                AnimatedVisibility(
+                    visible = showRightRipple,
+                    enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = skipHorizontalInset)
+                        .graphicsLayer {
+                            translationY = if (isLandscape) verticalMeterShiftYPx else 0f
+                        }
+                ) {
+                    ThemedDoubleTapSkipBadge(
+                        theme = playerControlsTheme,
+                        icon = Icons.Default.FastForward,
+                        label = "+${accumulatedSkipSec}s",
+                        accentColor = accentColor,
+                        isForward = true,
+                        isCompact = isCompactSkipLayout,
+                        maxHeightDp = maxBadgeHeightDp
+                    )
+                }
+            }
         }
 
         // 8. Point 7: THEME-AWARE CENTER DOUBLE-TAP PLAY/PAUSE OVERLAY (All 7 PlayerControlsTheme Designs)
@@ -1882,68 +1929,344 @@ private fun ThemedVerticalGestureMeter(
 }
 
 @Composable
+private fun DoubleTapSkipBadgeContent(
+    icon: ImageVector,
+    label: String,
+    iconTint: Color,
+    textColor: Color,
+    iconSize: Dp,
+    labelFontSize: androidx.compose.ui.unit.TextUnit,
+    textShadow: Shadow
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = iconTint,
+            modifier = Modifier.size(iconSize)
+        )
+        Spacer(modifier = Modifier.height(1.dp))
+        Text(
+            text = label,
+            style = TextStyle(
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = labelFontSize,
+                lineHeight = (labelFontSize.value + 2f).sp,
+                color = textColor,
+                shadow = textShadow
+            ),
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
 private fun ThemedDoubleTapSkipBadge(
     theme: PlayerControlsTheme,
     icon: ImageVector,
     label: String,
     accentColor: Color,
-    isForward: Boolean
+    isForward: Boolean,
+    isCompact: Boolean = false,
+    maxHeightDp: Dp = 84.dp
 ) {
-    val badgeShape = when (theme) {
-        PlayerControlsTheme.FROSTED_SQUIRCLE -> RoundedCornerShape(24.dp)
-        PlayerControlsTheme.SEGMENTED_PILL -> RoundedCornerShape(32.dp)
-        PlayerControlsTheme.TACTILE_MATTE -> RoundedCornerShape(18.dp)
-        else -> CircleShape
+    val badgeTestTag = if (isForward) "double_tap_skip_forward_badge" else "double_tap_skip_rewind_badge"
+    val legibleTextShadow = remember {
+        Shadow(
+            color = Color(0xBF000000),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 4f
+        )
     }
-    val glowColor = when (theme) {
-        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW,
-        PlayerControlsTheme.MINIMAL_WIREFRAME -> accentColor
-        else -> if (isForward) NocturneCyan else NocturneViolet
-    }
+    val stackedIconSize = if (isCompact) 23.dp else 25.dp
+    val capsuleIconSize = if (isCompact) 21.dp else 23.dp
+    val labelFontSize = if (isCompact) 12.5.sp else 13.5.sp
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .size(width = if (theme == PlayerControlsTheme.SEGMENTED_PILL) 118.dp else 106.dp, height = 96.dp)
-            .clip(badgeShape)
-            .background(
-                when (theme) {
-                    PlayerControlsTheme.MINIMAL_WIREFRAME -> Color(0x8808080C)
-                    PlayerControlsTheme.TACTILE_MATTE -> Color(0xEE0B0B0E)
-                    else -> Color.Transparent
-                }
-            )
-            .then(
-                if (theme != PlayerControlsTheme.MINIMAL_WIREFRAME && theme != PlayerControlsTheme.TACTILE_MATTE) {
-                    Modifier.background(
-                        Brush.radialGradient(
-                            listOf(glowColor.copy(alpha = 0.42f), Color(0xAA101218))
+    when (theme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+            // 1. Default Onyx Classic: Translucent obsidian circle with subtle top sheen & thin platinum rim
+            val diameter = (if (isCompact) 74.dp else 82.dp).coerceAtMost(maxHeightDp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(diameter)
+                    .clip(CircleShape)
+                    .background(Color(0xDD11131A))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0x16FFFFFF), Color.Transparent)
                         )
                     )
-                } else {
-                    Modifier
+                    .border(
+                        width = 1.1.dp,
+                        color = Color(0x38FFFFFF),
+                        shape = CircleShape
+                    )
+                    .testTag(badgeTestTag)
+            ) {
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = Color(0xFFF7F9FC),
+                    textColor = Color(0xFFF7F9FC),
+                    iconSize = stackedIconSize,
+                    labelFontSize = labelFontSize,
+                    textShadow = legibleTextShadow
+                )
+            }
+        }
+
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+            // 2. Frosted Squircle: Liquid-glass frosted squircle with top-to-bottom specular border
+            val badgeHeight = (if (isCompact) 72.dp else 80.dp).coerceAtMost(maxHeightDp)
+            val badgeWidth = badgeHeight + 6.dp
+            val squircleShape = RoundedCornerShape(if (isCompact) 18.dp else 20.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(width = badgeWidth, height = badgeHeight)
+                    .clip(squircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xDC222634), Color(0xD812141C))
+                        )
+                    )
+                    .border(
+                        width = 1.25.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0x78FFFFFF), Color(0x1CFFFFFF))
+                        ),
+                        shape = squircleShape
+                    )
+                    .testTag(badgeTestTag)
+            ) {
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = Color.White,
+                    textColor = Color(0xFFF7F9FC),
+                    iconSize = stackedIconSize,
+                    labelFontSize = labelFontSize,
+                    textShadow = legibleTextShadow
+                )
+            }
+        }
+
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+            // 3. Minimal Wireframe: Translucent hollow circle with razor-crisp accent wireframe ring
+            val diameter = (if (isCompact) 72.dp else 78.dp).coerceAtMost(maxHeightDp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(diameter)
+                    .clip(CircleShape)
+                    .background(Color(0x6606070A))
+                    .border(
+                        width = 1.4.dp,
+                        color = accentColor.copy(alpha = 0.90f),
+                        shape = CircleShape
+                    )
+                    .testTag(badgeTestTag)
+            ) {
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = accentColor,
+                    textColor = Color(0xFFF7F9FC),
+                    iconSize = stackedIconSize,
+                    labelFontSize = labelFontSize,
+                    textShadow = legibleTextShadow
+                )
+            }
+        }
+
+        PlayerControlsTheme.CINEMA_DOCK -> {
+            // 4. Cinema Dock: Floating smoked-glass stadium dock capsule with warm studio tick accents
+            val badgeHeight = (if (isCompact) 60.dp else 66.dp).coerceAtMost(maxHeightDp)
+            val badgeWidth = if (isCompact) 90.dp else 96.dp
+            val dockShape = RoundedCornerShape(badgeHeight / 2f)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(width = badgeWidth, height = badgeHeight)
+                    .clip(dockShape)
+                    .background(Color(0xEA14161E))
+                    .border(
+                        width = 1.15.dp,
+                        color = accentColor.copy(alpha = 0.52f),
+                        shape = dockShape
+                    )
+                    .testTag(badgeTestTag)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cy = size.height / 2f
+                    val tickColor = accentColor.copy(alpha = 0.45f)
+                    val tickInset = 11.dp.toPx()
+                    val tickHalfH = 5.5.dp.toPx()
+                    val tickStroke = 1.5.dp.toPx()
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(tickInset, cy - tickHalfH),
+                        end = Offset(tickInset, cy + tickHalfH),
+                        strokeWidth = tickStroke,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(size.width - tickInset, cy - tickHalfH),
+                        end = Offset(size.width - tickInset, cy + tickHalfH),
+                        strokeWidth = tickStroke,
+                        cap = StrokeCap.Round
+                    )
                 }
-            )
-            .border(
-                width = if (theme == PlayerControlsTheme.MINIMAL_WIREFRAME) 1.4.dp else 1.dp,
-                color = glowColor.copy(alpha = if (theme == PlayerControlsTheme.MINIMAL_WIREFRAME) 0.9f else 0.55f),
-                shape = badgeShape
-            )
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (theme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) accentColor else TextPrimary,
-            modifier = Modifier.size(30.dp)
-        )
-        Text(
-            text = label,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            color = if (theme == PlayerControlsTheme.DYNAMIC_ACCENT_GLOW) accentColor else TextPrimary
-        )
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = Color.White,
+                    textColor = Color(0xFFF7F9FC),
+                    iconSize = capsuleIconSize,
+                    labelFontSize = labelFontSize,
+                    textShadow = legibleTextShadow
+                )
+            }
+        }
+
+        PlayerControlsTheme.SEGMENTED_PILL -> {
+            // 5. Segmented Pill: Compact stadium capsule pill with recessed dark core & glowing side rim accents
+            val badgeHeight = (if (isCompact) 58.dp else 62.dp).coerceAtMost(maxHeightDp)
+            val badgeWidth = if (isCompact) 94.dp else 100.dp
+            val pillShape = RoundedCornerShape(50)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(width = badgeWidth, height = badgeHeight)
+                    .clip(pillShape)
+                    .background(Color(0xEA161822))
+                    .border(
+                        width = 1.15.dp,
+                        color = accentColor.copy(alpha = 0.76f),
+                        shape = pillShape
+                    )
+                    .padding(3.5.dp)
+                    .clip(pillShape)
+                    .background(Color(0xAA0C0D12))
+                    .testTag(badgeTestTag)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 3.dp, height = 14.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.85f))
+                    )
+                    DoubleTapSkipBadgeContent(
+                        icon = icon,
+                        label = label,
+                        iconTint = Color.White,
+                        textColor = Color(0xFFF7F9FC),
+                        iconSize = capsuleIconSize,
+                        labelFontSize = labelFontSize,
+                        textShadow = legibleTextShadow
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 3.dp, height = 14.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.85f))
+                    )
+                }
+            }
+        }
+
+        PlayerControlsTheme.TACTILE_MATTE -> {
+            // 6. Tactile Matte: Carbon-matte #0B0B0E circle with precision dual concentric bevel rings
+            val diameter = (if (isCompact) 76.dp else 82.dp).coerceAtMost(maxHeightDp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(diameter)
+                    .clip(CircleShape)
+                    .background(Color(0xF50B0B0E))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0x18FFFFFF), Color.Transparent)
+                        )
+                    )
+                    .border(
+                        width = 1.4.dp,
+                        color = Color(0xFF2C2E3A),
+                        shape = CircleShape
+                    )
+                    .padding(4.dp)
+                    .clip(CircleShape)
+                    .border(
+                        width = 0.9.dp,
+                        color = accentColor.copy(alpha = 0.85f),
+                        shape = CircleShape
+                    )
+                    .testTag(badgeTestTag)
+            ) {
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = accentColor,
+                    textColor = Color(0xFFF5F7FA),
+                    iconSize = stackedIconSize,
+                    labelFontSize = labelFontSize,
+                    textShadow = legibleTextShadow
+                )
+            }
+        }
+
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+            // 7. Dynamic Accent Glow: Luminous floating medallion adopting active Curated Accent Color with radial glow
+            val diameter = (if (isCompact) 76.dp else 82.dp).coerceAtMost(maxHeightDp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = CircleShape,
+                        ambientColor = accentColor,
+                        spotColor = accentColor
+                    )
+                    .size(diameter)
+                    .clip(CircleShape)
+                    .background(Color(0xE211131B))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.34f),
+                                accentColor.copy(alpha = 0.06f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.45.dp,
+                        color = accentColor.copy(alpha = 0.88f),
+                        shape = CircleShape
+                    )
+                    .testTag(badgeTestTag)
+            ) {
+                DoubleTapSkipBadgeContent(
+                    icon = icon,
+                    label = label,
+                    iconTint = Color.White,
+                    textColor = Color(0xFFF7F9FC),
+                    iconSize = stackedIconSize,
+                    labelFontSize = labelFontSize,
+                    textShadow = legibleTextShadow
+                )
+            }
+        }
     }
 }
 
