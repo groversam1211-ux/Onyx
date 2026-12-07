@@ -72,6 +72,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -232,6 +233,7 @@ import com.example.model.AspectRatioMode
 import com.example.model.CutoutMode
 import com.example.model.DefaultOrientationOption
 import com.example.model.HudAutoHideDelay
+import com.example.model.HudGlassStyle
 import com.example.model.HudSlotPosition
 import com.example.model.LiveDecoderTelemetry
 import com.example.model.LoopMode
@@ -4822,20 +4824,19 @@ fun NocturnePlayerScreen(
                 .align(Alignment.Center)
                 .zIndex(16f)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xE018181E))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 16.dp, vertical = 9.dp)
-                    .testTag("aspect_ratio_mode_pill")
-            ) {
+            ThemedPlayerHudPill(
+                controlsTheme = globalSettings.playerControlsTheme,
+                glassStyle = onyxTheme.glassStyle,
+                accentColor = onyxTheme.cinemaSafeAccent,
+                horizontalPadding = 16.dp,
+                verticalPadding = 9.dp,
+                contentSpacing = 8.dp,
+                modifier = Modifier.testTag("aspect_ratio_mode_pill")
+            ) { pillTokens ->
                 Icon(
                     imageVector = Icons.Default.AspectRatio,
                     contentDescription = "Aspect ratio mode",
-                    tint = onyxTheme.cinemaSafeAccent,
+                    tint = pillTokens.accentIconTint,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -4843,7 +4844,8 @@ fun NocturnePlayerScreen(
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
-                    color = TextPrimary
+                    color = pillTokens.textColor,
+                    style = TextStyle(shadow = pillTokens.textShadow)
                 )
             }
         }
@@ -4860,19 +4862,20 @@ fun NocturnePlayerScreen(
                     translationY = -hudAboveSliderBottomPx
                 }
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xE018181E))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            ) {
+            ThemedPlayerHudPill(
+                controlsTheme = globalSettings.playerControlsTheme,
+                glassStyle = onyxTheme.glassStyle,
+                accentColor = onyxTheme.cinemaSafeAccent,
+                horizontalPadding = 14.dp,
+                verticalPadding = 6.dp
+            ) { pillTokens ->
                 Text(
                     text = toastMessage ?: "",
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
-                    color = TextPrimary
+                    color = pillTokens.textColor,
+                    style = TextStyle(shadow = pillTokens.textShadow)
                 )
             }
         }
@@ -4900,26 +4903,26 @@ fun NocturnePlayerScreen(
                 exit = fadeOut() + scaleOut(targetScale = 0.88f),
                 modifier = Modifier.testTag("long_press_speed_pill")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color(0xCC121318))
-                        .border(1.dp, Color(0x4DFFFFFF), CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                ) {
+                ThemedPlayerHudPill(
+                    controlsTheme = globalSettings.playerControlsTheme,
+                    glassStyle = onyxTheme.glassStyle,
+                    accentColor = onyxTheme.cinemaSafeAccent,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 6.dp,
+                    contentSpacing = 5.dp
+                ) { pillTokens ->
                     Text(
                         text = String.format(Locale.US, "%.1fx Speed", gestureConfig.longPressSpeedMultiplier),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        color = Color.White
+                        color = pillTokens.textColor,
+                        style = TextStyle(shadow = pillTokens.textShadow)
                     )
                     Icon(
                         imageVector = Icons.Rounded.FastForward,
                         contentDescription = "Fast Forward",
-                        tint = Color(0xFFF5F5F7),
+                        tint = pillTokens.speedChevronTint,
                         modifier = Modifier.size(15.dp)
                     )
                 }
@@ -8464,4 +8467,401 @@ private fun AskEveryTimeResumeBanner(
             )
         }
     }
+}
+
+private data class PlayerHudPillVisualTokens(
+    val textColor: Color,
+    val accentIconTint: Color,
+    val speedChevronTint: Color,
+    val textShadow: Shadow
+)
+
+private fun resolvePlayerHudPillTokens(
+    controlsTheme: PlayerControlsTheme,
+    accentColor: Color
+): PlayerHudPillVisualTokens {
+    val isWireframe = controlsTheme == PlayerControlsTheme.MINIMAL_WIREFRAME
+    val shadow = Shadow(
+        color = if (isWireframe) Color(0xD9000000) else Color(0xBF000000),
+        offset = Offset(0f, 1.5f),
+        blurRadius = if (isWireframe) 5f else 4f
+    )
+    return when (controlsTheme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> PlayerHudPillVisualTokens(
+            textColor = Color(0xFFF7F9FC),
+            accentIconTint = accentColor,
+            speedChevronTint = Color(0xFFF5F7FA),
+            textShadow = shadow
+        )
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> PlayerHudPillVisualTokens(
+            textColor = Color(0xFFF7F9FC),
+            accentIconTint = accentColor,
+            speedChevronTint = Color.White,
+            textShadow = shadow
+        )
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> PlayerHudPillVisualTokens(
+            textColor = Color(0xFFF7F9FC),
+            accentIconTint = accentColor,
+            speedChevronTint = accentColor,
+            textShadow = shadow
+        )
+        PlayerControlsTheme.CINEMA_DOCK -> PlayerHudPillVisualTokens(
+            textColor = Color(0xFFF7F9FC),
+            accentIconTint = accentColor,
+            speedChevronTint = accentColor,
+            textShadow = shadow
+        )
+        PlayerControlsTheme.SEGMENTED_PILL -> PlayerHudPillVisualTokens(
+            textColor = Color(0xFFF7F9FC),
+            accentIconTint = accentColor,
+            speedChevronTint = accentColor,
+            textShadow = shadow
+        )
+        PlayerControlsTheme.TACTILE_MATTE -> PlayerHudPillVisualTokens(
+            textColor = Color(0xFFF5F7FA),
+            accentIconTint = accentColor,
+            speedChevronTint = accentColor,
+            textShadow = shadow
+        )
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> PlayerHudPillVisualTokens(
+            textColor = Color(0xFFF7F9FC),
+            accentIconTint = accentColor,
+            speedChevronTint = accentColor,
+            textShadow = shadow
+        )
+    }
+}
+
+private fun resolveHudPillGlassAlpha(
+    baseAlpha: Float,
+    glassStyle: HudGlassStyle,
+    minLegibleAlpha: Float
+): Float {
+    val factor = when (glassStyle) {
+        HudGlassStyle.DEEP_OBSIDIAN -> 1.00f
+        HudGlassStyle.LIGHT_BLUR -> 0.94f
+        HudGlassStyle.ULTRA_TRANSPARENT -> 0.84f
+        HudGlassStyle.SIMPLE_LIQUID_GLASS -> 0.88f
+        HudGlassStyle.SUSPENDED_LIQUID_GLASS -> 0.78f
+        HudGlassStyle.CRYSTAL_CLEAR_GLASS -> 0.72f
+        HudGlassStyle.OBSIDIAN_ACRYLIC -> 0.92f
+    }
+    return (baseAlpha * factor).coerceIn(minLegibleAlpha, 0.98f)
+}
+
+private fun resolveHudPillGlassSheenBrush(
+    glassStyle: HudGlassStyle,
+    accentColor: Color
+): Brush? = when (glassStyle) {
+    HudGlassStyle.DEEP_OBSIDIAN,
+    HudGlassStyle.ULTRA_TRANSPARENT -> null
+    HudGlassStyle.LIGHT_BLUR -> Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = 0.11f),
+        0.48f to Color.Transparent,
+        1.00f to Color.Transparent
+    )
+    HudGlassStyle.SIMPLE_LIQUID_GLASS -> Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = 0.12f),
+        0.40f to Color.White.copy(alpha = 0.03f),
+        1.00f to Color.Transparent
+    )
+    HudGlassStyle.SUSPENDED_LIQUID_GLASS -> Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = 0.16f),
+        0.45f to Color.Transparent,
+        1.00f to Color.Transparent
+    )
+    HudGlassStyle.CRYSTAL_CLEAR_GLASS -> Brush.linearGradient(
+        0.00f to Color.White.copy(alpha = 0.20f),
+        0.50f to Color.Transparent,
+        1.00f to accentColor.copy(alpha = 0.09f)
+    )
+    HudGlassStyle.OBSIDIAN_ACRYLIC -> Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = 0.09f),
+        0.42f to Color.Transparent,
+        1.00f to Color.Transparent
+    )
+}
+
+/**
+ * Theme-aware transient HUD notification pill shared by the 2.0x Speed hold pill,
+ * Aspect Ratio / Zoom pill, and Unified Above-Slider Notification pill (Screen Locked / Unlocked, etc.).
+ * Adapts to all 7 PlayerControlsTheme variants and HudGlassStyle surface finishes while keeping
+ * every highlight/glow strictly clipped to the pill geometry (zero rectangular shadow clipping).
+ */
+@Composable
+private fun ThemedPlayerHudPill(
+    controlsTheme: PlayerControlsTheme,
+    glassStyle: HudGlassStyle,
+    accentColor: Color,
+    horizontalPadding: Dp,
+    verticalPadding: Dp,
+    contentSpacing: Dp = 0.dp,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.(PlayerHudPillVisualTokens) -> Unit
+) {
+    val tokens = remember(controlsTheme, accentColor) {
+        resolvePlayerHudPillTokens(controlsTheme, accentColor)
+    }
+    val glassSheen = remember(glassStyle, accentColor) {
+        resolveHudPillGlassSheenBrush(glassStyle, accentColor)
+    }
+    val isBackdropGlass = glassStyle.isBackdropGlass
+
+    val surfaceModifier = when (controlsTheme) {
+        PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> {
+            // 1. Default Onyx Classic: Smoked obsidian capsule with subtle top glass sheen & platinum rim
+            val fillAlpha = resolveHudPillGlassAlpha(0.87f, glassStyle, minLegibleAlpha = 0.68f)
+            val fallbackSheen = Brush.verticalGradient(
+                0.00f to Color(0x18FFFFFF),
+                0.55f to Color.Transparent,
+                1.00f to Color.Transparent
+            )
+            Modifier
+                .clip(CircleShape)
+                .background(Color(0xFF11131A).copy(alpha = fillAlpha))
+                .background(glassSheen ?: fallbackSheen)
+                .border(
+                    width = 1.dp,
+                    color = if (isBackdropGlass) Color(0x4DFFFFFF) else Color(0x38FFFFFF),
+                    shape = CircleShape
+                )
+        }
+
+        PlayerControlsTheme.FROSTED_SQUIRCLE -> {
+            // 2. Frosted Squircle: 14dp rounded squircle-pill with frosted gradient & top-to-bottom specular rim
+            val squircleShape = RoundedCornerShape(14.dp)
+            val topAlpha = resolveHudPillGlassAlpha(0.88f, glassStyle, minLegibleAlpha = 0.68f)
+            val bottomAlpha = resolveHudPillGlassAlpha(0.85f, glassStyle, minLegibleAlpha = 0.64f)
+            Modifier
+                .clip(squircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color(0xFF222634).copy(alpha = topAlpha),
+                        1.00f to Color(0xFF12141C).copy(alpha = bottomAlpha)
+                    )
+                )
+                .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.verticalGradient(
+                        0.00f to Color(0x78FFFFFF),
+                        1.00f to Color(0x1CFFFFFF)
+                    ),
+                    shape = squircleShape
+                )
+        }
+
+        PlayerControlsTheme.MINIMAL_WIREFRAME -> {
+            // 3. Minimal Wireframe: Translucent smoked-glass capsule with razor-crisp accent wireframe outline
+            val scrimAlpha = resolveHudPillGlassAlpha(0.56f, glassStyle, minLegibleAlpha = 0.46f)
+            Modifier
+                .clip(CircleShape)
+                .background(Color(0xFF06070A).copy(alpha = scrimAlpha))
+                .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+                .border(
+                    width = 1.35.dp,
+                    color = accentColor.copy(alpha = 0.90f),
+                    shape = CircleShape
+                )
+        }
+
+        PlayerControlsTheme.CINEMA_DOCK -> {
+            // 4. Cinema Dock: Smoked studio dock capsule with accent rim & delicate end-cap studio ticks
+            val fillAlpha = resolveHudPillGlassAlpha(0.92f, glassStyle, minLegibleAlpha = 0.72f)
+            Modifier
+                .clip(CircleShape)
+                .background(Color(0xFF14161E).copy(alpha = fillAlpha))
+                .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+                .drawBehind {
+                    val cy = size.height / 2f
+                    val tickInset = 6.5.dp.toPx()
+                    val tickHalfH = (size.height * 0.16f).coerceIn(3.5.dp.toPx(), 5.dp.toPx())
+                    val tickStroke = 1.35.dp.toPx()
+                    val tickColor = accentColor.copy(alpha = 0.46f)
+                    if (size.width > tickInset * 4f) {
+                        drawLine(
+                            color = tickColor,
+                            start = Offset(tickInset, cy - tickHalfH),
+                            end = Offset(tickInset, cy + tickHalfH),
+                            strokeWidth = tickStroke,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = tickColor,
+                            start = Offset(size.width - tickInset, cy - tickHalfH),
+                            end = Offset(size.width - tickInset, cy + tickHalfH),
+                            strokeWidth = tickStroke,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+                .border(
+                    width = 1.1.dp,
+                    color = accentColor.copy(alpha = 0.50f),
+                    shape = CircleShape
+                )
+        }
+
+        PlayerControlsTheme.SEGMENTED_PILL -> {
+            // 5. Segmented Pill: Stadium capsule with recessed dark core, hairline inner groove & side accent bars
+            val shellAlpha = resolveHudPillGlassAlpha(0.92f, glassStyle, minLegibleAlpha = 0.74f)
+            Modifier
+                .clip(CircleShape)
+                .background(Color(0xFF161822).copy(alpha = shellAlpha))
+                .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+                .drawBehind {
+                    val inset = 2.5.dp.toPx()
+                    val innerW = (size.width - inset * 2f).coerceAtLeast(0f)
+                    val innerH = (size.height - inset * 2f).coerceAtLeast(0f)
+                    val innerCorner = (innerH / 2f).coerceAtLeast(4f)
+                    drawRoundRect(
+                        color = Color(0xB80C0D12),
+                        topLeft = Offset(inset, inset),
+                        size = Size(innerW, innerH),
+                        cornerRadius = CornerRadius(innerCorner, innerCorner)
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.09f),
+                        topLeft = Offset(inset, inset),
+                        size = Size(innerW, innerH),
+                        cornerRadius = CornerRadius(innerCorner, innerCorner),
+                        style = Stroke(width = 0.65.dp.toPx())
+                    )
+                    val cy = size.height / 2f
+                    val barInset = 6.5.dp.toPx()
+                    val barHalfH = (size.height * 0.17f).coerceIn(3.5.dp.toPx(), 5.5.dp.toPx())
+                    if (size.width > barInset * 4f) {
+                        val barColor = accentColor.copy(alpha = 0.85f)
+                        val barStroke = 2.dp.toPx()
+                        drawLine(
+                            color = barColor,
+                            start = Offset(barInset, cy - barHalfH),
+                            end = Offset(barInset, cy + barHalfH),
+                            strokeWidth = barStroke,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = barColor,
+                            start = Offset(size.width - barInset, cy - barHalfH),
+                            end = Offset(size.width - barInset, cy + barHalfH),
+                            strokeWidth = barStroke,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+                .border(
+                    width = 1.15.dp,
+                    color = accentColor.copy(alpha = 0.76f),
+                    shape = CircleShape
+                )
+        }
+
+        PlayerControlsTheme.TACTILE_MATTE -> {
+            // 6. Tactile Matte: Carbon-matte #0B0B0E capsule with machined outer bezel & concentric inner accent ring
+            val fillAlpha = resolveHudPillGlassAlpha(0.96f, glassStyle, minLegibleAlpha = 0.80f)
+            Modifier
+                .clip(CircleShape)
+                .background(Color(0xFF0B0B0E).copy(alpha = fillAlpha))
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color(0x18FFFFFF),
+                        0.55f to Color.Transparent,
+                        1.00f to Color.Transparent
+                    )
+                )
+                .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+                .drawBehind {
+                    val innerInset = 3.dp.toPx()
+                    val innerW = (size.width - innerInset * 2f).coerceAtLeast(0f)
+                    val innerH = (size.height - innerInset * 2f).coerceAtLeast(0f)
+                    val innerCorner = (innerH / 2f).coerceAtLeast(4f)
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.82f),
+                        topLeft = Offset(innerInset, innerInset),
+                        size = Size(innerW, innerH),
+                        cornerRadius = CornerRadius(innerCorner, innerCorner),
+                        style = Stroke(width = 0.85.dp.toPx())
+                    )
+                }
+                .border(
+                    width = 1.35.dp,
+                    color = if (isBackdropGlass) Color(0xFF3A3D4D) else Color(0xFF2C2E3A),
+                    shape = CircleShape
+                )
+        }
+
+        PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> {
+            // 7. Dynamic Accent Glow: Clean dark interior with strictly capsule-clipped luminous inner rim glow
+            // (zero Modifier.shadow / zero unclipped bleed -> zero rectangular clipping corners & zero position shift)
+            val fillAlpha = resolveHudPillGlassAlpha(0.91f, glassStyle, minLegibleAlpha = 0.74f)
+            Modifier
+                .clip(CircleShape)
+                .background(Color(0xFF11131B).copy(alpha = fillAlpha))
+                .then(if (glassSheen != null) Modifier.background(glassSheen) else Modifier)
+                .drawBehind {
+                    val corner = size.height / 2f
+                    // Edge-hugging luminous top/bottom accent wash (leaves center clean & dark)
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to accentColor.copy(alpha = 0.24f),
+                            0.28f to Color.Transparent,
+                            0.72f to Color.Transparent,
+                            1.00f to accentColor.copy(alpha = 0.20f),
+                            startY = 0f,
+                            endY = size.height
+                        ),
+                        cornerRadius = CornerRadius(corner, corner)
+                    )
+                    // Layered soft inner rim halo strictly inside the clipped capsule
+                    val softBandStroke = 4.5.dp.toPx()
+                    val softBandInset = softBandStroke * 0.5f
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.14f),
+                        topLeft = Offset(softBandInset, softBandInset),
+                        size = Size(
+                            (size.width - softBandStroke).coerceAtLeast(0f),
+                            (size.height - softBandStroke).coerceAtLeast(0f)
+                        ),
+                        cornerRadius = CornerRadius(
+                            (corner - softBandInset).coerceAtLeast(2f),
+                            (corner - softBandInset).coerceAtLeast(2f)
+                        ),
+                        style = Stroke(width = softBandStroke)
+                    )
+                    val innerRimStroke = 2.2.dp.toPx()
+                    val innerRimInset = innerRimStroke * 0.5f
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.26f),
+                        topLeft = Offset(innerRimInset, innerRimInset),
+                        size = Size(
+                            (size.width - innerRimStroke).coerceAtLeast(0f),
+                            (size.height - innerRimStroke).coerceAtLeast(0f)
+                        ),
+                        cornerRadius = CornerRadius(
+                            (corner - innerRimInset).coerceAtLeast(2f),
+                            (corner - innerRimInset).coerceAtLeast(2f)
+                        ),
+                        style = Stroke(width = innerRimStroke)
+                    )
+                }
+                .border(
+                    width = 1.45.dp,
+                    color = accentColor.copy(alpha = 0.92f),
+                    shape = CircleShape
+                )
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (contentSpacing > 0.dp) {
+            Arrangement.spacedBy(contentSpacing)
+        } else {
+            Arrangement.Center
+        },
+        modifier = modifier
+            .then(surfaceModifier)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        content = { content(tokens) }
+    )
 }
