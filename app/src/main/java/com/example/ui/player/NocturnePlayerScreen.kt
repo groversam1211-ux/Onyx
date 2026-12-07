@@ -2662,14 +2662,25 @@ fun NocturnePlayerScreen(
         )
 
         // 5. Point 3: THEME-AWARE FLOATING SCREEN LOCK MEDALLION (All 7 PlayerControlsTheme Variants)
+        val lockMedallionDensity = LocalDensity.current
+        val lockMedallionLayoutDirection = LocalLayoutDirection.current
+        val lockSafeDrawingInsets = WindowInsets.safeDrawing
+        val lockSymmetricSafeStartDp = with(lockMedallionDensity) {
+            val leftPx = lockSafeDrawingInsets.getLeft(this, lockMedallionLayoutDirection)
+            val rightPx = lockSafeDrawingInsets.getRight(this, lockMedallionLayoutDirection)
+            maxOf(leftPx, rightPx).toDp()
+        }
+        val lockMedallionStartPadding = (
+            if (isLandscape) lockSymmetricSafeStartDp.coerceAtLeast(24.dp) else lockSymmetricSafeStartDp
+            ) + 36.dp
+
         AnimatedVisibility(
             visible = isLocked && showLockedPadlock && !isSystemPipMode,
             enter = fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)),
             exit = fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)),
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .displayCutoutPadding()
-                .padding(start = 36.dp)
+                .padding(start = lockMedallionStartPadding)
         ) {
             val medallionScale = remember { androidx.compose.animation.core.Animatable(1.0f) }
             val medallionScope = rememberCoroutineScope()
