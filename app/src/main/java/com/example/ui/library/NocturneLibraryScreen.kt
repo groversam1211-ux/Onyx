@@ -178,6 +178,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1905,6 +1906,7 @@ private fun OnyxCleanHeaderBar(
             DropdownMenu(
                 expanded = showOverflowMenu,
                 onDismissRequest = { showOverflowMenu = false },
+                offset = DpOffset(x = 0.dp, y = 8.dp),
                 shape = RoundedCornerShape(14.dp),
                 containerColor = onyxTheme.modalSurfaceColor,
                 tonalElevation = 0.dp,
@@ -2803,10 +2805,9 @@ private fun OnyxHomeTabContent(
                 onOpenNetworkStream = onOpenNetworkStream
             )
         } else {
-            // Home Device Folders: 4 Signature Layouts with full multi-select & clean bottom dock/FAB clearance
-            val dockBottomClearance = LocalOnyxDockBottomClearance.current
-            val folderBottomPadding = 84.dp + dockBottomClearance
+            // Home Device Folders: match Settings' measured bottom dock clearance (+ action bar clearance in multi-select)
             val isFolderSelectMode = selectedFolderBucketIds.isNotEmpty()
+            val folderBottomPadding = homeMeasuredBottomContentPadding(isSelectionBarActive = isFolderSelectMode)
 
             when (folderViewMode) {
                 FolderViewMode.GLASS_POCKETS -> {
@@ -2974,6 +2975,18 @@ private fun OnyxHomeTabContent(
         }
     }
     }
+}
+
+@Composable
+private fun homeMeasuredBottomContentPadding(isSelectionBarActive: Boolean): Dp {
+    val dockBottomClearance = LocalOnyxDockBottomClearance.current
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val measuredDockPadding = if (dockBottomClearance > 0.dp) {
+        dockBottomClearance + 28.dp
+    } else {
+        navBarInset + 32.dp
+    }
+    return if (isSelectionBarActive) measuredDockPadding + 84.dp else measuredDockPadding
 }
 
 @Composable
@@ -3920,7 +3933,9 @@ private fun OnyxVideosCollectionContent(
         }
     }
 
-    val dockBottomClearance = LocalOnyxDockBottomClearance.current
+    val videosBottomPadding = homeMeasuredBottomContentPadding(
+        isSelectionBarActive = selectedVideoUris.isNotEmpty()
+    )
     if (layoutMode == LayoutMode.GRID) {
         LazyVerticalGrid(
             state = gridState,
@@ -3929,7 +3944,7 @@ private fun OnyxVideosCollectionContent(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = 8.dp + dockBottomClearance
+                bottom = videosBottomPadding
             ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -3975,7 +3990,7 @@ private fun OnyxVideosCollectionContent(
         val compact = layoutMode == LayoutMode.COMPACT_LIST
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
+            contentPadding = PaddingValues(bottom = videosBottomPadding),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("videos_list")
