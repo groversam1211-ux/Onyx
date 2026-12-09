@@ -310,13 +310,13 @@ fun NocturneLibraryScreen(
     val isMultiSelectActive = selectedVideoUris.isNotEmpty()
     val isFolderMultiSelectActive = activeTab == BottomTab.HOME &&
         selectedFolder == null &&
-        viewMode == ViewMode.FOLDERS &&
+        viewMode != ViewMode.FILES &&
         selectedFolderBucketIds.isNotEmpty()
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
 
     LaunchedEffect(activeTab, selectedFolder, viewMode) {
-        if (activeTab != BottomTab.HOME || selectedFolder != null || viewMode != ViewMode.FOLDERS) {
+        if (activeTab != BottomTab.HOME || selectedFolder != null || viewMode == ViewMode.FILES) {
             if (selectedFolderBucketIds.isNotEmpty()) {
                 selectedFolderBucketIds = emptySet()
             }
@@ -1132,6 +1132,7 @@ fun NocturneLibraryScreen(
             resumeTarget != null &&
             !isPlayerOpen &&
             !isMultiSelectActive &&
+            !isFolderMultiSelectActive &&
             !isInAppPipActive &&
             !isVaultScreenOpen &&
             !isSettingsScreenActive &&
@@ -5114,7 +5115,7 @@ private fun FolderMultiSelectBatchActionBar(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = if (selectedCount == 1) "1 Folder" else "$selectedCount Folders",
+                    text = "$selectedCount Selected",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
