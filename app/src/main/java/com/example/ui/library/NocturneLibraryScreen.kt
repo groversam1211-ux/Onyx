@@ -3250,13 +3250,13 @@ private fun OnyxBorderlessFolderRow(
                 videoCount = folder.videoCount,
                 previewVideos = previewVideos,
                 cornerRadius = onyxTheme.thumbnailCornerRadius,
-                stackPeekStep = 4.dp,
+                stackPeekStep = 5.5.dp,
                 showFolderGlyph = true,
                 folderGlyphSize = 13.dp,
                 isSelected = isSelected,
                 modifier = Modifier
                     .width(thumbW)
-                    .height(thumbH + 8.dp)
+                    .height(thumbH + 10.5.dp)
             )
         } else {
             Box(

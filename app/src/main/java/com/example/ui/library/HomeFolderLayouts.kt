@@ -87,13 +87,13 @@ private fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVi
         onyxTheme.isLightTheme -> FolderDeckVisualSpec(
             frontBorderColor = Color(0xFF0F172A).copy(alpha = 0.16f),
             frontBorderWidth = 0.9.dp,
-            backMidBorderColor = Color(0xFF0F172A).copy(alpha = 0.14f),
-            backFarBorderColor = Color(0xFF0F172A).copy(alpha = 0.10f),
-            ghostMidFillColor = lerp(Color(0xFFE5EAF3), accent, 0.06f).copy(alpha = 0.84f),
-            ghostFarFillColor = lerp(Color(0xFFECEFF6), accent, 0.04f).copy(alpha = 0.64f),
-            ghostMidBorderColor = Color(0xFF0F172A).copy(alpha = 0.16f),
-            ghostFarBorderColor = Color(0xFF0F172A).copy(alpha = 0.11f),
-            ghostSpecularColor = Color.White.copy(alpha = 0.62f),
+            backMidBorderColor = Color(0xFF0F172A).copy(alpha = 0.19f),
+            backFarBorderColor = Color(0xFF0F172A).copy(alpha = 0.15f),
+            ghostMidFillColor = lerp(Color(0xFFDCE3EE), accent, 0.08f).copy(alpha = 0.90f),
+            ghostFarFillColor = lerp(Color(0xFFE4E9F3), accent, 0.06f).copy(alpha = 0.76f),
+            ghostMidBorderColor = Color(0xFF0F172A).copy(alpha = 0.21f),
+            ghostFarBorderColor = Color(0xFF0F172A).copy(alpha = 0.16f),
+            ghostSpecularColor = Color.White.copy(alpha = 0.74f),
             cardFallbackBg = Color(0xFFDCE1EA),
             rimShadowElevation = 3.dp
         )
@@ -101,13 +101,13 @@ private fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVi
         onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED -> FolderDeckVisualSpec(
             frontBorderColor = Color.White.copy(alpha = 0.24f),
             frontBorderWidth = 0.9.dp,
-            backMidBorderColor = Color.White.copy(alpha = 0.19f),
-            backFarBorderColor = Color.White.copy(alpha = 0.14f),
-            ghostMidFillColor = lerp(Color(0xFF1A1E28), accent, 0.08f).copy(alpha = 0.86f),
-            ghostFarFillColor = lerp(Color(0xFF13161E), accent, 0.06f).copy(alpha = 0.72f),
-            ghostMidBorderColor = Color.White.copy(alpha = 0.24f),
-            ghostFarBorderColor = Color.White.copy(alpha = 0.16f),
-            ghostSpecularColor = Color.White.copy(alpha = 0.20f),
+            backMidBorderColor = Color.White.copy(alpha = 0.26f),
+            backFarBorderColor = Color.White.copy(alpha = 0.20f),
+            ghostMidFillColor = lerp(Color(0xFF212633), accent, 0.10f).copy(alpha = 0.92f),
+            ghostFarFillColor = lerp(Color(0xFF191D28), accent, 0.08f).copy(alpha = 0.82f),
+            ghostMidBorderColor = Color.White.copy(alpha = 0.31f),
+            ghostFarBorderColor = Color.White.copy(alpha = 0.23f),
+            ghostSpecularColor = Color.White.copy(alpha = 0.27f),
             cardFallbackBg = Color(0xFF14161D),
             rimShadowElevation = 4.dp
         )
@@ -115,13 +115,13 @@ private fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVi
         else -> FolderDeckVisualSpec(
             frontBorderColor = Color.White.copy(alpha = 0.20f),
             frontBorderWidth = 0.9.dp,
-            backMidBorderColor = Color.White.copy(alpha = 0.15f),
-            backFarBorderColor = Color.White.copy(alpha = 0.11f),
-            ghostMidFillColor = lerp(Color(0xFF232836), accent, 0.07f).copy(alpha = 0.82f),
-            ghostFarFillColor = lerp(Color(0xFF1B1F2B), accent, 0.05f).copy(alpha = 0.66f),
-            ghostMidBorderColor = Color.White.copy(alpha = 0.20f),
-            ghostFarBorderColor = Color.White.copy(alpha = 0.14f),
-            ghostSpecularColor = Color.White.copy(alpha = 0.16f),
+            backMidBorderColor = Color.White.copy(alpha = 0.22f),
+            backFarBorderColor = Color.White.copy(alpha = 0.17f),
+            ghostMidFillColor = lerp(Color(0xFF2B3142), accent, 0.09f).copy(alpha = 0.90f),
+            ghostFarFillColor = lerp(Color(0xFF222736), accent, 0.07f).copy(alpha = 0.78f),
+            ghostMidBorderColor = Color.White.copy(alpha = 0.27f),
+            ghostFarBorderColor = Color.White.copy(alpha = 0.20f),
+            ghostSpecularColor = Color.White.copy(alpha = 0.23f),
             cardFallbackBg = Color(0xFF171A22),
             rimShadowElevation = 4.dp
         )
@@ -158,7 +158,7 @@ private fun FolderGhostCardSurface(
 ) {
     val fillColor = if (isFarBack) spec.ghostFarFillColor else spec.ghostMidFillColor
     val borderColor = if (isFarBack) spec.ghostFarBorderColor else spec.ghostMidBorderColor
-    val topSheenAlpha = if (isFarBack) 0.35f else 0.65f
+    val topSheenAlpha = if (isFarBack) 0.45f else 0.75f
 
     Box(
         modifier = modifier
@@ -185,12 +185,12 @@ private fun FolderGhostCardSurface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(0.8.dp)
+                .height(0.9.dp)
                 .background(
                     Brush.horizontalGradient(
                         0.0f to Color.Transparent,
-                        0.20f to spec.ghostSpecularColor,
-                        0.80f to spec.ghostSpecularColor,
+                        0.18f to spec.ghostSpecularColor,
+                        0.82f to spec.ghostSpecularColor,
                         1.0f to Color.Transparent
                     )
                 )
@@ -211,7 +211,7 @@ fun FolderFilmDeckThumbnail(
     videoCount: Int,
     previewVideos: List<VideoItem> = emptyList(),
     cornerRadius: Dp = 10.dp,
-    stackPeekStep: Dp = 4.dp,
+    stackPeekStep: Dp = 5.5.dp,
     showFolderGlyph: Boolean = true,
     folderGlyphSize: Dp = 13.dp,
     isSelected: Boolean = false,
@@ -231,34 +231,35 @@ fun FolderFilmDeckThumbnail(
     val frontShape = RoundedCornerShape(cornerRadius)
     val midShape = RoundedCornerShape((cornerRadius - 1.dp).coerceAtLeast(5.dp))
     val farShape = RoundedCornerShape((cornerRadius - 2.dp).coerceAtLeast(4.dp))
-    val totalTopStack = stackPeekStep * 2
+    val midPeek = stackPeekStep
+    val totalTopStack = (stackPeekStep * 2f - 0.5.dp).coerceAtLeast(stackPeekStep)
 
     Box(
         contentAlignment = Alignment.BottomCenter,
         modifier = modifier
     ) {
-        // Layer 3 (Back-most): ~78% width, peeking ~8dp above front card
+        // Layer 3 (Back-most): ~79% width, peeking ~10.5dp above front card
         if (farVideo != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .fillMaxWidth(0.78f)
+                    .fillMaxWidth(0.79f)
                     .fillMaxHeight()
                     .padding(bottom = totalTopStack)
                     .clip(farShape)
                     .background(spec.cardFallbackBg)
-                    .border(0.85.dp, spec.backFarBorderColor, farShape)
+                    .border(0.95.dp, spec.backFarBorderColor, farShape)
             ) {
                 VideoAsyncThumbnail(
                     video = farVideo,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.68f)
+                        .alpha(0.80f)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x4A000000))
+                        .background(Color(0x36000000))
                 )
             }
         } else {
@@ -266,38 +267,38 @@ fun FolderFilmDeckThumbnail(
                 shape = farShape,
                 spec = spec,
                 isFarBack = true,
-                borderWidth = 0.85.dp,
+                borderWidth = 0.95.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .fillMaxWidth(0.78f)
+                    .fillMaxWidth(0.79f)
                     .fillMaxHeight()
                     .padding(bottom = totalTopStack)
             )
         }
 
-        // Layer 2 (Middle): ~90% width, peeking ~4dp above front card
+        // Layer 2 (Middle): ~90% width, peeking ~5.5dp above front card
         if (midVideo != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = stackPeekStep, bottom = stackPeekStep)
+                    .padding(top = totalTopStack - midPeek, bottom = midPeek)
                     .fillMaxWidth(0.90f)
                     .fillMaxHeight()
                     .shadow(elevation = 2.dp, shape = midShape)
                     .clip(midShape)
                     .background(spec.cardFallbackBg)
-                    .border(0.85.dp, spec.backMidBorderColor, midShape)
+                    .border(0.95.dp, spec.backMidBorderColor, midShape)
             ) {
                 VideoAsyncThumbnail(
                     video = midVideo,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.84f)
+                        .alpha(0.92f)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x2E000000))
+                        .background(Color(0x20000000))
                 )
             }
         } else {
@@ -305,11 +306,11 @@ fun FolderFilmDeckThumbnail(
                 shape = midShape,
                 spec = spec,
                 isFarBack = false,
-                borderWidth = 0.85.dp,
+                borderWidth = 0.95.dp,
                 shadowElevation = 1.5.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = stackPeekStep, bottom = stackPeekStep)
+                    .padding(top = totalTopStack - midPeek, bottom = midPeek)
                     .fillMaxWidth(0.90f)
                     .fillMaxHeight()
             )
@@ -562,12 +563,12 @@ fun OnyxGlassPocketFolderCard(
                 shape = frameShape,
                 spec = spec,
                 isFarBack = true,
-                dimAlpha = 0.30f,
+                dimAlpha = 0.20f,
                 modifier = Modifier
-                    .fillMaxWidth(0.64f)
-                    .height(76.dp)
-                    .offset(x = (-17).dp, y = 2.dp)
-                    .graphicsLayer { rotationZ = -8.5f }
+                    .fillMaxWidth(0.65f)
+                    .height(78.dp)
+                    .offset(x = (-20).dp, y = 0.dp)
+                    .graphicsLayer { rotationZ = -10.0f }
             )
 
             // Back-right angled card (slot 1: 2nd video or frosted ghost)
@@ -576,12 +577,12 @@ fun OnyxGlassPocketFolderCard(
                 shape = frameShape,
                 spec = spec,
                 isFarBack = false,
-                dimAlpha = 0.22f,
+                dimAlpha = 0.13f,
                 modifier = Modifier
-                    .fillMaxWidth(0.64f)
-                    .height(76.dp)
-                    .offset(x = 17.dp, y = 2.dp)
-                    .graphicsLayer { rotationZ = 8.5f }
+                    .fillMaxWidth(0.65f)
+                    .height(78.dp)
+                    .offset(x = 20.dp, y = 0.dp)
+                    .graphicsLayer { rotationZ = 10.0f }
             )
 
             // Front centered primary card tucking cleanly into the glass pocket sleeve
@@ -747,7 +748,7 @@ private fun PocketFannedSlotCard(
                 .shadow(elevation = 4.dp, shape = shape)
                 .clip(shape)
                 .background(spec.cardFallbackBg)
-                .border(0.85.dp, borderColor, shape)
+                .border(0.95.dp, borderColor, shape)
         ) {
             VideoAsyncThumbnail(
                 video = video,
@@ -766,8 +767,8 @@ private fun PocketFannedSlotCard(
             shape = shape,
             spec = spec,
             isFarBack = isFarBack,
-            borderWidth = 0.85.dp,
-            shadowElevation = 2.dp,
+            borderWidth = 0.95.dp,
+            shadowElevation = 2.5.dp,
             modifier = modifier
         )
     }
@@ -799,7 +800,7 @@ fun OnyxCinemaBannerFolderCard(
         formatFolderMetaSubtitle(folder, globalSettings)
     }
 
-    val rimStep = 5.dp
+    val rimStep = 6.dp
     val frontShape = RoundedCornerShape(16.dp)
 
     Box(
@@ -954,7 +955,7 @@ private fun StackedTopBannerRims(
         contentAlignment = Alignment.TopCenter,
         modifier = Modifier.fillMaxWidth()
     ) {
-        // Back rim (slot 2): ~85% width, peeking ~10dp above front banner
+        // Back rim (slot 2): ~85% width, peeking ~12dp above front banner
         if (thirdVideo != null) {
             Box(
                 modifier = Modifier
@@ -962,18 +963,18 @@ private fun StackedTopBannerRims(
                     .height(rimStep + 18.dp)
                     .clip(farShape)
                     .background(spec.cardFallbackBg)
-                    .border(0.85.dp, spec.backFarBorderColor, farShape)
+                    .border(0.95.dp, spec.backFarBorderColor, farShape)
             ) {
                 VideoAsyncThumbnail(
                     video = thirdVideo,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.64f)
+                        .alpha(0.76f)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x58000000))
+                        .background(Color(0x42000000))
                 )
             }
         } else {
@@ -981,14 +982,14 @@ private fun StackedTopBannerRims(
                 shape = farShape,
                 spec = spec,
                 isFarBack = true,
-                borderWidth = 0.85.dp,
+                borderWidth = 0.95.dp,
                 modifier = Modifier
                     .fillMaxWidth(0.85f)
                     .height(rimStep + 18.dp)
             )
         }
 
-        // Middle rim (slot 1): ~93% width, peeking ~5dp above front banner
+        // Middle rim (slot 1): ~93% width, peeking ~6dp above front banner
         if (secondVideo != null) {
             Box(
                 modifier = Modifier
@@ -998,18 +999,18 @@ private fun StackedTopBannerRims(
                     .shadow(elevation = 2.dp, shape = midShape)
                     .clip(midShape)
                     .background(spec.cardFallbackBg)
-                    .border(0.85.dp, spec.backMidBorderColor, midShape)
+                    .border(0.95.dp, spec.backMidBorderColor, midShape)
             ) {
                 VideoAsyncThumbnail(
                     video = secondVideo,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.80f)
+                        .alpha(0.90f)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x3C000000))
+                        .background(Color(0x2A000000))
                 )
             }
         } else {
@@ -1017,8 +1018,8 @@ private fun StackedTopBannerRims(
                 shape = midShape,
                 spec = spec,
                 isFarBack = false,
-                borderWidth = 0.85.dp,
-                shadowElevation = 1.5.dp,
+                borderWidth = 0.95.dp,
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .padding(top = rimStep)
                     .fillMaxWidth(0.93f)
