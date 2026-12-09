@@ -71,6 +71,17 @@ object VideoThumbnailCache {
         return bitmapCache.get(uriKey)
     }
 
+    fun evict(uriString: String, id: Long = 0L) {
+        if (uriString.isNotBlank()) {
+            bitmapCache.remove(uriString)
+        }
+        if (id > 0L) {
+            idToUriKey.remove(id)?.let { mappedKey ->
+                bitmapCache.remove(mappedKey)
+            }
+        }
+    }
+
     fun trimHalf() {
         val currentKb = bitmapCache.size()
         if (currentKb > 0) {

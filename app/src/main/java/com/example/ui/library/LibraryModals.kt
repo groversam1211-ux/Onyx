@@ -89,6 +89,7 @@ import com.example.model.ResolvedStreamMetadata
 import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.StreamQualityOption
+import com.example.model.VideoFolder
 import com.example.model.VideoItem
 import com.example.model.ViewMode
 import com.example.model.formatDuration
@@ -919,6 +920,97 @@ fun DeleteVideosConfirmDialog(
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("confirm_delete_button")
+                ) {
+                    Text(
+                        text = "Delete",
+                        fontWeight = FontWeight.Bold,
+                        color = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DeleteFoldersConfirmDialog(
+    folders: List<VideoFolder>,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (folders.isEmpty()) return
+    val onyxTheme = LocalOnyxThemeState.current
+    val folderCount = folders.size
+    val totalVideoCount = remember(folders) {
+        folders.flatMap { it.videos }.distinctBy { it.uri.toString() }.size
+    }
+    val folderCountLabel = if (folderCount == 1) "1 folder" else "$folderCount folders"
+    val videoCountLabel = if (totalVideoCount == 1) "1 video" else "$totalVideoCount videos"
+    val dialogTitle = if (folderCount == 1) {
+        "Delete \"${folders.first().name}\"?"
+    } else {
+        "Delete $folderCount Folders?"
+    }
+    val namesPreview = if (folderCount == 1) {
+        "\"${folders.first().name}\""
+    } else {
+        val firstThree = folders.take(3).joinToString(", ") { "\"${it.name}\"" }
+        if (folderCount > 3) "$firstThree and ${folderCount - 3} more" else firstThree
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 400.dp)
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
+                .padding(20.dp)
+                .testTag("delete_folders_confirm_dialog")
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = NocturneCoral)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = dialogTitle,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Permanently delete all $videoCountLabel across $folderCountLabel ($namesPreview) from device storage? This cannot be undone.",
+                fontSize = 14.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = TextSecondary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        onConfirmDelete()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (onyxTheme.isLightTheme) Color(0xFFDC2626) else Color(0xFF4A1820),
+                        contentColor = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("confirm_delete_folders_button")
                 ) {
                     Text(
                         text = "Delete",

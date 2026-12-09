@@ -3100,10 +3100,13 @@ class NocturneViewModel @JvmOverloads constructor(
         val deletedUriSet = videos.map { it.uri }.toSet()
         val deletedUriStrings = videos.map { it.uri.toString() }.toSet()
         videos.forEach { video ->
-            prefs.markVideoDeleted(video.uri.toString())
+            val uriStr = video.uri.toString()
+            prefs.markVideoDeleted(uriStr)
             if (video.path.isNotBlank()) {
                 prefs.markVideoDeleted(video.path)
             }
+            prefs.removeVideoFromHistory(uriStr)
+            com.example.data.VideoThumbnailCache.evict(uriStr, video.id)
         }
         val activeEngineUri = playerEngine.currentVideo.value?.uri
         if (activeEngineUri != null && activeEngineUri in deletedUriSet) {
@@ -3795,6 +3798,92 @@ class NocturneViewModel @JvmOverloads constructor(
             withContext(Dispatchers.Main) {
                 _lockedVaultUris.value = updated
                 refreshLibrary()
+                playerEngine.showGlassToast(
+                    if (uris.size == 1) "Restored 1 video from Vault"
+                    else "Restored ${uris.size} videos from Vault"
+                )
+            }
+        }
+    }
+
+    /**
+     * Permanently deletes selected vaulted video files directly from Private Vault storage
+     * and cleans up their Vault metadata index, locked URI keys, watch history, and cached thumbnails
+     * without requiring restoration first.
+     */
+    fun deleteVideosFromPrivateVault(videos: List<VideoItem>) {
+        if (videos.isEmpty()) return
+        val deletedUriSet = videos.map { it.uri }.toSet()
+        val activeEngineUri = playerEngine.currentVideo.value?.uri
+        if (activeEngineUri != null && activeEngineUri in deletedUriSet) {
+            playerEngine.stopAndClearCurrentVideo()
+        }
+        videos.forEach { video ->
+            com.example.data.VideoThumbnailCache.evict(video.uri.toString(), video.id)
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val allVaultEntries = prefs.getVaultMediaEntries()
+            val urisToUnlock = mutableListOf<String>()
+
+            videos.forEach { video ->
+                val targetUriStr = video.uri.toString()
+                urisToUnlock.add(targetUriStr)
+                if (video.path.isNotBlank()) {
+                    urisToUnlock.add(video.path)
+                }
+
+                val matchedEntry = allVaultEntries.find { entry ->
+                    entry.originalUriString == targetUriStr ||
+                        entry.vaultFilePath == targetUriStr ||
+                        (video.path.isNotBlank() && entry.vaultFilePath == video.path) ||
+                        (entry.vaultFilePath.isNotBlank() && Uri.fromFile(File(entry.vaultFilePath)).toString() == targetUriStr)
+                }
+
+                val candidateVaultPath = matchedEntry?.vaultFilePath?.takeIf { it.isNotBlank() }
+                    ?: video.path.takeIf { it.isNotBlank() && it.contains("/.onyx_vault/") }
+                    ?: video.uri.takeIf { it.scheme == "file" }?.path?.takeIf { it.contains("/.onyx_vault/") }
+
+                if (!candidateVaultPath.isNullOrBlank()) {
+                    try {
+                        val vaultFile = File(candidateVaultPath)
+                        if (vaultFile.exists() && vaultFile.absolutePath.contains("/.onyx_vault/")) {
+                            vaultFile.delete()
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+
+                prefs.removeVideoFromHistory(targetUriStr)
+                prefs.removeVaultMediaEntry(targetUriStr)
+                if (matchedEntry != null) {
+                    urisToUnlock.add(matchedEntry.originalUriString)
+                    if (matchedEntry.originalPath.isNotBlank()) {
+                        urisToUnlock.add(matchedEntry.originalPath)
+                    }
+                    if (matchedEntry.vaultFilePath.isNotBlank()) {
+                        urisToUnlock.add(matchedEntry.vaultFilePath)
+                        prefs.removeVaultMediaEntry(matchedEntry.vaultFilePath)
+                        com.example.data.VideoThumbnailCache.evict(
+                            Uri.fromFile(File(matchedEntry.vaultFilePath)).toString()
+                        )
+                    }
+                    if (matchedEntry.originalUriString.isNotBlank()) {
+                        prefs.removeVideoFromHistory(matchedEntry.originalUriString)
+                        prefs.removeVaultMediaEntry(matchedEntry.originalUriString)
+                        com.example.data.VideoThumbnailCache.evict(matchedEntry.originalUriString)
+                    }
+                }
+            }
+
+            val updated = prefs.unlockVideosFromVault(urisToUnlock)
+            withContext(Dispatchers.Main) {
+                _lockedVaultUris.value = updated
+                refreshLibrary()
+                playerEngine.showGlassToast(
+                    if (videos.size == 1) "Deleted \"${videos.first().title}\" from Vault"
+                    else "Deleted ${videos.size} videos from Vault"
+                )
             }
         }
     }

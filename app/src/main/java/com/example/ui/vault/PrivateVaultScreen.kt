@@ -1,9 +1,23 @@
 package com.example.ui.vault
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,12 +42,20 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +64,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,12 +100,15 @@ import com.example.ui.theme.NocturneCyan
 import com.example.ui.theme.NocturneEmerald
 import com.example.ui.theme.NocturneGlassStrong
 import com.example.ui.theme.OledBlack
+import com.example.ui.theme.OnyxActivePill
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
+import com.example.ui.theme.onyxGlassSurface
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PrivateVaultScreen(
     isPinConfigured: Boolean,
@@ -96,13 +123,36 @@ fun PrivateVaultScreen(
     onLockVaultImmediately: () -> Unit,
     onPlayVaultVideo: (VideoItem, List<VideoItem>) -> Unit,
     onRestoreVideoToPublic: (VideoItem) -> Unit,
+    onRestoreVideosToPublic: (List<VideoItem>) -> Unit = { list -> list.forEach(onRestoreVideoToPublic) },
+    onDeleteVaultVideos: (List<VideoItem>) -> Unit = {},
     onLockPublicVideosInVault: (List<String>) -> Unit,
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val accent = onyxTheme.accentColor
+    val haptic = LocalHapticFeedback.current
     var showChangePinFlow by remember { mutableStateOf(false) }
     var showAddVideosDialog by remember { mutableStateOf(false) }
+    var selectedVaultUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var vaultVideosToDelete by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+
+    val isVaultSelectionActive = selectedVaultUris.isNotEmpty() && isVaultUnlocked && !showChangePinFlow
+
+    LaunchedEffect(vaultVideos, isVaultUnlocked, showChangePinFlow) {
+        if (!isVaultUnlocked || showChangePinFlow || vaultVideos.isEmpty()) {
+            selectedVaultUris = emptySet()
+        } else {
+            val validUris = vaultVideos.map { it.uri.toString() }.toSet()
+            val pruned = selectedVaultUris.filterTo(mutableSetOf()) { it in validUris }
+            if (pruned.size != selectedVaultUris.size) {
+                selectedVaultUris = pruned
+            }
+        }
+    }
+
+    BackHandler(enabled = isVaultSelectionActive) {
+        selectedVaultUris = emptySet()
+    }
 
     Column(
         modifier = Modifier
@@ -267,26 +317,70 @@ fun PrivateVaultScreen(
                     val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
                     val thumbH = onyxTheme.rowThumbnailHeight
                     val thumbW = (thumbH.value * 16f / 9f).dp
+                    val selectedVaultItems = remember(vaultVideos, selectedVaultUris) {
+                        vaultVideos.filter { it.uri.toString() in selectedVaultUris }
+                    }
+                    val allVaultSelected = vaultVideos.isNotEmpty() &&
+                        selectedVaultUris.size == vaultVideos.size &&
+                        vaultVideos.all { it.uri.toString() in selectedVaultUris }
+
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(bottom = if (isVaultSelectionActive) 136.dp else 24.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(vaultVideos, key = { it.uri.toString() }) { video ->
+                            val uriStr = video.uri.toString()
+                            val isSelected = uriStr in selectedVaultUris
+                            val toggleSelection = {
+                                selectedVaultUris = if (isSelected) {
+                                    selectedVaultUris - uriStr
+                                } else {
+                                    selectedVaultUris + uriStr
+                                }
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onPlayVaultVideo(video, vaultVideos) }
+                                    .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (isVaultSelectionActive) {
+                                                toggleSelection()
+                                            } else {
+                                                onPlayVaultVideo(video, vaultVideos)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            toggleSelection()
+                                        }
+                                    )
                                     .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
                                     .testTag("vault_video_item_${video.id}")
                             ) {
+                                if (isVaultSelectionActive) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                        contentDescription = "Select Vault Video",
+                                        tint = if (isSelected) TextPrimary else TextSecondary,
+                                        modifier = Modifier
+                                            .padding(end = 10.dp)
+                                            .size(20.dp)
+                                    )
+                                }
+
                                 Box(
                                     modifier = Modifier
                                         .width(thumbW)
                                         .height(thumbH)
                                         .clip(thumbShape)
                                         .background(Color(0xFF141416))
-                                        .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
+                                        .border(
+                                            width = if (isSelected) 1.4.dp else 0.6.dp,
+                                            color = if (isSelected) accent else Color.White.copy(alpha = 0.10f),
+                                            shape = thumbShape
+                                        )
                                 ) {
                                     thumbnailContent(video, Modifier.fillMaxSize())
                                     if (video.durationMs > 0L) {
@@ -329,32 +423,34 @@ fun PrivateVaultScreen(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                if (!isVaultSelectionActive) {
+                                    Spacer(modifier = Modifier.width(8.dp))
 
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(onyxTheme.glassSurfaceColor)
-                                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                                        .clickable { onRestoreVideoToPublic(video) }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                        .testTag("vault_restore_video_${video.id}")
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.LockOpen,
-                                            contentDescription = "Restore",
-                                            tint = TextPrimary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Restore",
-                                            fontFamily = SpaceGroteskFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.sp,
-                                            color = TextPrimary
-                                        )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(onyxTheme.glassSurfaceColor)
+                                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                                            .clickable { onRestoreVideoToPublic(video) }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            .testTag("vault_restore_video_${video.id}")
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.LockOpen,
+                                                contentDescription = "Restore",
+                                                tint = TextPrimary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Restore",
+                                                fontFamily = SpaceGroteskFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp,
+                                                color = TextPrimary
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -365,9 +461,61 @@ fun PrivateVaultScreen(
                             )
                         }
                     }
+
+                    // Floating Vault Multi-Select Batch Action Bar (Restore + Direct Delete)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        AnimatedVisibility(
+                            visible = isVaultSelectionActive,
+                            enter = slideInVertically { it } + fadeIn(),
+                            exit = slideOutVertically { it } + fadeOut()
+                        ) {
+                            VaultMultiSelectBatchBar(
+                                selectedCount = selectedVaultUris.size,
+                                allSelected = allVaultSelected,
+                                accentColor = accent,
+                                onRestoreSelected = {
+                                    if (selectedVaultItems.isNotEmpty()) {
+                                        onRestoreVideosToPublic(selectedVaultItems)
+                                        selectedVaultUris = emptySet()
+                                    }
+                                },
+                                onDeleteSelected = {
+                                    if (selectedVaultItems.isNotEmpty()) {
+                                        vaultVideosToDelete = selectedVaultItems
+                                    }
+                                },
+                                onToggleSelectAll = {
+                                    selectedVaultUris = if (allVaultSelected) {
+                                        emptySet()
+                                    } else {
+                                        vaultVideos.map { it.uri.toString() }.toSet()
+                                    }
+                                },
+                                onClearSelection = { selectedVaultUris = emptySet() }
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (vaultVideosToDelete.isNotEmpty()) {
+        val targets = vaultVideosToDelete
+        DeleteVaultVideosConfirmDialog(
+            videos = targets,
+            onConfirmDelete = {
+                onDeleteVaultVideos(targets)
+                selectedVaultUris = emptySet()
+            },
+            onDismiss = { vaultVideosToDelete = emptyList() }
+        )
     }
 
     if (showAddVideosDialog) {
@@ -379,6 +527,265 @@ fun PrivateVaultScreen(
             },
             onDismiss = { showAddVideosDialog = false }
         )
+    }
+}
+
+@Composable
+private fun VaultMultiSelectBatchBar(
+    selectedCount: Int,
+    allSelected: Boolean,
+    accentColor: Color,
+    onRestoreSelected: () -> Unit,
+    onDeleteSelected: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val haptic = LocalHapticFeedback.current
+    val toggleBgColor by animateColorAsState(
+        targetValue = if (allSelected) accentColor.copy(alpha = 0.22f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "VaultSelectAllBg"
+    )
+    val toggleBorderColor by animateColorAsState(
+        targetValue = if (allSelected) accentColor.copy(alpha = 0.55f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "VaultSelectAllBorder"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onyxGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                theme = onyxTheme,
+                useLiveBackdropBlur = false,
+                isModal = true
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("vault_multi_select_batch_bar")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(OnyxActivePill)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "$selectedCount Selected",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = TextPrimary
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSelectAll()
+                    },
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(toggleBgColor)
+                        .border(1.dp, toggleBorderColor, CircleShape)
+                        .testTag("vault_batch_select_all_button")
+                ) {
+                    AnimatedContent(
+                        targetState = allSelected,
+                        transitionSpec = {
+                            (fadeIn(tween(160)) + scaleIn(
+                                initialScale = 0.8f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f)
+                            )).togetherWith(
+                                fadeOut(tween(160)) + scaleOut(
+                                    targetScale = 0.8f,
+                                    animationSpec = tween(160)
+                                )
+                            )
+                        },
+                        label = "VaultSelectAllMorph"
+                    ) { isAll ->
+                        Icon(
+                            imageVector = if (isAll) {
+                                Icons.Rounded.RemoveCircleOutline
+                            } else {
+                                Icons.Rounded.DoneAll
+                            },
+                            contentDescription = if (isAll) "Deselect all" else "Select all",
+                            tint = if (isAll) accentColor else TextPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onClearSelection,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .testTag("vault_batch_clear_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear Selection",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(OnyxActivePill)
+                    .clickable(onClick = onRestoreSelected)
+                    .padding(vertical = 10.dp, horizontal = 8.dp)
+                    .testTag("vault_batch_restore_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LockOpen,
+                    contentDescription = "Restore Selected",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Restore",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = TextPrimary
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(OnyxActivePill)
+                    .clickable(onClick = onDeleteSelected)
+                    .padding(vertical = 10.dp, horizontal = 8.dp)
+                    .testTag("vault_batch_delete_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "Delete Selected",
+                    tint = NocturneCoral,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Delete",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = NocturneCoral
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteVaultVideosConfirmDialog(
+    videos: List<VideoItem>,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (videos.isEmpty()) return
+    val onyxTheme = LocalOnyxThemeState.current
+    val isSingle = videos.size == 1
+    val dialogTitle = if (isSingle) "Delete Vault Video?" else "Delete ${videos.size} Vault Videos?"
+    val namesPreview = if (isSingle) {
+        "\"${videos.first().displayName.ifBlank { videos.first().title }}\""
+    } else {
+        val firstThree = videos.take(3).joinToString(", ") { "\"${it.title}\"" }
+        if (videos.size > 3) "$firstThree and ${videos.size - 3} more" else firstThree
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 400.dp)
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
+                .padding(20.dp)
+                .testTag("delete_vault_videos_confirm_dialog")
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = NocturneCoral)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = dialogTitle,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = TextPrimary
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "$namesPreview will be permanently deleted from Private Vault storage. This cannot be undone.",
+                fontSize = 14.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = TextSecondary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        onConfirmDelete()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (onyxTheme.isLightTheme) Color(0xFFDC2626) else Color(0xFF4A1820),
+                        contentColor = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("confirm_delete_vault_videos_button")
+                ) {
+                    Text(
+                        text = "Delete",
+                        fontWeight = FontWeight.Bold,
+                        color = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                    )
+                }
+            }
+        }
     }
 }
 
