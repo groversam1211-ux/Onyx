@@ -87,7 +87,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
+import com.example.model.CinemaCardsFolderStyle
+import com.example.model.CleanListFolderStyle
+import com.example.model.CompactListFolderStyle
+import com.example.model.FolderLayoutStyles
 import com.example.model.FolderViewMode
+import com.example.model.GlassPocketsFolderStyle
 import com.example.model.HudGlassStyle
 import com.example.model.LayoutMode
 import com.example.model.NocturneGlobalSettings
@@ -121,12 +126,14 @@ fun OnyxSortAndViewBottomSheet(
     currentViewMode: ViewMode,
     currentLayoutMode: LayoutMode,
     currentFolderViewMode: FolderViewMode = FolderViewMode.CLEAN_LIST,
+    currentFolderLayoutStyles: FolderLayoutStyles = FolderLayoutStyles(),
     currentSortField: SortField,
     currentSortOrder: SortOrder,
     globalSettings: NocturneGlobalSettings,
     isInsideFolder: Boolean = false,
     onApplyViewSort: (ViewMode, LayoutMode, SortField, SortOrder) -> Unit,
     onSelectFolderViewMode: (FolderViewMode) -> Unit = {},
+    onUpdateFolderLayoutStyles: ((FolderLayoutStyles) -> FolderLayoutStyles) -> Unit = {},
     onUpdateMetadataSettings: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -137,6 +144,7 @@ fun OnyxSortAndViewBottomSheet(
     }
     var selectedLayoutMode by remember(currentLayoutMode) { mutableStateOf(currentLayoutMode) }
     var selectedFolderViewMode by remember(currentFolderViewMode) { mutableStateOf(currentFolderViewMode) }
+    var selectedFolderLayoutStyles by remember(currentFolderLayoutStyles) { mutableStateOf(currentFolderLayoutStyles) }
     var selectedSortField by remember(currentSortField) { mutableStateOf(currentSortField) }
     var selectedSortOrder by remember(currentSortOrder) { mutableStateOf(currentSortOrder) }
 
@@ -270,12 +278,12 @@ fun OnyxSortAndViewBottomSheet(
             if (isFoldersContext) {
                 val folderLayoutRows = listOf(
                     listOf(
-                        Triple(FolderViewMode.CLEAN_LIST, "Film deck rows", Icons.AutoMirrored.Filled.FormatListBulleted),
-                        Triple(FolderViewMode.COMPACT_LIST, "Dense compact rows", Icons.Default.ViewHeadline)
+                        FolderViewMode.CLEAN_LIST to Icons.AutoMirrored.Filled.FormatListBulleted,
+                        FolderViewMode.COMPACT_LIST to Icons.Default.ViewHeadline
                     ),
                     listOf(
-                        Triple(FolderViewMode.GLASS_POCKETS, "2-col frosted pockets", Icons.Default.Layers),
-                        Triple(FolderViewMode.CINEMA_CARDS, "1-col widescreen", Icons.Default.ViewAgenda)
+                        FolderViewMode.GLASS_POCKETS to Icons.Default.Layers,
+                        FolderViewMode.CINEMA_CARDS to Icons.Default.ViewAgenda
                     )
                 )
                 Column(
@@ -287,63 +295,133 @@ fun OnyxSortAndViewBottomSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            rowItems.forEach { (mode, hint, icon) ->
+                            rowItems.forEach { (mode, icon) ->
                                 val active = selectedFolderViewMode == mode
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(13.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
                                         .border(
-                                            width = if (active) 1.2.dp else onyxTheme.glassBorderWidth,
+                                            width = if (active) 1.1.dp else onyxTheme.glassBorderWidth,
                                             color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
-                                            shape = RoundedCornerShape(13.dp)
+                                            shape = RoundedCornerShape(12.dp)
                                         )
                                         .clickable {
                                             selectedFolderViewMode = mode
                                             onSelectFolderViewMode(mode)
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                                        .padding(vertical = 10.dp, horizontal = 10.dp)
                                         .testTag("folder_layout_${mode.name.lowercase()}")
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(
-                                                if (active) onyxTheme.accentColor.copy(alpha = 0.16f)
-                                                else onyxTheme.glassSurfaceColor
-                                            )
-                                    ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = mode.label,
-                                            tint = if (active) onyxTheme.accentColor else TextSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = mode.label,
-                                            fontFamily = SpaceGroteskFontFamily,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                            fontSize = 12.sp,
-                                            color = if (active) TextPrimary else TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = hint,
-                                            fontSize = 10.sp,
-                                            color = TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = mode.label,
+                                        tint = if (active) onyxTheme.accentColor else TextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Text(
+                                        text = mode.label,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.5.sp,
+                                        color = if (active) TextPrimary else TextSecondary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 2B. Dynamic 3-Option Style Bar directly below FOLDER LAYOUT
+                Text(
+                    text = "LAYOUT STYLE",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val styleSegments: List<Triple<String, Boolean, () -> Unit>> = when (selectedFolderViewMode) {
+                    FolderViewMode.CLEAN_LIST -> CleanListFolderStyle.entries.map { style ->
+                        Triple(style.label, selectedFolderLayoutStyles.cleanList == style) {
+                            selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(cleanList = style)
+                            onUpdateFolderLayoutStyles { it.copy(cleanList = style) }
+                        }
+                    }
+
+                    FolderViewMode.COMPACT_LIST -> CompactListFolderStyle.entries.map { style ->
+                        Triple(style.label, selectedFolderLayoutStyles.compactList == style) {
+                            selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(compactList = style)
+                            onUpdateFolderLayoutStyles { it.copy(compactList = style) }
+                        }
+                    }
+
+                    FolderViewMode.GLASS_POCKETS -> GlassPocketsFolderStyle.entries.map { style ->
+                        Triple(style.label, selectedFolderLayoutStyles.glassPockets == style) {
+                            selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(glassPockets = style)
+                            onUpdateFolderLayoutStyles { it.copy(glassPockets = style) }
+                        }
+                    }
+
+                    FolderViewMode.CINEMA_CARDS -> CinemaCardsFolderStyle.entries.map { style ->
+                        Triple(style.label, selectedFolderLayoutStyles.cinemaCards == style) {
+                            selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(cinemaCards = style)
+                            onUpdateFolderLayoutStyles { it.copy(cinemaCards = style) }
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                        .testTag("folder_layout_style_bar")
+                ) {
+                    styleSegments.forEachIndexed { idx, (label, active, onSelect) ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) OnyxActivePill else Color.Transparent)
+                                .clickable { onSelect() }
+                                .padding(vertical = 9.dp, horizontal = 4.dp)
+                                .testTag("folder_layout_style_option_$idx")
+                        ) {
+                            AnimatedContent(
+                                targetState = label,
+                                transitionSpec = {
+                                    (fadeIn(animationSpec = tween(170)) +
+                                        slideInVertically(animationSpec = tween(170)) { it / 3 }) togetherWith
+                                        (fadeOut(animationSpec = tween(130)) +
+                                            slideOutVertically(animationSpec = tween(130)) { -it / 3 }) using
+                                        SizeTransform(clip = false)
+                                },
+                                contentAlignment = Alignment.Center,
+                                label = "folder_layout_style_label_$idx"
+                            ) { text ->
+                                Text(
+                                    text = text,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 12.5.sp,
+                                    color = if (active) TextPrimary else TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

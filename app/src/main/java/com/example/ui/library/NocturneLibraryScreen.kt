@@ -195,7 +195,12 @@ import androidx.media3.ui.PlayerView
 import com.example.data.VideoThumbnailCache
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
+import com.example.model.CinemaCardsFolderStyle
+import com.example.model.CleanListFolderStyle
+import com.example.model.CompactListFolderStyle
+import com.example.model.FolderLayoutStyles
 import com.example.model.FolderViewMode
+import com.example.model.GlassPocketsFolderStyle
 import com.example.model.LayoutMode
 import com.example.model.LibrarySubScreen
 import com.example.model.NocturneGlobalSettings
@@ -268,6 +273,7 @@ fun NocturneLibraryScreen(
     val viewMode by viewModel.viewMode.collectAsState()
     val layoutMode by viewModel.layoutMode.collectAsState()
     val folderViewMode by viewModel.folderViewMode.collectAsState()
+    val folderLayoutStyles by viewModel.folderLayoutStyles.collectAsState()
     val sortField by viewModel.sortField.collectAsState()
     val sortOrder by viewModel.sortOrder.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -797,6 +803,7 @@ fun NocturneLibraryScreen(
                                 viewMode = viewMode,
                                 layoutMode = layoutMode,
                                 folderViewMode = folderViewMode,
+                                folderLayoutStyles = folderLayoutStyles,
                                 globalSettings = globalSettings,
                                 lastPlayedVideo = lastPlayedVideo,
                                 selectedVideoUris = selectedVideoUris,
@@ -1414,6 +1421,7 @@ fun NocturneLibraryScreen(
                 currentViewMode = viewMode,
                 currentLayoutMode = layoutMode,
                 currentFolderViewMode = folderViewMode,
+                currentFolderLayoutStyles = folderLayoutStyles,
                 currentSortField = sortField,
                 currentSortOrder = sortOrder,
                 globalSettings = globalSettings,
@@ -1423,6 +1431,9 @@ fun NocturneLibraryScreen(
                 },
                 onSelectFolderViewMode = { mode ->
                     viewModel.setFolderViewMode(mode)
+                },
+                onUpdateFolderLayoutStyles = { transform ->
+                    viewModel.updateFolderLayoutStyles(transform)
                 },
                 onUpdateMetadataSettings = { transform ->
                     viewModel.updateGlobalSettings(transform)
@@ -2589,6 +2600,7 @@ private fun OnyxHomeTabContent(
     viewMode: ViewMode,
     layoutMode: LayoutMode,
     folderViewMode: FolderViewMode = FolderViewMode.CLEAN_LIST,
+    folderLayoutStyles: FolderLayoutStyles = FolderLayoutStyles(),
     globalSettings: NocturneGlobalSettings,
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
@@ -2798,17 +2810,19 @@ private fun OnyxHomeTabContent(
 
             when (folderViewMode) {
                 FolderViewMode.GLASS_POCKETS -> {
+                    val pocketStyle = folderLayoutStyles.glassPockets
+                    val isThreeCol = pocketStyle == GlassPocketsFolderStyle.THREE_COLUMN
                     LazyVerticalGrid(
                         state = foldersGridState,
-                        columns = GridCells.Fixed(2),
+                        columns = GridCells.Fixed(if (isThreeCol) 3 else 2),
                         contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
+                            start = if (isThreeCol) 12.dp else 16.dp,
+                            end = if (isThreeCol) 12.dp else 16.dp,
                             top = 4.dp,
                             bottom = folderBottomPadding
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isThreeCol) 8.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isThreeCol) 10.dp else 14.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("folders_glass_pockets_grid")
@@ -2832,6 +2846,7 @@ private fun OnyxHomeTabContent(
                             OnyxGlassPocketFolderCard(
                                 folder = folder,
                                 globalSettings = globalSettings,
+                                style = pocketStyle,
                                 isSelected = isFolderSelected,
                                 isMultiSelectMode = isFolderSelectMode,
                                 onClick = {
@@ -2848,6 +2863,12 @@ private fun OnyxHomeTabContent(
                 }
 
                 FolderViewMode.CINEMA_CARDS -> {
+                    val cinemaStyle = folderLayoutStyles.cinemaCards
+                    val cardSpacing = when (cinemaStyle) {
+                        CinemaCardsFolderStyle.STRIP -> 10.dp
+                        CinemaCardsFolderStyle.CINEMA -> 14.dp
+                        CinemaCardsFolderStyle.POSTER -> 16.dp
+                    }
                     LazyColumn(
                         state = foldersListState,
                         contentPadding = PaddingValues(
@@ -2856,7 +2877,7 @@ private fun OnyxHomeTabContent(
                             top = 4.dp,
                             bottom = folderBottomPadding
                         ),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(cardSpacing),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("folders_cinema_cards_list")
@@ -2877,6 +2898,7 @@ private fun OnyxHomeTabContent(
                             OnyxCinemaBannerFolderCard(
                                 folder = folder,
                                 globalSettings = globalSettings,
+                                style = cinemaStyle,
                                 isSelected = isFolderSelected,
                                 isMultiSelectMode = isFolderSelectMode,
                                 onClick = {
@@ -2895,6 +2917,16 @@ private fun OnyxHomeTabContent(
                 FolderViewMode.CLEAN_LIST,
                 FolderViewMode.COMPACT_LIST -> {
                     val compactFolder = folderViewMode == FolderViewMode.COMPACT_LIST
+                    val cleanStyle = folderLayoutStyles.cleanList
+                    val compactStyle = folderLayoutStyles.compactList
+                    val isTextOnlyCompact = compactFolder && compactStyle == CompactListFolderStyle.TEXT_ONLY
+                    val dividerStartPadding = when {
+                        compactFolder && compactStyle == CompactListFolderStyle.FOLDER_ICON -> 16.dp + 46.dp + 13.dp
+                        compactFolder -> 16.dp + (onyxTheme.rowFolderThumbWidth * 0.85f).coerceAtLeast(54.dp) + 14.dp
+                        cleanStyle == CleanListFolderStyle.SNUG -> 16.dp + (onyxTheme.rowFolderThumbWidth * 0.80f).coerceIn(74.dp, 80.dp) + 12.dp
+                        cleanStyle == CleanListFolderStyle.SHOWCASE -> 16.dp + (onyxTheme.rowFolderThumbWidth * 1.24f).coerceIn(112.dp, 120.dp) + 15.dp
+                        else -> 16.dp + onyxTheme.rowFolderThumbWidth + 14.dp
+                    }
                     LazyColumn(
                         state = foldersListState,
                         contentPadding = PaddingValues(bottom = folderBottomPadding),
@@ -2911,6 +2943,8 @@ private fun OnyxHomeTabContent(
                                 folder = folder,
                                 compact = compactFolder,
                                 useFilmDeckThumbnail = !compactFolder,
+                                cleanListStyle = cleanStyle,
+                                compactListStyle = compactStyle,
                                 globalSettings = globalSettings,
                                 isSelected = isFolderSelected,
                                 isMultiSelectMode = isFolderSelectMode,
@@ -2923,14 +2957,16 @@ private fun OnyxHomeTabContent(
                                 },
                                 onLongClick = { onFolderLongClick(folder) }
                             )
-                            HorizontalDivider(
-                                color = OnyxHairlineDivider,
-                                thickness = 0.5.dp,
-                                modifier = Modifier.padding(
-                                    start = 16.dp + onyxTheme.rowFolderThumbWidth + 14.dp,
-                                    end = 16.dp
+                            if (!isTextOnlyCompact) {
+                                HorizontalDivider(
+                                    color = OnyxHairlineDivider,
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(
+                                        start = dividerStartPadding,
+                                        end = 16.dp
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -3201,6 +3237,8 @@ private fun OnyxBorderlessFolderRow(
     folder: VideoFolder,
     compact: Boolean = false,
     useFilmDeckThumbnail: Boolean = !compact,
+    cleanListStyle: CleanListFolderStyle = CleanListFolderStyle.BALANCED,
+    compactListStyle: CompactListFolderStyle = CompactListFolderStyle.THUMBNAIL,
     globalSettings: NocturneGlobalSettings,
     isSelected: Boolean = false,
     isMultiSelectMode: Boolean = false,
@@ -3225,177 +3263,260 @@ private fun OnyxBorderlessFolderRow(
     }
     val subtitleText = metaParts.joinToString(" • ")
 
+    val isTextOnlyCompact = compact && compactListStyle == CompactListFolderStyle.TEXT_ONLY
+    val isFolderIconCompact = compact && compactListStyle == CompactListFolderStyle.FOLDER_ICON
+
     val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
-    val rowVerticalPadding = if (compact) {
-        (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
-    } else {
-        onyxTheme.rowVerticalPadding
+    val rowVerticalPadding = when {
+        isTextOnlyCompact -> 10.dp
+        compact -> (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
+        cleanListStyle == CleanListFolderStyle.SNUG -> (onyxTheme.rowVerticalPadding * 0.62f).coerceAtLeast(4.dp)
+        cleanListStyle == CleanListFolderStyle.SHOWCASE -> (onyxTheme.rowVerticalPadding * 1.25f).coerceAtLeast(10.dp)
+        else -> onyxTheme.rowVerticalPadding
     }
-    val thumbH = if (compact) {
-        (onyxTheme.rowThumbnailHeight * 0.85f).coerceAtLeast(40.dp)
-    } else {
-        onyxTheme.rowThumbnailHeight
+    val thumbH = when {
+        compact -> (onyxTheme.rowThumbnailHeight * 0.85f).coerceAtLeast(40.dp)
+        cleanListStyle == CleanListFolderStyle.SNUG -> (onyxTheme.rowThumbnailHeight * 0.82f).coerceIn(44.dp, 50.dp)
+        cleanListStyle == CleanListFolderStyle.SHOWCASE -> (onyxTheme.rowThumbnailHeight * 1.22f).coerceIn(66.dp, 72.dp)
+        else -> onyxTheme.rowThumbnailHeight
     }
-    val thumbW = if (compact) {
-        (onyxTheme.rowFolderThumbWidth * 0.85f).coerceAtLeast(54.dp)
-    } else {
-        onyxTheme.rowFolderThumbWidth
+    val thumbW = when {
+        compact -> (onyxTheme.rowFolderThumbWidth * 0.85f).coerceAtLeast(54.dp)
+        cleanListStyle == CleanListFolderStyle.SNUG -> (onyxTheme.rowFolderThumbWidth * 0.80f).coerceIn(74.dp, 80.dp)
+        cleanListStyle == CleanListFolderStyle.SHOWCASE -> (onyxTheme.rowFolderThumbWidth * 1.24f).coerceIn(112.dp, 120.dp)
+        else -> onyxTheme.rowFolderThumbWidth
+    }
+    val deckPeekStep = when (cleanListStyle) {
+        CleanListFolderStyle.SNUG -> 4.5.dp
+        CleanListFolderStyle.BALANCED -> 5.5.dp
+        CleanListFolderStyle.SHOWCASE -> 6.5.dp
+    }
+    val deckExtraHeight = (deckPeekStep * 2f - 0.5.dp).coerceAtLeast(deckPeekStep)
+    val titleFontSize = when {
+        isTextOnlyCompact -> 15.sp
+        isFolderIconCompact -> 14.5.sp
+        compact -> 14.sp
+        cleanListStyle == CleanListFolderStyle.SNUG -> 15.sp
+        cleanListStyle == CleanListFolderStyle.SHOWCASE -> 16.5.sp
+        else -> 16.sp
+    }
+    val subtitleFontSize = when {
+        isTextOnlyCompact -> 12.sp
+        isFolderIconCompact -> 11.5.sp
+        compact -> 11.sp
+        cleanListStyle == CleanListFolderStyle.SNUG -> 12.sp
+        else -> 13.sp
     }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = if (onLongClick != null) {
-                    {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongClick()
-                    }
-                } else null
-            )
-            .padding(horizontal = 16.dp, vertical = rowVerticalPadding)
-            .testTag("folder_row_${folder.bucketId}")
-    ) {
-        if (isMultiSelectMode) {
-            Icon(
-                imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                contentDescription = "Select Folder",
-                tint = if (isSelected) TextPrimary else TextSecondary,
-                modifier = Modifier
-                    .padding(end = 10.dp)
-                    .size(20.dp)
-            )
-        }
-        // Left side: Consistent 3-Layer Stacked Film Deck thumbnail for Clean List; classic crisp thumbnail for Compact List
-        if (useFilmDeckThumbnail && !compact) {
-            FolderFilmDeckThumbnail(
-                previewUris = previewUris,
-                videoCount = folder.videoCount,
-                previewVideos = previewVideos,
-                cornerRadius = onyxTheme.thumbnailCornerRadius,
-                stackPeekStep = 5.5.dp,
-                showFolderGlyph = true,
-                folderGlyphSize = 13.dp,
-                isSelected = isSelected,
-                modifier = Modifier
-                    .width(thumbW)
-                    .height(thumbH + 10.5.dp)
-            )
-        } else {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .width(thumbW)
-                    .height(thumbH)
-                    .shadow(elevation = 4.dp, shape = thumbShape)
-                    .clip(thumbShape)
-                    .background(Color(0xFF18181B))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
-            ) {
-                if (latestVideo != null) {
-                    VideoAsyncThumbnail(
-                        video = latestVideo,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color(0x40000000))
-                    )
-                }
-                // Small white folder glyph in bottom-left corner
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = if (onLongClick != null) {
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongClick()
+                        }
+                    } else null
+                )
+                .padding(horizontal = 16.dp, vertical = rowVerticalPadding)
+                .testTag("folder_row_${folder.bucketId}")
+        ) {
+            if (isMultiSelectMode) {
                 Icon(
-                    imageVector = Icons.Default.Folder,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.9f),
+                    imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                    contentDescription = "Select Folder",
+                    tint = if (isSelected) TextPrimary else TextSecondary,
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(4.dp)
-                        .size(if (compact) 11.dp else 13.dp)
+                        .padding(end = 10.dp)
+                        .size(20.dp)
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.width(14.dp))
-
-        // Middle: Bold White folder title + optional metadata subtitle
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = folder.name,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 14.sp else 16.sp,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (globalSettings.showFolderNewTag && folder.newVideoCount > 0) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
+            // Left visual:
+            // - Clean List: 3-Layer Stacked Film Deck without folder glyph clutter (Snug / Balanced / Showcase)
+            // - Compact List: Thumbnail (with small folder icon) | Folder Icon (frosted glass square) | Text Only (none)
+            when {
+                useFilmDeckThumbnail && !compact -> {
+                    FolderFilmDeckThumbnail(
+                        previewUris = previewUris,
+                        videoCount = folder.videoCount,
+                        previewVideos = previewVideos,
+                        cornerRadius = onyxTheme.thumbnailCornerRadius,
+                        stackPeekStep = deckPeekStep,
+                        showFolderGlyph = false,
+                        isSelected = isSelected,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(onyxTheme.badgeFillColor)
-                            .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(5.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "NEW",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.sp,
-                            color = TextPrimary
+                            .width(thumbW)
+                            .height(thumbH + deckExtraHeight)
+                    )
+                    Spacer(
+                        modifier = Modifier.width(
+                            when (cleanListStyle) {
+                                CleanListFolderStyle.SNUG -> 12.dp
+                                CleanListFolderStyle.BALANCED -> 14.dp
+                                CleanListFolderStyle.SHOWCASE -> 15.dp
+                            }
                         )
-                    }
+                    )
                 }
-                if (globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed) {
-                    Spacer(modifier = Modifier.width(6.dp))
+
+                isFolderIconCompact -> {
+                    val iconTileShape = RoundedCornerShape(13.dp)
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(
-                                if (onyxTheme.appThemePalette.isWireframe) Color.Transparent
-                                else onyxTheme.accentColor.copy(alpha = 0.2f)
+                            .size(46.dp)
+                            .onyxGlassSurface(
+                                shape = iconTileShape,
+                                theme = onyxTheme,
+                                useLiveBackdropBlur = false
                             )
                             .border(
-                                width = if (onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.7.dp,
-                                color = if (onyxTheme.appThemePalette.isWireframe) onyxTheme.badgeBorderColor else onyxTheme.accentColor,
-                                shape = RoundedCornerShape(5.dp)
+                                width = if (isSelected) 1.5.dp else onyxTheme.glassBorderWidth.coerceAtLeast(0.8.dp),
+                                color = if (isSelected) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                shape = iconTileShape
                             )
-                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
                     ) {
-                        Text(
-                            text = "LAST",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 8.sp,
-                            color = if (onyxTheme.appThemePalette.isWireframe) TextPrimary else onyxTheme.accentColor
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = if (isSelected) onyxTheme.accentColor else onyxTheme.accentColor.copy(alpha = 0.90f),
+                            modifier = Modifier.size(22.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.width(13.dp))
+                }
+
+                !isTextOnlyCompact -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(thumbW)
+                            .height(thumbH)
+                            .shadow(elevation = 4.dp, shape = thumbShape)
+                            .clip(thumbShape)
+                            .background(Color(0xFF18181B))
+                            .border(
+                                width = if (isSelected) 1.5.dp else 0.6.dp,
+                                color = if (isSelected) onyxTheme.accentColor else Color.White.copy(alpha = 0.10f),
+                                shape = thumbShape
+                            )
+                    ) {
+                        if (latestVideo != null) {
+                            VideoAsyncThumbnail(
+                                video = latestVideo,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0x40000000))
+                            )
+                        }
+                        // Small white folder glyph kept on Compact List (Thumbnail style)
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(4.dp)
+                                .size(if (compact) 11.dp else 13.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
                 }
             }
-            if (subtitleText.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitleText,
-                    fontSize = if (compact) 11.sp else 13.sp,
-                    color = TextSecondary,
-                    maxLines = 1
+
+            // Middle: Bold folder title + NEW/LAST badges + optional metadata subtitle
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = folder.name,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = titleFontSize,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (globalSettings.showFolderNewTag && folder.newVideoCount > 0) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(onyxTheme.badgeFillColor)
+                                .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(5.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "NEW",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                    if (globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(
+                                    if (onyxTheme.appThemePalette.isWireframe) Color.Transparent
+                                    else onyxTheme.accentColor.copy(alpha = 0.2f)
+                                )
+                                .border(
+                                    width = if (onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.7.dp,
+                                    color = if (onyxTheme.appThemePalette.isWireframe) onyxTheme.badgeBorderColor else onyxTheme.accentColor,
+                                    shape = RoundedCornerShape(5.dp)
+                                )
+                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        ) {
+                            Text(
+                                text = "LAST",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 8.sp,
+                                color = if (onyxTheme.appThemePalette.isWireframe) TextPrimary else onyxTheme.accentColor
+                            )
+                        }
+                    }
+                }
+                if (subtitleText.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitleText,
+                        fontSize = subtitleFontSize,
+                        color = TextSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Right side: subtle right chevron aligned with 16dp end padding (hidden during folder multi-select)
+            if (!isMultiSelectMode) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Open Folder",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
 
-        // Right side: subtle right chevron aligned with 16dp end padding (hidden during folder multi-select)
-        if (!isMultiSelectMode) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Open Folder",
-                tint = TextSecondary,
-                modifier = Modifier.size(20.dp)
+        if (isTextOnlyCompact) {
+            HorizontalDivider(
+                color = onyxTheme.glassBorderColor.copy(alpha = if (onyxTheme.isLightTheme) 0.55f else 0.35f),
+                thickness = 0.6.dp,
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
     }

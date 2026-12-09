@@ -8,12 +8,17 @@ import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
 import com.example.model.BottomTab
 import com.example.model.CenterDoubleTapAction
+import com.example.model.CinemaCardsFolderStyle
+import com.example.model.CleanListFolderStyle
+import com.example.model.CompactListFolderStyle
 import com.example.model.CutoutMode
 import com.example.model.DecoderMode
 import com.example.model.DefaultOrientationOption
 import com.example.model.EqPreset
+import com.example.model.FolderLayoutStyles
 import com.example.model.FolderViewMode
 import com.example.model.GestureCustomizationConfig
+import com.example.model.GlassPocketsFolderStyle
 import com.example.model.HorizontalScrubSensitivity
 import com.example.model.HudAutoHideDelay
 import com.example.model.HudGlassStyle
@@ -132,6 +137,58 @@ class NocturnePrefs(context: Context) {
         }
         set(value) {
             prefs.edit().putString(KEY_FOLDER_VIEW_MODE, value.name).apply()
+        }
+
+    var cleanListFolderStyle: CleanListFolderStyle
+        get() {
+            val raw = prefs.getString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.BALANCED.name)
+            return CleanListFolderStyle.entries.find { it.name == raw } ?: CleanListFolderStyle.BALANCED
+        }
+        set(value) {
+            prefs.edit().putString(KEY_CLEAN_LIST_FOLDER_STYLE, value.name).apply()
+        }
+
+    var compactListFolderStyle: CompactListFolderStyle
+        get() {
+            val raw = prefs.getString(KEY_COMPACT_LIST_FOLDER_STYLE, CompactListFolderStyle.THUMBNAIL.name)
+            return CompactListFolderStyle.entries.find { it.name == raw } ?: CompactListFolderStyle.THUMBNAIL
+        }
+        set(value) {
+            prefs.edit().putString(KEY_COMPACT_LIST_FOLDER_STYLE, value.name).apply()
+        }
+
+    var glassPocketsFolderStyle: GlassPocketsFolderStyle
+        get() {
+            val raw = prefs.getString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FANNED.name)
+            return GlassPocketsFolderStyle.entries.find { it.name == raw } ?: GlassPocketsFolderStyle.FANNED
+        }
+        set(value) {
+            prefs.edit().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, value.name).apply()
+        }
+
+    var cinemaCardsFolderStyle: CinemaCardsFolderStyle
+        get() {
+            val raw = prefs.getString(KEY_CINEMA_CARDS_FOLDER_STYLE, CinemaCardsFolderStyle.CINEMA.name)
+            return CinemaCardsFolderStyle.entries.find { it.name == raw } ?: CinemaCardsFolderStyle.CINEMA
+        }
+        set(value) {
+            prefs.edit().putString(KEY_CINEMA_CARDS_FOLDER_STYLE, value.name).apply()
+        }
+
+    var folderLayoutStyles: FolderLayoutStyles
+        get() = FolderLayoutStyles(
+            cleanList = cleanListFolderStyle,
+            compactList = compactListFolderStyle,
+            glassPockets = glassPocketsFolderStyle,
+            cinemaCards = cinemaCardsFolderStyle
+        )
+        set(value) {
+            prefs.edit()
+                .putString(KEY_CLEAN_LIST_FOLDER_STYLE, value.cleanList.name)
+                .putString(KEY_COMPACT_LIST_FOLDER_STYLE, value.compactList.name)
+                .putString(KEY_GLASS_POCKETS_FOLDER_STYLE, value.glassPockets.name)
+                .putString(KEY_CINEMA_CARDS_FOLDER_STYLE, value.cinemaCards.name)
+                .apply()
         }
 
     var sortField: SortField
@@ -1377,6 +1434,7 @@ class NocturnePrefs(context: Context) {
         viewMode = ViewMode.ALL_FOLDERS
         layoutMode = LayoutMode.LIST
         folderViewMode = FolderViewMode.CLEAN_LIST
+        folderLayoutStyles = FolderLayoutStyles()
         sortField = SortField.DATE
         sortOrder = SortOrder.NEWEST_FIRST
         doubleTapSkipSeconds = 10
@@ -1943,6 +2001,10 @@ class NocturnePrefs(context: Context) {
         private const val KEY_VIEW_MODE = "view_mode"
         private const val KEY_LAYOUT_MODE = "layout_mode"
         private const val KEY_FOLDER_VIEW_MODE = "folder_view_mode"
+        private const val KEY_CLEAN_LIST_FOLDER_STYLE = "folder_style_clean_list"
+        private const val KEY_COMPACT_LIST_FOLDER_STYLE = "folder_style_compact_list"
+        private const val KEY_GLASS_POCKETS_FOLDER_STYLE = "folder_style_glass_pockets"
+        private const val KEY_CINEMA_CARDS_FOLDER_STYLE = "folder_style_cinema_cards"
         private const val KEY_SORT_FIELD = "sort_field"
         private const val KEY_SORT_ORDER = "sort_order"
         private const val KEY_DOUBLE_TAP_SKIP = "double_tap_skip_sec"

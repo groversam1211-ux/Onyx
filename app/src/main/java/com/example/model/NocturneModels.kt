@@ -53,6 +53,37 @@ enum class FolderViewMode(val label: String) {
     CINEMA_CARDS("Cinema Cards")
 }
 
+enum class CleanListFolderStyle(val label: String) {
+    SNUG("Snug"),
+    BALANCED("Balanced"),
+    SHOWCASE("Showcase")
+}
+
+enum class CompactListFolderStyle(val label: String) {
+    THUMBNAIL("Thumbnail"),
+    FOLDER_ICON("Folder Icon"),
+    TEXT_ONLY("Text Only")
+}
+
+enum class GlassPocketsFolderStyle(val label: String) {
+    FANNED("Fanned"),
+    STACKED("Stacked"),
+    THREE_COLUMN("3-Column")
+}
+
+enum class CinemaCardsFolderStyle(val label: String) {
+    STRIP("Strip"),
+    CINEMA("Cinema"),
+    POSTER("Poster")
+}
+
+data class FolderLayoutStyles(
+    val cleanList: CleanListFolderStyle = CleanListFolderStyle.BALANCED,
+    val compactList: CompactListFolderStyle = CompactListFolderStyle.THUMBNAIL,
+    val glassPockets: GlassPocketsFolderStyle = GlassPocketsFolderStyle.FANNED,
+    val cinemaCards: CinemaCardsFolderStyle = CinemaCardsFolderStyle.CINEMA
+)
+
 enum class SortField(val label: String) {
     TITLE("Name (A–Z)"),
     DATE("Date Added"),

@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AppBaseThemeMode
+import com.example.model.CinemaCardsFolderStyle
+import com.example.model.GlassPocketsFolderStyle
 import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
@@ -62,9 +64,9 @@ import com.example.ui.theme.onyxGlassSurface
 
 // ============================================================================
 // HOME "DEVICE FOLDERS" VISUAL SYSTEM (Consistent 3-Layer Deck Silhouette):
-// 1. Stacked Film Deck Thumbnail (Clean List Default)
-// 2. Glass Pockets (2-Column Open-Top Fanned Cards tucked into Frosted Sleeve)
-// 3. Cinema Cards (1-Column ~16:7 Widescreen Banners with Stepped Top Rims)
+// 1. Stacked Film Deck Thumbnail (Clean List: Snug | Balanced | Showcase)
+// 2. Glass Pockets (Fanned | Stacked | 3-Column)
+// 3. Cinema Cards (Strip | Cinema | Poster)
 // ============================================================================
 
 private data class FolderDeckVisualSpec(
@@ -130,11 +132,16 @@ private fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVi
 
 private fun formatFolderMetaSubtitle(
     folder: VideoFolder,
-    globalSettings: NocturneGlobalSettings
+    globalSettings: NocturneGlobalSettings,
+    compactUnits: Boolean = false
 ): String {
     val parts = buildList {
         if (globalSettings.showFolderVideoCount) {
-            add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
+            if (compactUnits) {
+                add(if (folder.videoCount == 1) "1 vid" else "${folder.videoCount} vids")
+            } else {
+                add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
+            }
         }
         if (globalSettings.showFolderTotalSize) {
             add(formatFileSize(folder.totalSizeBytes))
@@ -152,7 +159,7 @@ private fun FolderGhostCardSurface(
     shape: Shape,
     spec: FolderDeckVisualSpec,
     isFarBack: Boolean,
-    borderWidth: Dp = 0.85.dp,
+    borderWidth: Dp = 0.95.dp,
     shadowElevation: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
@@ -199,11 +206,8 @@ private fun FolderGhostCardSurface(
 }
 
 /**
- * Consistent 3-Layer Stacked Film Deck thumbnail for Device Folders (Clean List default).
- * Every folder renders the exact same 3-card depth silhouette:
- * - 3+ videos: Front thumbnail + 2 real peeking video thumbnails.
- * - 2 videos: Front thumbnail + 1 real peeking video thumbnail + 1 frosted empty glass ghost card.
- * - 1 video: Front thumbnail + 2 frosted empty glass ghost cards behind it.
+ * Consistent 3-Layer Stacked Film Deck thumbnail for Device Folders (Clean List).
+ * Clean front video preview without bottom-left folder glyph clutter by default.
  */
 @Composable
 fun FolderFilmDeckThumbnail(
@@ -212,7 +216,7 @@ fun FolderFilmDeckThumbnail(
     previewVideos: List<VideoItem> = emptyList(),
     cornerRadius: Dp = 10.dp,
     stackPeekStep: Dp = 5.5.dp,
-    showFolderGlyph: Boolean = true,
+    showFolderGlyph: Boolean = false,
     folderGlyphSize: Dp = 13.dp,
     isSelected: Boolean = false,
     isMultiSelectMode: Boolean = false,
@@ -238,7 +242,7 @@ fun FolderFilmDeckThumbnail(
         contentAlignment = Alignment.BottomCenter,
         modifier = modifier
     ) {
-        // Layer 3 (Back-most): ~79% width, peeking ~10.5dp above front card
+        // Layer 3 (Back-most): ~79% width, stepped top peek
         if (farVideo != null) {
             Box(
                 modifier = Modifier
@@ -276,7 +280,7 @@ fun FolderFilmDeckThumbnail(
             )
         }
 
-        // Layer 2 (Middle): ~90% width, peeking ~5.5dp above front card
+        // Layer 2 (Middle): ~90% width, stepped top peek
         if (midVideo != null) {
             Box(
                 modifier = Modifier
@@ -342,8 +346,8 @@ fun FolderFilmDeckThumbnail(
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.55f to Color(0x18000000),
-                                1.0f to Color(0x66000000)
+                                0.65f to Color(0x0E000000),
+                                1.0f to Color(0x38000000)
                             )
                         )
                 )
@@ -376,13 +380,16 @@ fun FolderFilmDeckThumbnail(
 @Composable
 private fun FolderSelectionCheckboxBadge(
     isSelected: Boolean,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val badgeSize = if (compact) 20.dp else 24.dp
+    val iconSize = if (compact) 13.5.dp else 16.dp
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(24.dp)
+            .size(badgeSize)
             .clip(CircleShape)
             .background(Color(0xC2090B10))
             .border(
@@ -395,7 +402,7 @@ private fun FolderSelectionCheckboxBadge(
             imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
             contentDescription = "Select Folder",
             tint = if (isSelected) onyxTheme.accentColor else Color.White,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(iconSize)
         )
     }
 }
@@ -406,6 +413,7 @@ private fun FolderOverlayStatusBadges(
     globalSettings: NocturneGlobalSettings,
     onDarkMedia: Boolean,
     compact: Boolean = false,
+    extraCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -413,28 +421,49 @@ private fun FolderOverlayStatusBadges(
     val showLast = globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed
     if (!showNew && !showLast) return
 
+    val hPadNew = when {
+        extraCompact -> 4.dp
+        compact -> 5.5.dp
+        else -> 6.5.dp
+    }
+    val hPadLast = when {
+        extraCompact -> 3.5.dp
+        compact -> 5.dp
+        else -> 6.dp
+    }
+    val vPad = when {
+        extraCompact -> 1.dp
+        compact -> 2.dp
+        else -> 2.5.dp
+    }
+    val pillRadius = if (extraCompact) 4.5.dp else 6.dp
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (extraCompact) 3.dp else 4.dp),
         modifier = modifier
     ) {
         if (showNew) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(pillRadius))
                     .background(if (onDarkMedia) Color(0xD410131B) else onyxTheme.badgeFillColor)
                     .border(
-                        width = if (onDarkMedia) 0.8.dp else onyxTheme.badgeBorderWidth,
+                        width = if (onDarkMedia) 0.75.dp else onyxTheme.badgeBorderWidth,
                         color = if (onDarkMedia) Color.White.copy(alpha = 0.28f) else onyxTheme.badgeBorderColor,
-                        shape = RoundedCornerShape(6.dp)
+                        shape = RoundedCornerShape(pillRadius)
                     )
-                    .padding(horizontal = if (compact) 5.5.dp else 6.5.dp, vertical = if (compact) 2.dp else 2.5.dp)
+                    .padding(horizontal = hPadNew, vertical = vPad)
             ) {
                 Text(
                     text = "NEW",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 8.sp else 9.sp,
+                    fontSize = when {
+                        extraCompact -> 6.5.sp
+                        compact -> 8.sp
+                        else -> 9.sp
+                    },
                     color = if (onDarkMedia) Color.White else TextPrimary
                 )
             }
@@ -447,7 +476,7 @@ private fun FolderOverlayStatusBadges(
             }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(pillRadius))
                     .background(
                         when {
                             onDarkMedia -> Color(0xCC10131B)
@@ -456,21 +485,25 @@ private fun FolderOverlayStatusBadges(
                         }
                     )
                     .border(
-                        width = if (!onDarkMedia && onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.85.dp,
+                        width = if (!onDarkMedia && onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.8.dp,
                         color = if (!onDarkMedia && onyxTheme.appThemePalette.isWireframe) {
                             onyxTheme.badgeBorderColor
                         } else {
                             accentPillColor.copy(alpha = 0.88f)
                         },
-                        shape = RoundedCornerShape(6.dp)
+                        shape = RoundedCornerShape(pillRadius)
                     )
-                    .padding(horizontal = if (compact) 5.dp else 6.dp, vertical = if (compact) 2.dp else 2.5.dp)
+                    .padding(horizontal = hPadLast, vertical = vPad)
             ) {
                 Text(
                     text = "LAST",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 7.5.sp else 8.5.sp,
+                    fontSize = when {
+                        extraCompact -> 6.5.sp
+                        compact -> 7.5.sp
+                        else -> 8.5.sp
+                    },
                     color = accentPillColor
                 )
             }
@@ -479,7 +512,7 @@ private fun FolderOverlayStatusBadges(
 }
 
 // ============================================================================
-// LAYOUT 3: GLASS POCKETS (2-Column Grid — Open-Top Fanned Cards + Frosted Sleeve)
+// LAYOUT 3: GLASS POCKETS (Fanned | Stacked | 3-Column)
 // ============================================================================
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -487,6 +520,7 @@ private fun FolderOverlayStatusBadges(
 fun OnyxGlassPocketFolderCard(
     folder: VideoFolder,
     globalSettings: NocturneGlobalSettings,
+    style: GlassPocketsFolderStyle = GlassPocketsFolderStyle.FANNED,
     isSelected: Boolean = false,
     isMultiSelectMode: Boolean = false,
     onClick: () -> Unit,
@@ -500,21 +534,26 @@ fun OnyxGlassPocketFolderCard(
     val previewVideos = remember(folder.bucketId, folder.videoCount, folder.newestModifiedSec) {
         folder.previewVideos
     }
-    val subtitleText = remember(folder.bucketId, folder.videoCount, folder.totalSizeBytes, globalSettings) {
-        formatFolderMetaSubtitle(folder, globalSettings)
+    val isThreeCol = style == GlassPocketsFolderStyle.THREE_COLUMN
+    val isStacked = style == GlassPocketsFolderStyle.STACKED
+
+    val subtitleText = remember(folder.bucketId, folder.videoCount, folder.totalSizeBytes, globalSettings, isThreeCol) {
+        formatFolderMetaSubtitle(folder, globalSettings, compactUnits = isThreeCol)
     }
 
     val frontVideo = previewVideos.firstOrNull()
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
 
+    val cardHeight = if (isThreeCol) 136.dp else 176.dp
+    val outerCorner = if (isThreeCol) 15.dp else 20.dp
     val pocketLipShape = RoundedCornerShape(
-        topStart = 14.dp,
-        topEnd = 14.dp,
-        bottomStart = 20.dp,
-        bottomEnd = 20.dp
+        topStart = if (isThreeCol) 11.dp else 14.dp,
+        topEnd = if (isThreeCol) 11.dp else 14.dp,
+        bottomStart = outerCorner,
+        bottomEnd = outerCorner
     )
-    val frameShape = RoundedCornerShape(11.dp)
+    val frameShape = RoundedCornerShape(if (isThreeCol) 8.5.dp else 11.dp)
 
     val lipHighlightBrush = Brush.horizontalGradient(
         0.0f to Color.Transparent,
@@ -531,12 +570,12 @@ fun OnyxGlassPocketFolderCard(
     }
 
     // No outer rectangular box/border wrapping the top half:
-    // Fanned thumbnails sit openly against the page background and tuck into the lower frosted sleeve.
+    // Thumbnails sit openly against the page background and tuck cleanly into the lower frosted sleeve.
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(176.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .height(cardHeight)
+            .clip(RoundedCornerShape(outerCorner))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = if (onLongClick != null) {
@@ -548,74 +587,128 @@ fun OnyxGlassPocketFolderCard(
             )
             .testTag("folder_glass_pocket_${folder.bucketId}")
     ) {
-        // Open top fan stage: Always 3 fanned cards (real video thumbnails or frosted empty glass ghosts)
+        // Open top stage: Fanned (2-col), Stacked (2-col straight vertical deck), or Mini Fanned (3-col)
         Box(
             contentAlignment = Alignment.BottomCenter,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(118.dp)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .height(if (isThreeCol) 86.dp else 118.dp)
+                .padding(horizontal = if (isThreeCol) 3.dp else 6.dp, vertical = 4.dp)
         ) {
-            // Back-left angled card (slot 2: 3rd video or frosted ghost)
-            PocketFannedSlotCard(
-                video = thirdVideo,
-                shape = frameShape,
-                spec = spec,
-                isFarBack = true,
-                dimAlpha = 0.20f,
-                modifier = Modifier
-                    .fillMaxWidth(0.65f)
-                    .height(78.dp)
-                    .offset(x = (-20).dp, y = 0.dp)
-                    .graphicsLayer { rotationZ = -10.0f }
-            )
-
-            // Back-right angled card (slot 1: 2nd video or frosted ghost)
-            PocketFannedSlotCard(
-                video = secondVideo,
-                shape = frameShape,
-                spec = spec,
-                isFarBack = false,
-                dimAlpha = 0.13f,
-                modifier = Modifier
-                    .fillMaxWidth(0.65f)
-                    .height(78.dp)
-                    .offset(x = 20.dp, y = 0.dp)
-                    .graphicsLayer { rotationZ = 10.0f }
-            )
-
-            // Front centered primary card tucking cleanly into the glass pocket sleeve
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.76f)
-                    .height(88.dp)
-                    .offset(y = 10.dp)
-                    .shadow(elevation = 6.dp, shape = frameShape)
-                    .clip(frameShape)
-                    .background(spec.cardFallbackBg)
-                    .border(
-                        width = if (isSelected) 1.6.dp else spec.frontBorderWidth,
-                        color = if (isSelected) onyxTheme.accentColor else spec.frontBorderColor,
-                        shape = frameShape
-                    )
-            ) {
-                if (frontVideo != null) {
-                    VideoAsyncThumbnail(
-                        video = frontVideo,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    // Subtle top-right legibility vignette for floating status pills
-                    Box(
+            when {
+                isStacked -> {
+                    // Crisp vertical top-peeking 3-card stepped deck emerging straight out of the pocket
+                    PocketDeckSlotCard(
+                        video = thirdVideo,
+                        shape = RoundedCornerShape(9.5.dp),
+                        spec = spec,
+                        isFarBack = true,
+                        dimAlpha = 0.24f,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color(0x30000000),
-                                    0.35f to Color.Transparent,
-                                    1.0f to Color(0x38000000)
-                                )
-                            )
+                            .fillMaxWidth(0.68f)
+                            .height(82.dp)
+                            .offset(y = (-8).dp)
+                    )
+                    PocketDeckSlotCard(
+                        video = secondVideo,
+                        shape = RoundedCornerShape(10.dp),
+                        spec = spec,
+                        isFarBack = false,
+                        dimAlpha = 0.14f,
+                        modifier = Modifier
+                            .fillMaxWidth(0.78f)
+                            .height(84.dp)
+                            .offset(y = 0.dp)
+                    )
+                    PocketPrimaryFrontCard(
+                        video = frontVideo,
+                        shape = frameShape,
+                        spec = spec,
+                        isSelected = isSelected,
+                        accentColor = onyxTheme.accentColor,
+                        modifier = Modifier
+                            .fillMaxWidth(0.86f)
+                            .height(86.dp)
+                            .offset(y = 10.dp)
+                    )
+                }
+
+                isThreeCol -> {
+                    // Sleek mini 3-column fanned deck
+                    PocketDeckSlotCard(
+                        video = thirdVideo,
+                        shape = frameShape,
+                        spec = spec,
+                        isFarBack = true,
+                        dimAlpha = 0.20f,
+                        modifier = Modifier
+                            .fillMaxWidth(0.66f)
+                            .height(54.dp)
+                            .offset(x = (-11).dp, y = 0.dp)
+                            .graphicsLayer { rotationZ = -9.0f }
+                    )
+                    PocketDeckSlotCard(
+                        video = secondVideo,
+                        shape = frameShape,
+                        spec = spec,
+                        isFarBack = false,
+                        dimAlpha = 0.13f,
+                        modifier = Modifier
+                            .fillMaxWidth(0.66f)
+                            .height(54.dp)
+                            .offset(x = 11.dp, y = 0.dp)
+                            .graphicsLayer { rotationZ = 9.0f }
+                    )
+                    PocketPrimaryFrontCard(
+                        video = frontVideo,
+                        shape = frameShape,
+                        spec = spec,
+                        isSelected = isSelected,
+                        accentColor = onyxTheme.accentColor,
+                        modifier = Modifier
+                            .fillMaxWidth(0.78f)
+                            .height(62.dp)
+                            .offset(y = 8.dp)
+                    )
+                }
+
+                else -> {
+                    // Default 2-column Fanned Glass Pockets
+                    PocketDeckSlotCard(
+                        video = thirdVideo,
+                        shape = frameShape,
+                        spec = spec,
+                        isFarBack = true,
+                        dimAlpha = 0.20f,
+                        modifier = Modifier
+                            .fillMaxWidth(0.65f)
+                            .height(78.dp)
+                            .offset(x = (-20).dp, y = 0.dp)
+                            .graphicsLayer { rotationZ = -10.0f }
+                    )
+                    PocketDeckSlotCard(
+                        video = secondVideo,
+                        shape = frameShape,
+                        spec = spec,
+                        isFarBack = false,
+                        dimAlpha = 0.13f,
+                        modifier = Modifier
+                            .fillMaxWidth(0.65f)
+                            .height(78.dp)
+                            .offset(x = 20.dp, y = 0.dp)
+                            .graphicsLayer { rotationZ = 10.0f }
+                    )
+                    PocketPrimaryFrontCard(
+                        video = frontVideo,
+                        shape = frameShape,
+                        spec = spec,
+                        isSelected = isSelected,
+                        accentColor = onyxTheme.accentColor,
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .height(88.dp)
+                            .offset(y = 10.dp)
                     )
                 }
             }
@@ -626,8 +719,8 @@ fun OnyxGlassPocketFolderCard(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = 58.dp)
-                .height(16.dp)
+                .padding(bottom = if (isThreeCol) 44.dp else 58.dp)
+                .height(if (isThreeCol) 12.dp else 16.dp)
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
@@ -670,24 +763,29 @@ fun OnyxGlassPocketFolderCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 11.dp)
+                    .padding(
+                        horizontal = if (isThreeCol) 8.dp else 12.dp,
+                        vertical = if (isThreeCol) 8.dp else 11.dp
+                    )
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = null,
-                        tint = if (isSelected) onyxTheme.accentColor else TextSecondary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    if (!isThreeCol) {
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = if (isSelected) onyxTheme.accentColor else TextSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                     Text(
                         text = folder.name,
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = if (isThreeCol) 12.sp else 14.sp,
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -695,13 +793,13 @@ fun OnyxGlassPocketFolderCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(if (isThreeCol) 3.dp else 5.dp))
 
-                // 100% dedicated to "X videos • Y GB" with zero badge competition or ellipsis clipping
+                // 100% dedicated to count + size with zero badge competition
                 Text(
                     text = subtitleText.ifEmpty { "Folder" },
                     fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
+                    fontSize = if (isThreeCol) 9.5.sp else 11.sp,
                     color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -716,24 +814,67 @@ fun OnyxGlassPocketFolderCard(
             globalSettings = globalSettings,
             onDarkMedia = true,
             compact = true,
+            extraCompact = isThreeCol,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 6.dp, end = 6.dp)
+                .padding(top = if (isThreeCol) 4.dp else 6.dp, end = if (isThreeCol) 4.dp else 6.dp)
         )
 
         if (isMultiSelectMode) {
             FolderSelectionCheckboxBadge(
                 isSelected = isSelected,
+                compact = isThreeCol,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = 6.dp, start = 6.dp)
+                    .padding(top = if (isThreeCol) 4.dp else 6.dp, start = if (isThreeCol) 4.dp else 6.dp)
             )
         }
     }
 }
 
 @Composable
-private fun PocketFannedSlotCard(
+private fun PocketPrimaryFrontCard(
+    video: VideoItem?,
+    shape: RoundedCornerShape,
+    spec: FolderDeckVisualSpec,
+    isSelected: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .shadow(elevation = 6.dp, shape = shape)
+            .clip(shape)
+            .background(spec.cardFallbackBg)
+            .border(
+                width = if (isSelected) 1.6.dp else spec.frontBorderWidth,
+                color = if (isSelected) accentColor else spec.frontBorderColor,
+                shape = shape
+            )
+    ) {
+        if (video != null) {
+            VideoAsyncThumbnail(
+                video = video,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Subtle top-right legibility vignette for floating status pills
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0x30000000),
+                            0.35f to Color.Transparent,
+                            1.0f to Color(0x38000000)
+                        )
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+private fun PocketDeckSlotCard(
     video: VideoItem?,
     shape: RoundedCornerShape,
     spec: FolderDeckVisualSpec,
@@ -775,7 +916,7 @@ private fun PocketFannedSlotCard(
 }
 
 // ============================================================================
-// LAYOUT 4: CINEMA CARDS (1-Column ~16:7 Widescreen Banners with 3-Layer Rims)
+// LAYOUT 4: CINEMA CARDS (Strip | Cinema | Poster)
 // ============================================================================
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -783,6 +924,7 @@ private fun PocketFannedSlotCard(
 fun OnyxCinemaBannerFolderCard(
     folder: VideoFolder,
     globalSettings: NocturneGlobalSettings,
+    style: CinemaCardsFolderStyle = CinemaCardsFolderStyle.CINEMA,
     isSelected: Boolean = false,
     isMultiSelectMode: Boolean = false,
     onClick: () -> Unit,
@@ -800,8 +942,51 @@ fun OnyxCinemaBannerFolderCard(
         formatFolderMetaSubtitle(folder, globalSettings)
     }
 
-    val rimStep = 6.dp
-    val frontShape = RoundedCornerShape(16.dp)
+    val rimStep = when (style) {
+        CinemaCardsFolderStyle.STRIP -> 5.dp
+        CinemaCardsFolderStyle.CINEMA -> 6.dp
+        CinemaCardsFolderStyle.POSTER -> 6.5.dp
+    }
+    val frontShape = RoundedCornerShape(
+        when (style) {
+            CinemaCardsFolderStyle.STRIP -> 15.dp
+            CinemaCardsFolderStyle.CINEMA -> 16.dp
+            CinemaCardsFolderStyle.POSTER -> 18.dp
+        }
+    )
+    val rimCornerRadius = when (style) {
+        CinemaCardsFolderStyle.STRIP -> 13.dp
+        CinemaCardsFolderStyle.CINEMA -> 14.dp
+        CinemaCardsFolderStyle.POSTER -> 16.dp
+    }
+    val sizingModifier = when (style) {
+        CinemaCardsFolderStyle.STRIP -> Modifier
+            .fillMaxWidth()
+            .height(118.dp)
+
+        CinemaCardsFolderStyle.CINEMA -> Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 7f)
+
+        CinemaCardsFolderStyle.POSTER -> Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 10.5f)
+    }
+    val badgePadding = when (style) {
+        CinemaCardsFolderStyle.STRIP -> 9.dp
+        CinemaCardsFolderStyle.CINEMA -> 11.dp
+        CinemaCardsFolderStyle.POSTER -> 12.dp
+    }
+    val titleFontSize = when (style) {
+        CinemaCardsFolderStyle.STRIP -> 16.sp
+        CinemaCardsFolderStyle.CINEMA -> 17.5.sp
+        CinemaCardsFolderStyle.POSTER -> 19.sp
+    }
+    val subtitleFontSize = when (style) {
+        CinemaCardsFolderStyle.STRIP -> 11.sp
+        CinemaCardsFolderStyle.CINEMA -> 11.5.sp
+        CinemaCardsFolderStyle.POSTER -> 12.sp
+    }
 
     Box(
         modifier = Modifier
@@ -823,14 +1008,13 @@ fun OnyxCinemaBannerFolderCard(
             videoCount = folder.videoCount,
             rimStep = rimStep,
             spec = spec,
-            cornerRadius = 14.dp
+            cornerRadius = rimCornerRadius
         )
 
         Box(
             modifier = Modifier
-                .fillMaxWidth()
                 .padding(top = rimStep * 2)
-                .aspectRatio(16f / 7f)
+                .then(sizingModifier)
                 .shadow(elevation = 6.dp, shape = frontShape)
                 .clip(frontShape)
                 .background(spec.cardFallbackBg)
@@ -877,7 +1061,7 @@ fun OnyxCinemaBannerFolderCard(
                     isSelected = isSelected,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(11.dp)
+                        .padding(badgePadding)
                 )
             }
 
@@ -889,7 +1073,7 @@ fun OnyxCinemaBannerFolderCard(
                 compact = true,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(11.dp)
+                    .padding(badgePadding)
             )
 
             // Bottom-left: Pure, uncluttered Apple TV-style folder title + "X videos • Y GB"
@@ -897,7 +1081,14 @@ fun OnyxCinemaBannerFolderCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(horizontal = 15.dp, vertical = 12.dp)
+                    .padding(
+                        horizontal = if (style == CinemaCardsFolderStyle.POSTER) 16.dp else 15.dp,
+                        vertical = when (style) {
+                            CinemaCardsFolderStyle.STRIP -> 10.dp
+                            CinemaCardsFolderStyle.CINEMA -> 12.dp
+                            CinemaCardsFolderStyle.POSTER -> 14.dp
+                        }
+                    )
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -907,14 +1098,14 @@ fun OnyxCinemaBannerFolderCard(
                         imageVector = Icons.Default.Folder,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(if (style == CinemaCardsFolderStyle.POSTER) 16.dp else 15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = folder.name,
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.5.sp,
+                        fontSize = titleFontSize,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -923,11 +1114,11 @@ fun OnyxCinemaBannerFolderCard(
                 }
 
                 if (subtitleText.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(if (style == CinemaCardsFolderStyle.STRIP) 2.dp else 3.dp))
                     Text(
                         text = subtitleText,
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.5.sp,
+                        fontSize = subtitleFontSize,
                         color = Color.White.copy(alpha = 0.82f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -948,14 +1139,17 @@ private fun StackedTopBannerRims(
 ) {
     val secondVideo = if (videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (videoCount >= 3) previewVideos.getOrNull(2) else null
-    val farShape = RoundedCornerShape(topStart = (cornerRadius - 1.dp).coerceAtLeast(10.dp), topEnd = (cornerRadius - 1.dp).coerceAtLeast(10.dp))
+    val farShape = RoundedCornerShape(
+        topStart = (cornerRadius - 1.dp).coerceAtLeast(10.dp),
+        topEnd = (cornerRadius - 1.dp).coerceAtLeast(10.dp)
+    )
     val midShape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
 
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = Modifier.fillMaxWidth()
     ) {
-        // Back rim (slot 2): ~85% width, peeking ~12dp above front banner
+        // Back rim (slot 2): ~85% width, stepped top peek
         if (thirdVideo != null) {
             Box(
                 modifier = Modifier
@@ -989,7 +1183,7 @@ private fun StackedTopBannerRims(
             )
         }
 
-        // Middle rim (slot 1): ~93% width, peeking ~6dp above front banner
+        // Middle rim (slot 1): ~93% width, stepped top peek
         if (secondVideo != null) {
             Box(
                 modifier = Modifier
