@@ -12,6 +12,7 @@ import com.example.model.CutoutMode
 import com.example.model.DecoderMode
 import com.example.model.DefaultOrientationOption
 import com.example.model.EqPreset
+import com.example.model.FolderViewMode
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HorizontalScrubSensitivity
 import com.example.model.HudAutoHideDelay
@@ -122,6 +123,15 @@ class NocturnePrefs(context: Context) {
         }
         set(value) {
             prefs.edit().putString(KEY_LAYOUT_MODE, value.name).apply()
+        }
+
+    var folderViewMode: FolderViewMode
+        get() {
+            val raw = prefs.getString(KEY_FOLDER_VIEW_MODE, FolderViewMode.CLEAN_LIST.name)
+            return FolderViewMode.entries.find { it.name == raw } ?: FolderViewMode.CLEAN_LIST
+        }
+        set(value) {
+            prefs.edit().putString(KEY_FOLDER_VIEW_MODE, value.name).apply()
         }
 
     var sortField: SortField
@@ -1366,6 +1376,7 @@ class NocturnePrefs(context: Context) {
         defaultDecoderMode = DecoderMode.HW_PLUS
         viewMode = ViewMode.ALL_FOLDERS
         layoutMode = LayoutMode.LIST
+        folderViewMode = FolderViewMode.CLEAN_LIST
         sortField = SortField.DATE
         sortOrder = SortOrder.NEWEST_FIRST
         doubleTapSkipSeconds = 10
@@ -1906,6 +1917,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_DECODER_MODE = "default_decoder_mode"
         private const val KEY_VIEW_MODE = "view_mode"
         private const val KEY_LAYOUT_MODE = "layout_mode"
+        private const val KEY_FOLDER_VIEW_MODE = "folder_view_mode"
         private const val KEY_SORT_FIELD = "sort_field"
         private const val KEY_SORT_ORDER = "sort_order"
         private const val KEY_DOUBLE_TAP_SKIP = "double_tap_skip_sec"

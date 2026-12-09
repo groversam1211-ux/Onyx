@@ -46,6 +46,14 @@ enum class LayoutMode(val label: String) {
     GRID("Grid")
 }
 
+enum class FolderViewMode(val label: String) {
+    CLEAN_LIST("Clean List"),
+    COMPACT_LIST("Compact List"),
+    GLASS_POCKETS("Glass Pockets"),
+    EDITORIAL_BENTO("Editorial Bento"),
+    CINEMA_CARDS("Cinema Cards")
+}
+
 enum class SortField(val label: String) {
     TITLE("Name (A–Z)"),
     DATE("Date Added"),
@@ -1022,6 +1030,27 @@ data class VideoFolder(
 
     val latestVideo: VideoItem?
         get() = videos.maxByOrNull { it.dateModifiedSec } ?: videos.firstOrNull()
+
+    val previewVideos: List<VideoItem>
+        get() {
+            if (videos.size <= 3) {
+                return videos.sortedByDescending { it.dateModifiedSec }
+            }
+            val top = ArrayList<VideoItem>(3)
+            for (v in videos) {
+                if (top.size < 3) {
+                    top.add(v)
+                    top.sortByDescending { it.dateModifiedSec }
+                } else if (v.dateModifiedSec > top[2].dateModifiedSec) {
+                    top[2] = v
+                    top.sortByDescending { it.dateModifiedSec }
+                }
+            }
+            return top
+        }
+
+    val previewUris: List<Uri>
+        get() = previewVideos.map { it.uri }
 
     val newVideoCount: Int
         get() = videos.count { it.isNew }

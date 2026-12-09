@@ -42,6 +42,7 @@ import com.example.model.BackgroundPipBehavior
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
 import com.example.model.ExternalLaunchRequest
+import com.example.model.FolderViewMode
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HudSlotPosition
 import com.example.model.LayoutMode
@@ -511,6 +512,9 @@ class NocturneViewModel @JvmOverloads constructor(
 
     private val _layoutMode = MutableStateFlow(prefs.layoutMode)
     val layoutMode: StateFlow<LayoutMode> = _layoutMode.asStateFlow()
+
+    private val _folderViewMode = MutableStateFlow(prefs.folderViewMode)
+    val folderViewMode: StateFlow<FolderViewMode> = _folderViewMode.asStateFlow()
 
     private val _sortField = MutableStateFlow(prefs.sortField)
     val sortField: StateFlow<SortField> = _sortField.asStateFlow()
@@ -1279,6 +1283,11 @@ class NocturneViewModel @JvmOverloads constructor(
             _selectedFolder.value = null
         }
         applySortingAndGrouping(_rawScannedVideos.value)
+    }
+
+    fun setFolderViewMode(mode: FolderViewMode) {
+        _folderViewMode.value = mode
+        prefs.folderViewMode = mode
     }
 
     fun isVaultContextOpen(): Boolean {
@@ -4249,6 +4258,7 @@ class NocturneViewModel @JvmOverloads constructor(
         prefs.resetAllSettingsToFactoryDefaults()
         _viewMode.value = prefs.viewMode
         _layoutMode.value = prefs.layoutMode
+        _folderViewMode.value = prefs.folderViewMode
         _sortField.value = prefs.sortField
         _sortOrder.value = prefs.sortOrder
         _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
@@ -4308,6 +4318,7 @@ class NocturneViewModel @JvmOverloads constructor(
         _globalSettings.value = refreshedGlobal
         _viewMode.value = prefs.viewMode
         _layoutMode.value = prefs.layoutMode
+        _folderViewMode.value = prefs.folderViewMode
         _sortField.value = prefs.sortField
         _sortOrder.value = prefs.sortOrder
         _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds

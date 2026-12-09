@@ -61,8 +61,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -194,6 +196,7 @@ import androidx.media3.ui.PlayerView
 import com.example.data.VideoThumbnailCache
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
+import com.example.model.FolderViewMode
 import com.example.model.LayoutMode
 import com.example.model.LibrarySubScreen
 import com.example.model.NocturneGlobalSettings
@@ -263,6 +266,7 @@ fun NocturneLibraryScreen(
     val tabScrollToTopTick by viewModel.tabScrollToTopTick.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
     val layoutMode by viewModel.layoutMode.collectAsState()
+    val folderViewMode by viewModel.folderViewMode.collectAsState()
     val sortField by viewModel.sortField.collectAsState()
     val sortOrder by viewModel.sortOrder.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -788,6 +792,7 @@ fun NocturneLibraryScreen(
                                 selectedFolder = selectedFolder,
                                 viewMode = viewMode,
                                 layoutMode = layoutMode,
+                                folderViewMode = folderViewMode,
                                 globalSettings = globalSettings,
                                 lastPlayedVideo = lastPlayedVideo,
                                 selectedVideoUris = selectedVideoUris,
@@ -1404,12 +1409,16 @@ fun NocturneLibraryScreen(
             OnyxSortAndViewBottomSheet(
                 currentViewMode = viewMode,
                 currentLayoutMode = layoutMode,
+                currentFolderViewMode = folderViewMode,
                 currentSortField = sortField,
                 currentSortOrder = sortOrder,
                 globalSettings = globalSettings,
                 isInsideFolder = (activeTab == BottomTab.HOME && selectedFolder != null),
                 onApplyViewSort = { vm, lm, sf, so ->
                     viewModel.applyViewSortConfig(vm, lm, sf, so)
+                },
+                onSelectFolderViewMode = { mode ->
+                    viewModel.setFolderViewMode(mode)
                 },
                 onUpdateMetadataSettings = { transform ->
                     viewModel.updateGlobalSettings(transform)
@@ -2554,6 +2563,7 @@ private fun OnyxHomeTabContent(
     selectedFolder: VideoFolder?,
     viewMode: ViewMode,
     layoutMode: LayoutMode,
+    folderViewMode: FolderViewMode = FolderViewMode.CLEAN_LIST,
     globalSettings: NocturneGlobalSettings,
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
@@ -2588,7 +2598,9 @@ private fun OnyxHomeTabContent(
 
     LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) {
-            if (layoutMode == LayoutMode.GRID) {
+            val isGridFolderView = folderViewMode == FolderViewMode.GLASS_POCKETS ||
+                folderViewMode == FolderViewMode.EDITORIAL_BENTO
+            if (isGridFolderView) {
                 foldersGridState.animateScrollToItem(0)
             } else {
                 foldersListState.animateScrollToItem(0)
@@ -2755,81 +2767,214 @@ private fun OnyxHomeTabContent(
                 onOpenNetworkStream = onOpenNetworkStream
             )
         } else {
-            // Section 5 Case A: Support all 3 LayoutModes on the Folders list itself!
+            // Home Device Folders: 5 Signature Layouts with full multi-select & clean bottom dock/FAB clearance
             val dockBottomClearance = LocalOnyxDockBottomClearance.current
-            if (layoutMode == LayoutMode.GRID) {
-                LazyVerticalGrid(
-                    state = foldersGridState,
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = 8.dp + dockBottomClearance
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("folders_grid")
-                ) {
-                    items(folders, key = { it.bucketId }, contentType = { "folder_grid_card" }) { folder ->
-                        val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                        val isFolderSelectMode = selectedFolderBucketIds.isNotEmpty()
-                        OnyxCinemaFolderGridCard(
-                            folder = folder,
-                            globalSettings = globalSettings,
-                            isSelected = isFolderSelected,
-                            isMultiSelectMode = isFolderSelectMode,
-                            onClick = {
-                                if (isFolderSelectMode) {
-                                    onToggleSelectFolder(folder.bucketId)
-                                } else {
-                                    onOpenFolder(folder)
-                                }
-                            },
-                            onLongClick = { onFolderLongClick(folder) }
-                        )
+            val folderBottomPadding = 84.dp + dockBottomClearance
+            val isFolderSelectMode = selectedFolderBucketIds.isNotEmpty()
+
+            when (folderViewMode) {
+                FolderViewMode.GLASS_POCKETS -> {
+                    LazyVerticalGrid(
+                        state = foldersGridState,
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = folderBottomPadding
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("folders_glass_pockets_grid")
+                    ) {
+                        item(
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "section_header"
+                        ) {
+                            Text(
+                                text = "DEVICE FOLDERS",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                            )
+                        }
+                        items(folders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
+                            val isFolderSelected = folder.bucketId in selectedFolderBucketIds
+                            OnyxGlassPocketFolderCard(
+                                folder = folder,
+                                globalSettings = globalSettings,
+                                isSelected = isFolderSelected,
+                                isMultiSelectMode = isFolderSelectMode,
+                                onClick = {
+                                    if (isFolderSelectMode) {
+                                        onToggleSelectFolder(folder.bucketId)
+                                    } else {
+                                        onOpenFolder(folder)
+                                    }
+                                },
+                                onLongClick = { onFolderLongClick(folder) }
+                            )
+                        }
                     }
                 }
-            } else {
-                val compactFolder = layoutMode == LayoutMode.COMPACT_LIST
-                LazyColumn(
-                    state = foldersListState,
-                    contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("folders_list")
-                ) {
-                    item(contentType = "section_header") {
-                        OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
-                    }
-                    items(folders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
-                        val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                        val isFolderSelectMode = selectedFolderBucketIds.isNotEmpty()
-                        OnyxBorderlessFolderRow(
-                            folder = folder,
-                            compact = compactFolder,
-                            globalSettings = globalSettings,
-                            isSelected = isFolderSelected,
-                            isMultiSelectMode = isFolderSelectMode,
-                            onClick = {
+
+                FolderViewMode.EDITORIAL_BENTO -> {
+                    LazyVerticalGrid(
+                        state = foldersGridState,
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = folderBottomPadding
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("folders_editorial_bento_grid")
+                    ) {
+                        item(
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "section_header"
+                        ) {
+                            Text(
+                                text = "DEVICE FOLDERS",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                            )
+                        }
+                        itemsIndexed(
+                            items = folders,
+                            key = { _, folder -> folder.bucketId },
+                            span = { index, _ -> GridItemSpan(if (index == 0) maxLineSpan else 1) },
+                            contentType = { index, _ -> if (index == 0) "folder_bento_hero" else "folder_bento_stack" }
+                        ) { index, folder ->
+                            val isFolderSelected = folder.bucketId in selectedFolderBucketIds
+                            val handleClick = {
                                 if (isFolderSelectMode) {
                                     onToggleSelectFolder(folder.bucketId)
                                 } else {
                                     onOpenFolder(folder)
                                 }
-                            },
-                            onLongClick = { onFolderLongClick(folder) }
-                        )
-                        HorizontalDivider(
-                            color = OnyxHairlineDivider,
-                            thickness = 0.5.dp,
-                            modifier = Modifier.padding(
-                                start = 16.dp + onyxTheme.rowFolderThumbWidth + 14.dp,
-                                end = 16.dp
+                            }
+                            if (index == 0) {
+                                OnyxBentoHeroFolderCard(
+                                    folder = folder,
+                                    globalSettings = globalSettings,
+                                    isSelected = isFolderSelected,
+                                    isMultiSelectMode = isFolderSelectMode,
+                                    onClick = handleClick,
+                                    onLongClick = { onFolderLongClick(folder) }
+                                )
+                            } else {
+                                OnyxBentoStackFolderCard(
+                                    folder = folder,
+                                    globalSettings = globalSettings,
+                                    isSelected = isFolderSelected,
+                                    isMultiSelectMode = isFolderSelectMode,
+                                    onClick = handleClick,
+                                    onLongClick = { onFolderLongClick(folder) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                FolderViewMode.CINEMA_CARDS -> {
+                    LazyColumn(
+                        state = foldersListState,
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = folderBottomPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("folders_cinema_cards_list")
+                    ) {
+                        item(contentType = "section_header") {
+                            Text(
+                                text = "DEVICE FOLDERS",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.4.sp,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 0.dp)
                             )
-                        )
+                        }
+                        items(folders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
+                            val isFolderSelected = folder.bucketId in selectedFolderBucketIds
+                            OnyxCinemaBannerFolderCard(
+                                folder = folder,
+                                globalSettings = globalSettings,
+                                isSelected = isFolderSelected,
+                                isMultiSelectMode = isFolderSelectMode,
+                                onClick = {
+                                    if (isFolderSelectMode) {
+                                        onToggleSelectFolder(folder.bucketId)
+                                    } else {
+                                        onOpenFolder(folder)
+                                    }
+                                },
+                                onLongClick = { onFolderLongClick(folder) }
+                            )
+                        }
+                    }
+                }
+
+                FolderViewMode.CLEAN_LIST,
+                FolderViewMode.COMPACT_LIST -> {
+                    val compactFolder = folderViewMode == FolderViewMode.COMPACT_LIST
+                    LazyColumn(
+                        state = foldersListState,
+                        contentPadding = PaddingValues(bottom = folderBottomPadding),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("folders_list")
+                    ) {
+                        item(contentType = "section_header") {
+                            OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
+                        }
+                        items(folders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
+                            val isFolderSelected = folder.bucketId in selectedFolderBucketIds
+                            OnyxBorderlessFolderRow(
+                                folder = folder,
+                                compact = compactFolder,
+                                useFilmDeckThumbnail = !compactFolder,
+                                globalSettings = globalSettings,
+                                isSelected = isFolderSelected,
+                                isMultiSelectMode = isFolderSelectMode,
+                                onClick = {
+                                    if (isFolderSelectMode) {
+                                        onToggleSelectFolder(folder.bucketId)
+                                    } else {
+                                        onOpenFolder(folder)
+                                    }
+                                },
+                                onLongClick = { onFolderLongClick(folder) }
+                            )
+                            HorizontalDivider(
+                                color = OnyxHairlineDivider,
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(
+                                    start = 16.dp + onyxTheme.rowFolderThumbWidth + 14.dp,
+                                    end = 16.dp
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -3098,6 +3243,7 @@ private fun OnyxEmptyStorageScreen(
 private fun OnyxBorderlessFolderRow(
     folder: VideoFolder,
     compact: Boolean = false,
+    useFilmDeckThumbnail: Boolean = !compact,
     globalSettings: NocturneGlobalSettings,
     isSelected: Boolean = false,
     isMultiSelectMode: Boolean = false,
@@ -3107,6 +3253,10 @@ private fun OnyxBorderlessFolderRow(
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val latestVideo = folder.latestVideo
+    val previewVideos = remember(folder.bucketId, folder.videoCount, folder.newestModifiedSec) {
+        folder.previewVideos
+    }
+    val previewUris = remember(previewVideos) { previewVideos.map { it.uri } }
 
     val metaParts = buildList {
         if (globalSettings.showFolderVideoCount) {
@@ -3162,38 +3312,59 @@ private fun OnyxBorderlessFolderRow(
                     .size(20.dp)
             )
         }
-        // Left side: Specular-framed preview thumbnail of latest video in folder
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .width(thumbW)
-                .height(thumbH)
-                .shadow(elevation = 4.dp, shape = thumbShape)
-                .clip(thumbShape)
-                .background(Color(0xFF18181B))
-                .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
-        ) {
-            if (latestVideo != null) {
-                VideoAsyncThumbnail(
-                    video = latestVideo,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
+        // Left side: Signature Stacked Film Deck thumbnail for Clean List; classic crisp thumbnail for Compact List
+        if (useFilmDeckThumbnail && !compact) {
+            val deckExtraHeight = when {
+                folder.videoCount <= 1 -> 0.dp
+                folder.videoCount == 2 -> 4.dp
+                else -> 7.5.dp
+            }
+            FolderFilmDeckThumbnail(
+                previewUris = previewUris,
+                videoCount = folder.videoCount,
+                previewVideos = previewVideos,
+                cornerRadius = onyxTheme.thumbnailCornerRadius,
+                stackPeekStep = 3.75.dp,
+                showFolderGlyph = true,
+                folderGlyphSize = 13.dp,
+                isSelected = isSelected,
+                modifier = Modifier
+                    .width(thumbW)
+                    .height(thumbH + deckExtraHeight)
+            )
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(thumbW)
+                    .height(thumbH)
+                    .shadow(elevation = 4.dp, shape = thumbShape)
+                    .clip(thumbShape)
+                    .background(Color(0xFF18181B))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
+            ) {
+                if (latestVideo != null) {
+                    VideoAsyncThumbnail(
+                        video = latestVideo,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x40000000))
+                    )
+                }
+                // Small white folder glyph in bottom-left corner
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.9f),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x40000000))
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .size(if (compact) 11.dp else 13.dp)
                 )
             }
-            // Small white folder glyph in bottom-left corner
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(4.dp)
-                    .size(if (compact) 11.dp else 13.dp)
-            )
         }
 
         Spacer(modifier = Modifier.width(14.dp))

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
@@ -42,12 +43,14 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
+import com.example.model.FolderViewMode
 import com.example.model.HudGlassStyle
 import com.example.model.LayoutMode
 import com.example.model.NocturneGlobalSettings
@@ -114,11 +118,13 @@ import kotlin.math.roundToInt
 fun OnyxSortAndViewBottomSheet(
     currentViewMode: ViewMode,
     currentLayoutMode: LayoutMode,
+    currentFolderViewMode: FolderViewMode = FolderViewMode.CLEAN_LIST,
     currentSortField: SortField,
     currentSortOrder: SortOrder,
     globalSettings: NocturneGlobalSettings,
     isInsideFolder: Boolean = false,
     onApplyViewSort: (ViewMode, LayoutMode, SortField, SortOrder) -> Unit,
+    onSelectFolderViewMode: (FolderViewMode) -> Unit = {},
     onUpdateMetadataSettings: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -128,6 +134,7 @@ fun OnyxSortAndViewBottomSheet(
         mutableStateOf(if (currentViewMode == ViewMode.FILES) ViewMode.FILES else ViewMode.ALL_FOLDERS)
     }
     var selectedLayoutMode by remember(currentLayoutMode) { mutableStateOf(currentLayoutMode) }
+    var selectedFolderViewMode by remember(currentFolderViewMode) { mutableStateOf(currentFolderViewMode) }
     var selectedSortField by remember(currentSortField) { mutableStateOf(currentSortField) }
     var selectedSortOrder by remember(currentSortOrder) { mutableStateOf(currentSortOrder) }
 
@@ -242,66 +249,141 @@ fun OnyxSortAndViewBottomSheet(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            // 2. Layout Mode: Clean List, Compact List, Cinema Grid
+            // 2. Layout Mode: Dedicated 5-Layout Folder Picker on Home Folders; existing 3-Layout Video Picker elsewhere
             Text(
-                text = "LAYOUT MODE",
+                text = if (isFoldersContext) "FOLDER LAYOUT" else "LAYOUT MODE",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                LayoutMode.entries.forEach { mode ->
-                    val active = selectedLayoutMode == mode
-                    val layoutLabel = when (mode) {
-                        LayoutMode.LIST -> "Clean List"
-                        LayoutMode.COMPACT_LIST -> "Compact List"
-                        LayoutMode.GRID -> "Cinema Grid"
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
-                            .border(
-                                width = onyxTheme.glassBorderWidth,
-                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            .clickable {
-                                selectedLayoutMode = mode
-                                val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
-                                onApplyViewSort(vmToApply, mode, selectedSortField, selectedSortOrder)
+            if (isFoldersContext) {
+                val folderLayoutOptions = listOf(
+                    Triple(FolderViewMode.CLEAN_LIST, "Film deck rows", Icons.AutoMirrored.Filled.FormatListBulleted),
+                    Triple(FolderViewMode.COMPACT_LIST, "Dense compact rows", Icons.Default.ViewHeadline),
+                    Triple(FolderViewMode.GLASS_POCKETS, "2-col frosted pockets", Icons.Default.Layers),
+                    Triple(FolderViewMode.EDITORIAL_BENTO, "Hero + 2-col stack", Icons.Default.Dashboard),
+                    Triple(FolderViewMode.CINEMA_CARDS, "1-col widescreen banners", Icons.Default.ViewAgenda)
+                )
+                FlowRow(
+                    maxItemsInEachRow = 2,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    folderLayoutOptions.forEach { (mode, hint, icon) ->
+                        val active = selectedFolderViewMode == mode
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
+                                .border(
+                                    width = if (active) 1.2.dp else onyxTheme.glassBorderWidth,
+                                    color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                    shape = RoundedCornerShape(13.dp)
+                                )
+                                .clickable {
+                                    selectedFolderViewMode = mode
+                                    onSelectFolderViewMode(mode)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
+                                .testTag("folder_layout_${mode.name.lowercase()}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (active) onyxTheme.accentColor.copy(alpha = 0.16f)
+                                        else onyxTheme.glassSurfaceColor
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = mode.label,
+                                    tint = if (active) onyxTheme.accentColor else TextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
-                            .padding(vertical = 10.dp, horizontal = 4.dp)
-                            .testTag("layout_mode_${mode.name.lowercase()}")
-                    ) {
-                        Icon(
-                            imageVector = when (mode) {
-                                LayoutMode.LIST -> Icons.AutoMirrored.Filled.FormatListBulleted
-                                LayoutMode.COMPACT_LIST -> Icons.Default.ViewHeadline
-                                LayoutMode.GRID -> Icons.Default.GridView
-                            },
-                            contentDescription = layoutLabel,
-                            tint = if (active) TextPrimary else TextSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = layoutLabel,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 11.5.sp,
-                            color = if (active) TextPrimary else TextSecondary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = mode.label,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = if (active) TextPrimary else TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = hint,
+                                    fontSize = 10.sp,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    LayoutMode.entries.forEach { mode ->
+                        val active = selectedLayoutMode == mode
+                        val layoutLabel = when (mode) {
+                            LayoutMode.LIST -> "Clean List"
+                            LayoutMode.COMPACT_LIST -> "Compact List"
+                            LayoutMode.GRID -> "Cinema Grid"
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
+                                .border(
+                                    width = onyxTheme.glassBorderWidth,
+                                    color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    selectedLayoutMode = mode
+                                    val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
+                                    onApplyViewSort(vmToApply, mode, selectedSortField, selectedSortOrder)
+                                }
+                                .padding(vertical = 10.dp, horizontal = 4.dp)
+                                .testTag("layout_mode_${mode.name.lowercase()}")
+                        ) {
+                            Icon(
+                                imageVector = when (mode) {
+                                    LayoutMode.LIST -> Icons.AutoMirrored.Filled.FormatListBulleted
+                                    LayoutMode.COMPACT_LIST -> Icons.Default.ViewHeadline
+                                    LayoutMode.GRID -> Icons.Default.GridView
+                                },
+                                contentDescription = layoutLabel,
+                                tint = if (active) TextPrimary else TextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = layoutLabel,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 11.5.sp,
+                                color = if (active) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
