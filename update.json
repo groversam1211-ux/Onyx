@@ -1,21 +1,20 @@
 {
-  "enabled": false,
-  "id": "init-0",
-  "type": "update",
-  "badge": "UPDATE AVAILABLE",
+  "enabled": true,
+  "id": "test-check-1",
+  "type": "announcement",
+  "badge": "TEST NOTICE",
   "latestVersionName": "1.0.2",
   "latestVersionCode": 3,
-  "title": "Onyx Update Available",
-  "message": "A new version of Onyx is ready with fresh visual polish and fixes.",
+  "title": "Onyx Notice System Live",
+  "message": "If you are seeing this glass popup, your manual in-app notification system is working cleanly!",
   "changelog": [
-    "New Glass Pockets & Stacked Film Deck folder views",
-    "Vault multi-select Restore & Delete",
-    "Smoother performance and bug fixes"
+    "Theme-matched glass dialog verified",
+    "Zero trackers, 100% manual control"
   ],
   "apkUrls": {
-    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.0.2/Onyx-v1.0.2-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.0.2/Onyx-v1.0.2-armeabi-v7a.apk",
-    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.0.2/Onyx-v1.0.2-universal.apk"
+    "arm64-v8a": "",
+    "armeabi-v7a": "",
+    "universal": ""
   },
   "actionText": "",
   "actionUrl": "",
