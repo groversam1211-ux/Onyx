@@ -18,15 +18,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,8 +39,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -88,17 +94,9 @@ import com.example.model.VideoItem
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.LocalNocturneAccent
+import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
-import com.example.ui.theme.NocturneAmber
-import com.example.ui.theme.NocturneBorder
-import com.example.ui.theme.NocturneBorderHighlight
-import com.example.ui.theme.NocturneCard
-import com.example.ui.theme.NocturneCardElevated
 import com.example.ui.theme.NocturneCoral
-import com.example.ui.theme.NocturneCyan
-import com.example.ui.theme.NocturneEmerald
-import com.example.ui.theme.NocturneGlassStrong
 import com.example.ui.theme.OledBlack
 import com.example.ui.theme.OnyxActivePill
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -173,7 +171,10 @@ fun PrivateVaultScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 IconButton(
-                    onClick = onBackClick,
+                    onClick = {
+                        selectedVaultUris = emptySet()
+                        onBackClick()
+                    },
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
@@ -324,8 +325,21 @@ fun PrivateVaultScreen(
                         selectedVaultUris.size == vaultVideos.size &&
                         vaultVideos.all { it.uri.toString() in selectedVaultUris }
 
+                    val dockBottomClearance = LocalOnyxDockBottomClearance.current
+                    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val listBaseBottomPadding = if (dockBottomClearance > 0.dp) {
+                        dockBottomClearance + 28.dp
+                    } else {
+                        navBarInset + 32.dp
+                    }
+                    val listBottomPadding = if (isVaultSelectionActive) {
+                        listBaseBottomPadding + 124.dp
+                    } else {
+                        listBaseBottomPadding
+                    }
+
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = if (isVaultSelectionActive) 136.dp else 24.dp),
+                        contentPadding = PaddingValues(bottom = listBottomPadding),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(vaultVideos, key = { it.uri.toString() }) { video ->
@@ -462,13 +476,17 @@ fun PrivateVaultScreen(
                         }
                     }
 
-                    // Floating Vault Multi-Select Batch Action Bar (Restore + Direct Delete)
+                    // Floating Vault Multi-Select Batch Action Bar positioned cleanly ABOVE the floating bottom nav pill
+                    val selectionBarBottomPadding = if (dockBottomClearance > 0.dp) {
+                        dockBottomClearance + 4.dp
+                    } else {
+                        navBarInset + 12.dp
+                    }
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(start = 16.dp, end = 16.dp, bottom = selectionBarBottomPadding)
                     ) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isVaultSelectionActive,
@@ -513,6 +531,7 @@ fun PrivateVaultScreen(
             onConfirmDelete = {
                 onDeleteVaultVideos(targets)
                 selectedVaultUris = emptySet()
+                vaultVideosToDelete = emptyList()
             },
             onDismiss = { vaultVideosToDelete = emptyList() }
         )
@@ -561,6 +580,11 @@ private fun VaultMultiSelectBatchBar(
                 theme = onyxTheme,
                 useLiveBackdropBlur = false,
                 isModal = true
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
             )
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("vault_multi_select_batch_bar")
@@ -803,8 +827,16 @@ private fun VaultPinSetupView(
             onBackExit()
         }
     }
+    val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
-    val accent = LocalNocturneAccent.current
+    val accent = onyxTheme.accentColor
+    val dockBottomClearance = LocalOnyxDockBottomClearance.current
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val pinBottomClearance = if (dockBottomClearance > 0.dp) {
+        dockBottomClearance + 16.dp
+    } else {
+        navBarInset + 20.dp
+    }
     var step by remember { mutableStateOf(1) } // 1 = Enter 4-digit PIN, 2 = Confirm 4-digit PIN
     var firstPin by remember { mutableStateOf("") }
     var secondPin by remember { mutableStateOf("") }
@@ -818,20 +850,29 @@ private fun VaultPinSetupView(
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = pinBottomClearance)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(64.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.2f))
-                .border(1.5.dp, accent, CircleShape)
+                .onyxGlassSurface(
+                    shape = CircleShape,
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isElevated = true
+                )
+                .border(
+                    width = 1.4.dp,
+                    color = accent.copy(alpha = if (onyxTheme.isLightTheme) 0.55f else 0.72f),
+                    shape = CircleShape
+                )
         ) {
             Icon(
                 imageVector = Icons.Default.Security,
                 contentDescription = null,
-                tint = NocturneCyan,
+                tint = accent,
                 modifier = Modifier.size(30.dp)
             )
         }
@@ -923,16 +964,24 @@ private fun VaultPinSetupView(
         )
 
         if (onCancel != null) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Box(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(NocturneCard)
-                    .border(1.dp, NocturneBorder, CircleShape)
+                    .onyxGlassSurface(
+                        shape = CircleShape,
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false
+                    )
                     .clickable { onCancel() }
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .padding(horizontal = 20.dp, vertical = 9.dp)
             ) {
-                Text("Cancel", fontSize = 13.sp, color = TextSecondary)
+                Text(
+                    text = "Cancel",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
             }
         }
     }
@@ -952,7 +1001,16 @@ fun VaultPinPadLockView(
     }
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
-    val accent = LocalNocturneAccent.current
+    val accent = onyxTheme.accentColor
+    val dockBottomClearance = LocalOnyxDockBottomClearance.current
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val pinBottomClearance = if (showTopBackArrow) {
+        24.dp
+    } else if (dockBottomClearance > 0.dp) {
+        dockBottomClearance + 16.dp
+    } else {
+        navBarInset + 20.dp
+    }
     var enteredPin by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
@@ -961,14 +1019,17 @@ fun VaultPinPadLockView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (onyxTheme.isLightTheme) onyxTheme.backgroundCanvasColor else Color(0xFF090A0E))
-            .let { mod ->
+            .then(
                 if (showTopBackArrow) {
-                    mod.statusBarsPadding().navigationBarsPadding()
+                    Modifier
+                        .background(onyxTheme.canvasBackgroundBrush)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
                 } else {
-                    mod
+                    // Seamless transparent body inside PrivateVaultScreen so parent canvas flows with zero seam
+                    Modifier
                 }
-            }
+            )
     ) {
         if (showTopBackArrow) {
             Row(
@@ -1009,111 +1070,128 @@ fun VaultPinPadLockView(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = 24.dp,
+                    end = 24.dp,
+                    top = if (showTopBackArrow) 72.dp else 8.dp,
+                    bottom = pinBottomClearance
+                )
         ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(NocturneCardElevated)
-                .border(1.5.dp, accent, CircleShape)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = null,
-                tint = NocturneAmber,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = "Private Folder Vault",
-            fontFamily = SpaceGroteskFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
-            color = TextPrimary
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-            text = "Enter your 4-digit PIN for instant auto-unlock",
-            fontSize = 13.sp,
-            color = TextSecondary
-        )
-
-        Spacer(modifier = Modifier.height(22.dp))
-
-        PinDotsRow(enteredLength = enteredPin.length, hasError = errorText != null)
-
-        if (errorText != null) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = errorText!!,
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = NocturneCoral
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        GlassNumericPinPad(
-            onDigitClick = { digit ->
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                errorText = null
-                if (enteredPin.length < 4) {
-                    val next = enteredPin + digit
-                    enteredPin = next
-                    if (next.length == 4) {
-                        val unlocked = onVerifyPin(next)
-                        if (unlocked) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        } else {
-                            errorText = "Incorrect 4-digit PIN"
-                            enteredPin = ""
-                        }
-                    }
-                }
-            },
-            onBackspace = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (enteredPin.isNotEmpty()) {
-                    enteredPin = enteredPin.dropLast(1)
-                }
-            }
-        )
-
-        if (hasRecoveryPhrase) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(NocturneCard)
-                    .border(1.dp, NocturneBorder, CircleShape)
-                    .clickable { showRecoveryDialog = true }
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .size(64.dp)
+                    .onyxGlassSurface(
+                        shape = CircleShape,
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false,
+                        isElevated = true
+                    )
+                    .border(
+                        width = 1.4.dp,
+                        color = accent.copy(alpha = if (onyxTheme.isLightTheme) 0.55f else 0.72f),
+                        shape = CircleShape
+                    )
             ) {
                 Icon(
-                    imageVector = Icons.Default.Key,
+                    imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    tint = NocturneCyan,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "Unlock with Recovery Passcode",
-                    fontSize = 12.sp,
-                    color = NocturneCyan,
-                    fontWeight = FontWeight.SemiBold
+                    tint = accent,
+                    modifier = Modifier.size(28.dp)
                 )
             }
-        }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = "Private Folder Vault",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                color = TextPrimary
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = "Enter your 4-digit PIN for instant auto-unlock",
+                fontSize = 13.sp,
+                color = TextSecondary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            PinDotsRow(enteredLength = enteredPin.length, hasError = errorText != null)
+
+            if (errorText != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = errorText!!,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = NocturneCoral
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            GlassNumericPinPad(
+                onDigitClick = { digit ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    errorText = null
+                    if (enteredPin.length < 4) {
+                        val next = enteredPin + digit
+                        enteredPin = next
+                        if (next.length == 4) {
+                            val unlocked = onVerifyPin(next)
+                            if (unlocked) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else {
+                                errorText = "Incorrect 4-digit PIN"
+                                enteredPin = ""
+                            }
+                        }
+                    }
+                },
+                onBackspace = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (enteredPin.isNotEmpty()) {
+                        enteredPin = enteredPin.dropLast(1)
+                    }
+                }
+            )
+
+            if (hasRecoveryPhrase) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .onyxGlassSurface(
+                            shape = CircleShape,
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false
+                        )
+                        .clickable { showRecoveryDialog = true }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Key,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Unlock with Recovery Passcode",
+                        fontSize = 12.sp,
+                        color = accent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 
@@ -1122,9 +1200,12 @@ fun VaultPinPadLockView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
-                    .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
+                    .onyxGlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false,
+                        isModal = true
+                    )
                     .padding(22.dp)
             ) {
                 Text(
@@ -1138,13 +1219,14 @@ fun VaultPinPadLockView(
                 OutlinedTextField(
                     value = recoveryInput,
                     onValueChange = { recoveryInput = it },
-                    placeholder = { Text("Enter recovery phrase...") },
+                    placeholder = { Text("Enter recovery phrase...", color = TextSecondary) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = NocturneCyan,
-                        unfocusedBorderColor = NocturneBorder,
+                        focusedBorderColor = accent,
+                        unfocusedBorderColor = onyxTheme.glassBorderColor,
                         focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = accent
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1153,12 +1235,11 @@ fun VaultPinPadLockView(
                     horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val unlockBg = NocturneCyan
-                    val unlockFg = if (onyxTheme.isLightTheme) contrastContentColor(unlockBg) else OledBlack
+                    val unlockFg = contrastContentColor(accent)
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(unlockBg)
+                            .background(accent)
                             .clickable {
                                 if (onVerifyRecoveryPhrase(recoveryInput)) {
                                     showRecoveryDialog = false
@@ -1180,7 +1261,7 @@ fun VaultPinPadLockView(
 @Composable
 private fun PinDotsRow(enteredLength: Int, hasError: Boolean) {
     val onyxTheme = LocalOnyxThemeState.current
-    val accent = LocalNocturneAccent.current
+    val accent = onyxTheme.accentColor
     Row(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1189,9 +1270,13 @@ private fun PinDotsRow(enteredLength: Int, hasError: Boolean) {
             val filled = i < enteredLength
             val dotColor = when {
                 hasError -> NocturneCoral
-                filled -> NocturneCyan
-                onyxTheme.isLightTheme -> Color(0x26111318)
-                else -> Color.White.copy(alpha = 0.14f)
+                filled -> accent
+                else -> onyxTheme.glassSurfaceColor
+            }
+            val dotBorderColor = when {
+                hasError -> NocturneCoral
+                filled -> accent
+                else -> onyxTheme.glassBorderColor
             }
             Box(
                 modifier = Modifier
@@ -1199,8 +1284,8 @@ private fun PinDotsRow(enteredLength: Int, hasError: Boolean) {
                     .clip(CircleShape)
                     .background(dotColor)
                     .border(
-                        width = 1.5.dp,
-                        color = if (filled) accent else NocturneBorderHighlight,
+                        width = if (filled || hasError) 1.5.dp else onyxTheme.glassBorderWidth.coerceAtLeast(1.1.dp),
+                        color = dotBorderColor,
                         shape = CircleShape
                     )
             )
@@ -1213,6 +1298,7 @@ private fun GlassNumericPinPad(
     onDigitClick: (String) -> Unit,
     onBackspace: () -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     val rows = listOf(
         listOf("1", "2", "3"),
         listOf("4", "5", "6"),
@@ -1239,9 +1325,12 @@ private fun GlassNumericPinPad(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(68.dp)
-                                    .clip(CircleShape)
-                                    .background(NocturneCard)
-                                    .border(1.dp, NocturneBorder, CircleShape)
+                                    .onyxGlassSurface(
+                                        shape = CircleShape,
+                                        theme = onyxTheme,
+                                        useLiveBackdropBlur = false,
+                                        isElevated = false
+                                    )
                                     .clickable { onBackspace() }
                                     .testTag("pin_pad_backspace")
                             ) {
@@ -1258,9 +1347,12 @@ private fun GlassNumericPinPad(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(68.dp)
-                                    .clip(CircleShape)
-                                    .background(NocturneCardElevated)
-                                    .border(1.dp, NocturneBorderHighlight, CircleShape)
+                                    .onyxGlassSurface(
+                                        shape = CircleShape,
+                                        theme = onyxTheme,
+                                        useLiveBackdropBlur = false,
+                                        isElevated = true
+                                    )
                                     .clickable { onDigitClick(key) }
                                     .testTag("pin_pad_digit_$key")
                             ) {
@@ -1287,7 +1379,7 @@ private fun SelectVideosForVaultDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val accent = LocalNocturneAccent.current
+    val accent = onyxTheme.accentColor
     var selectedUris by remember { mutableStateOf(setOf<String>()) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1295,9 +1387,12 @@ private fun SelectVideosForVaultDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 440.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
-                .border(1.dp, NocturneBorderHighlight, RoundedCornerShape(24.dp))
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
                 .padding(20.dp)
         ) {
             Row(
@@ -1333,7 +1428,12 @@ private fun SelectVideosForVaultDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (checked) accent.copy(alpha = 0.18f) else NocturneCard)
+                            .background(if (checked) accent.copy(alpha = 0.18f) else onyxTheme.glassSurfaceColor)
+                            .border(
+                                width = onyxTheme.glassBorderWidth,
+                                color = if (checked) accent.copy(alpha = 0.45f) else onyxTheme.glassBorderColor,
+                                shape = RoundedCornerShape(12.dp)
+                            )
                             .clickable {
                                 selectedUris = if (checked) selectedUris - uriStr else selectedUris + uriStr
                             }
@@ -1374,11 +1474,11 @@ private fun SelectVideosForVaultDialog(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val activeFg = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
+                val activeFg = contrastContentColor(accent)
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (selectedUris.isNotEmpty()) accent else NocturneCard)
+                        .background(if (selectedUris.isNotEmpty()) accent else onyxTheme.glassSurfaceColor)
                         .clickable(enabled = selectedUris.isNotEmpty()) {
                             onConfirmLock(selectedUris.toList())
                         }
