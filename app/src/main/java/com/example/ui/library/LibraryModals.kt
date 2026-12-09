@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,7 +38,6 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
@@ -148,14 +150,22 @@ fun OnyxSortAndViewBottomSheet(
         scrimColor = Color(0xAA000000),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
-                .testTag("onyx_sort_view_sheet")
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val maxContentHeight = if (maxHeight.value.isFinite()) {
+                (maxHeight * 0.70f).coerceAtLeast(320.dp)
+            } else {
+                540.dp
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxContentHeight)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .testTag("onyx_sort_view_sheet")
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -249,7 +259,7 @@ fun OnyxSortAndViewBottomSheet(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            // 2. Layout Mode: Dedicated 5-Layout Folder Picker on Home Folders; existing 3-Layout Video Picker elsewhere
+            // 2. Layout Mode: Symmetrical 2x2 Folder Layout Grid on Home Folders; existing 3-Layout Video Picker elsewhere
             Text(
                 text = if (isFoldersContext) "FOLDER LAYOUT" else "LAYOUT MODE",
                 fontFamily = JetBrainsMonoFontFamily,
@@ -258,74 +268,82 @@ fun OnyxSortAndViewBottomSheet(
             )
             Spacer(modifier = Modifier.height(8.dp))
             if (isFoldersContext) {
-                val folderLayoutOptions = listOf(
-                    Triple(FolderViewMode.CLEAN_LIST, "Film deck rows", Icons.AutoMirrored.Filled.FormatListBulleted),
-                    Triple(FolderViewMode.COMPACT_LIST, "Dense compact rows", Icons.Default.ViewHeadline),
-                    Triple(FolderViewMode.GLASS_POCKETS, "2-col frosted pockets", Icons.Default.Layers),
-                    Triple(FolderViewMode.EDITORIAL_BENTO, "Hero + 2-col stack", Icons.Default.Dashboard),
-                    Triple(FolderViewMode.CINEMA_CARDS, "1-col widescreen banners", Icons.Default.ViewAgenda)
+                val folderLayoutRows = listOf(
+                    listOf(
+                        Triple(FolderViewMode.CLEAN_LIST, "Film deck rows", Icons.AutoMirrored.Filled.FormatListBulleted),
+                        Triple(FolderViewMode.COMPACT_LIST, "Dense compact rows", Icons.Default.ViewHeadline)
+                    ),
+                    listOf(
+                        Triple(FolderViewMode.GLASS_POCKETS, "2-col frosted pockets", Icons.Default.Layers),
+                        Triple(FolderViewMode.CINEMA_CARDS, "1-col widescreen", Icons.Default.ViewAgenda)
+                    )
                 )
-                FlowRow(
-                    maxItemsInEachRow = 2,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    folderLayoutOptions.forEach { (mode, hint, icon) ->
-                        val active = selectedFolderViewMode == mode
+                    folderLayoutRows.forEach { rowItems ->
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
-                                .border(
-                                    width = if (active) 1.2.dp else onyxTheme.glassBorderWidth,
-                                    color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
-                                    shape = RoundedCornerShape(13.dp)
-                                )
-                                .clickable {
-                                    selectedFolderViewMode = mode
-                                    onSelectFolderViewMode(mode)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 10.dp)
-                                .testTag("folder_layout_${mode.name.lowercase()}")
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (active) onyxTheme.accentColor.copy(alpha = 0.16f)
-                                        else onyxTheme.glassSurfaceColor
-                                    )
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = mode.label,
-                                    tint = if (active) onyxTheme.accentColor else TextSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = mode.label,
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = if (active) TextPrimary else TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = hint,
-                                    fontSize = 10.sp,
-                                    color = TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            rowItems.forEach { (mode, hint, icon) ->
+                                val active = selectedFolderViewMode == mode
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
+                                        .border(
+                                            width = if (active) 1.2.dp else onyxTheme.glassBorderWidth,
+                                            color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                            shape = RoundedCornerShape(13.dp)
+                                        )
+                                        .clickable {
+                                            selectedFolderViewMode = mode
+                                            onSelectFolderViewMode(mode)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                                        .testTag("folder_layout_${mode.name.lowercase()}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (active) onyxTheme.accentColor.copy(alpha = 0.16f)
+                                                else onyxTheme.glassSurfaceColor
+                                            )
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = mode.label,
+                                            tint = if (active) onyxTheme.accentColor else TextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = mode.label,
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = if (active) TextPrimary else TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = hint,
+                                            fontSize = 10.sp,
+                                            color = TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -604,6 +622,7 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     )
                 }
+            }
             }
         }
     }

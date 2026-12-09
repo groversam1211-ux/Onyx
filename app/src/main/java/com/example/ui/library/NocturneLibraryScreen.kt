@@ -64,7 +64,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -2598,8 +2597,7 @@ private fun OnyxHomeTabContent(
 
     LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) {
-            val isGridFolderView = folderViewMode == FolderViewMode.GLASS_POCKETS ||
-                folderViewMode == FolderViewMode.EDITORIAL_BENTO
+            val isGridFolderView = folderViewMode == FolderViewMode.GLASS_POCKETS
             if (isGridFolderView) {
                 foldersGridState.animateScrollToItem(0)
             } else {
@@ -2767,7 +2765,7 @@ private fun OnyxHomeTabContent(
                 onOpenNetworkStream = onOpenNetworkStream
             )
         } else {
-            // Home Device Folders: 5 Signature Layouts with full multi-select & clean bottom dock/FAB clearance
+            // Home Device Folders: 4 Signature Layouts with full multi-select & clean bottom dock/FAB clearance
             val dockBottomClearance = LocalOnyxDockBottomClearance.current
             val folderBottomPadding = 84.dp + dockBottomClearance
             val isFolderSelectMode = selectedFolderBucketIds.isNotEmpty()
@@ -2819,73 +2817,6 @@ private fun OnyxHomeTabContent(
                                 },
                                 onLongClick = { onFolderLongClick(folder) }
                             )
-                        }
-                    }
-                }
-
-                FolderViewMode.EDITORIAL_BENTO -> {
-                    LazyVerticalGrid(
-                        state = foldersGridState,
-                        columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 4.dp,
-                            bottom = folderBottomPadding
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("folders_editorial_bento_grid")
-                    ) {
-                        item(
-                            span = { GridItemSpan(maxLineSpan) },
-                            contentType = "section_header"
-                        ) {
-                            Text(
-                                text = "DEVICE FOLDERS",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                            )
-                        }
-                        itemsIndexed(
-                            items = folders,
-                            key = { _, folder -> folder.bucketId },
-                            span = { index, _ -> GridItemSpan(if (index == 0) maxLineSpan else 1) },
-                            contentType = { index, _ -> if (index == 0) "folder_bento_hero" else "folder_bento_stack" }
-                        ) { index, folder ->
-                            val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                            val handleClick = {
-                                if (isFolderSelectMode) {
-                                    onToggleSelectFolder(folder.bucketId)
-                                } else {
-                                    onOpenFolder(folder)
-                                }
-                            }
-                            if (index == 0) {
-                                OnyxBentoHeroFolderCard(
-                                    folder = folder,
-                                    globalSettings = globalSettings,
-                                    isSelected = isFolderSelected,
-                                    isMultiSelectMode = isFolderSelectMode,
-                                    onClick = handleClick,
-                                    onLongClick = { onFolderLongClick(folder) }
-                                )
-                            } else {
-                                OnyxBentoStackFolderCard(
-                                    folder = folder,
-                                    globalSettings = globalSettings,
-                                    isSelected = isFolderSelected,
-                                    isMultiSelectMode = isFolderSelectMode,
-                                    onClick = handleClick,
-                                    onLongClick = { onFolderLongClick(folder) }
-                                )
-                            }
                         }
                     }
                 }
@@ -3312,25 +3243,20 @@ private fun OnyxBorderlessFolderRow(
                     .size(20.dp)
             )
         }
-        // Left side: Signature Stacked Film Deck thumbnail for Clean List; classic crisp thumbnail for Compact List
+        // Left side: Consistent 3-Layer Stacked Film Deck thumbnail for Clean List; classic crisp thumbnail for Compact List
         if (useFilmDeckThumbnail && !compact) {
-            val deckExtraHeight = when {
-                folder.videoCount <= 1 -> 0.dp
-                folder.videoCount == 2 -> 4.dp
-                else -> 7.5.dp
-            }
             FolderFilmDeckThumbnail(
                 previewUris = previewUris,
                 videoCount = folder.videoCount,
                 previewVideos = previewVideos,
                 cornerRadius = onyxTheme.thumbnailCornerRadius,
-                stackPeekStep = 3.75.dp,
+                stackPeekStep = 4.dp,
                 showFolderGlyph = true,
                 folderGlyphSize = 13.dp,
                 isSelected = isSelected,
                 modifier = Modifier
                     .width(thumbW)
-                    .height(thumbH + deckExtraHeight)
+                    .height(thumbH + 8.dp)
             )
         } else {
             Box(

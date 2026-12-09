@@ -50,7 +50,6 @@ enum class FolderViewMode(val label: String) {
     CLEAN_LIST("Clean List"),
     COMPACT_LIST("Compact List"),
     GLASS_POCKETS("Glass Pockets"),
-    EDITORIAL_BENTO("Editorial Bento"),
     CINEMA_CARDS("Cinema Cards")
 }
 
