@@ -1,0 +1,23 @@
+{
+  "enabled": false,
+  "id": "init-0",
+  "type": "update",
+  "badge": "UPDATE AVAILABLE",
+  "latestVersionName": "1.0.2",
+  "latestVersionCode": 3,
+  "title": "Onyx Update Available",
+  "message": "A new version of Onyx is ready with fresh visual polish and fixes.",
+  "changelog": [
+    "New Glass Pockets & Stacked Film Deck folder views",
+    "Vault multi-select Restore & Delete",
+    "Smoother performance and bug fixes"
+  ],
+  "apkUrls": {
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.0.2/Onyx-v1.0.2-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.0.2/Onyx-v1.0.2-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.0.2/Onyx-v1.0.2-universal.apk"
+  },
+  "actionText": "",
+  "actionUrl": "",
+  "maxTargetVersionCode": 0
+}

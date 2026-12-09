@@ -71,6 +71,12 @@ import com.example.model.formatDuration
 import com.example.player.OnlineSubtitleManager
 import com.example.player.OnyxMediaSessionBridge
 import com.example.player.PlayerEngineManager
+import com.example.update.ENABLE_IN_APP_UPDATER
+import com.example.update.UpdateCheckOutcome
+import com.example.update.UpdateDownloadState
+import com.example.update.UpdateNoticeManager
+import com.example.update.UpdateNoticeManifest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -534,6 +540,24 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _isPlayerFullScreenOpen = MutableStateFlow(false)
     val isPlayerFullScreenOpen: StateFlow<Boolean> = _isPlayerFullScreenOpen.asStateFlow()
 
+    // In-App Update & Important Announcement state (manual GitHub manifest, zero trackers)
+    private val _activeUpdateNotice = MutableStateFlow<UpdateNoticeManifest?>(null)
+    val activeUpdateNotice: StateFlow<UpdateNoticeManifest?> = _activeUpdateNotice.asStateFlow()
+
+    private val _updateDownloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+    val updateDownloadState: StateFlow<UpdateDownloadState> = _updateDownloadState.asStateFlow()
+
+    private val _isCheckingForUpdates = MutableStateFlow(false)
+    val isCheckingForUpdates: StateFlow<Boolean> = _isCheckingForUpdates.asStateFlow()
+
+    private val _manualUpdateStatusMessage = MutableStateFlow<String?>(null)
+    val manualUpdateStatusMessage: StateFlow<String?> = _manualUpdateStatusMessage.asStateFlow()
+
+    private val _autoCheckUpdates = MutableStateFlow(prefs.autoCheckUpdates)
+    val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
+
+    private var updateDownloadJob: Job? = null
+
     private val _playbackSessionId = MutableStateFlow(0)
     val playbackSessionId: StateFlow<Int> = _playbackSessionId.asStateFlow()
 
@@ -770,6 +794,8 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             viewModelScope.launch(Dispatchers.IO) {
                 cleanupLegacyOnyxRestoreFolders(application)
+                UpdateNoticeManager.cleanupCachedUpdates(application)
+                checkForUpdatesOnStartupIfEligible()
             }
             // Dynamic Cinema: strictly low-priority background Dispatchers.IO dominant ambient hue extractor
             // Deferred until AFTER Player.onRenderedFirstFrame whenever playback is actively starting or restoring
@@ -4455,8 +4481,208 @@ class NocturneViewModel @JvmOverloads constructor(
         playerEngine.showGlassToast("Bookmark Removed")
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.autoCheckUpdates = enabled
+        _autoCheckUpdates.value = enabled
+    }
+
+    private suspend fun checkForUpdatesOnStartupIfEligible() {
+        if (!ENABLE_IN_APP_UPDATER) return
+        if (!prefs.autoCheckUpdates) return
+        val now = System.currentTimeMillis()
+        if (now - prefs.lastUpdateCheckTimeMs < UpdateNoticeManager.AUTO_CHECK_COOLDOWN_MS) return
+
+        val result = UpdateNoticeManager.fetchManifest()
+        val manifest = result.getOrNull() ?: return
+        prefs.lastUpdateCheckTimeMs = now
+        val outcome = UpdateNoticeManager.evaluateNotice(
+            manifest = manifest,
+            isManualCheck = false,
+            ignoredIds = prefs.ignoredNoticeIds
+        )
+        if (outcome is UpdateCheckOutcome.ShowNotice) {
+            _updateDownloadState.value = UpdateDownloadState.Idle
+            _activeUpdateNotice.value = outcome.manifest
+        }
+    }
+
+    fun checkForUpdatesManually() {
+        if (!ENABLE_IN_APP_UPDATER) return
+        if (_isCheckingForUpdates.value) return
+        _isCheckingForUpdates.value = true
+        _manualUpdateStatusMessage.value = "Checking for updates…"
+        viewModelScope.launch {
+            val result = UpdateNoticeManager.fetchManifest()
+            _isCheckingForUpdates.value = false
+            result.onSuccess { manifest ->
+                prefs.lastUpdateCheckTimeMs = System.currentTimeMillis()
+                when (
+                    val outcome = UpdateNoticeManager.evaluateNotice(
+                        manifest = manifest,
+                        isManualCheck = true,
+                        ignoredIds = prefs.ignoredNoticeIds
+                    )
+                ) {
+                    is UpdateCheckOutcome.ShowNotice -> {
+                        _manualUpdateStatusMessage.value = null
+                        _updateDownloadState.value = UpdateDownloadState.Idle
+                        _activeUpdateNotice.value = outcome.manifest
+                    }
+                    UpdateCheckOutcome.UpToDate,
+                    UpdateCheckOutcome.Skipped -> {
+                        _manualUpdateStatusMessage.value = "You're up to date!"
+                        playerEngine.showGlassToast("You're up to date!")
+                    }
+                    is UpdateCheckOutcome.NetworkError -> {
+                        val msg = "Couldn't reach server — check your connection"
+                        _manualUpdateStatusMessage.value = msg
+                        playerEngine.showGlassToast(msg)
+                    }
+                }
+            }.onFailure {
+                val msg = "Couldn't reach server — check your connection"
+                _manualUpdateStatusMessage.value = msg
+                playerEngine.showGlassToast(msg)
+            }
+        }
+    }
+
+    fun ignoreActiveUpdateNotice() {
+        val current = _activeUpdateNotice.value
+        if (current != null && current.id.isNotBlank()) {
+            prefs.addIgnoredNoticeId(current.id)
+        }
+        cancelUpdateApkDownload()
+        _activeUpdateNotice.value = null
+    }
+
+    fun dismissActiveUpdateNotice() {
+        if (_updateDownloadState.value is UpdateDownloadState.Downloading) return
+        _activeUpdateNotice.value = null
+        _updateDownloadState.value = UpdateDownloadState.Idle
+    }
+
+    fun openActiveNoticeActionUrl() {
+        val current = _activeUpdateNotice.value ?: return
+        val opened = UpdateNoticeManager.openUrlInBrowser(getApplication(), current.actionUrl)
+        if (current.id.isNotBlank()) {
+            prefs.addIgnoredNoticeId(current.id)
+        }
+        _activeUpdateNotice.value = null
+        _updateDownloadState.value = UpdateDownloadState.Idle
+        if (!opened) {
+            playerEngine.showGlassToast("Couldn't open link")
+        }
+    }
+
+    fun openUpdateFallbackUrl(url: String) {
+        val opened = UpdateNoticeManager.openUrlInBrowser(getApplication(), url)
+        if (!opened) {
+            playerEngine.showGlassToast("Couldn't open browser link")
+        }
+    }
+
+    fun startUpdateApkDownload() {
+        val manifest = _activeUpdateNotice.value ?: return
+        val apkUrl = UpdateNoticeManager.selectBestApkUrl(manifest.apkUrls)
+        if (apkUrl.isNullOrBlank()) {
+            _updateDownloadState.value = UpdateDownloadState.Error(
+                message = "No compatible APK download link found for this device.",
+                fallbackUrl = manifest.actionUrl.takeIf { it.isNotBlank() }
+            )
+            return
+        }
+
+        updateDownloadJob?.cancel()
+        _updateDownloadState.value = UpdateDownloadState.Downloading(0L, -1L)
+        updateDownloadJob = viewModelScope.launch {
+            try {
+                val downloadResult = UpdateNoticeManager.downloadApk(
+                    context = getApplication(),
+                    apkUrl = apkUrl,
+                    onProgress = { downloaded, total ->
+                        _updateDownloadState.value = UpdateDownloadState.Downloading(downloaded, total)
+                    }
+                )
+                downloadResult.onSuccess { apkFile ->
+                    val canInstall = UpdateNoticeManager.canRequestPackageInstalls(getApplication())
+                    if (canInstall) {
+                        _updateDownloadState.value = UpdateDownloadState.ReadyToInstall(
+                            apkFile = apkFile,
+                            needsInstallPermission = false
+                        )
+                        val launched = UpdateNoticeManager.launchApkInstaller(getApplication(), apkFile)
+                        if (!launched) {
+                            _updateDownloadState.value = UpdateDownloadState.Error(
+                                message = "Couldn't open Android package installer.",
+                                fallbackUrl = apkUrl
+                            )
+                        }
+                    } else {
+                        _updateDownloadState.value = UpdateDownloadState.ReadyToInstall(
+                            apkFile = apkFile,
+                            needsInstallPermission = true
+                        )
+                    }
+                }.onFailure { err ->
+                    _updateDownloadState.value = UpdateDownloadState.Error(
+                        message = err.message?.takeIf { it.isNotBlank() }
+                            ?: "Download interrupted. Check your connection and retry.",
+                        fallbackUrl = apkUrl
+                    )
+                }
+            } catch (_: CancellationException) {
+                UpdateNoticeManager.deletePartialDownload(getApplication())
+                _updateDownloadState.value = UpdateDownloadState.Idle
+            }
+        }
+    }
+
+    fun cancelUpdateApkDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        UpdateNoticeManager.deletePartialDownload(getApplication())
+        _updateDownloadState.value = UpdateDownloadState.Idle
+    }
+
+    fun openInstallPermissionSettings() {
+        val opened = UpdateNoticeManager.openUnknownSourcesSettings(getApplication())
+        if (!opened) {
+            playerEngine.showGlassToast("Open Settings → Install unknown apps for Onyx")
+        }
+    }
+
+    fun refreshInstallPermissionState() {
+        val current = _updateDownloadState.value as? UpdateDownloadState.ReadyToInstall ?: return
+        val canInstall = UpdateNoticeManager.canRequestPackageInstalls(getApplication())
+        if (current.needsInstallPermission && canInstall) {
+            _updateDownloadState.value = current.copy(needsInstallPermission = false)
+        }
+    }
+
+    fun installDownloadedUpdateApk() {
+        val current = _updateDownloadState.value as? UpdateDownloadState.ReadyToInstall ?: return
+        val app = getApplication<Application>()
+        if (!UpdateNoticeManager.canRequestPackageInstalls(app)) {
+            _updateDownloadState.value = current.copy(needsInstallPermission = true)
+            openInstallPermissionSettings()
+            return
+        }
+        val launched = UpdateNoticeManager.launchApkInstaller(app, current.apkFile)
+        if (!launched) {
+            val fallback = _activeUpdateNotice.value?.let {
+                UpdateNoticeManager.selectBestApkUrl(it.apkUrls)
+            }
+            _updateDownloadState.value = UpdateDownloadState.Error(
+                message = "Couldn't launch package installer. Try opening in browser.",
+                fallbackUrl = fallback
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        updateDownloadJob?.cancel()
         closeDedicatedSystemPipIfActive(pausePlayback = true)
         dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = false)
         if (!isExternalPlayerOnly) {

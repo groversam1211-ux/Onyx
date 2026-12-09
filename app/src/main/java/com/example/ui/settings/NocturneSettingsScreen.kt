@@ -77,6 +77,7 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
@@ -89,6 +90,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -149,6 +151,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
+import com.example.update.ENABLE_IN_APP_UPDATER
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
 import com.example.model.AppUiTheme
@@ -599,9 +602,17 @@ fun NocturneSettingsScreen(
             }
 
                 SettingsCategory.ABOUT -> {
+                    val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsState()
+                    val isCheckingForUpdates by viewModel.isCheckingForUpdates.collectAsState()
+                    val manualUpdateStatusMessage by viewModel.manualUpdateStatusMessage.collectAsState()
                     AboutSettingsSubScreen(
                         highlightedSettingId = highlightedSettingId,
-                        highlightScrollToken = highlightScrollToken
+                        highlightScrollToken = highlightScrollToken,
+                        autoCheckUpdates = autoCheckUpdates,
+                        isCheckingForUpdates = isCheckingForUpdates,
+                        manualUpdateStatusMessage = manualUpdateStatusMessage,
+                        onCheckForUpdates = { viewModel.checkForUpdatesManually() },
+                        onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) }
                     )
                 }
             }
@@ -4499,7 +4510,12 @@ private fun VisualStylingSettingsSubScreen(
 @Composable
 private fun AboutSettingsSubScreen(
     highlightedSettingId: String? = null,
-    highlightScrollToken: Int = 0
+    highlightScrollToken: Int = 0,
+    autoCheckUpdates: Boolean = true,
+    isCheckingForUpdates: Boolean = false,
+    manualUpdateStatusMessage: String? = null,
+    onCheckForUpdates: () -> Unit = {},
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val onyxTheme = LocalOnyxThemeState.current
@@ -4510,11 +4526,13 @@ private fun AboutSettingsSubScreen(
     val listState = rememberLazyListState()
 
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
+        val updatesOffset = if (ENABLE_IN_APP_UPDATER) 1 else 0
         val targetIndex = when (highlightedSettingId) {
             "about_version" -> 0
-            "about_engine" -> 1
-            "about_licenses" -> 2
-            "about_diagnostics" -> 3
+            "about_updates" -> if (ENABLE_IN_APP_UPDATER) 1 else 0
+            "about_engine" -> 1 + updatesOffset
+            "about_licenses" -> 2 + updatesOffset
+            "about_diagnostics" -> 3 + updatesOffset
             else -> null
         }
         if (targetIndex != null) {
@@ -4621,6 +4639,124 @@ private fun AboutSettingsSubScreen(
                     fontSize = 11.sp,
                     color = TextMuted
                 )
+            }
+        }
+
+        // 1B. UPDATES & NOTICES CARD (Manually controlled GitHub manifest, disabled when kill-switch is false)
+        if (ENABLE_IN_APP_UPDATER) {
+            item(contentType = "about_updates_card") {
+                SettingsSectionCard(
+                    title = "UPDATES & NOTICES",
+                    isHighlighted = highlightedSettingId == "about_updates"
+                ) {
+                    val checkSubtitle = when {
+                        isCheckingForUpdates -> "Checking for updates…"
+                        !manualUpdateStatusMessage.isNullOrBlank() -> manualUpdateStatusMessage
+                        else -> "Installed v$formattedVersion • Check for new releases or notices"
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(onyxTheme.glassElevatedColor)
+                            .clickable(enabled = !isCheckingForUpdates) { onCheckForUpdates() }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("about_check_for_updates_row")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(OnyxActivePill)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = "Check for Updates",
+                                tint = accentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Check for Updates",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = checkSubtitle,
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = if (!isCheckingForUpdates && manualUpdateStatusMessage == "You're up to date!") {
+                                    accentColor
+                                } else {
+                                    TextSecondary
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        if (isCheckingForUpdates) {
+                            CircularProgressIndicator(
+                                color = accentColor,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = TextMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = onyxTheme.glassBorderColor.copy(alpha = 0.45f), thickness = 0.6.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onToggleAutoCheckUpdates(!autoCheckUpdates) }
+                            .padding(vertical = 4.dp)
+                            .testTag("about_auto_check_updates_row")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            Text(
+                                text = "Auto-check for updates & notices",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Silently check once every 12 hours on app start",
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = TextSecondary
+                            )
+                        }
+                        OnyxSwitch(
+                            checked = autoCheckUpdates,
+                            onCheckedChange = onToggleAutoCheckUpdates
+                        )
+                    }
+                }
             }
         }
 
@@ -6783,6 +6919,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › About",
         category = SettingsCategory.ABOUT,
         keywords = listOf("about", "version", "build", "android", "info", "onyx")
+    ),
+    SettingsSearchItem(
+        id = "about_updates",
+        title = "Check for Updates & Notices",
+        subtitle = "Manually check for Onyx updates or toggle 12-hour auto-check",
+        breadcrumb = "Settings › About",
+        category = SettingsCategory.ABOUT,
+        keywords = listOf("update", "updates", "upgrade", "release", "changelog", "notice", "announcement", "check")
     ),
     SettingsSearchItem(
         id = "about_engine",

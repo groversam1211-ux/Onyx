@@ -238,7 +238,9 @@ import dev.chrisbanes.haze.hazeSource
 import com.example.ui.toolkit.BackgroundMusicModeScreen
 import com.example.ui.toolkit.MediaManagerScreen
 import com.example.ui.toolkit.NetworkStreamHubScreen
+import com.example.ui.update.OnyxUpdateNoticeDialog
 import com.example.ui.vault.PrivateVaultScreen
+import com.example.update.ENABLE_IN_APP_UPDATER
 import java.util.Calendar
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -289,6 +291,9 @@ fun NocturneLibraryScreen(
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsState()
     val isInAppPipActive by viewModel.isInAppPipActive.collectAsState()
     val showManageStoragePermissionDialog by viewModel.showManageStoragePermissionDialog.collectAsState()
+    val isPlayerFullScreenOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
+    val activeUpdateNotice by viewModel.activeUpdateNotice.collectAsState()
+    val updateDownloadState by viewModel.updateDownloadState.collectAsState()
 
     val currentEngineVideo by viewModel.playerEngine.currentVideo.collectAsState()
     val currentEnginePosMs by viewModel.playerEngine.currentPositionMs.collectAsState()
@@ -1538,6 +1543,27 @@ fun NocturneLibraryScreen(
                 config = gestureConfig,
                 onUpdateConfig = { viewModel.updateGestureConfig(it) },
                 onDismiss = { showGesturesHubModal = false }
+            )
+        }
+
+        val pendingUpdateNotice = activeUpdateNotice
+        if (ENABLE_IN_APP_UPDATER &&
+            pendingUpdateNotice != null &&
+            !isPlayerFullScreenOpen &&
+            activeSubScreen != LibrarySubScreen.PRIVATE_VAULT
+        ) {
+            OnyxUpdateNoticeDialog(
+                manifest = pendingUpdateNotice,
+                downloadState = updateDownloadState,
+                onIgnore = { viewModel.ignoreActiveUpdateNotice() },
+                onDismiss = { viewModel.dismissActiveUpdateNotice() },
+                onStartDownload = { viewModel.startUpdateApkDownload() },
+                onCancelDownload = { viewModel.cancelUpdateApkDownload() },
+                onOpenActionUrl = { viewModel.openActiveNoticeActionUrl() },
+                onOpenFallbackUrl = { url -> viewModel.openUpdateFallbackUrl(url) },
+                onOpenInstallPermissionSettings = { viewModel.openInstallPermissionSettings() },
+                onInstallNow = { viewModel.installDownloadedUpdateApk() },
+                onRefreshInstallPermission = { viewModel.refreshInstallPermissionState() }
             )
         }
 
