@@ -15,9 +15,9 @@
     "Refined 3-dot dropdown spacing, scrollable Sort & View sheet & smoother bug fixes"
   ],
   "apkUrls": {
-    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.1.0/Onyx-v1.1.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.1.0/Onyx-v1.1.0-armeabi-v7a.apk",
-    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.1.0/Onyx-v1.1.0-universal.apk"
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.1.0/Onyx-v1.1.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.1.0/Onyx-v1.1.0-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.1.0/Onyx-v1.1.0-universal.apk"
   },
   "actionText": "",
   "actionUrl": "",
