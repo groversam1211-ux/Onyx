@@ -62,15 +62,20 @@ sealed class UpdateDownloadState {
 }
 
 object UpdateNoticeManager {
-    const val AUTO_CHECK_COOLDOWN_MS = 12L * 60L * 60L * 1000L
-    private const val MANIFEST_CONNECT_TIMEOUT_MS = 8_000
-    private const val MANIFEST_READ_TIMEOUT_MS = 8_000
-    private const val APK_CONNECT_TIMEOUT_MS = 12_000
-    private const val APK_READ_TIMEOUT_MS = 25_000
+    private const val MANIFEST_CONNECT_TIMEOUT_MS = 10_000
+    private const val MANIFEST_READ_TIMEOUT_MS = 10_000
+    private const val APK_CONNECT_TIMEOUT_MS = 15_000
+    private const val APK_READ_TIMEOUT_MS = 30_000
     private const val MAX_REDIRECT_HOPS = 6
+    private const val USER_AGENT = "Onyx-Android"
     private const val UPDATES_CACHE_DIR = "updates"
     private const val UPDATE_APK_FILENAME = "Onyx-update.apk"
     private const val UPDATE_APK_PART_FILENAME = "Onyx-update.apk.part"
+
+    private class HttpStatusException(
+        val statusCode: Int,
+        message: String
+    ) : IllegalStateException(message)
 
     fun currentInstalledVersionName(): String {
         val raw = BuildConfig.VERSION_NAME.trim()
@@ -116,12 +121,13 @@ object UpdateNoticeManager {
         }
 
         val isIgnored = manifest.id.isNotBlank() && manifest.id in ignoredIds
+        if (isIgnored) {
+            return if (isManualCheck) UpdateCheckOutcome.UpToDate else UpdateCheckOutcome.Skipped
+        }
         return when (manifest.type) {
             UpdateNoticeType.UPDATE -> {
                 if (manifest.latestVersionCode <= currentVersionCode) {
                     if (isManualCheck) UpdateCheckOutcome.UpToDate else UpdateCheckOutcome.Skipped
-                } else if (!isManualCheck && isIgnored) {
-                    UpdateCheckOutcome.Skipped
                 } else {
                     UpdateCheckOutcome.ShowNotice(manifest)
                 }
@@ -131,8 +137,6 @@ object UpdateNoticeManager {
                 val matchesVersion = manifest.maxTargetVersionCode <= 0 ||
                     currentVersionCode <= manifest.maxTargetVersionCode
                 if (!matchesVersion) {
-                    if (isManualCheck) UpdateCheckOutcome.UpToDate else UpdateCheckOutcome.Skipped
-                } else if (isIgnored) {
                     if (isManualCheck) UpdateCheckOutcome.UpToDate else UpdateCheckOutcome.Skipped
                 } else {
                     UpdateCheckOutcome.ShowNotice(manifest)
@@ -145,14 +149,17 @@ object UpdateNoticeManager {
         withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
             try {
+                val separator = if ('?' in urlString) "&" else "?"
+                val cacheBustedUrl = "$urlString${separator}t=${System.currentTimeMillis()}"
                 connection = openConnectionFollowingRedirects(
-                    urlString = urlString,
+                    urlString = cacheBustedUrl,
                     connectTimeoutMs = MANIFEST_CONNECT_TIMEOUT_MS,
-                    readTimeoutMs = MANIFEST_READ_TIMEOUT_MS
+                    readTimeoutMs = MANIFEST_READ_TIMEOUT_MS,
+                    includeNoCacheHeaders = true
                 )
                 val code = connection.responseCode
                 if (code !in 200..299) {
-                    return@withContext Result.failure(IllegalStateException("HTTP $code"))
+                    return@withContext Result.failure(HttpStatusException(code, "HTTP $code"))
                 }
                 val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val parsed = parseManifestJson(body)
@@ -242,6 +249,33 @@ object UpdateNoticeManager {
         return apkUrls.values.firstOrNull { it.isNotBlank() }
     }
 
+    suspend fun downloadApkWithFallback(
+        context: Context,
+        apkUrls: Map<String, String>,
+        onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit
+    ): Result<File> {
+        val primaryUrl = selectBestApkUrl(apkUrls)
+            ?: return Result.failure(IllegalStateException("No compatible APK download link found for this device."))
+        val primaryResult = downloadApk(
+            context = context,
+            apkUrl = primaryUrl,
+            onProgress = onProgress
+        )
+        if (primaryResult.isSuccess) return primaryResult
+
+        val error = primaryResult.exceptionOrNull()
+        val universalUrl = apkUrls["universal"]?.trim()?.takeIf { it.isNotEmpty() }
+        if (error is HttpStatusException && universalUrl != null && universalUrl != primaryUrl) {
+            onProgress(0L, -1L)
+            return downloadApk(
+                context = context,
+                apkUrl = universalUrl,
+                onProgress = onProgress
+            )
+        }
+        return primaryResult
+    }
+
     suspend fun downloadApk(
         context: Context,
         apkUrl: String,
@@ -260,11 +294,12 @@ object UpdateNoticeManager {
             connection = openConnectionFollowingRedirects(
                 urlString = apkUrl,
                 connectTimeoutMs = APK_CONNECT_TIMEOUT_MS,
-                readTimeoutMs = APK_READ_TIMEOUT_MS
+                readTimeoutMs = APK_READ_TIMEOUT_MS,
+                includeNoCacheHeaders = false
             )
             val code = connection.responseCode
             if (code !in 200..299) {
-                return@withContext Result.failure(IllegalStateException("Download failed (HTTP $code)"))
+                return@withContext Result.failure(HttpStatusException(code, "Download failed (HTTP $code)"))
             }
 
             val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -327,7 +362,8 @@ object UpdateNoticeManager {
     private fun openConnectionFollowingRedirects(
         urlString: String,
         connectTimeoutMs: Int,
-        readTimeoutMs: Int
+        readTimeoutMs: Int,
+        includeNoCacheHeaders: Boolean
     ): HttpURLConnection {
         var currentUrl = urlString
         var redirects = 0
@@ -338,11 +374,19 @@ object UpdateNoticeManager {
                 readTimeout = readTimeoutMs
                 useCaches = false
                 instanceFollowRedirects = false
-                setRequestProperty("Cache-Control", "no-cache")
-                setRequestProperty("Pragma", "no-cache")
-                setRequestProperty("User-Agent", "Onyx/${BuildConfig.VERSION_NAME} (Android)")
+                // Minimal headers per hop so signed CDN URLs (e.g. objects.githubusercontent.com) never reject forwarded headers
+                setRequestProperty("User-Agent", USER_AGENT)
+                if (includeNoCacheHeaders) {
+                    setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("Pragma", "no-cache")
+                }
             }
-            val code = conn.responseCode
+            val code = try {
+                conn.responseCode
+            } catch (e: Exception) {
+                runCatching { conn.disconnect() }
+                throw e
+            }
             if (code == HttpURLConnection.HTTP_MOVED_PERM ||
                 code == HttpURLConnection.HTTP_MOVED_TEMP ||
                 code == HttpURLConnection.HTTP_SEE_OTHER ||
@@ -350,7 +394,7 @@ object UpdateNoticeManager {
                 code == 308
             ) {
                 val location = conn.getHeaderField("Location")?.trim()
-                conn.disconnect()
+                runCatching { conn.disconnect() }
                 if (location.isNullOrEmpty()) {
                     throw IllegalStateException("Redirect without Location header")
                 }

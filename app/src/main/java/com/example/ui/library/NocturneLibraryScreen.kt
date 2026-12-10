@@ -1559,10 +1559,12 @@ fun NocturneLibraryScreen(
         }
 
         val pendingUpdateNotice = activeUpdateNotice
+        val isInPrivateVault = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT ||
+            (activeSubScreen == LibrarySubScreen.NONE && activeTab == BottomTab.VAULT)
         if (ENABLE_IN_APP_UPDATER &&
             pendingUpdateNotice != null &&
             !isPlayerFullScreenOpen &&
-            activeSubScreen != LibrarySubScreen.PRIVATE_VAULT
+            !isInPrivateVault
         ) {
             OnyxUpdateNoticeDialog(
                 manifest = pendingUpdateNotice,

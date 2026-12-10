@@ -4745,7 +4745,7 @@ private fun AboutSettingsSubScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Silently check once every 12 hours on app start",
+                                text = "Check automatically on app start (zero trackers)",
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
                                 color = TextSecondary

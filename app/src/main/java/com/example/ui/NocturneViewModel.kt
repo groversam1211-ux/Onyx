@@ -560,6 +560,7 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _autoCheckUpdates = MutableStateFlow(prefs.autoCheckUpdates)
     val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
 
+    private val hasRunStartupUpdateCheckThisSession = AtomicBoolean(false)
     private var updateDownloadJob: Job? = null
 
     private val _playbackSessionId = MutableStateFlow(0)
@@ -799,6 +800,9 @@ class NocturneViewModel @JvmOverloads constructor(
             viewModelScope.launch(Dispatchers.IO) {
                 cleanupLegacyOnyxRestoreFolders(application)
                 UpdateNoticeManager.cleanupCachedUpdates(application)
+            }
+            // Instant once-per-cold-session update & notice check in app-root viewModelScope (never cancelled by tab switches)
+            viewModelScope.launch(Dispatchers.IO) {
                 checkForUpdatesOnStartupIfEligible()
             }
             // Dynamic Cinema: strictly low-priority background Dispatchers.IO dominant ambient hue extractor
@@ -4501,12 +4505,10 @@ class NocturneViewModel @JvmOverloads constructor(
     private suspend fun checkForUpdatesOnStartupIfEligible() {
         if (!ENABLE_IN_APP_UPDATER) return
         if (!prefs.autoCheckUpdates) return
-        val now = System.currentTimeMillis()
-        if (now - prefs.lastUpdateCheckTimeMs < UpdateNoticeManager.AUTO_CHECK_COOLDOWN_MS) return
+        if (!hasRunStartupUpdateCheckThisSession.compareAndSet(false, true)) return
 
         val result = UpdateNoticeManager.fetchManifest()
         val manifest = result.getOrNull() ?: return
-        prefs.lastUpdateCheckTimeMs = now
         val outcome = UpdateNoticeManager.evaluateNotice(
             manifest = manifest,
             isManualCheck = false,
@@ -4527,7 +4529,6 @@ class NocturneViewModel @JvmOverloads constructor(
             val result = UpdateNoticeManager.fetchManifest()
             _isCheckingForUpdates.value = false
             result.onSuccess { manifest ->
-                prefs.lastUpdateCheckTimeMs = System.currentTimeMillis()
                 when (
                     val outcome = UpdateNoticeManager.evaluateNotice(
                         manifest = manifest,
@@ -4596,11 +4597,12 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun startUpdateApkDownload() {
         val manifest = _activeUpdateNotice.value ?: return
-        val apkUrl = UpdateNoticeManager.selectBestApkUrl(manifest.apkUrls)
-        if (apkUrl.isNullOrBlank()) {
+        val bestApkUrl = UpdateNoticeManager.selectBestApkUrl(manifest.apkUrls)
+        val browserFallbackUrl = manifest.actionUrl.takeIf { it.isNotBlank() } ?: bestApkUrl
+        if (bestApkUrl.isNullOrBlank()) {
             _updateDownloadState.value = UpdateDownloadState.Error(
                 message = "No compatible APK download link found for this device.",
-                fallbackUrl = manifest.actionUrl.takeIf { it.isNotBlank() }
+                fallbackUrl = browserFallbackUrl
             )
             return
         }
@@ -4609,9 +4611,9 @@ class NocturneViewModel @JvmOverloads constructor(
         _updateDownloadState.value = UpdateDownloadState.Downloading(0L, -1L)
         updateDownloadJob = viewModelScope.launch {
             try {
-                val downloadResult = UpdateNoticeManager.downloadApk(
+                val downloadResult = UpdateNoticeManager.downloadApkWithFallback(
                     context = getApplication(),
-                    apkUrl = apkUrl,
+                    apkUrls = manifest.apkUrls,
                     onProgress = { downloaded, total ->
                         _updateDownloadState.value = UpdateDownloadState.Downloading(downloaded, total)
                     }
@@ -4627,7 +4629,7 @@ class NocturneViewModel @JvmOverloads constructor(
                         if (!launched) {
                             _updateDownloadState.value = UpdateDownloadState.Error(
                                 message = "Couldn't open Android package installer.",
-                                fallbackUrl = apkUrl
+                                fallbackUrl = browserFallbackUrl
                             )
                         }
                     } else {
@@ -4640,7 +4642,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     _updateDownloadState.value = UpdateDownloadState.Error(
                         message = err.message?.takeIf { it.isNotBlank() }
                             ?: "Download interrupted. Check your connection and retry.",
-                        fallbackUrl = apkUrl
+                        fallbackUrl = browserFallbackUrl
                     )
                 }
             } catch (_: CancellationException) {

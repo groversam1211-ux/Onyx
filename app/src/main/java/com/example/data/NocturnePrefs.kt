@@ -1973,12 +1973,6 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATES, value).apply()
         }
 
-    var lastUpdateCheckTimeMs: Long
-        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
-        set(value) {
-            prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, value).apply()
-        }
-
     var ignoredNoticeIds: Set<String>
         get() = prefs.getStringSet(KEY_IGNORED_NOTICE_IDS, emptySet())?.toSet() ?: emptySet()
         set(value) {
@@ -2027,7 +2021,6 @@ class NocturnePrefs(context: Context) {
         private const val KEY_ACTIVE_PLAYER_POSITION_MS = "active_player_position_ms"
         private const val KEY_EXTERNAL_POS_LRU_ORDER = "onyx_ext_pos_lru_order_v1"
         private const val KEY_AUTO_CHECK_UPDATES = "onyx_auto_check_updates_v1"
-        private const val KEY_LAST_UPDATE_CHECK_MS = "onyx_last_update_check_ms_v1"
         private const val KEY_IGNORED_NOTICE_IDS = "onyx_ignored_notice_ids_v1"
         internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
 
