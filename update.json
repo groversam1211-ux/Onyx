@@ -1,16 +1,13 @@
 {
   "enabled": false,
-  "id": "test-check-1",
-  "type": "announcement",
-  "badge": "TEST NOTICE",
-  "latestVersionName": "1.0.2",
+  "id": "v1.1.0-baseline",
+  "type": "update",
+  "badge": "UPDATE AVAILABLE",
+  "latestVersionName": "1.1.0",
   "latestVersionCode": 3,
-  "title": "Onyx Notice System Live",
-  "message": "If you are seeing this glass popup, your manual in-app notification system is working cleanly!",
-  "changelog": [
-    "Theme-matched glass dialog verified",
-    "Zero trackers, 100% manual control"
-  ],
+  "title": "Onyx Update Available",
+  "message": "A new version of Onyx is ready with fresh visual polish and fixes.",
+  "changelog": [],
   "apkUrls": {
     "arm64-v8a": "",
     "armeabi-v7a": "",
