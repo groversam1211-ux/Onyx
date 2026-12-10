@@ -1,17 +1,23 @@
 {
-  "enabled": false,
-  "id": "v1.1.0-baseline",
+  "enabled": true,
+  "id": "release-v1.1.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
   "latestVersionName": "1.1.0",
   "latestVersionCode": 3,
-  "title": "Onyx Update Available",
-  "message": "A new version of Onyx is ready with fresh visual polish and fixes.",
-  "changelog": [],
+  "title": "Onyx v1.1.0 is Here",
+  "message": "A major visual, security, and usability upgrade with signature Home folder layouts, upgraded Private Vault, and smoother performance throughout.",
+  "changelog": [
+    "4 Signature Home Layouts x 3 Styles: Glass Pockets, Clean List Film Decks, Cinema Cards & Compact List",
+    "Bespoke Dune ONYX wordmark in the Home header",
+    "Upgraded Private Vault with batch Restore/Delete, theme-matched PIN screen & FLAG_SECURE",
+    "Folder multi-select bulk Delete + Back button deselection",
+    "Refined 3-dot dropdown spacing, scrollable Sort & View sheet & smoother bug fixes"
+  ],
   "apkUrls": {
-    "arm64-v8a": "",
-    "armeabi-v7a": "",
-    "universal": ""
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.1.0/Onyx-v1.1.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.1.0/Onyx-v1.1.0-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/v1.1.0/Onyx-v1.1.0-universal.apk"
   },
   "actionText": "",
   "actionUrl": "",
