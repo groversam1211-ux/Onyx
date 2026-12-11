@@ -3611,6 +3611,27 @@ class PlayerEngineManager(
         preScrubSeekParameters = null
     }
 
+    private fun isAbLoopBoundsActive(): Boolean {
+        val a = _abLoopStartMs.value
+        val b = _abLoopEndMs.value
+        return a != null && b != null && b > a
+    }
+
+    /**
+     * Resolves a seek target against the active A-B loop bounds.
+     * - When only Point A is set or the loop is cleared, returns [targetPositionMs] unrestricted.
+     * - When both Point A and Point B are active (`b > a`), positions inside `[a, b)` seek
+     *   normally, while any out-of-bounds target (`< a` or `>= b`) snaps cleanly to `a`.
+     */
+    fun resolveAbLoopSeekTargetMs(targetPositionMs: Long): Long {
+        val a = _abLoopStartMs.value
+        val b = _abLoopEndMs.value
+        if (a != null && b != null && b > a) {
+            return if (targetPositionMs in a until b) targetPositionMs else a
+        }
+        return targetPositionMs
+    }
+
     private fun clampLiveScrubPositionMs(posMs: Long): Long {
         val dur = _durationMs.value.takeIf { it > 0L }
             ?: _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
@@ -3622,7 +3643,7 @@ class PlayerEngineManager(
 
     private fun dispatchScrubSeek(targetMs: Long) {
         if (!isUserScrubbing || isPreviewCardScrubActive) return
-        val clamped = clampLiveScrubPositionMs(targetMs)
+        val clamped = resolveAbLoopSeekTargetMs(clampLiveScrubPositionMs(targetMs))
         if (isScrubSeekInFlight) {
             pendingScrubSeekMs = clamped
             return
@@ -3774,25 +3795,27 @@ class PlayerEngineManager(
             }
         }
         if (initialPosMs != null) {
+            val resolvedInitial = resolveAbLoopSeekTargetMs(initialPosMs)
             if (isPreviewCardScrubActive) {
-                seekPreviewExtractor.requestFrame(initialPosMs)
+                seekPreviewExtractor.requestFrame(resolvedInitial)
             } else if (player != null) {
-                dispatchScrubSeek(initialPosMs)
+                dispatchScrubSeek(resolvedInitial)
             }
         }
     }
 
     fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean = true) {
+        val resolvedTarget = resolveAbLoopSeekTargetMs(targetPosMs)
         if (!isUserScrubbing) {
-            beginScrubbing(if (shouldHardwareSeek) targetPosMs else null)
+            beginScrubbing(if (shouldHardwareSeek) resolvedTarget else null)
             return
         }
         if (isPreviewCardScrubActive) {
-            seekPreviewExtractor.requestFrame(targetPosMs)
+            seekPreviewExtractor.requestFrame(resolvedTarget)
             return
         }
         if (!shouldHardwareSeek) return
-        dispatchScrubSeek(targetPosMs)
+        dispatchScrubSeek(resolvedTarget)
     }
 
     /**
@@ -3816,7 +3839,7 @@ class PlayerEngineManager(
 
         resetScrubTrackingFields()
 
-        val clamped = if (wasPreviewCardMode) {
+        val bounded = if (wasPreviewCardMode) {
             when {
                 finalPosMs <= 0L -> 0L
                 dur > 0L -> finalPosMs.coerceIn(0L, (dur - 250L).coerceAtLeast(0L))
@@ -3825,6 +3848,8 @@ class PlayerEngineManager(
         } else {
             if (dur > 0L) finalPosMs.coerceIn(0L, dur) else finalPosMs.coerceAtLeast(0L)
         }
+        val abActive = isAbLoopBoundsActive()
+        val clamped = resolveAbLoopSeekTargetMs(bounded)
 
         if (player != null) {
             if (wasPreviewCardMode) {
@@ -3833,13 +3858,23 @@ class PlayerEngineManager(
                     player.setScrubbingModeEnabled(false)
                 }
                 if (!canceled) {
-                    if (fastKeyframeScrubbingEnabled) {
-                        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                    } else {
+                    if (abActive) {
+                        lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
                         player.setSeekParameters(SeekParameters.EXACT)
-                        pendingRestorePostScrubSeekParams = true
+                        try {
+                            player.seekTo(clamped)
+                        } finally {
+                            player.setSeekParameters(savedPreScrubSeekParams)
+                        }
+                    } else {
+                        if (fastKeyframeScrubbingEnabled) {
+                            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                        } else {
+                            player.setSeekParameters(SeekParameters.EXACT)
+                            pendingRestorePostScrubSeekParams = true
+                        }
+                        player.seekTo(clamped)
                     }
-                    player.seekTo(clamped)
                 } else {
                     player.setSeekParameters(savedPreScrubSeekParams)
                 }
@@ -3851,7 +3886,7 @@ class PlayerEngineManager(
                 } else {
                     player.playWhenReady = false
                 }
-            } else if (fastKeyframeScrubbingEnabled) {
+            } else if (fastKeyframeScrubbingEnabled && !abActive) {
                 player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 if (!canceled) {
                     player.seekTo(clamped)
@@ -3868,9 +3903,19 @@ class PlayerEngineManager(
                     player.setScrubbingModeEnabled(false)
                 }
                 if (!canceled) {
-                    player.setSeekParameters(SeekParameters.EXACT)
-                    pendingRestorePostScrubSeekParams = true
-                    player.seekTo(clamped)
+                    if (abActive) {
+                        lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                        player.setSeekParameters(SeekParameters.EXACT)
+                        try {
+                            player.seekTo(clamped)
+                        } finally {
+                            player.setSeekParameters(savedPreScrubSeekParams)
+                        }
+                    } else {
+                        player.setSeekParameters(SeekParameters.EXACT)
+                        pendingRestorePostScrubSeekParams = true
+                        player.seekTo(clamped)
+                    }
                 } else {
                     player.setSeekParameters(savedPreScrubSeekParams)
                 }
@@ -3900,7 +3945,9 @@ class PlayerEngineManager(
 
     fun seekTo(positionMs: Long, preferPreviousSync: Boolean = false) {
         val dur = _durationMs.value
-        val clamped = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        val abActive = isAbLoopBoundsActive()
+        val clamped = resolveAbLoopSeekTargetMs(bounded)
         _currentPositionMs.value = clamped
         updateActiveSubtitleCue(clamped)
 
@@ -3910,13 +3957,23 @@ class PlayerEngineManager(
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
-            val seekParams = when {
-                !fastKeyframeScrubbingEnabled -> SeekParameters.EXACT
-                preferPreviousSync -> SeekParameters.PREVIOUS_SYNC
-                else -> SeekParameters.CLOSEST_SYNC
+            if (abActive) {
+                lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                player.setSeekParameters(SeekParameters.EXACT)
+                try {
+                    player.seekTo(clamped)
+                } finally {
+                    player.setSeekParameters(preferredNonScrubSeekParameters())
+                }
+            } else {
+                val seekParams = when {
+                    !fastKeyframeScrubbingEnabled -> SeekParameters.EXACT
+                    preferPreviousSync -> SeekParameters.PREVIOUS_SYNC
+                    else -> SeekParameters.CLOSEST_SYNC
+                }
+                player.setSeekParameters(seekParams)
+                player.seekTo(clamped)
             }
-            player.setSeekParameters(seekParams)
-            player.seekTo(clamped)
         }
         syncExternalAudioSeek(clamped)
     }
@@ -5155,10 +5212,11 @@ class PlayerEngineManager(
                 }
             }
         } finally {
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(preferredNonScrubSeekParameters())
         }
         syncExternalAudioSeek(startMs)
         _currentPositionMs.value = startMs
+        updateActiveSubtitleCue(startMs)
     }
 
     private fun ensureAbLoopPollerState() {
@@ -5188,10 +5246,13 @@ class PlayerEngineManager(
                     val cooldownElapsed = (nowMs - lastAbLoopJumpRealtimeMs) >= 350L
                     if (state == Player.STATE_ENDED && cooldownElapsed) {
                         executeAbLoopJumpToStart(player, a, forcePlay = true)
-                    } else if (state == Player.STATE_READY && (player.isPlaying || player.playWhenReady)) {
+                    } else if (state == Player.STATE_READY && cooldownElapsed) {
                         val pos = player.currentPosition.coerceAtLeast(0L)
-                        if (pos >= b && cooldownElapsed) {
-                            executeAbLoopJumpToStart(player, a, forcePlay = true)
+                        val shouldKeepPlaying = player.isPlaying || player.playWhenReady
+                        if (pos >= b) {
+                            executeAbLoopJumpToStart(player, a, forcePlay = shouldKeepPlaying)
+                        } else if (pos < (a - 500L)) {
+                            executeAbLoopJumpToStart(player, a, forcePlay = shouldKeepPlaying)
                         }
                     }
                 }

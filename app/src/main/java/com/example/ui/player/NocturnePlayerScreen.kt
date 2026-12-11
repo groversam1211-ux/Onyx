@@ -773,7 +773,7 @@ fun NocturnePlayerScreen(
 
     val lockTimelineSeek: (Long) -> Unit = { rawTarget ->
         val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
-        val clamped = rawTarget.coerceIn(0L, safeMax)
+        val clamped = playerEngine.resolveAbLoopSeekTargetMs(rawTarget.coerceIn(0L, safeMax))
         scrubPreviewPositionMsState.longValue = clamped
         timelineClock.positionMs = clamped
         timelineClock.pendingSeekTargetMs = clamped
@@ -784,6 +784,7 @@ fun NocturnePlayerScreen(
     // Shows the Floating Seek Preview Card (Direct-to-Surface TextureView) when useSeekPreviewCard is ON,
     // or falls back to live scrubbing when useSeekPreviewCard is OFF.
     val handleSeekBarScrubStart: (Long) -> Unit = { startMs ->
+        val resolvedStartMs = playerEngine.resolveAbLoopSeekTargetMs(startMs)
         val preDragPosMs = (playerEngine.exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L }
             ?: timelineClock.positionMs).coerceAtLeast(0L)
         dragStartPosMs = preDragPosMs
@@ -791,7 +792,7 @@ fun NocturnePlayerScreen(
         isHorizontalSwipeSeeking = false
         isSeekBarScrubbing = true
         isHudVisible = true
-        scrubPreviewPositionMsState.longValue = startMs
+        scrubPreviewPositionMsState.longValue = resolvedStartMs
 
         // Instant Touch-Down Frame (API 26+): capture a tiny 320x180 PixelCopy snapshot of the
         // currently displayed main SurfaceView so the preview card NEVER shows a black box while
@@ -834,14 +835,15 @@ fun NocturnePlayerScreen(
             }
         }
 
-        playerEngine.beginSeekBarScrubbing(startMs)
+        playerEngine.beginSeekBarScrubbing(resolvedStartMs)
     }
     val handleSeekBarScrubMove: (Long) -> Unit = { targetMs ->
+        val resolvedTargetMs = playerEngine.resolveAbLoopSeekTargetMs(targetMs)
         if (!isSeekBarScrubbing) {
             isSeekBarScrubbing = true
         }
-        scrubPreviewPositionMsState.longValue = targetMs
-        playerEngine.updateSeekBarScrubPosition(targetMs)
+        scrubPreviewPositionMsState.longValue = resolvedTargetMs
+        playerEngine.updateSeekBarScrubPosition(resolvedTargetMs)
     }
     val handleSeekBarScrubEnd: (Long, Boolean) -> Unit = { finalMs, canceled ->
         val wasScrubbing = isSeekBarScrubbing
@@ -853,11 +855,12 @@ fun NocturnePlayerScreen(
         if (wasScrubbing) {
             if (!canceled) {
                 val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
-                val commitMs = if (globalSettings.useSeekPreviewCard && finalMs > 0L) {
+                val boundedCommitMs = if (globalSettings.useSeekPreviewCard && finalMs > 0L) {
                     finalMs.coerceIn(0L, (safeMax - 250L).coerceAtLeast(0L))
                 } else {
                     finalMs.coerceIn(0L, safeMax)
                 }
+                val commitMs = playerEngine.resolveAbLoopSeekTargetMs(boundedCommitMs)
                 lockTimelineSeek(commitMs)
             }
             playerEngine.endSeekBarScrubbing(finalMs, canceled = canceled)
@@ -871,20 +874,22 @@ fun NocturnePlayerScreen(
     // NEVER shows the Floating Seek Preview Card and NEVER opens SeekPreviewExtractor / TextureView.
     // Performs fast, smooth LIVE FULL-SCREEN Media3 scrubbing with centered timestamp + delta pill.
     val handleHorizontalSwipeScrubStart: (Long) -> Unit = { initialPos ->
-        dragStartPosMs = initialPos.coerceAtLeast(0L)
+        val resolvedInitialPos = playerEngine.resolveAbLoopSeekTargetMs(initialPos.coerceAtLeast(0L))
+        dragStartPosMs = resolvedInitialPos
         frozenPlayStateDuringScrub = playerEngine.exoPlayerFlow.value?.playWhenReady ?: isEffectivelyPlaying
         isSeekBarScrubbing = false
         isHorizontalSwipeSeeking = true
-        scrubPreviewPositionMsState.longValue = initialPos
-        playerEngine.beginHorizontalSwipeScrubbing(initialPos)
+        scrubPreviewPositionMsState.longValue = resolvedInitialPos
+        playerEngine.beginHorizontalSwipeScrubbing(resolvedInitialPos)
     }
     val handleHorizontalSwipeScrubMove: (Long, Boolean) -> Unit = { targetPos, shouldHardwareSeek ->
+        val resolvedTargetPos = playerEngine.resolveAbLoopSeekTargetMs(targetPos)
         if (!isHorizontalSwipeSeeking) {
             isHorizontalSwipeSeeking = true
         }
-        scrubPreviewPositionMsState.longValue = targetPos
+        scrubPreviewPositionMsState.longValue = resolvedTargetPos
         if (shouldHardwareSeek) {
-            playerEngine.updateHorizontalSwipeScrubPosition(targetPos)
+            playerEngine.updateHorizontalSwipeScrubPosition(resolvedTargetPos)
         }
     }
     val handleHorizontalSwipeScrubEnd: (Long) -> Unit = { finalPos ->
@@ -893,8 +898,9 @@ fun NocturnePlayerScreen(
         isHorizontalSwipeSeeking = false
         if (wasSwiping) {
             val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
-            lockTimelineSeek(finalPos.coerceIn(0L, safeMax))
-            playerEngine.endHorizontalSwipeScrubbing(finalPos, canceled = false)
+            val resolvedFinal = playerEngine.resolveAbLoopSeekTargetMs(finalPos.coerceIn(0L, safeMax))
+            lockTimelineSeek(resolvedFinal)
+            playerEngine.endHorizontalSwipeScrubbing(resolvedFinal, canceled = false)
         } else if (engineScrubbing) {
             playerEngine.disableScrubbingMode()
         }
@@ -2649,6 +2655,9 @@ fun NocturnePlayerScreen(
             onScrubEnd = { finalPos ->
                 handleHorizontalSwipeScrubEnd(finalPos)
             },
+            resolveSeekTargetMs = { target ->
+                playerEngine.resolveAbLoopSeekTargetMs(target)
+            },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright ->
                 isBrightnessGestureActive = true
@@ -3816,9 +3825,13 @@ fun NocturnePlayerScreen(
                         handleSeekBarScrubEnd(finalMs, canceled)
                     },
                     onSeekTo = { targetMs ->
-                        lockTimelineSeek(targetMs)
-                        playerEngine.seekTo(targetMs, preferPreviousSync = false)
+                        val resolvedTargetMs = playerEngine.resolveAbLoopSeekTargetMs(targetMs)
+                        lockTimelineSeek(resolvedTargetMs)
+                        playerEngine.seekTo(resolvedTargetMs, preferPreviousSync = false)
                         controlsInteractionNonce++
+                    },
+                    resolveSeekTargetMs = { targetMs ->
+                        playerEngine.resolveAbLoopSeekTargetMs(targetMs)
                     }
                 )
 
@@ -4547,7 +4560,11 @@ fun NocturnePlayerScreen(
                         currentPositionMs = (exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L),
                         bookmarks = currentBookmarks,
                         onAddBookmark = { label -> viewModel.addBookmarkAtCurrentPosition(label) },
-                        onSeekToBookmark = { pos -> playerEngine.seekTo(pos, preferPreviousSync = false) },
+                        onSeekToBookmark = { pos ->
+                            val resolved = playerEngine.resolveAbLoopSeekTargetMs(pos)
+                            lockTimelineSeek(resolved)
+                            playerEngine.seekTo(resolved, preferPreviousSync = false)
+                        },
                         onDeleteBookmark = { id -> viewModel.deleteBookmark(id) },
                         onClose = { activeRightDrawer = ActiveRightDrawer.MORE_POWER_GRID }
                     )
@@ -5218,6 +5235,7 @@ fun IsolatedBottomTimelineBar(
     onScrubMove: (Long) -> Unit,
     onScrubEnd: (Long, Boolean) -> Unit,
     onSeekTo: (Long) -> Unit,
+    resolveSeekTargetMs: (Long) -> Long = { it },
     chapters: List<VideoChapter> = emptyList(),
     onPreviousChapter: () -> Unit = {},
     onNextChapter: () -> Unit = {},
@@ -5273,14 +5291,15 @@ fun IsolatedBottomTimelineBar(
                 onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
                 onScrubEnd = { finalMs, canceled ->
                     if (!canceled) {
-                        timelineClock.positionMs = finalMs
+                        timelineClock.positionMs = resolveSeekTargetMs(finalMs)
                     }
                     onScrubEnd(finalMs, canceled)
                 },
                 onSeekTo = { targetMs ->
-                    timelineClock.positionMs = targetMs
+                    timelineClock.positionMs = resolveSeekTargetMs(targetMs)
                     onSeekTo(targetMs)
                 },
+                resolveSeekTargetMs = resolveSeekTargetMs,
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 12.dp)
@@ -6320,6 +6339,7 @@ private fun OnyxCapsuleTimelineScrubber(
     onScrubMove: (Long, Boolean) -> Unit = { _, _ -> },
     onScrubEnd: (Long, Boolean) -> Unit = { _, _ -> },
     onSeekTo: (Long) -> Unit,
+    resolveSeekTargetMs: (Long) -> Long = { it },
     modifier: Modifier = Modifier
 ) {
     val safeDur = durationMs.coerceAtLeast(1L)
@@ -6333,6 +6353,7 @@ private fun OnyxCapsuleTimelineScrubber(
     val onScrubMoveState by rememberUpdatedState(onScrubMove)
     val onScrubEndState by rememberUpdatedState(onScrubEnd)
     val onSeekToState by rememberUpdatedState(onSeekTo)
+    val resolveSeekTargetMsState by rememberUpdatedState(resolveSeekTargetMs)
 
     DisposableEffect(Unit) {
         onDispose {
@@ -6346,7 +6367,8 @@ private fun OnyxCapsuleTimelineScrubber(
     }
 
     val liveFraction = (currentPositionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
-    val dragFraction = (scrubPositionFloat / safeDur.toFloat()).coerceIn(0f, 1f)
+    val resolvedDragMs = resolveSeekTargetMsState(scrubPositionFloat.toLong().coerceIn(0L, safeDur))
+    val dragFraction = (resolvedDragMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
     val displayFraction = if (isDragging) dragFraction else liveFraction
 
     // Smooth wave phase driven by withInfiniteAnimationFrameMillis ONLY when isPlaying && !isDragging

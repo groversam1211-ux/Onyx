@@ -162,6 +162,7 @@ fun CrossScreenGestureLayer(
     onScrubStart: (Long) -> Unit = {},
     onScrubMove: (Long, Boolean) -> Unit = { pos, _ -> onSeekTo(pos) },
     onScrubEnd: (Long) -> Unit = { pos -> onSeekTo(pos) },
+    resolveSeekTargetMs: (Long) -> Long = { it },
     onVolumeChange: (Float) -> Unit,
     onBrightnessChange: (Float) -> Unit,
     onBrightnessDragEnd: (Float) -> Unit = {},
@@ -208,6 +209,7 @@ fun CrossScreenGestureLayer(
     val onScrubStartState by rememberUpdatedState(onScrubStart)
     val onScrubMoveState by rememberUpdatedState(onScrubMove)
     val onScrubEndState by rememberUpdatedState(onScrubEnd)
+    val resolveSeekTargetMsState by rememberUpdatedState(resolveSeekTargetMs)
 
     var activeGesture by remember { mutableStateOf(GestureState.IDLE) }
     var seekStartPosMs by remember { mutableLongStateOf(0L) }
@@ -565,7 +567,7 @@ fun CrossScreenGestureLayer(
                                         isUserScrubbingLocal = true
                                         singleTapJob?.cancel()
                                         activeGesture = GestureState.HORIZONTAL_SEEK
-                                        val initialPos = currentPosProviderState()
+                                        val initialPos = resolveSeekTargetMsState(currentPosProviderState())
                                         seekStartPosMs = initialPos
                                         seekTargetPosMs = initialPos
                                         scrubPositionFloat = initialPos.toFloat()
@@ -623,9 +625,10 @@ fun CrossScreenGestureLayer(
                                     val msPerPixel = effectiveSeekRangeMs.toFloat() / screenW
                                     scrubPositionFloat = (scrubPositionFloat + delta.x * msPerPixel).coerceIn(0f, safeDur.toFloat())
                                     val clampedTarget = scrubPositionFloat.toLong().coerceIn(0L, safeDur)
-                                    seekTargetPosMs = clampedTarget
-                                    seekDeltaMs = clampedTarget - seekStartPosMs
-                                    onScrubMoveState(clampedTarget, true)
+                                    val resolvedTarget = resolveSeekTargetMsState(clampedTarget)
+                                    seekTargetPosMs = resolvedTarget
+                                    seekDeltaMs = resolvedTarget - seekStartPosMs
+                                    onScrubMoveState(resolvedTarget, true)
                                 }
 
                                 GestureState.VERTICAL_VOLUME -> {
