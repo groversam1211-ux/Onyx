@@ -1269,6 +1269,9 @@ class NocturnePrefs(context: Context) {
                     swipeLeftRaw,
                     ListSwipeAction.DELETE
                 ),
+                swipeHomeFoldersEnabled = prefs.getBoolean("onyx_list_swipe_home_folders_enabled", true),
+                swipeHistoryEnabled = prefs.getBoolean("onyx_list_swipe_history_enabled", true),
+                swipeVaultEnabled = prefs.getBoolean("onyx_list_swipe_private_space_enabled", true),
                 enabledFileExtensions = savedExtensions,
                 showResolutionBadge = prefs.getBoolean("onyx_show_resolution_badge", true),
                 showFileSize = prefs.getBoolean("onyx_show_file_size", true),
@@ -1379,6 +1382,9 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("onyx_list_swipe_gestures_enabled", value.listSwipeGesturesEnabled)
                 .putString("onyx_video_swipe_right_action", value.videoSwipeRightAction.name)
                 .putString("onyx_video_swipe_left_action", value.videoSwipeLeftAction.name)
+                .putBoolean("onyx_list_swipe_home_folders_enabled", value.swipeHomeFoldersEnabled)
+                .putBoolean("onyx_list_swipe_history_enabled", value.swipeHistoryEnabled)
+                .putBoolean("onyx_list_swipe_private_space_enabled", value.swipeVaultEnabled)
                 .putStringSet("stage3_set_enabled_extensions", value.enabledFileExtensions)
                 .putBoolean("onyx_show_resolution_badge", value.showResolutionBadge)
                 .putBoolean("onyx_show_file_size", value.showFileSize)

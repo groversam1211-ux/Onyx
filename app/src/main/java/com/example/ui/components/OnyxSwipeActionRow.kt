@@ -1,7 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -11,20 +10,20 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -32,8 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -53,10 +53,13 @@ import com.example.ui.theme.NocturneCoral
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.contrastContentColor
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln
 
 enum class OnyxSwipeActionTone {
     DESTRUCTIVE,
@@ -71,16 +74,23 @@ data class OnyxSwipeAction(
     val onTrigger: () -> Unit
 )
 
+private class SwipeSpringJobHolder {
+    var job: Job? = null
+}
+
 /**
- * Reusable physics-driven snap-back swipe row for Onyx lists.
+ * Zero-recomposition 120Hz/144Hz snap-back swipe row for Onyx lists.
  *
- * Key properties:
- * - Edge-Back Protection: touches starting within 24.dp of left/right edges are ignored immediately.
- * - Scroll-Safe Horizontal Lock: locks horizontally only after crossing touch slop with
- *   `abs(dx) > abs(dy) * 1.35f`, yielding smoothly to vertical LazyColumn scrolling otherwise.
- * - Rubber-Band Travel: 72.dp trigger threshold with damped resistance up to ~104.dp cap.
- * - Crisp Haptic Tick: fires once on entering the armed state, resets if dragged back below 72.dp.
- * - Zero Idle Overdraw: background action pill is composed only while `abs(offsetX) > 1f`.
+ * Performance & physics architecture:
+ * - Zero composition reads of `offsetPx` during drag (drives foreground translation, background
+ *   gutter clipping, pill alpha, scale, and shift purely in Draw / GPU `graphicsLayer` phases).
+ * - Synchronous pointer tracking via `mutableFloatStateOf(0f)` with zero per-frame coroutine launches.
+ * - Background action pill is composed ONLY while `isSwiping == true` (zero idle overdraw).
+ * - 24.dp left/right edge-back exclusion zone protects Android's system back gesture.
+ * - Horizontal drag locks after touch slop only when `abs(dx) > abs(dy) * 1.25f`, starting smoothly
+ *   from `0f` post-lock (no touch-slop jump), with 1:1 tracking to 68.dp and smooth asymptotic
+ *   rubber-band damping up to ~112.dp.
+ * - Single haptic tick on crossing 68.dp with hysteresis reset below 60.dp to prevent chatter.
  */
 @Composable
 fun OnyxSwipeActionRow(
@@ -89,7 +99,7 @@ fun OnyxSwipeActionRow(
     endAction: OnyxSwipeAction?,
     modifier: Modifier = Modifier,
     pillCornerRadius: Dp = 16.dp,
-    pillHorizontalMargin: Dp = 12.dp,
+    pillHorizontalMargin: Dp = 10.dp,
     content: @Composable () -> Unit
 ) {
     val hasStart = startAction != null
@@ -103,27 +113,53 @@ fun OnyxSwipeActionRow(
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
 
-    val thresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
-    val maxCapPx = remember(density) { with(density) { 104.dp.toPx() } }
+    val armThresholdPx = remember(density) { with(density) { 68.dp.toPx() } }
+    val disarmThresholdPx = remember(density) { with(density) { 60.dp.toPx() } }
+    val maxExtraPx = remember(density) { with(density) { 44.dp.toPx() } } // 68dp + 44dp = 112dp cap
+    val rubberStiffnessPx = remember(density) { with(density) { 56.dp.toPx() } }
     val edgeExclusionPx = remember(density) { with(density) { 24.dp.toPx() } }
 
-    val offsetX = remember { Animatable(0f) }
+    // Live GPU-only horizontal displacement — NEVER read inside the @Composable body
+    val offsetPx = remember { mutableFloatStateOf(0f) }
+    // Lightweight discrete states — flip ONLY on drag start/end, side switch, or arm hysteresis
+    var isSwiping by remember { mutableStateOf(false) }
+    var swipeDirection by remember { mutableIntStateOf(0) } // 1 = right (startAction), -1 = left (endAction)
+    var isArmed by remember { mutableStateOf(false) }
     var containerWidthPx by remember { mutableIntStateOf(0) }
+    val springJobHolder = remember { SwipeSpringJobHolder() }
 
     LaunchedEffect(isInteractive) {
-        if (!isInteractive && offsetX.value != 0f) {
-            offsetX.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
+        if (!isInteractive) {
+            springJobHolder.job?.cancel()
+            springJobHolder.job = null
+            val current = offsetPx.floatValue
+            if (abs(current) > 0.5f) {
+                animate(
+                    initialValue = current,
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                ) { value, _ ->
+                    offsetPx.floatValue = value
+                }
+            }
+            offsetPx.floatValue = 0f
+            isArmed = false
+            swipeDirection = 0
+            isSwiping = false
         }
     }
 
     val gestureModifier = if (isInteractive) {
-        Modifier.pointerInput(enabled, hasStart, hasEnd, thresholdPx, maxCapPx, edgeExclusionPx) {
+        Modifier.pointerInput(
+            enabled,
+            hasStart,
+            hasEnd,
+            armThresholdPx,
+            disarmThresholdPx,
+            maxExtraPx,
+            rubberStiffnessPx,
+            edgeExclusionPx
+        ) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val widthPx = containerWidthPx
@@ -142,6 +178,25 @@ fun OnyxSwipeActionRow(
                 var rawDragX = 0f
                 var wasArmed = false
                 var wasCancelled = false
+
+                // If user catches the row mid spring-back, cancel the spring and resume seamlessly
+                val existingOffset = offsetPx.floatValue
+                val caughtMidSpring = springJobHolder.job?.isActive == true && abs(existingOffset) > 2f
+                if (caughtMidSpring) {
+                    springJobHolder.job?.cancel()
+                    springJobHolder.job = null
+                    horizontalLocked = true
+                    isSwiping = true
+                    swipeDirection = if (existingOffset > 0f) 1 else -1
+                    rawDragX = invertRubberBandOffset(
+                        visualOffset = existingOffset,
+                        thresholdPx = armThresholdPx,
+                        maxExtraPx = maxExtraPx,
+                        stiffnessPx = rubberStiffnessPx
+                    )
+                    wasArmed = abs(existingOffset) >= armThresholdPx
+                    isArmed = wasArmed
+                }
 
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Main)
@@ -166,28 +221,16 @@ fun OnyxSwipeActionRow(
                         if (distance > touchSlop) {
                             val wantsRight = totalDx > 0f && latestStartAction != null
                             val wantsLeft = totalDx < 0f && latestEndAction != null
-                            val isHorizontalIntent = abs(totalDx) > abs(totalDy) * 1.35f
+                            val isHorizontalIntent = abs(totalDx) > abs(totalDy) * 1.25f
                             if (isHorizontalIntent && (wantsRight || wantsLeft)) {
+                                // Lock horizontally and begin displacement smoothly from 0f (no jump)
                                 horizontalLocked = true
-                                rawDragX = totalDx
+                                rawDragX = 0f
+                                swipeDirection = if (totalDx > 0f) 1 else -1
+                                isSwiping = true
                                 change.consume()
-                                val visual = computeRubberBandOffset(
-                                    rawDrag = rawDragX,
-                                    allowRight = latestStartAction != null,
-                                    allowLeft = latestEndAction != null,
-                                    thresholdPx = thresholdPx,
-                                    maxCapPx = maxCapPx
-                                )
-                                coroutineScope.launch { offsetX.snapTo(visual) }
-                                val nowArmed = abs(visual) >= thresholdPx
-                                if (nowArmed && !wasArmed) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    wasArmed = true
-                                } else if (!nowArmed && wasArmed) {
-                                    wasArmed = false
-                                }
                             } else {
-                                // Yield immediately to vertical LazyColumn scroll or disabled direction
+                                // Yield immediately to LazyColumn vertical scroll or disabled direction
                                 return@awaitEachGesture
                             }
                         }
@@ -202,44 +245,63 @@ fun OnyxSwipeActionRow(
                             rawDrag = rawDragX,
                             allowRight = latestStartAction != null,
                             allowLeft = latestEndAction != null,
-                            thresholdPx = thresholdPx,
-                            maxCapPx = maxCapPx
+                            thresholdPx = armThresholdPx,
+                            maxExtraPx = maxExtraPx,
+                            stiffnessPx = rubberStiffnessPx
                         )
-                        coroutineScope.launch { offsetX.snapTo(visual) }
-                        val nowArmed = abs(visual) >= thresholdPx
-                        if (nowArmed && !wasArmed) {
+                        // Synchronous GPU-phase write — zero coroutine launch, zero recomposition
+                        offsetPx.floatValue = visual
+
+                        if (visual > 0.5f && swipeDirection != 1) {
+                            swipeDirection = 1
+                        } else if (visual < -0.5f && swipeDirection != -1) {
+                            swipeDirection = -1
+                        }
+
+                        val absVisual = abs(visual)
+                        if (!wasArmed && absVisual >= armThresholdPx) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             wasArmed = true
-                        } else if (!nowArmed && wasArmed) {
+                            isArmed = true
+                        } else if (wasArmed && absVisual < disarmThresholdPx) {
                             wasArmed = false
+                            isArmed = false
                         }
                     }
                 }
 
                 if (horizontalLocked) {
-                    val finalVisual = computeRubberBandOffset(
-                        rawDrag = rawDragX,
-                        allowRight = latestStartAction != null,
-                        allowLeft = latestEndAction != null,
-                        thresholdPx = thresholdPx,
-                        maxCapPx = maxCapPx
-                    )
-                    val armedOnRelease = !wasCancelled && abs(finalVisual) >= thresholdPx
+                    val releaseOffset = offsetPx.floatValue
                     val actionToFire = when {
-                        !armedOnRelease -> null
-                        finalVisual > 0f -> latestStartAction
-                        finalVisual < 0f -> latestEndAction
+                        wasCancelled || !wasArmed -> null
+                        releaseOffset > 0f -> latestStartAction
+                        releaseOffset < 0f -> latestEndAction
                         else -> null
                     }
                     actionToFire?.onTrigger?.invoke()
-                    coroutineScope.launch {
-                        offsetX.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(
-                                dampingRatio = 0.78f,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
+                    isArmed = false
+
+                    springJobHolder.job?.cancel()
+                    springJobHolder.job = coroutineScope.launch {
+                        val startVal = offsetPx.floatValue
+                        if (abs(startVal) > 0.5f) {
+                            animate(
+                                initialValue = startVal,
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.78f,
+                                    stiffness = 420f
+                                )
+                            ) { value, _ ->
+                                offsetPx.floatValue = value
+                            }
+                        }
+                        if (isActive) {
+                            offsetPx.floatValue = 0f
+                            swipeDirection = 0
+                            isSwiping = false
+                            springJobHolder.job = null
+                        }
                     }
                 }
             }
@@ -248,28 +310,23 @@ fun OnyxSwipeActionRow(
         Modifier
     }
 
-    val currentOffset = offsetX.value
-    val showBackground = abs(currentOffset) > 1f
-
     Box(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { containerWidthPx = it.width }
             .then(gestureModifier)
     ) {
-        if (showBackground) {
-            val revealingRight = currentOffset > 0f
+        // Layer 1: Background action pill — composed ONLY while actively swiping/returning
+        if (isSwiping && swipeDirection != 0) {
+            val revealingRight = swipeDirection > 0
             val activeAction = if (revealingRight) startAction else endAction
             if (activeAction != null) {
-                val absOffset = abs(currentOffset)
-                val progress = (absOffset / thresholdPx).coerceIn(0f, 1f)
-                val isArmed = absOffset >= thresholdPx
                 SwipeRevealPillBackground(
                     action = activeAction,
-                    alignment = if (revealingRight) Alignment.CenterStart else Alignment.CenterEnd,
-                    exposedWidthDp = with(density) { absOffset.toDp() },
-                    progress = progress,
+                    revealingRight = revealingRight,
                     isArmed = isArmed,
+                    offsetPxState = offsetPx,
+                    armThresholdPx = armThresholdPx,
                     cornerRadius = pillCornerRadius,
                     horizontalMargin = pillHorizontalMargin,
                     modifier = Modifier.matchParentSize()
@@ -277,11 +334,12 @@ fun OnyxSwipeActionRow(
             }
         }
 
+        // Layer 2: Foreground row — GPU-only translationX, zero composition reads during drag
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    translationX = offsetX.value
+                    translationX = offsetPx.floatValue
                 }
         ) {
             content()
@@ -294,7 +352,8 @@ private fun computeRubberBandOffset(
     allowRight: Boolean,
     allowLeft: Boolean,
     thresholdPx: Float,
-    maxCapPx: Float
+    maxExtraPx: Float,
+    stiffnessPx: Float
 ): Float {
     if (rawDrag > 0f && !allowRight) return 0f
     if (rawDrag < 0f && !allowLeft) return 0f
@@ -303,19 +362,34 @@ private fun computeRubberBandOffset(
         absRaw
     } else {
         val excess = absRaw - thresholdPx
-        val extraSpan = (maxCapPx - thresholdPx).coerceAtLeast(1f)
-        thresholdPx + extraSpan * (1f - exp(-excess / (thresholdPx * 0.9f)))
+        thresholdPx + maxExtraPx * (1f - exp(-excess / stiffnessPx))
     }
     return if (rawDrag >= 0f) visualAbs else -visualAbs
+}
+
+private fun invertRubberBandOffset(
+    visualOffset: Float,
+    thresholdPx: Float,
+    maxExtraPx: Float,
+    stiffnessPx: Float
+): Float {
+    val absVis = abs(visualOffset)
+    val rawAbs = if (absVis <= thresholdPx) {
+        absVis
+    } else {
+        val ratio = ((absVis - thresholdPx) / maxExtraPx).coerceIn(0f, 0.995f)
+        thresholdPx - stiffnessPx * ln(1f - ratio)
+    }
+    return if (visualOffset >= 0f) rawAbs else -rawAbs
 }
 
 @Composable
 private fun SwipeRevealPillBackground(
     action: OnyxSwipeAction,
-    alignment: Alignment,
-    exposedWidthDp: Dp,
-    progress: Float,
+    revealingRight: Boolean,
     isArmed: Boolean,
+    offsetPxState: FloatState,
+    armThresholdPx: Float,
     cornerRadius: Dp,
     horizontalMargin: Dp,
     modifier: Modifier = Modifier
@@ -323,17 +397,18 @@ private fun SwipeRevealPillBackground(
     val onyxTheme = LocalOnyxThemeState.current
     val isLight = onyxTheme.isLightTheme
     val accent = onyxTheme.accentColor
+    val density = LocalDensity.current
+    val marginPx = remember(density, horizontalMargin) { with(density) { horizontalMargin.toPx() } }
 
-    val armedPopScale by animateFloatAsState(
+    // Keep as State<Float> (NOT delegated) so reading `.value` happens strictly inside graphicsLayer
+    val armedPopScaleState = animateFloatAsState(
         targetValue = if (isArmed) 1.06f else 1.0f,
         animationSpec = spring(
-            dampingRatio = 0.65f,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.62f,
+            stiffness = 520f
         ),
-        label = "SwipePillArmedScale"
+        label = "SwipePillArmedPop"
     )
-    val pillScale = (0.80f + 0.20f * progress) * armedPopScale
-    val pillAlpha = (progress * 1.35f).coerceIn(0f, 1f)
 
     val pillShape = RoundedCornerShape(cornerRadius)
     val containerColor: Color
@@ -394,53 +469,70 @@ private fun SwipeRevealPillBackground(
         }
     }
 
-    Box(modifier = modifier) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .align(alignment)
-                .fillMaxHeight()
-                .width(exposedWidthDp)
-                .clipToBounds()
-                .padding(vertical = 4.dp)
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .wrapContentWidth(unbounded = true)
-                    .padding(horizontal = horizontalMargin.coerceAtMost(8.dp))
-                    .widthIn(min = 58.dp)
-                    .graphicsLayer {
-                        scaleX = pillScale
-                        scaleY = pillScale
-                        alpha = pillAlpha
+    // Clip strictly to the exposed gutter in the Draw phase so transparent rows never show bleed-through
+    Box(
+        contentAlignment = if (revealingRight) Alignment.CenterStart else Alignment.CenterEnd,
+        modifier = modifier
+            .drawWithContent {
+                val off = offsetPxState.floatValue
+                if (revealingRight && off > 0.5f) {
+                    clipRect(left = 0f, top = 0f, right = off.coerceAtMost(size.width), bottom = size.height) {
+                        this@drawWithContent.drawContent()
                     }
-                    .clip(pillShape)
-                    .background(containerColor)
-                    .border(
-                        width = if (isArmed) 1.25.dp else 0.9.dp,
-                        color = borderColor,
-                        shape = pillShape
-                    )
-                    .padding(horizontal = 10.dp, vertical = 7.dp)
-            ) {
-                Icon(
-                    imageVector = action.icon,
-                    contentDescription = action.label,
-                    tint = contentTint,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = action.label,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    color = contentTint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                } else if (!revealingRight && off < -0.5f) {
+                    val leftEdge = (size.width + off).coerceAtLeast(0f)
+                    clipRect(left = leftEdge, top = 0f, right = size.width, bottom = size.height) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
             }
+            .padding(horizontal = horizontalMargin, vertical = 4.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .widthIn(min = 58.dp)
+                .graphicsLayer {
+                    val off = offsetPxState.floatValue
+                    val validSide = (revealingRight && off > 0f) || (!revealingRight && off < 0f)
+                    val absOff = if (validSide) abs(off) else 0f
+                    val progress = (absOff / armThresholdPx).coerceIn(0f, 1f)
+                    val finalScale = (0.80f + 0.20f * progress) * armedPopScaleState.value
+                    scaleX = finalScale
+                    scaleY = finalScale
+                    alpha = (progress * 1.45f).coerceIn(0f, 1f)
+
+                    // Gently center pill inside the exposed gutter as it stretches beyond threshold
+                    val extraSlack = (absOff - (size.width + marginPx * 2f)).coerceAtLeast(0f) * 0.5f
+                    val leadSlide = -8f * (1f - progress)
+                    val signedShift = extraSlack + leadSlide
+                    translationX = if (revealingRight) signedShift else -signedShift
+                }
+                .clip(pillShape)
+                .background(containerColor)
+                .border(
+                    width = if (isArmed) 1.25.dp else 0.9.dp,
+                    color = borderColor,
+                    shape = pillShape
+                )
+                .padding(horizontal = 10.dp, vertical = 7.dp)
+        ) {
+            Icon(
+                imageVector = action.icon,
+                contentDescription = action.label,
+                tint = contentTint,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = action.label,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+                color = contentTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

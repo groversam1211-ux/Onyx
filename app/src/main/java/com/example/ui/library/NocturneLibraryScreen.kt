@@ -588,7 +588,7 @@ fun NocturneLibraryScreen(
                         onLockPublicVideosInVault = { uris ->
                             viewModel.moveVideosToPrivateVault(uris)
                         },
-                        listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled,
+                        listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
                         thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
                     )
                 }
@@ -891,7 +891,9 @@ fun NocturneLibraryScreen(
                                     .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
                                     .sortedByDescending { it.lastPlayedTimestamp },
                                 favoriteVideoUris = favoriteVideoUris,
-                                listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && selectedVideoUris.isEmpty(),
+                                listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled &&
+                                    globalSettings.swipeHistoryEnabled &&
+                                    selectedVideoUris.isEmpty(),
                                 scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HISTORY) tabScrollToTopTick.second else 0,
                                 onPlayVideo = { video, queue ->
                                     viewModel.openLibraryVideoSafely(video, queue)
@@ -1005,7 +1007,7 @@ fun NocturneLibraryScreen(
                                 onLockPublicVideosInVault = { uris ->
                                     viewModel.moveVideosToPrivateVault(uris)
                                 },
-                                listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled,
+                                listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
                                 thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
                             )
                         }
@@ -3003,7 +3005,9 @@ private fun OnyxHomeTabContent(
                         items(folders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                             OnyxSwipeActionRow(
-                                enabled = globalSettings.listSwipeGesturesEnabled && !isFolderSelectMode,
+                                enabled = globalSettings.listSwipeGesturesEnabled &&
+                                    globalSettings.swipeHomeFoldersEnabled &&
+                                    !isFolderSelectMode,
                                 startAction = null,
                                 endAction = OnyxSwipeAction(
                                     label = "Hide",
@@ -3060,7 +3064,9 @@ private fun OnyxHomeTabContent(
                         items(folders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                             OnyxSwipeActionRow(
-                                enabled = globalSettings.listSwipeGesturesEnabled && !isFolderSelectMode,
+                                enabled = globalSettings.listSwipeGesturesEnabled &&
+                                    globalSettings.swipeHomeFoldersEnabled &&
+                                    !isFolderSelectMode,
                                 startAction = null,
                                 endAction = OnyxSwipeAction(
                                     label = "Hide",

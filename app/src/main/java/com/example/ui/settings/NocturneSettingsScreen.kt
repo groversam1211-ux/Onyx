@@ -72,6 +72,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -88,7 +89,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Search
@@ -110,6 +110,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.ui.components.OnyxStyledSubtitleCue
+import com.example.ui.components.OnyxSwipeAction
+import com.example.ui.components.OnyxSwipeActionRow
+import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -254,8 +257,8 @@ fun NocturneSettingsScreen(
     val volumeBoostEnabled by viewModel.playerEngine.isVolumeBoostEnabled.collectAsState()
 
     var showGesturesModal by remember { mutableStateOf(false) }
+    var showListSwipeGesturesModal by remember { mutableStateOf(false) }
     var showFolderScanDialog by remember { mutableStateOf(false) }
-    var showHiddenFoldersManagerDialog by remember { mutableStateOf(false) }
     var swipeActionPickerDirection by remember { mutableStateOf<String?>(null) }
     var showExtensionsDialog by remember { mutableStateOf(false) }
     var showAspectRatiosDialog by remember { mutableStateOf(false) }
@@ -518,9 +521,6 @@ fun NocturneSettingsScreen(
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
-                    onOpenSwipeRightPicker = { swipeActionPickerDirection = "right" },
-                    onOpenSwipeLeftPicker = { swipeActionPickerDirection = "left" },
-                    onOpenHiddenFoldersManager = { showHiddenFoldersManagerDialog = true },
                     onOpenFolderWhitelist = { showFolderScanDialog = true },
                     onOpenFileExtensions = { showExtensionsDialog = true }
                 )
@@ -547,7 +547,8 @@ fun NocturneSettingsScreen(
                     onOpenGestureSensitivity = {
                         viewModel.openSettingsCategory(SettingsCategory.GESTURE_SENSITIVITY)
                     },
-                    onOpenGesturesHub = { showGesturesModal = true }
+                    onOpenGesturesHub = { showGesturesModal = true },
+                    onOpenListSwipeGestures = { showListSwipeGesturesModal = true }
                 )
             }
 
@@ -658,8 +659,8 @@ fun NocturneSettingsScreen(
                         highlightScrollToken += 1
                         when (item.dialog) {
                             SettingsSearchDialog.CONTROLS_GESTURES_HUB -> showGesturesModal = true
+                            SettingsSearchDialog.LIST_SWIPE_GESTURES -> showListSwipeGesturesModal = true
                             SettingsSearchDialog.FOLDER_WHITELIST -> showFolderScanDialog = true
-                            SettingsSearchDialog.HIDDEN_FOLDERS_MANAGER -> showHiddenFoldersManagerDialog = true
                             SettingsSearchDialog.FILE_EXTENSIONS -> showExtensionsDialog = true
                             SettingsSearchDialog.ASPECT_RATIOS -> showAspectRatiosDialog = true
                             SettingsSearchDialog.REMEMBER_STATE -> showRememberStateDialog = true
@@ -681,6 +682,22 @@ fun NocturneSettingsScreen(
         )
     }
 
+    if (showListSwipeGesturesModal) {
+        ListSwipeGesturesEditorDialog(
+            settings = globalSettings,
+            discoveredFolders = allDiscoveredFolders,
+            accentColor = accentColor,
+            onUpdate = { viewModel.updateGlobalSettings(it) },
+            onOpenSwipeRightPicker = { swipeActionPickerDirection = "right" },
+            onOpenSwipeLeftPicker = { swipeActionPickerDirection = "left" },
+            onUnhideFolder = { bucketId, path ->
+                viewModel.unhideFolderByKey(bucketId = bucketId, path = path)
+            },
+            onUnhideAll = { viewModel.unhideAllFolders() },
+            onDismiss = { showListSwipeGesturesModal = false }
+        )
+    }
+
     if (showFolderScanDialog) {
         FolderWhitelistDialog(
             folders = allDiscoveredFolders,
@@ -688,20 +705,6 @@ fun NocturneSettingsScreen(
             hiddenFolderPaths = globalSettings.hiddenFolderPaths,
             onToggleFolder = { viewModel.toggleFolderHidden(it) },
             onDismiss = { showFolderScanDialog = false }
-        )
-    }
-
-    if (showHiddenFoldersManagerDialog) {
-        HiddenFoldersManagerDialog(
-            discoveredFolders = allDiscoveredFolders,
-            hiddenBucketIds = globalSettings.hiddenFolderBucketIds,
-            hiddenFolderPaths = globalSettings.hiddenFolderPaths,
-            accentColor = accentColor,
-            onUnhideFolder = { bucketId, path ->
-                viewModel.unhideFolderByKey(bucketId = bucketId, path = path)
-            },
-            onUnhideAll = { viewModel.unhideAllFolders() },
-            onDismiss = { showHiddenFoldersManagerDialog = false }
         )
     }
 
@@ -2338,9 +2341,6 @@ private fun ListSettingsSubScreen(
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
-    onOpenSwipeRightPicker: () -> Unit,
-    onOpenSwipeLeftPicker: () -> Unit,
-    onOpenHiddenFoldersManager: () -> Unit,
     onOpenFolderWhitelist: () -> Unit,
     onOpenFileExtensions: () -> Unit
 ) {
@@ -2349,8 +2349,7 @@ private fun ListSettingsSubScreen(
         val targetIndex = when (highlightedSettingId) {
             "list_last_media", "list_scroll_last", "list_select_thumbnail", "list_floating_resume" -> 0
             "list_new_period" -> 1
-            "list_swipe_gestures", "list_swipe_right", "list_swipe_left", "list_hidden_folders" -> 2
-            "list_scan_folders", "list_scan_extensions" -> 3
+            "list_scan_folders", "list_scan_extensions" -> 2
             else -> null
         }
         if (targetIndex != null) {
@@ -2472,225 +2471,6 @@ private fun ListSettingsSubScreen(
         }
 
         item {
-            val onyxTheme = LocalOnyxThemeState.current
-            val swipeHintText = if (!settings.listSwipeGesturesEnabled) {
-                "List swipe gestures are turned off"
-            } else {
-                "Right → ${settings.videoSwipeRightAction.shortLabel}  •  Left ← ${settings.videoSwipeLeftAction.shortLabel}"
-            }
-            val hiddenSummaryText = when (hiddenFoldersCount) {
-                0 -> "No hidden folders"
-                1 -> "1 hidden"
-                else -> "$hiddenFoldersCount hidden"
-            }
-            SettingsSectionCard(title = "LIST SWIPE GESTURES") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .settingsHighlightPulse(
-                            isHighlighted = highlightedSettingId == "list_swipe_gestures",
-                            accentColor = accentColor,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .clickable {
-                            onUpdate { it.copy(listSwipeGesturesEnabled = !it.listSwipeGesturesEnabled) }
-                        }
-                        .padding(vertical = 4.dp)
-                        .testTag("setting_list_swipe_enabled_row")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
-                    ) {
-                        Text(
-                            text = "Enable List Swipe Gestures",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "Snap-back swipe actions for Video Lists, History, Vault & Folders",
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = TextSecondary
-                        )
-                    }
-                    OnyxSwitch(
-                        checked = settings.listSwipeGesturesEnabled,
-                        onCheckedChange = { checked ->
-                            onUpdate { it.copy(listSwipeGesturesEnabled = checked) }
-                        },
-                        modifier = Modifier.testTag("setting_list_swipe_enabled_switch")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Compact visual hint pill summarizing active actions
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (settings.listSwipeGesturesEnabled) {
-                                accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.10f else 0.12f)
-                            } else {
-                                NocturneCardElevated
-                            }
-                        )
-                        .border(
-                            width = 0.85.dp,
-                            color = if (settings.listSwipeGesturesEnabled) {
-                                accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.30f else 0.34f)
-                            } else {
-                                onyxTheme.glassBorderColor
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("setting_list_swipe_hint_pill")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SwapHoriz,
-                        contentDescription = null,
-                        tint = if (settings.listSwipeGesturesEnabled) accentColor else TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = swipeHintText,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.5.sp,
-                        color = if (settings.listSwipeGesturesEnabled) TextPrimary else TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCardElevated)
-                        .settingsHighlightPulse(
-                            isHighlighted = highlightedSettingId == "list_swipe_right",
-                            accentColor = accentColor,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .clickable { onOpenSwipeRightPicker() }
-                        .padding(14.dp)
-                        .testTag("setting_list_swipe_right_button")
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Swipe Right (Videos)",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = if (settings.listSwipeGesturesEnabled) TextPrimary else TextSecondary
-                        )
-                        Text(
-                            text = settings.videoSwipeRightAction.label,
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = if (settings.listSwipeGesturesEnabled) accentColor else TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCardElevated)
-                        .settingsHighlightPulse(
-                            isHighlighted = highlightedSettingId == "list_swipe_left",
-                            accentColor = accentColor,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .clickable { onOpenSwipeLeftPicker() }
-                        .padding(14.dp)
-                        .testTag("setting_list_swipe_left_button")
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Swipe Left (Videos)",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = if (settings.listSwipeGesturesEnabled) TextPrimary else TextSecondary
-                        )
-                        Text(
-                            text = settings.videoSwipeLeftAction.label,
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = if (settings.listSwipeGesturesEnabled) accentColor else TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCardElevated)
-                        .settingsHighlightPulse(
-                            isHighlighted = highlightedSettingId == "list_hidden_folders",
-                            accentColor = accentColor,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .clickable { onOpenHiddenFoldersManager() }
-                        .padding(14.dp)
-                        .testTag("setting_hidden_folders_button")
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Hidden Folders",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = hiddenSummaryText,
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = if (hiddenFoldersCount > 0) accentColor else TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(Icons.Default.VisibilityOff, contentDescription = null, tint = accentColor)
-                }
-            }
-        }
-
-        item {
             SettingsSectionCard(title = "SCANNER FOLDERS & EXTENSIONS") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2789,7 +2569,8 @@ private fun PlayerSettingsSubScreen(
     onOpenAspectRatiosDialog: () -> Unit,
     onOpenRememberStateDialog: () -> Unit,
     onOpenGestureSensitivity: () -> Unit,
-    onOpenGesturesHub: () -> Unit
+    onOpenGesturesHub: () -> Unit,
+    onOpenListSwipeGestures: () -> Unit
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
@@ -2804,7 +2585,9 @@ private fun PlayerSettingsSubScreen(
                 "player_quick_zoom",
                 "player_show_chapters",
                 "player_gesture_sensitivity",
-                "player_gestures_hub"
+                "player_gestures_hub",
+                "player_list_swipe_gestures",
+                "player_hidden_folders"
             ) -> 1
             highlightedSettingId == "player_resume_mode" -> 2
             highlightedSettingId == "player_aspect_ratios" ||
@@ -3008,6 +2791,24 @@ private fun PlayerSettingsSubScreen(
                     isHighlighted = highlightedSettingId == "player_gestures_hub",
                     testTag = "setting_open_gestures_hub_button",
                     onClick = onOpenGesturesHub
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val listSwipeSubtitle = if (!settings.listSwipeGesturesEnabled) {
+                    "Off"
+                } else {
+                    "Right: ${settings.videoSwipeRightAction.shortLabel} • Left: ${settings.videoSwipeLeftAction.shortLabel}"
+                }
+                PlayerNavigationHubTile(
+                    title = "List Swipe Gestures",
+                    subtitle = listSwipeSubtitle,
+                    icon = Icons.Default.SwapHoriz,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "player_list_swipe_gestures" ||
+                        highlightedSettingId == "player_hidden_folders",
+                    testTag = "setting_open_list_swipe_gestures_button",
+                    onClick = onOpenListSwipeGestures
                 )
             }
         }
@@ -6773,203 +6574,633 @@ private fun ListSwipeActionPickerDialog(
     }
 }
 
+private fun buildPreviewSwipeAction(
+    action: ListSwipeAction,
+    onFeedback: (String) -> Unit
+): OnyxSwipeAction? {
+    return when (action) {
+        ListSwipeAction.MOVE_TO_VAULT -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.Lock,
+            tone = OnyxSwipeActionTone.ACCENT,
+            onTrigger = { onFeedback("Preview triggered: Move to Vault") }
+        )
+        ListSwipeAction.DELETE -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.DeleteOutline,
+            tone = OnyxSwipeActionTone.DESTRUCTIVE,
+            onTrigger = { onFeedback("Preview triggered: Delete") }
+        )
+        ListSwipeAction.SHARE -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.Share,
+            tone = OnyxSwipeActionTone.UTILITY,
+            onTrigger = { onFeedback("Preview triggered: Share") }
+        )
+        ListSwipeAction.RENAME -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.Edit,
+            tone = OnyxSwipeActionTone.UTILITY,
+            onTrigger = { onFeedback("Preview triggered: Rename") }
+        )
+        ListSwipeAction.INFO -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.Info,
+            tone = OnyxSwipeActionTone.UTILITY,
+            onTrigger = { onFeedback("Preview triggered: Video Info") }
+        )
+        ListSwipeAction.OFF -> null
+    }
+}
+
 @Composable
-private fun HiddenFoldersManagerDialog(
+private fun ListSwipeGesturesEditorDialog(
+    settings: NocturneGlobalSettings,
     discoveredFolders: List<VideoFolder>,
-    hiddenBucketIds: Set<String>,
-    hiddenFolderPaths: Set<String>,
     accentColor: Color,
+    onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
+    onOpenSwipeRightPicker: () -> Unit,
+    onOpenSwipeLeftPicker: () -> Unit,
     onUnhideFolder: (bucketId: String?, path: String?) -> Unit,
     onUnhideAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val hiddenEntries = remember(discoveredFolders, hiddenBucketIds, hiddenFolderPaths) {
+    val hiddenEntries = remember(
+        discoveredFolders,
+        settings.hiddenFolderBucketIds,
+        settings.hiddenFolderPaths
+    ) {
         buildHiddenFolderDisplayEntries(
             discoveredFolders = discoveredFolders,
-            hiddenBucketIds = hiddenBucketIds,
-            hiddenFolderPaths = hiddenFolderPaths
+            hiddenBucketIds = settings.hiddenFolderBucketIds,
+            hiddenFolderPaths = settings.hiddenFolderPaths
         )
     }
+    var previewFeedback by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(previewFeedback) {
+        if (previewFeedback != null) {
+            delay(2200L)
+            previewFeedback = null
+        }
+    }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         BoxWithConstraints(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
-            val maxDialogHeight = (maxHeight * 0.80f).coerceAtMost(580.dp)
+            val maxDialogHeight = (maxHeight * 0.88f).coerceAtMost(720.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxDialogHeight)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(onyxTheme.modalSurfaceColor)
-                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
-                    .padding(top = 22.dp, start = 20.dp, end = 20.dp, bottom = 14.dp)
-                    .testTag("hidden_folders_manager_dialog")
+                    .onyxGlassSurface(
+                        shape = RoundedCornerShape(26.dp),
+                        theme = onyxTheme,
+                        useLiveBackdropBlur = false,
+                        isModal = true
+                    )
+                    .padding(top = 20.dp, start = 18.dp, end = 18.dp, bottom = 12.dp)
+                    .testTag("list_swipe_gestures_editor_dialog")
             ) {
+                // Header
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Hidden Folders",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = TextPrimary
-                    )
-                    if (hiddenEntries.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.16f))
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f))
+                                .border(0.8.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Column {
                             Text(
-                                text = "${hiddenEntries.size} hidden",
-                                fontFamily = JetBrainsMonoFontFamily,
+                                text = "List Swipe Gestures",
+                                fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                color = accentColor
+                                fontSize = 18.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Snap-back swipe actions & hidden folders",
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                color = TextSecondary
                             )
                         }
                     }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Folders hidden from Home remain safely on your device and can be restored anytime.",
-                    fontFamily = InterFontFamily,
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (hiddenEntries.isEmpty()) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    IconButton(
+                        onClick = onDismiss,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp)
+                            .size(34.dp)
+                            .testTag("list_swipe_editor_close_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = null,
-                            tint = accentColor.copy(alpha = 0.72f),
-                            modifier = Modifier.size(34.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "No Hidden Folders",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Swipe left on any single-column Home folder to hide it.",
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = TextSecondary
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp),
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    // 1. Master Switch
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .testTag("hidden_folders_lazy_list")
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(NocturneCardElevated)
+                            .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(16.dp))
+                            .clickable {
+                                onUpdate { it.copy(listSwipeGesturesEnabled = !it.listSwipeGesturesEnabled) }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("setting_list_swipe_enabled_row")
                     ) {
-                        items(hiddenEntries, key = { it.key }) { entry ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            Text(
+                                text = "Enable List Swipe Gestures",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Master switch for swipe actions across lists",
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = TextSecondary
+                            )
+                        }
+                        OnyxSwitch(
+                            checked = settings.listSwipeGesturesEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(listSwipeGesturesEnabled = checked) }
+                            },
+                            modifier = Modifier.testTag("setting_list_swipe_enabled_switch")
+                        )
+                    }
+
+                    // 2. Interactive Live Preview Row
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(NocturneCard)
+                            .border(0.7.dp, onyxTheme.glassBorderColor, RoundedCornerShape(16.dp))
+                            .padding(top = 10.dp, bottom = 10.dp)
+                            .testTag("list_swipe_live_preview_card")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                        ) {
+                            Text(
+                                text = "LIVE PREVIEW",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 1.sp,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = if (settings.listSwipeGesturesEnabled) {
+                                    "Right: ${settings.videoSwipeRightAction.shortLabel} • Left: ${settings.videoSwipeLeftAction.shortLabel}"
+                                } else {
+                                    "Disabled"
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.5.sp,
+                                color = if (settings.listSwipeGesturesEnabled) accentColor else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        OnyxSwipeActionRow(
+                            enabled = settings.listSwipeGesturesEnabled,
+                            startAction = buildPreviewSwipeAction(settings.videoSwipeRightAction) { msg ->
+                                previewFeedback = msg
+                            },
+                            endAction = buildPreviewSwipeAction(settings.videoSwipeLeftAction) { msg ->
+                                previewFeedback = msg
+                            },
+                            pillCornerRadius = 14.dp,
+                            pillHorizontalMargin = 10.dp
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(NocturneCard)
-                                    .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    .testTag("hidden_folder_row_${entry.key}")
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Column(
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 10.dp)
+                                        .size(width = 72.dp, height = 42.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.24f else 0.30f),
+                                                    NocturneCardElevated
+                                                )
+                                            )
+                                        )
+                                        .border(0.7.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Movie,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = entry.title,
+                                        text = "Onyx Cinema Sample.mkv",
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.5.sp,
+                                        fontSize = 13.5.sp,
                                         color = TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = entry.subtitle,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 11.5.sp,
-                                        color = TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f))
-                                        .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape)
-                                        .clickable { onUnhideFolder(entry.bucketId, entry.path) }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                        .testTag("unhide_folder_button_${entry.key}")
-                                ) {
-                                    Text(
-                                        text = "Unhide",
-                                        fontFamily = SpaceGroteskFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = if (onyxTheme.isLightTheme) Color(0xFF14171F) else accentColor
+                                        text = "4K HDR • 02:14 • 1.8 GB",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.5.sp,
+                                        color = TextSecondary
                                     )
                                 }
                             }
                         }
-                    }
-                }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (hiddenEntries.isNotEmpty()) {
-                        Arrangement.SpaceBetween
-                    } else {
-                        Arrangement.End
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (hiddenEntries.isNotEmpty()) {
-                        TextButton(
-                            onClick = onUnhideAll,
-                            modifier = Modifier.testTag("unhide_all_folders_button")
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (previewFeedback != null) {
+                                        accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f)
+                                    } else {
+                                        NocturneCardElevated
+                                    }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
+                            Text(
+                                text = previewFeedback ?: if (settings.listSwipeGesturesEnabled) {
+                                    "Swipe the sample video row left or right to feel the snap-back physics"
+                                } else {
+                                    "Turn on the master switch above to test swipe physics"
+                                },
+                                fontFamily = InterFontFamily,
+                                fontWeight = if (previewFeedback != null) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 11.5.sp,
+                                color = if (previewFeedback != null) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // 3. Video Swipe Actions
+                    Text(
+                        text = "VIDEO SWIPE ACTIONS",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 1.sp,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NocturneCardElevated)
+                            .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                            .clickable { onOpenSwipeRightPicker() }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("setting_list_swipe_right_button")
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Swipe Right",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp,
+                                color = if (settings.listSwipeGesturesEnabled) TextPrimary else TextSecondary
+                            )
+                            Text(
+                                text = settings.videoSwipeRightAction.label,
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                color = if (settings.listSwipeGesturesEnabled) accentColor else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NocturneCardElevated)
+                            .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                            .clickable { onOpenSwipeLeftPicker() }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("setting_list_swipe_left_button")
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Swipe Left",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp,
+                                color = if (settings.listSwipeGesturesEnabled) TextPrimary else TextSecondary
+                            )
+                            Text(
+                                text = settings.videoSwipeLeftAction.label,
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                color = if (settings.listSwipeGesturesEnabled) accentColor else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+                    }
+
+                    // 4. Per-Screen Toggles
+                    Text(
+                        text = "PER-SCREEN TOGGLES",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 1.sp,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                    )
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(NocturneCardElevated)
+                            .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        SwipeScopeToggleRow(
+                            title = "Home Folders",
+                            subtitle = "Swipe Left to Hide (single-column layouts)",
+                            checked = settings.swipeHomeFoldersEnabled,
+                            enabled = settings.listSwipeGesturesEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(swipeHomeFoldersEnabled = checked) }
+                            },
+                            testTag = "setting_swipe_home_folders_toggle"
+                        )
+                        HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
+                        SwipeScopeToggleRow(
+                            title = "History",
+                            subtitle = "Swipe Right to Restart • Swipe Left to Remove",
+                            checked = settings.swipeHistoryEnabled,
+                            enabled = settings.listSwipeGesturesEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(swipeHistoryEnabled = checked) }
+                            },
+                            testTag = "setting_swipe_history_toggle"
+                        )
+                        HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
+                        SwipeScopeToggleRow(
+                            title = "Private Vault",
+                            subtitle = "Swipe Right to Restore • Swipe Left to Delete",
+                            checked = settings.swipeVaultEnabled,
+                            enabled = settings.listSwipeGesturesEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(swipeVaultEnabled = checked) }
+                            },
+                            testTag = "setting_swipe_vault_toggle"
+                        )
+                    }
+
+                    // 5. Hidden Folders Manager
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 4.dp, top = 2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "HIDDEN FOLDERS",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                letterSpacing = 1.sp,
+                                color = TextSecondary
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (hiddenEntries.isNotEmpty()) {
+                                            accentColor.copy(alpha = 0.16f)
+                                        } else {
+                                            NocturneCardElevated
+                                        }
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${hiddenEntries.size} hidden",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp,
+                                    color = if (hiddenEntries.isNotEmpty()) accentColor else TextSecondary
+                                )
+                            }
+                        }
+                        if (hiddenEntries.isNotEmpty()) {
                             Text(
                                 text = "Unhide All",
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                color = accentColor
+                                fontSize = 12.sp,
+                                color = accentColor,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onUnhideAll() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("unhide_all_folders_button")
                             )
                         }
                     }
+
+                    if (hiddenEntries.isEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(NocturneCard)
+                                .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("hidden_folders_empty_state")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Visibility,
+                                contentDescription = null,
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "No hidden folders. Swipe left on any single-column Home folder to hide it.",
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hidden_folders_list")
+                        ) {
+                            hiddenEntries.forEach { entry ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(NocturneCard)
+                                        .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .testTag("hidden_folder_row_${entry.key}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = entry.title,
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            color = TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = entry.subtitle,
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 11.5.sp,
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f))
+                                            .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape)
+                                            .clickable { onUnhideFolder(entry.bucketId, entry.path) }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            .testTag("unhide_folder_button_${entry.key}")
+                                    ) {
+                                        Text(
+                                            text = "Unhide",
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = if (onyxTheme.isLightTheme) Color(0xFF14171F) else accentColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = "Done",
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = accentColor
                         )
                     }
                 }
@@ -6978,10 +7209,57 @@ private fun HiddenFoldersManagerDialog(
     }
 }
 
+@Composable
+private fun SwipeScopeToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = if (enabled) TextPrimary else TextSecondary
+            )
+            Text(
+                text = subtitle,
+                fontFamily = InterFontFamily,
+                fontSize = 11.5.sp,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        OnyxSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
+    }
+}
+
 private enum class SettingsSearchDialog {
     CONTROLS_GESTURES_HUB,
+    LIST_SWIPE_GESTURES,
     FOLDER_WHITELIST,
-    HIDDEN_FOLDERS_MANAGER,
     FILE_EXTENSIONS,
     ASPECT_RATIOS,
     REMEMBER_STATE,
@@ -7146,23 +7424,6 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         keywords = listOf("floating", "resume", "mini bar", "fab", "play button", "continue", "last played")
     ),
     SettingsSearchItem(
-        id = "list_swipe_gestures",
-        title = "List Swipe Gestures",
-        subtitle = "Enable or customize snap-back swipe actions across Video Lists, History, Vault & Folders",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("swipe", "gestures", "list", "vault", "delete", "share", "rename", "hide", "row")
-    ),
-    SettingsSearchItem(
-        id = "list_hidden_folders",
-        title = "Hidden Folders",
-        subtitle = "Review and unhide folders hidden from the Home screen",
-        breadcrumb = "Settings › List & Scanner",
-        category = SettingsCategory.LIST,
-        keywords = listOf("hidden", "folders", "unhide", "restore", "swipe", "hide"),
-        dialog = SettingsSearchDialog.HIDDEN_FOLDERS_MANAGER
-    ),
-    SettingsSearchItem(
         id = "list_new_period",
         title = "Period Tagged as 'NEW'",
         subtitle = "Choose how long newly added videos display the NEW badge",
@@ -7308,6 +7569,27 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
             "double tap", "long press", "brightness", "volume", "seek"
         ),
         dialog = SettingsSearchDialog.CONTROLS_GESTURES_HUB
+    ),
+    SettingsSearchItem(
+        id = "player_list_swipe_gestures",
+        title = "List Swipe Gestures",
+        subtitle = "Snap-back swipe actions for Video Lists, History, Vault & Home Folders",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf(
+            "swipe", "gestures", "list", "vault", "delete", "share", "rename",
+            "hide", "row", "history", "home", "folders", "snap", "info"
+        ),
+        dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES
+    ),
+    SettingsSearchItem(
+        id = "player_hidden_folders",
+        title = "Hidden Folders",
+        subtitle = "Review and unhide folders hidden from the Home screen",
+        breadcrumb = "Settings › Player & Gestures",
+        category = SettingsCategory.PLAYER,
+        keywords = listOf("hidden", "folders", "unhide", "restore", "swipe", "hide"),
+        dialog = SettingsSearchDialog.LIST_SWIPE_GESTURES
     ),
     SettingsSearchItem(
         id = "player_background_pip",

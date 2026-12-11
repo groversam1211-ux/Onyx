@@ -689,7 +689,7 @@ enum class ListSwipeAction(
     DELETE("Delete", "Delete"),
     SHARE("Share", "Share"),
     RENAME("Rename", "Rename"),
-    INFO("Info", "Info"),
+    INFO("Video Info", "Info"),
     OFF("Off", "Off");
 
     companion object {
@@ -725,6 +725,9 @@ data class NocturneGlobalSettings(
     val listSwipeGesturesEnabled: Boolean = true,
     val videoSwipeRightAction: ListSwipeAction = ListSwipeAction.MOVE_TO_VAULT,
     val videoSwipeLeftAction: ListSwipeAction = ListSwipeAction.DELETE,
+    val swipeHomeFoldersEnabled: Boolean = true,
+    val swipeHistoryEnabled: Boolean = true,
+    val swipeVaultEnabled: Boolean = true,
     val enabledFileExtensions: Set<String> = DEFAULT_VIDEO_EXTENSIONS,
     val showResolutionBadge: Boolean = true,
     val showFileSize: Boolean = true,
