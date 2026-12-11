@@ -2525,7 +2525,6 @@ private fun ListSettingsSubScreen(
                         onCheckedChange = { checked ->
                             onUpdate { it.copy(listSwipeGesturesEnabled = checked) }
                         },
-                        accentColor = accentColor,
                         modifier = Modifier.testTag("setting_list_swipe_enabled_switch")
                     )
                 }
