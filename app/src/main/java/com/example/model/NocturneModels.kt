@@ -681,6 +681,25 @@ data class SavedVideoAudioPreference(
     val audioIndex: Int = -1
 )
 
+enum class ListSwipeAction(
+    val label: String,
+    val shortLabel: String
+) {
+    MOVE_TO_VAULT("Move to Vault", "Vault"),
+    DELETE("Delete", "Delete"),
+    SHARE("Share", "Share"),
+    RENAME("Rename", "Rename"),
+    INFO("Info", "Info"),
+    OFF("Off", "Off");
+
+    companion object {
+        fun fromStorageName(raw: String?, fallback: ListSwipeAction): ListSwipeAction {
+            if (raw.isNullOrBlank()) return fallback
+            return entries.find { it.name.equals(raw, ignoreCase = true) } ?: fallback
+        }
+    }
+}
+
 data class NocturneGlobalSettings(
     // UI & Themes settings
     val appUiTheme: AppUiTheme = AppUiTheme.PURE_ONYX,
@@ -702,6 +721,10 @@ data class NocturneGlobalSettings(
     val selectThumbnailToMultiSelect: Boolean = false,
     val newTagPeriod: NewTagPeriod = NewTagPeriod.DAYS_7,
     val hiddenFolderBucketIds: Set<String> = emptySet(),
+    val hiddenFolderPaths: Set<String> = emptySet(),
+    val listSwipeGesturesEnabled: Boolean = true,
+    val videoSwipeRightAction: ListSwipeAction = ListSwipeAction.MOVE_TO_VAULT,
+    val videoSwipeLeftAction: ListSwipeAction = ListSwipeAction.DELETE,
     val enabledFileExtensions: Set<String> = DEFAULT_VIDEO_EXTENSIONS,
     val showResolutionBadge: Boolean = true,
     val showFileSize: Boolean = true,

@@ -1148,6 +1148,10 @@ class NocturneViewModel @JvmOverloads constructor(
         val vaultOriginalUris = vaultEntries.map { it.originalUriString }.toSet()
         val vaultOriginalPaths = vaultEntries.mapNotNull { it.originalPath.takeIf { p -> p.isNotBlank() } }.toSet()
         val hiddenBuckets = _globalSettings.value.hiddenFolderBucketIds
+        val hiddenPathsNormalized = _globalSettings.value.hiddenFolderPaths
+            .map { it.trim().trimEnd('/').lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
         val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
 
         val normalizedRaw = rawVideos.map { it.copy(newThresholdSeconds = thresholdSec) }
@@ -1214,7 +1218,11 @@ class NocturneViewModel @JvmOverloads constructor(
         // 3. Filter public videos by hidden folders and enabled extensions
         val enabledExts = _globalSettings.value.enabledFileExtensions
         val publicVideos = nonVaultVideos.filter { video ->
-            val folderAllowed = video.bucketId !in hiddenBuckets
+            val parentPath = video.path
+                .takeIf { it.isNotBlank() }
+                ?.let { File(it).parent?.trim()?.trimEnd('/')?.lowercase(Locale.US) }
+            val folderHiddenByPath = parentPath != null && parentPath in hiddenPathsNormalized
+            val folderAllowed = video.bucketId !in hiddenBuckets && !folderHiddenByPath
             val extAllowed = enabledExts.isEmpty() || video.extension in enabledExts
             folderAllowed && extAllowed
         }
@@ -2903,7 +2911,8 @@ class NocturneViewModel @JvmOverloads constructor(
      */
     fun openLibraryVideoSafely(
         video: VideoItem,
-        queue: List<VideoItem> = _allVideos.value
+        queue: List<VideoItem> = _allVideos.value,
+        startFromBeginning: Boolean = false
     ) {
         val uriStr = video.uri.toString()
         val isHttpStream = video.isSampleStream ||
@@ -2911,7 +2920,7 @@ class NocturneViewModel @JvmOverloads constructor(
             uriStr.startsWith("https://", ignoreCase = true) ||
             uriStr.startsWith("rtsp://", ignoreCase = true)
         if (isHttpStream || isVaultVideoItem(video)) {
-            openVideoInPlayer(video, queue)
+            openVideoInPlayer(video, queue, startFromBeginning = startFromBeginning)
             return
         }
         if (!isResolvingLibraryTap.compareAndSet(false, true)) return
@@ -2920,7 +2929,7 @@ class NocturneViewModel @JvmOverloads constructor(
             try {
                 val app = getApplication<Application>()
                 if (isVideoUriAccessible(app, video.uri)) {
-                    openVideoInPlayer(video, queue)
+                    openVideoInPlayer(video, queue, startFromBeginning = startFromBeginning)
                     return@launch
                 }
 
@@ -3248,6 +3257,29 @@ class NocturneViewModel @JvmOverloads constructor(
         prefs.removeVideoFromHistory(video.uri.toString())
         refreshSavedMetadataOnItems()
         playerEngine.showGlassToast("Removed from History")
+    }
+
+    fun removeVideoFromWatchHistoryWithSnapshot(video: VideoItem): SavedVideoProgress? {
+        val uriStr = video.uri.toString()
+        val snapshot = prefs.getVideoProgress(uriStr) ?: SavedVideoProgress(
+            uriString = uriStr,
+            positionMs = video.lastPositionMs,
+            durationMs = video.durationMs,
+            watchCount = video.watchCount.coerceAtLeast(1),
+            lastPlayedTimestamp = video.lastPlayedTimestamp.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            explicitWatched = video.explicitWatched,
+            displayName = video.displayName,
+            title = video.title,
+            sizeBytes = video.sizeBytes
+        )
+        prefs.removeVideoFromHistory(uriStr)
+        refreshSavedMetadataOnItems()
+        return snapshot
+    }
+
+    fun restoreVideoWatchHistorySnapshot(snapshot: SavedVideoProgress) {
+        prefs.restoreVideoProgressSnapshot(snapshot)
+        refreshSavedMetadataOnItems()
     }
 
     fun clearWatchHistory() {
@@ -4226,6 +4258,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
         if (
             prev.hiddenFolderBucketIds != updated.hiddenFolderBucketIds ||
+            prev.hiddenFolderPaths != updated.hiddenFolderPaths ||
             prev.enabledFileExtensions != updated.enabledFileExtensions ||
             prev.newTagPeriod != updated.newTagPeriod ||
             prev.highlightLastMediaInFolder != updated.highlightLastMediaInFolder
@@ -4252,12 +4285,79 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun toggleFolderHidden(bucketId: String) {
+        val matchingFolder = _allDiscoveredFolders.value.find { it.bucketId == bucketId }
+        val normalizedPath = matchingFolder?.path?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
         updateGlobalSettings { current ->
-            val nextSet = current.hiddenFolderBucketIds.toMutableSet()
-            if (!nextSet.add(bucketId)) {
-                nextSet.remove(bucketId)
+            val nextBuckets = current.hiddenFolderBucketIds.toMutableSet()
+            val nextPaths = current.hiddenFolderPaths.toMutableSet()
+            val currentlyHidden = bucketId in nextBuckets ||
+                (normalizedPath != null && nextPaths.any { it.equals(normalizedPath, ignoreCase = true) })
+            if (currentlyHidden) {
+                nextBuckets.remove(bucketId)
+                if (normalizedPath != null) {
+                    nextPaths.removeAll { it.equals(normalizedPath, ignoreCase = true) }
+                }
+            } else {
+                nextBuckets.add(bucketId)
+                if (normalizedPath != null) {
+                    nextPaths.add(normalizedPath)
+                }
             }
-            current.copy(hiddenFolderBucketIds = nextSet)
+            current.copy(
+                hiddenFolderBucketIds = nextBuckets,
+                hiddenFolderPaths = nextPaths
+            )
+        }
+    }
+
+    fun hideFolder(folder: VideoFolder) {
+        val normalizedPath = folder.path.trim().trimEnd('/').takeIf { it.isNotEmpty() }
+        updateGlobalSettings { current ->
+            val nextBuckets = current.hiddenFolderBucketIds.toMutableSet().apply {
+                if (folder.bucketId.isNotBlank()) add(folder.bucketId)
+            }
+            val nextPaths = current.hiddenFolderPaths.toMutableSet().apply {
+                if (normalizedPath != null) add(normalizedPath)
+            }
+            current.copy(
+                hiddenFolderBucketIds = nextBuckets,
+                hiddenFolderPaths = nextPaths
+            )
+        }
+    }
+
+    fun unhideFolder(folder: VideoFolder) {
+        unhideFolderByKey(bucketId = folder.bucketId, path = folder.path)
+    }
+
+    fun unhideFolderByKey(bucketId: String?, path: String?) {
+        val normalizedPath = path?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+        updateGlobalSettings { current ->
+            val nextBuckets = current.hiddenFolderBucketIds.toMutableSet()
+            val nextPaths = current.hiddenFolderPaths.toMutableSet()
+            if (!bucketId.isNullOrBlank()) {
+                nextBuckets.remove(bucketId)
+            }
+            if (normalizedPath != null) {
+                nextPaths.removeAll { it.equals(normalizedPath, ignoreCase = true) }
+                // Also remove any discovered bucket matching that path so it reappears immediately
+                _allDiscoveredFolders.value
+                    .filter { it.path.trim().trimEnd('/').equals(normalizedPath, ignoreCase = true) }
+                    .forEach { nextBuckets.remove(it.bucketId) }
+            }
+            current.copy(
+                hiddenFolderBucketIds = nextBuckets,
+                hiddenFolderPaths = nextPaths
+            )
+        }
+    }
+
+    fun unhideAllFolders() {
+        updateGlobalSettings { current ->
+            current.copy(
+                hiddenFolderBucketIds = emptySet(),
+                hiddenFolderPaths = emptySet()
+            )
         }
     }
 

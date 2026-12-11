@@ -25,6 +25,7 @@ import com.example.model.HudGlassStyle
 import com.example.model.HudSlotPosition
 import com.example.model.IndicatorSideLayout
 import com.example.model.LayoutMode
+import com.example.model.ListSwipeAction
 import com.example.model.LongPressAction
 import com.example.model.LoopMode
 import com.example.model.NewTagPeriod
@@ -1202,6 +1203,9 @@ class NocturnePrefs(context: Context) {
             )?.toSet() ?: NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS
 
             val hiddenFolders = prefs.getStringSet("stage3_set_hidden_folders", emptySet())?.toSet() ?: emptySet()
+            val hiddenFolderPaths = prefs.getStringSet("onyx_hidden_folder_paths_v1", emptySet())?.toSet() ?: emptySet()
+            val swipeRightRaw = prefs.getString("onyx_video_swipe_right_action", ListSwipeAction.MOVE_TO_VAULT.name)
+            val swipeLeftRaw = prefs.getString("onyx_video_swipe_left_action", ListSwipeAction.DELETE.name)
             val cornerStyleRaw = prefs.getString("onyx_thumbnail_corner_style", com.example.model.ThumbnailCornerStyle.BALANCED_10DP.name)
             val rowDensityRaw = prefs.getString("onyx_list_row_density", com.example.model.ListRowDensity.COMFORTABLE.name)
             val bgPipBehaviorRaw = prefs.getString(
@@ -1255,6 +1259,16 @@ class NocturnePrefs(context: Context) {
                 ),
                 newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
                 hiddenFolderBucketIds = hiddenFolders,
+                hiddenFolderPaths = hiddenFolderPaths,
+                listSwipeGesturesEnabled = prefs.getBoolean("onyx_list_swipe_gestures_enabled", true),
+                videoSwipeRightAction = ListSwipeAction.fromStorageName(
+                    swipeRightRaw,
+                    ListSwipeAction.MOVE_TO_VAULT
+                ),
+                videoSwipeLeftAction = ListSwipeAction.fromStorageName(
+                    swipeLeftRaw,
+                    ListSwipeAction.DELETE
+                ),
                 enabledFileExtensions = savedExtensions,
                 showResolutionBadge = prefs.getBoolean("onyx_show_resolution_badge", true),
                 showFileSize = prefs.getBoolean("onyx_show_file_size", true),
@@ -1361,6 +1375,10 @@ class NocturnePrefs(context: Context) {
                 )
                 .putString("stage3_set_new_tag", value.newTagPeriod.name)
                 .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
+                .putStringSet("onyx_hidden_folder_paths_v1", value.hiddenFolderPaths)
+                .putBoolean("onyx_list_swipe_gestures_enabled", value.listSwipeGesturesEnabled)
+                .putString("onyx_video_swipe_right_action", value.videoSwipeRightAction.name)
+                .putString("onyx_video_swipe_left_action", value.videoSwipeLeftAction.name)
                 .putStringSet("stage3_set_enabled_extensions", value.enabledFileExtensions)
                 .putBoolean("onyx_show_resolution_badge", value.showResolutionBadge)
                 .putBoolean("onyx_show_file_size", value.showFileSize)
@@ -1876,6 +1894,32 @@ class NocturnePrefs(context: Context) {
             editor.remove(KEY_LAST_PUBLIC_LOCAL_VIDEO_URI)
         }
         editor.apply()
+        invalidateSavedProgressCache()
+    }
+
+    fun restoreVideoProgressSnapshot(snapshot: SavedVideoProgress) {
+        val key = snapshot.uriString.trim()
+        if (key.isEmpty()) return
+        val obj = JSONObject().apply {
+            put("uriString", key)
+            put("positionMs", snapshot.positionMs.coerceAtLeast(0L))
+            put("durationMs", snapshot.durationMs.coerceAtLeast(0L))
+            put("watchCount", snapshot.watchCount.coerceAtLeast(1))
+            put("lastPlayedTimestamp", snapshot.lastPlayedTimestamp)
+            if (snapshot.displayName.isNotBlank()) {
+                put("displayName", snapshot.displayName)
+            }
+            if (snapshot.title.isNotBlank()) {
+                put("title", snapshot.title)
+            }
+            if (snapshot.sizeBytes > 0L) {
+                put("sizeBytes", snapshot.sizeBytes)
+            }
+            if (snapshot.explicitWatched != null) {
+                put("explicitWatched", snapshot.explicitWatched)
+            }
+        }
+        prefs.edit().putString(progressKey(key), obj.toString()).apply()
         invalidateSavedProgressCache()
     }
 
