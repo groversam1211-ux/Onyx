@@ -16,6 +16,7 @@ import com.example.model.DecoderMode
 import com.example.model.DefaultOrientationOption
 import com.example.model.EqPreset
 import com.example.model.FolderLayoutStyles
+import com.example.model.FolderSwipeAction
 import com.example.model.FolderViewMode
 import com.example.model.GestureCustomizationConfig
 import com.example.model.GlassPocketsFolderStyle
@@ -1206,6 +1207,8 @@ class NocturnePrefs(context: Context) {
             val hiddenFolderPaths = prefs.getStringSet("onyx_hidden_folder_paths_v1", emptySet())?.toSet() ?: emptySet()
             val swipeRightRaw = prefs.getString("onyx_video_swipe_right_action", ListSwipeAction.MOVE_TO_VAULT.name)
             val swipeLeftRaw = prefs.getString("onyx_video_swipe_left_action", ListSwipeAction.DELETE.name)
+            val folderSwipeRightRaw = prefs.getString("onyx_folder_swipe_right_action", FolderSwipeAction.PLAY.name)
+            val folderSwipeLeftRaw = prefs.getString("onyx_folder_swipe_left_action", FolderSwipeAction.HIDE.name)
             val cornerStyleRaw = prefs.getString("onyx_thumbnail_corner_style", com.example.model.ThumbnailCornerStyle.BALANCED_10DP.name)
             val rowDensityRaw = prefs.getString("onyx_list_row_density", com.example.model.ListRowDensity.COMFORTABLE.name)
             val bgPipBehaviorRaw = prefs.getString(
@@ -1268,6 +1271,14 @@ class NocturnePrefs(context: Context) {
                 videoSwipeLeftAction = ListSwipeAction.fromStorageName(
                     swipeLeftRaw,
                     ListSwipeAction.DELETE
+                ),
+                folderSwipeRightAction = FolderSwipeAction.fromStorageName(
+                    folderSwipeRightRaw,
+                    FolderSwipeAction.PLAY
+                ),
+                folderSwipeLeftAction = FolderSwipeAction.fromStorageName(
+                    folderSwipeLeftRaw,
+                    FolderSwipeAction.HIDE
                 ),
                 swipeHomeFoldersEnabled = prefs.getBoolean("onyx_list_swipe_home_folders_enabled", true),
                 swipeHistoryEnabled = prefs.getBoolean("onyx_list_swipe_history_enabled", true),
@@ -1382,6 +1393,8 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("onyx_list_swipe_gestures_enabled", value.listSwipeGesturesEnabled)
                 .putString("onyx_video_swipe_right_action", value.videoSwipeRightAction.name)
                 .putString("onyx_video_swipe_left_action", value.videoSwipeLeftAction.name)
+                .putString("onyx_folder_swipe_right_action", value.folderSwipeRightAction.name)
+                .putString("onyx_folder_swipe_left_action", value.folderSwipeLeftAction.name)
                 .putBoolean("onyx_list_swipe_home_folders_enabled", value.swipeHomeFoldersEnabled)
                 .putBoolean("onyx_list_swipe_history_enabled", value.swipeHistoryEnabled)
                 .putBoolean("onyx_list_swipe_private_space_enabled", value.swipeVaultEnabled)

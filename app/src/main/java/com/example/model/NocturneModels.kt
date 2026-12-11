@@ -700,6 +700,24 @@ enum class ListSwipeAction(
     }
 }
 
+enum class FolderSwipeAction(
+    val label: String,
+    val shortLabel: String
+) {
+    PLAY("Play", "Play"),
+    HIDE("Hide Folder", "Hide"),
+    MARK_WATCHED("Mark Watched", "Watched"),
+    INFO("Folder Info", "Info"),
+    OFF("Off", "Off");
+
+    companion object {
+        fun fromStorageName(raw: String?, fallback: FolderSwipeAction): FolderSwipeAction {
+            if (raw.isNullOrBlank()) return fallback
+            return entries.find { it.name.equals(raw, ignoreCase = true) } ?: fallback
+        }
+    }
+}
+
 data class NocturneGlobalSettings(
     // UI & Themes settings
     val appUiTheme: AppUiTheme = AppUiTheme.PURE_ONYX,
@@ -725,6 +743,8 @@ data class NocturneGlobalSettings(
     val listSwipeGesturesEnabled: Boolean = true,
     val videoSwipeRightAction: ListSwipeAction = ListSwipeAction.MOVE_TO_VAULT,
     val videoSwipeLeftAction: ListSwipeAction = ListSwipeAction.DELETE,
+    val folderSwipeRightAction: FolderSwipeAction = FolderSwipeAction.PLAY,
+    val folderSwipeLeftAction: FolderSwipeAction = FolderSwipeAction.HIDE,
     val swipeHomeFoldersEnabled: Boolean = true,
     val swipeHistoryEnabled: Boolean = true,
     val swipeVaultEnabled: Boolean = true,

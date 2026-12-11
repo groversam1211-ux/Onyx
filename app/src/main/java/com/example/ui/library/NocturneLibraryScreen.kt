@@ -206,6 +206,7 @@ import com.example.model.CinemaCardsFolderStyle
 import com.example.model.CleanListFolderStyle
 import com.example.model.CompactListFolderStyle
 import com.example.model.FolderLayoutStyles
+import com.example.model.FolderSwipeAction
 import com.example.model.FolderViewMode
 import com.example.model.GlassPocketsFolderStyle
 import com.example.model.LayoutMode
@@ -856,11 +857,43 @@ fun NocturneLibraryScreen(
                                         selectedFolderBucketIds + folder.bucketId
                                     }
                                 },
+                                onPlayFolder = { folder ->
+                                    val queue = folder.videos
+                                    val startVideo = queue
+                                        .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
+                                        .maxByOrNull { it.lastPlayedTimestamp }
+                                        ?: queue.firstOrNull()
+                                    if (startVideo != null) {
+                                        viewModel.openLibraryVideoSafely(startVideo, queue)
+                                    }
+                                },
                                 onHideFolder = { folder ->
                                     viewModel.hideFolder(folder)
                                     showUndoSnackbar("Hidden \"${folder.name}\"") {
                                         viewModel.unhideFolder(folder)
                                     }
+                                },
+                                onMarkFolderWatched = { folder ->
+                                    val toUpdate = folder.videos.filter { it.watchStatus != WatchStatus.WATCHED }
+                                    if (toUpdate.isEmpty()) {
+                                        viewModel.playerEngine.showGlassToast("\"${folder.name}\" is already watched")
+                                    } else {
+                                        coroutineScope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                toUpdate.dropLast(1).forEach { v ->
+                                                    viewModel.prefs.setExplicitWatched(v.uri, true)
+                                                }
+                                            }
+                                            viewModel.toggleVideoWatchedStatus(toUpdate.last())
+                                            val countText = if (toUpdate.size == 1) "1 video" else "${toUpdate.size} videos"
+                                            viewModel.playerEngine.showGlassToast(
+                                                "Marked $countText in \"${folder.name}\" as Watched"
+                                            )
+                                        }
+                                    }
+                                },
+                                onInspectFolder = { folder ->
+                                    inspectedFolder = folder
                                 },
                                 onPlayVideo = { video, queue ->
                                     viewModel.openLibraryVideoSafely(video, queue)
@@ -2724,7 +2757,10 @@ private fun OnyxHomeTabContent(
     onOpenFolder: (VideoFolder) -> Unit,
     onToggleSelectFolder: (String) -> Unit = {},
     onFolderLongClick: (VideoFolder) -> Unit = {},
+    onPlayFolder: (VideoFolder) -> Unit = {},
     onHideFolder: (VideoFolder) -> Unit = {},
+    onMarkFolderWatched: (VideoFolder) -> Unit = {},
+    onInspectFolder: (VideoFolder) -> Unit = {},
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
@@ -3004,17 +3040,29 @@ private fun OnyxHomeTabContent(
                         }
                         items(folders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
+                            val rightFolderAction = buildFolderSwipeAction(
+                                action = globalSettings.folderSwipeRightAction,
+                                folder = folder,
+                                onPlayFolder = onPlayFolder,
+                                onHideFolder = onHideFolder,
+                                onMarkFolderWatched = onMarkFolderWatched,
+                                onInspectFolder = onInspectFolder
+                            )
+                            val leftFolderAction = buildFolderSwipeAction(
+                                action = globalSettings.folderSwipeLeftAction,
+                                folder = folder,
+                                onPlayFolder = onPlayFolder,
+                                onHideFolder = onHideFolder,
+                                onMarkFolderWatched = onMarkFolderWatched,
+                                onInspectFolder = onInspectFolder
+                            )
                             OnyxSwipeActionRow(
                                 enabled = globalSettings.listSwipeGesturesEnabled &&
                                     globalSettings.swipeHomeFoldersEnabled &&
-                                    !isFolderSelectMode,
-                                startAction = null,
-                                endAction = OnyxSwipeAction(
-                                    label = "Hide",
-                                    icon = Icons.Default.VisibilityOff,
-                                    tone = OnyxSwipeActionTone.UTILITY,
-                                    onTrigger = { onHideFolder(folder) }
-                                ),
+                                    !isFolderSelectMode &&
+                                    (rightFolderAction != null || leftFolderAction != null),
+                                startAction = rightFolderAction,
+                                endAction = leftFolderAction,
                                 pillCornerRadius = 18.dp,
                                 pillHorizontalMargin = 6.dp
                             ) {
@@ -3063,17 +3111,29 @@ private fun OnyxHomeTabContent(
                         }
                         items(folders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
+                            val rightFolderAction = buildFolderSwipeAction(
+                                action = globalSettings.folderSwipeRightAction,
+                                folder = folder,
+                                onPlayFolder = onPlayFolder,
+                                onHideFolder = onHideFolder,
+                                onMarkFolderWatched = onMarkFolderWatched,
+                                onInspectFolder = onInspectFolder
+                            )
+                            val leftFolderAction = buildFolderSwipeAction(
+                                action = globalSettings.folderSwipeLeftAction,
+                                folder = folder,
+                                onPlayFolder = onPlayFolder,
+                                onHideFolder = onHideFolder,
+                                onMarkFolderWatched = onMarkFolderWatched,
+                                onInspectFolder = onInspectFolder
+                            )
                             OnyxSwipeActionRow(
                                 enabled = globalSettings.listSwipeGesturesEnabled &&
                                     globalSettings.swipeHomeFoldersEnabled &&
-                                    !isFolderSelectMode,
-                                startAction = null,
-                                endAction = OnyxSwipeAction(
-                                    label = "Hide",
-                                    icon = Icons.Default.VisibilityOff,
-                                    tone = OnyxSwipeActionTone.UTILITY,
-                                    onTrigger = { onHideFolder(folder) }
-                                )
+                                    !isFolderSelectMode &&
+                                    (rightFolderAction != null || leftFolderAction != null),
+                                startAction = rightFolderAction,
+                                endAction = leftFolderAction
                             ) {
                                 OnyxBorderlessFolderRow(
                                     folder = folder,
@@ -4269,6 +4329,43 @@ private fun buildVideoListSwipeAction(
             onTrigger = { onInspectVideo(video) }
         )
         ListSwipeAction.OFF -> null
+    }
+}
+
+private fun buildFolderSwipeAction(
+    action: FolderSwipeAction,
+    folder: VideoFolder,
+    onPlayFolder: (VideoFolder) -> Unit,
+    onHideFolder: (VideoFolder) -> Unit,
+    onMarkFolderWatched: (VideoFolder) -> Unit,
+    onInspectFolder: (VideoFolder) -> Unit
+): OnyxSwipeAction? {
+    return when (action) {
+        FolderSwipeAction.PLAY -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.PlayArrow,
+            tone = OnyxSwipeActionTone.ACCENT,
+            onTrigger = { onPlayFolder(folder) }
+        )
+        FolderSwipeAction.HIDE -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.VisibilityOff,
+            tone = OnyxSwipeActionTone.UTILITY,
+            onTrigger = { onHideFolder(folder) }
+        )
+        FolderSwipeAction.MARK_WATCHED -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.DoneAll,
+            tone = OnyxSwipeActionTone.UTILITY,
+            onTrigger = { onMarkFolderWatched(folder) }
+        )
+        FolderSwipeAction.INFO -> OnyxSwipeAction(
+            label = action.shortLabel,
+            icon = Icons.Default.Info,
+            tone = OnyxSwipeActionTone.UTILITY,
+            onTrigger = { onInspectFolder(folder) }
+        )
+        FolderSwipeAction.OFF -> null
     }
 }
 
