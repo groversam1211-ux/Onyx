@@ -1142,6 +1142,42 @@ class NocturneViewModel @JvmOverloads constructor(
         _totalPlaysCount.value = prefs.totalPlaysCount
     }
 
+    private suspend fun refreshSavedMetadataOnItemsAsync() {
+        val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
+        val rawSnapshot = _rawScannedVideos.value
+        val updatedRaw = withContext(Dispatchers.Default) {
+            rawSnapshot.map { video ->
+                val uriStr = video.uri.toString()
+                val saved = prefs.getVideoProgress(uriStr)
+                val customTitle = prefs.getCustomVideoTitle(uriStr) ?: video.title
+                if (saved != null) {
+                    video.copy(
+                        title = customTitle,
+                        lastPositionMs = saved.positionMs,
+                        durationMs = if (saved.durationMs > 0L) saved.durationMs else video.durationMs,
+                        watchCount = saved.watchCount,
+                        lastPlayedTimestamp = saved.lastPlayedTimestamp,
+                        explicitWatched = saved.explicitWatched,
+                        newThresholdSeconds = thresholdSec
+                    )
+                } else {
+                    video.copy(
+                        title = customTitle,
+                        lastPositionMs = 0L,
+                        watchCount = 0,
+                        lastPlayedTimestamp = 0L,
+                        explicitWatched = null,
+                        newThresholdSeconds = thresholdSec
+                    )
+                }
+            }
+        }
+        _rawScannedVideos.value = updatedRaw
+        applySortingAndGrouping(updatedRaw)
+        _totalWatchedMinutes.value = (prefs.totalWatchedMs / 60_000L).toInt()
+        _totalPlaysCount.value = prefs.totalPlaysCount
+    }
+
     private fun applySortingAndGrouping(rawVideos: List<VideoItem>) {
         val vaultSet = _lockedVaultUris.value
         val vaultEntries = prefs.getVaultMediaEntries()
@@ -2411,11 +2447,11 @@ class NocturneViewModel @JvmOverloads constructor(
             _isPlayingFromVault.value = false
         }
 
-        // Refresh library progress badges asynchronously without tearing down the warm hardware decoder
+        // Refresh library progress badges asynchronously on Default dispatcher after the return transition settles
         viewModelScope.launch {
-            kotlinx.coroutines.yield()
+            kotlinx.coroutines.delay(180L)
             if (_playbackSessionId.value == closingSessionId) {
-                refreshSavedMetadataOnItems()
+                refreshSavedMetadataOnItemsAsync()
             }
         }
     }

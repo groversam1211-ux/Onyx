@@ -22,6 +22,7 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -775,16 +776,12 @@ class MainActivity : ComponentActivity() {
                                     // Point 2.2: 0ms instant Frame-0 transition back from Video Player to Folder / Home
                                     EnterTransition.None togetherWith ExitTransition.None
                                 } else {
-                                    (fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)) +
+                                    (fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
                                         scaleIn(
                                             initialScale = 0.96f,
-                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
                                         )).togetherWith(
-                                        fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)) +
-                                            scaleOut(
-                                                targetScale = 0.96f,
-                                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-                                            )
+                                        fadeOut(tween(durationMillis = 180, easing = FastOutLinearInEasing))
                                     )
                                 }
                             },

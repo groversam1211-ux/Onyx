@@ -8,13 +8,19 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -460,13 +466,39 @@ fun NocturneSettingsScreen(
             }
         }
 
-        saveableStateHolder.SaveableStateProvider(key = "settings_category_${activeCategory.name}") {
-            when (activeCategory) {
-                SettingsCategory.ROOT -> {
-                    SettingsRootOverview(
-                        onSelectCategory = { viewModel.openSettingsCategory(it) }
-                    )
+        AnimatedContent(
+            targetState = activeCategory,
+            transitionSpec = {
+                val isGoingBackToRoot = targetState == SettingsCategory.ROOT && initialState != SettingsCategory.ROOT
+                val isGoingBackFromNested = (initialState == SettingsCategory.NAVIGATION_BAR ||
+                    initialState == SettingsCategory.VISUAL_STYLING ||
+                    initialState == SettingsCategory.GESTURE_SENSITIVITY) &&
+                    targetState != SettingsCategory.ROOT
+                val reverse = isGoingBackToRoot || isGoingBackFromNested
+                if (!reverse) {
+                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 } +
+                        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { -it / 10 } +
+                            fadeOut(tween(180, easing = FastOutLinearInEasing)))
+                } else {
+                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 10 } +
+                        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { it / 6 } +
+                            fadeOut(tween(180, easing = FastOutLinearInEasing)))
                 }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            label = "SettingsCategoryTransition"
+        ) { targetCategory ->
+            saveableStateHolder.SaveableStateProvider(key = "settings_category_${targetCategory.name}") {
+                when (targetCategory) {
+                    SettingsCategory.ROOT -> {
+                        SettingsRootOverview(
+                            onSelectCategory = { viewModel.openSettingsCategory(it) }
+                        )
+                    }
 
                 SettingsCategory.UI_THEMES -> {
                     UiAndThemesSettingsSubScreen(
@@ -642,6 +674,7 @@ fun NocturneSettingsScreen(
                         onCheckForUpdates = { viewModel.checkForUpdatesManually() },
                         onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) }
                     )
+                }
                 }
             }
         }
@@ -950,16 +983,18 @@ private fun SettingsRootOverview(
     onSelectCategory: (SettingsCategory) -> Unit
 ) {
     // Clean Main Settings Screen: ONLY shows the vertical list of Settings Category Folders
-    val categories = listOf(
-        Triple(SettingsCategory.UI_THEMES, Icons.Default.Palette, TextPrimary),
-        Triple(SettingsCategory.LIST, Icons.Default.ViewList, TextPrimary),
-        Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
-        Triple(SettingsCategory.BACKGROUND_PIP, Icons.Default.PictureInPictureAlt, TextPrimary),
-        Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
-        Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
-        Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary),
-        Triple(SettingsCategory.ABOUT, Icons.Default.Info, TextPrimary)
-    )
+    val categories = remember(TextPrimary) {
+        listOf(
+            Triple(SettingsCategory.UI_THEMES, Icons.Default.Palette, TextPrimary),
+            Triple(SettingsCategory.LIST, Icons.Default.ViewList, TextPrimary),
+            Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
+            Triple(SettingsCategory.BACKGROUND_PIP, Icons.Default.PictureInPictureAlt, TextPrimary),
+            Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
+            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
+            Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary),
+            Triple(SettingsCategory.ABOUT, Icons.Default.Info, TextPrimary)
+        )
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(
@@ -5551,7 +5586,11 @@ private fun FolderWhitelistDialog(
                             .weight(1f, fill = false)
                             .testTag("folder_whitelist_lazy_list")
                     ) {
-                        items(folders, key = { it.bucketId }) { folder ->
+                        items(
+                            items = folders,
+                            key = { it.bucketId },
+                            contentType = { "folder_whitelist_row" }
+                        ) { folder ->
                             val folderNormPath = folder.path.trim().trimEnd('/').lowercase()
                             val isVisible = folder.bucketId !in hiddenBucketIds &&
                                 (folderNormPath.isEmpty() || folderNormPath !in normalizedHiddenPaths)
@@ -6088,7 +6127,7 @@ private fun OnyxLanguagePickerDialog(
                         .heightIn(max = 340.dp)
                 ) {
                     if (filteredEntries.isEmpty()) {
-                        item {
+                        item(key = "language_picker_empty", contentType = "language_picker_empty") {
                             Text(
                                 text = "No matching languages found",
                                 fontSize = 13.sp,
@@ -6099,7 +6138,8 @@ private fun OnyxLanguagePickerDialog(
                     } else {
                         items(
                             items = filteredEntries,
-                            key = { it.code.ifEmpty { "auto_default" } }
+                            key = { it.code.ifEmpty { "auto_default" } },
+                            contentType = { "language_picker_row" }
                         ) { entry ->
                             val isSelected = normalizedSelected == entry.code
                             Row(
@@ -8442,7 +8482,7 @@ private fun OnyxSettingsSearchOverlay(
                             .fillMaxWidth()
                             .testTag("settings_search_results_list")
                     ) {
-                        item {
+                        item(key = "settings_search_count", contentType = "settings_search_count") {
                             Text(
                                 text = "${results.size} ${if (results.size == 1) "RESULT" else "RESULTS"}",
                                 fontFamily = JetBrainsMonoFontFamily,
@@ -8452,7 +8492,11 @@ private fun OnyxSettingsSearchOverlay(
                                 modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
                             )
                         }
-                        items(items = results, key = { it.id }) { item ->
+                        items(
+                            items = results,
+                            key = { it.id },
+                            contentType = { "settings_search_result_row" }
+                        ) { item ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,

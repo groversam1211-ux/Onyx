@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,7 @@ import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -54,11 +57,27 @@ object VideoThumbnailCache {
 
     private val cacheSizeKb: Int = computeThumbnailCacheSizeKb(Runtime.getRuntime().maxMemory())
 
+    private val imageBitmapCache = ConcurrentHashMap<String, ImageBitmap>()
+
     private val bitmapCache = object : LruCache<String, Bitmap>(cacheSizeKb) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+
+        override fun entryRemoved(
+            evicted: Boolean,
+            key: String,
+            oldValue: Bitmap,
+            newValue: Bitmap?
+        ) {
+            if (newValue == null) {
+                imageBitmapCache.remove(key)
+            }
+        }
     }
 
     private val idToUriKey = ConcurrentHashMap<Long, String>()
+
+    // Deduplicate concurrent thumbnail decodes for the same URI during fast 144Hz scrolling
+    private val inFlightLoads = ConcurrentHashMap<String, CompletableDeferred<Bitmap>>()
 
     // Cap concurrent video frame decodes on Dispatchers.IO so fast flings never thrash low-RAM devices
     private val decodeSemaphore = Semaphore(permits = 3)
@@ -71,13 +90,35 @@ object VideoThumbnailCache {
         return bitmapCache.get(uriKey)
     }
 
+    fun getCachedImageBitmap(uriString: String): ImageBitmap? {
+        imageBitmapCache[uriString]?.let { return it }
+        val bmp = bitmapCache.get(uriString) ?: return null
+        return bmp.asImageBitmap().also { imageBitmapCache[uriString] = it }
+    }
+
+    fun getCachedImageBitmapById(id: Long): ImageBitmap? {
+        if (id <= 0L) return null
+        val uriKey = idToUriKey[id] ?: return null
+        return getCachedImageBitmap(uriKey)
+    }
+
+    suspend fun loadThumbnailImageBitmap(context: Context, video: VideoItem): ImageBitmap {
+        val key = video.uri.toString()
+        getCachedImageBitmapById(video.id)?.let { return it }
+        getCachedImageBitmap(key)?.let { return it }
+        val bmp = loadThumbnail(context, video)
+        return imageBitmapCache[key] ?: bmp.asImageBitmap().also { imageBitmapCache[key] = it }
+    }
+
     fun evict(uriString: String, id: Long = 0L) {
         if (uriString.isNotBlank()) {
             bitmapCache.remove(uriString)
+            imageBitmapCache.remove(uriString)
         }
         if (id > 0L) {
             idToUriKey.remove(id)?.let { mappedKey ->
                 bitmapCache.remove(mappedKey)
+                imageBitmapCache.remove(mappedKey)
             }
         }
     }
@@ -112,87 +153,103 @@ object VideoThumbnailCache {
         getCachedById(video.id)?.let { return@withContext it }
         bitmapCache.get(key)?.let { return@withContext it }
 
-        val extracted: Bitmap? = decodeSemaphore.withPermit {
-            // Re-check cache after acquiring semaphore permit in case another coroutine already decoded it
-            getCachedById(video.id)?.let { return@withPermit it }
-            bitmapCache.get(key)?.let { return@withPermit it }
+        // Join an already in-flight decode for this same video URI instead of running duplicate I/O
+        val newDeferred = CompletableDeferred<Bitmap>()
+        val existingDeferred = inFlightLoads.putIfAbsent(key, newDeferred)
+        if (existingDeferred != null) {
+            return@withContext existingDeferred.await()
+        }
 
-            try {
-                var bmp: Bitmap? = null
-                // 1. Prefer Android 10+ ContentResolver.loadThumbnail at compact 320x180 dimensions
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && key.startsWith("content://")) {
-                    try {
-                        bmp = context.contentResolver.loadThumbnail(
-                            video.uri,
-                            Size(MAX_THUMB_WIDTH, MAX_THUMB_HEIGHT),
-                            null
-                        )
-                    } catch (_: Exception) {
-                    }
-                }
-                // 2. Fallback to MediaStore.Video.Thumbnails for local MediaStore IDs
-                if (bmp == null && video.id > 0L && key.startsWith("content://media")) {
-                    @Suppress("DEPRECATION")
-                    try {
-                        bmp = MediaStore.Video.Thumbnails.getThumbnail(
-                            context.contentResolver,
-                            video.id,
-                            MediaStore.Video.Thumbnails.MINI_KIND,
-                            null
-                        )
-                    } catch (_: Exception) {
-                    }
-                }
-                // 3. Fallback to MediaMetadataRetriever with scaled frame decoding to prevent full-4K bitmap OOMs
-                if (bmp == null && (key.startsWith("file://") || key.startsWith("content://"))) {
-                    val retriever = MediaMetadataRetriever()
-                    try {
-                        if (key.startsWith("file://")) {
-                            retriever.setDataSource(video.uri.path)
-                        } else {
-                            retriever.setDataSource(context, video.uri)
-                        }
-                        val frameTimeUs = if (video.lastPositionMs > 1000L) {
-                            video.lastPositionMs * 1000L
-                        } else {
-                            1_000_000L
-                        }
-                        bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                            retriever.getScaledFrameAtTime(
-                                frameTimeUs,
-                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                                MAX_THUMB_WIDTH,
-                                MAX_THUMB_HEIGHT
-                            ) ?: retriever.getScaledFrameAtTime(
-                                0L,
-                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                                MAX_THUMB_WIDTH,
-                                MAX_THUMB_HEIGHT
-                            )
-                        } else {
-                            retriever.getFrameAtTime(frameTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                ?: retriever.getFrameAtTime(0L)
-                        }
-                    } catch (_: Exception) {
-                    } finally {
+        try {
+            val extracted: Bitmap? = decodeSemaphore.withPermit {
+                // Re-check cache after acquiring semaphore permit in case another coroutine already decoded it
+                getCachedById(video.id)?.let { return@withPermit it }
+                bitmapCache.get(key)?.let { return@withPermit it }
+
+                try {
+                    var bmp: Bitmap? = null
+                    // 1. Prefer Android 10+ ContentResolver.loadThumbnail at compact 320x180 dimensions
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && key.startsWith("content://")) {
                         try {
-                            retriever.release()
+                            bmp = context.contentResolver.loadThumbnail(
+                                video.uri,
+                                Size(MAX_THUMB_WIDTH, MAX_THUMB_HEIGHT),
+                                null
+                            )
                         } catch (_: Exception) {
                         }
                     }
+                    // 2. Fallback to MediaStore.Video.Thumbnails for local MediaStore IDs
+                    if (bmp == null && video.id > 0L && key.startsWith("content://media")) {
+                        @Suppress("DEPRECATION")
+                        try {
+                            bmp = MediaStore.Video.Thumbnails.getThumbnail(
+                                context.contentResolver,
+                                video.id,
+                                MediaStore.Video.Thumbnails.MINI_KIND,
+                                null
+                            )
+                        } catch (_: Exception) {
+                        }
+                    }
+                    // 3. Fallback to MediaMetadataRetriever with scaled frame decoding to prevent full-4K bitmap OOMs
+                    if (bmp == null && (key.startsWith("file://") || key.startsWith("content://"))) {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            if (key.startsWith("file://")) {
+                                retriever.setDataSource(video.uri.path)
+                            } else {
+                                retriever.setDataSource(context, video.uri)
+                            }
+                            val frameTimeUs = if (video.lastPositionMs > 1000L) {
+                                video.lastPositionMs * 1000L
+                            } else {
+                                1_000_000L
+                            }
+                            bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                                retriever.getScaledFrameAtTime(
+                                    frameTimeUs,
+                                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                    MAX_THUMB_WIDTH,
+                                    MAX_THUMB_HEIGHT
+                                ) ?: retriever.getScaledFrameAtTime(
+                                    0L,
+                                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                    MAX_THUMB_WIDTH,
+                                    MAX_THUMB_HEIGHT
+                                )
+                            } else {
+                                retriever.getFrameAtTime(frameTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: retriever.getFrameAtTime(0L)
+                            }
+                        } catch (_: Exception) {
+                        } finally {
+                            try {
+                                retriever.release()
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    bmp?.let { downscaleIfNeeded(it) }
+                } catch (_: Exception) {
+                    null
                 }
-                bmp?.let { downscaleIfNeeded(it) }
-            } catch (_: Exception) {
-                null
             }
-        }
 
-        val finalBitmap = extracted ?: generateMonochromeOnyxPlaceholder(video)
-        if (video.id > 0L) {
-            idToUriKey[video.id] = key
+            val finalBitmap = extracted ?: generateMonochromeOnyxPlaceholder(video)
+            if (video.id > 0L) {
+                idToUriKey[video.id] = key
+            }
+            imageBitmapCache[key] = finalBitmap.asImageBitmap()
+            bitmapCache.put(key, finalBitmap)
+            newDeferred.complete(finalBitmap)
+            finalBitmap
+        } catch (t: Throwable) {
+            newDeferred.completeExceptionally(t)
+            throw t
+        } finally {
+            inFlightLoads.remove(key, newDeferred)
         }
-        bitmapCache.put(key, finalBitmap)
-        finalBitmap
     }
 
     private fun generateMonochromeOnyxPlaceholder(video: VideoItem): Bitmap {
@@ -266,10 +323,12 @@ fun NetworkStreamThumbnail(
     ) {
         val loaded = bmp
         if (loaded != null) {
+            val imageBmp = androidx.compose.runtime.remember(loaded) { loaded.asImageBitmap() }
             Image(
-                bitmap = loaded.asImageBitmap(),
+                bitmap = imageBmp,
                 contentDescription = entry.title,
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Low,
                 modifier = Modifier.fillMaxSize()
             )
         } else {

@@ -346,30 +346,48 @@ fun PrivateVaultScreen(
                         contentPadding = PaddingValues(bottom = listBottomPadding),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(vaultVideos, key = { it.uri.toString() }) { video ->
-                            val uriStr = video.uri.toString()
+                        items(
+                            items = vaultVideos,
+                            key = { it.uri.toString() },
+                            contentType = { "vault_video_row" }
+                        ) { video ->
+                            val uriStr = remember(video.uri) { video.uri.toString() }
                             val isSelected = uriStr in selectedVaultUris
-                            val toggleSelection = {
-                                selectedVaultUris = if (isSelected) {
-                                    selectedVaultUris - uriStr
-                                } else {
-                                    selectedVaultUris + uriStr
+                            val durationLabel = remember(video.durationMs) {
+                                if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
+                            }
+                            val metaLabel = remember(video.resolutionBadge, video.sizeBytes) {
+                                "${video.resolutionBadge} • ${formatFileSize(video.sizeBytes)}"
+                            }
+                            val toggleSelection: () -> Unit = remember(uriStr, isSelected) {
+                                {
+                                    selectedVaultUris = if (isSelected) {
+                                        selectedVaultUris - uriStr
+                                    } else {
+                                        selectedVaultUris + uriStr
+                                    }
                                 }
                             }
-                            OnyxSwipeActionRow(
-                                enabled = listSwipeGesturesEnabled && !isVaultSelectionActive,
-                                startAction = OnyxSwipeAction(
+                            val restoreSwipeAction = remember(video, onRestoreVideoToPublic) {
+                                OnyxSwipeAction(
                                     label = "Restore",
                                     icon = Icons.Default.LockOpen,
                                     tone = OnyxSwipeActionTone.ACCENT,
                                     onTrigger = { onRestoreVideoToPublic(video) }
-                                ),
-                                endAction = OnyxSwipeAction(
+                                )
+                            }
+                            val deleteSwipeAction = remember(video) {
+                                OnyxSwipeAction(
                                     label = "Delete",
                                     icon = Icons.Default.DeleteOutline,
                                     tone = OnyxSwipeActionTone.DESTRUCTIVE,
                                     onTrigger = { vaultVideosToDelete = listOf(video) }
                                 )
+                            }
+                            OnyxSwipeActionRow(
+                                enabled = listSwipeGesturesEnabled && !isVaultSelectionActive,
+                                startAction = restoreSwipeAction,
+                                endAction = deleteSwipeAction
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -416,7 +434,7 @@ fun PrivateVaultScreen(
                                             )
                                     ) {
                                         thumbnailContent(video, Modifier.fillMaxSize())
-                                        if (video.durationMs > 0L) {
+                                        if (durationLabel.isNotEmpty()) {
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
@@ -426,7 +444,7 @@ fun PrivateVaultScreen(
                                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                                             ) {
                                                 Text(
-                                                    text = formatDuration(video.durationMs),
+                                                    text = durationLabel,
                                                     fontFamily = JetBrainsMonoFontFamily,
                                                     fontSize = 9.sp,
                                                     color = Color.White
@@ -449,7 +467,7 @@ fun PrivateVaultScreen(
                                         )
                                         Spacer(modifier = Modifier.height(3.dp))
                                         Text(
-                                            text = "${video.resolutionBadge} • ${formatFileSize(video.sizeBytes)}",
+                                            text = metaLabel,
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 11.sp,
                                             color = TextSecondary
@@ -1440,9 +1458,16 @@ private fun SelectVideosForVaultDialog(
                     .height(290.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(publicVideos, key = { it.uri.toString() }) { video ->
-                    val uriStr = video.uri.toString()
+                items(
+                    items = publicVideos,
+                    key = { it.uri.toString() },
+                    contentType = { "vault_picker_video_row" }
+                ) { video ->
+                    val uriStr = remember(video.uri) { video.uri.toString() }
                     val checked = uriStr in selectedUris
+                    val subtitle = remember(video.bucketName, video.durationMs) {
+                        "${video.bucketName} • ${formatDuration(video.durationMs)}"
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -1478,7 +1503,7 @@ private fun SelectVideosForVaultDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${video.bucketName} • ${formatDuration(video.durationMs)}",
+                                text = subtitle,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.sp,
                                 color = TextSecondary

@@ -16,6 +16,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -23,7 +26,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -139,6 +144,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -163,9 +169,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -314,9 +323,11 @@ fun NocturneLibraryScreen(
     val updateDownloadState by viewModel.updateDownloadState.collectAsState()
 
     val currentEngineVideo by viewModel.playerEngine.currentVideo.collectAsState()
-    val currentEnginePosMs by viewModel.playerEngine.currentPositionMs.collectAsState()
     val isEnginePlaying by viewModel.playerEngine.isPlaying.collectAsState()
     val toastMessage by viewModel.playerEngine.toastMessage.collectAsState()
+
+    // Isolated state holder so toggling the top-right 3-dot overflow menu NEVER recomposes lists or root layout
+    val topOverflowMenuState = remember { OnyxTopOverflowMenuState() }
 
     var showSortAndViewSheet by remember { mutableStateOf(false) }
     var showAppThemeModal by remember { mutableStateOf(false) }
@@ -354,6 +365,10 @@ fun NocturneLibraryScreen(
         selectedFolderBucketIds.isNotEmpty()
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
+
+    LaunchedEffect(activeSubScreen, activeTab, selectedFolder) {
+        topOverflowMenuState.close()
+    }
 
     LaunchedEffect(activeTab, selectedFolder, viewMode) {
         if (activeTab != BottomTab.HOME || selectedFolder != null || viewMode == ViewMode.FILES) {
@@ -553,8 +568,36 @@ fun NocturneLibraryScreen(
                     if (isBackdropGlass) Modifier else Modifier.padding(bottom = 94.dp)
                 )
         ) {
-            when (activeSubScreen) {
-                LibrarySubScreen.PRIVATE_VAULT -> {
+            AnimatedContent(
+                targetState = activeSubScreen,
+                transitionSpec = {
+                    val enteringSub = initialState == LibrarySubScreen.NONE && targetState != LibrarySubScreen.NONE
+                    val exitingSub = initialState != LibrarySubScreen.NONE && targetState == LibrarySubScreen.NONE
+                    when {
+                        enteringSub -> {
+                            (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 } +
+                                fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
+                                (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { -it / 10 } +
+                                    fadeOut(tween(180, easing = FastOutLinearInEasing)))
+                        }
+                        exitingSub -> {
+                            (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 10 } +
+                                fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
+                                (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { it / 6 } +
+                                    fadeOut(tween(180, easing = FastOutLinearInEasing)))
+                        }
+                        else -> {
+                            fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(150, easing = FastOutLinearInEasing))
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "LibrarySubScreenTransition"
+            ) { targetSubScreen ->
+                Column(modifier = Modifier.fillMaxSize()) {
+                    when (targetSubScreen) {
+                        LibrarySubScreen.PRIVATE_VAULT -> {
                     PrivateVaultScreen(
                         isPinConfigured = isVaultPinConfigured,
                         isVaultUnlocked = isVaultUnlocked,
@@ -600,14 +643,7 @@ fun NocturneLibraryScreen(
                         showBackArrow = true,
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
-                        onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
-                        },
-                        showSettingsOverflowItem = !isSettingsInBottomBar,
-                        onOpenSettingsClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                        }
+                        onMoreClick = { topOverflowMenuState.toggle() }
                     )
                     VideoPlaylistsScreen(
                         allVideos = allVideos,
@@ -643,14 +679,7 @@ fun NocturneLibraryScreen(
                         showBackArrow = true,
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
-                        onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
-                        },
-                        showSettingsOverflowItem = !isSettingsInBottomBar,
-                        onOpenSettingsClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                        }
+                        onMoreClick = { topOverflowMenuState.toggle() }
                     )
                     MediaManagerScreen(
                         allVideos = allVideos,
@@ -669,14 +698,7 @@ fun NocturneLibraryScreen(
                         showBackArrow = true,
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
-                        onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
-                        },
-                        showSettingsOverflowItem = !isSettingsInBottomBar,
-                        onOpenSettingsClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                        }
+                        onMoreClick = { topOverflowMenuState.toggle() }
                     )
                     NetworkStreamHubScreen(
                         recentStreams = customStreamEntries,
@@ -699,14 +721,7 @@ fun NocturneLibraryScreen(
                         showBackArrow = true,
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
-                        onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
-                        },
-                        showSettingsOverflowItem = !isSettingsInBottomBar,
-                        onOpenSettingsClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                        }
+                        onMoreClick = { topOverflowMenuState.toggle() }
                     )
                     BackgroundMusicModeScreen(
                         folders = folders,
@@ -740,14 +755,7 @@ fun NocturneLibraryScreen(
                         showBackArrow = true,
                         onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                         onSortAndViewClick = { showSortAndViewSheet = true },
-                        onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                        onOpenAppThemeClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
-                        },
-                        showSettingsOverflowItem = !isSettingsInBottomBar,
-                        onOpenSettingsClick = {
-                            viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                        }
+                        onMoreClick = { topOverflowMenuState.toggle() }
                     )
                     OnyxSearchTabContent(
                         allVideos = allVideos,
@@ -798,17 +806,7 @@ fun NocturneLibraryScreen(
                             onBackClick = { viewModel.openFolder(null) },
                             showSortAndViewAction = activeTab == BottomTab.HOME,
                             onSortAndViewClick = { showSortAndViewSheet = true },
-                            onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-                            onOpenAppThemeClick = {
-                                viewModel.openSettingsCategory(SettingsCategory.UI_THEMES)
-                            },
-                            onOpenNetworkStreamClick = {
-                                viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
-                            },
-                            showSettingsOverflowItem = !isSettingsInBottomBar,
-                            onOpenSettingsClick = {
-                                viewModel.openSettingsCategory(SettingsCategory.ROOT)
-                            }
+                            onMoreClick = { topOverflowMenuState.toggle() }
                         )
                     }
 
@@ -919,10 +917,13 @@ fun NocturneLibraryScreen(
                         }
 
                         BottomTab.HISTORY -> {
-                            OnyxHistoryTabContent(
-                                videos = allVideos
+                            val historyVideos = remember(allVideos) {
+                                allVideos
                                     .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
-                                    .sortedByDescending { it.lastPlayedTimestamp },
+                                    .sortedByDescending { it.lastPlayedTimestamp }
+                            }
+                            OnyxHistoryTabContent(
+                                videos = historyVideos,
                                 favoriteVideoUris = favoriteVideoUris,
                                 listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled &&
                                     globalSettings.swipeHistoryEnabled &&
@@ -1151,6 +1152,8 @@ fun NocturneLibraryScreen(
                     }
                 }
             }
+                }
+            }
         }
         }
         }
@@ -1239,23 +1242,10 @@ fun NocturneLibraryScreen(
                 activeTab == BottomTab.PLAYLISTS)
 
         if (showResumeFab && resumeTarget != null) {
-            val liveProgress = run {
-                val pos = if (localCurrentEngineVideo?.uri == resumeTarget.uri) {
-                    currentEnginePosMs
-                } else {
-                    resumeTarget.lastPositionMs
-                }
-                if (resumeTarget.durationMs > 0L) {
-                    (pos.toFloat() / resumeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-            }
-
-            OnyxFloatingResumeFab(
-                progressFraction = liveProgress,
-                onClick = {
-                    // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
-                    viewModel.reopenActivePlayer()
-                },
+            OnyxLiveResumeFabHost(
+                viewModel = viewModel,
+                resumeTarget = resumeTarget,
+                localCurrentEngineVideo = localCurrentEngineVideo,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .zIndex(1f)
@@ -1888,6 +1878,16 @@ fun NocturneLibraryScreen(
                 onDismiss = { pendingPlaylistAddUris = null }
             )
         }
+
+        // 6. ISOLATED TOP-RIGHT 3-DOT OVERFLOW MENU OVERLAY (Zero PopupWindow lag, 100% GPU-driven)
+        OnyxTopOverflowMenuOverlay(
+            state = topOverflowMenuState,
+            showSettingsOverflowItem = !isSettingsInBottomBar,
+            onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
+            onOpenAppThemeClick = { viewModel.openSettingsCategory(SettingsCategory.UI_THEMES) },
+            onOpenNetworkStreamClick = { viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) },
+            onOpenSettingsClick = { viewModel.openSettingsCategory(SettingsCategory.ROOT) }
+        )
     }
     }
 }
@@ -1896,23 +1896,223 @@ fun NocturneLibraryScreen(
 // SECTION 3: CLEAN HEADER, TOP-RIGHT 2-ICON SMOKED CAPSULE & FLOATING RESUME FAB
 // ============================================================================
 
+@Stable
+private class OnyxTopOverflowMenuState {
+    var expanded by mutableStateOf(false)
+        private set
+
+    fun open() {
+        expanded = true
+    }
+
+    fun close() {
+        expanded = false
+    }
+
+    fun toggle() {
+        expanded = !expanded
+    }
+}
+
+@Composable
+private fun OnyxLiveResumeFabHost(
+    viewModel: NocturneViewModel,
+    resumeTarget: VideoItem,
+    localCurrentEngineVideo: VideoItem?,
+    modifier: Modifier = Modifier
+) {
+    val currentEnginePosMs by viewModel.playerEngine.currentPositionMs.collectAsState()
+    val liveProgress = remember(currentEnginePosMs, resumeTarget.uri, resumeTarget.lastPositionMs, resumeTarget.durationMs, localCurrentEngineVideo?.uri) {
+        val pos = if (localCurrentEngineVideo?.uri == resumeTarget.uri) {
+            currentEnginePosMs
+        } else {
+            resumeTarget.lastPositionMs
+        }
+        if (resumeTarget.durationMs > 0L) {
+            (pos.toFloat() / resumeTarget.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+    }
+
+    OnyxFloatingResumeFab(
+        progressFraction = liveProgress,
+        onClick = {
+            // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
+            viewModel.reopenActivePlayer()
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun OnyxTopOverflowMenuOverlay(
+    state: OnyxTopOverflowMenuState,
+    showSettingsOverflowItem: Boolean,
+    onOpenVaultClick: () -> Unit,
+    onOpenAppThemeClick: () -> Unit,
+    onOpenNetworkStreamClick: () -> Unit,
+    onOpenSettingsClick: () -> Unit
+) {
+    val expanded = state.expanded
+    var isMounted by remember { mutableStateOf(false) }
+    val animProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            isMounted = true
+            animProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 165, easing = FastOutSlowInEasing)
+            )
+        } else if (isMounted) {
+            animProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing)
+            )
+            isMounted = false
+        }
+    }
+
+    if (!isMounted && !expanded) return
+
+    val onyxTheme = LocalOnyxThemeState.current
+    val menuShape = remember { RoundedCornerShape(14.dp) }
+    val scrimInteractionSource = remember { MutableInteractionSource() }
+
+    BackHandler(enabled = expanded) {
+        state.close()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(20f)
+    ) {
+        // Full-screen transparent tap-to-dismiss scrim (zero draw overdraw)
+        if (expanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = scrimInteractionSource,
+                        indication = null
+                    ) { state.close() }
+            )
+        }
+
+        // Menu card aligned cleanly 8dp below the top-right 3-dot smoked capsule (zero PopupWindow spawn)
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 66.dp, end = 16.dp)
+                .widthIn(min = 186.dp, max = 232.dp)
+                .graphicsLayer {
+                    val p = animProgress.value
+                    transformOrigin = TransformOrigin(1f, 0f)
+                    val s = if (expanded) {
+                        0.90f + 0.10f * p
+                    } else {
+                        0.94f + 0.06f * p
+                    }
+                    scaleX = s
+                    scaleY = s
+                    translationY = (-8.dp.toPx()) * (1f - p)
+                    alpha = p
+                }
+                .clip(menuShape)
+                .background(onyxTheme.modalSurfaceColor)
+                .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, menuShape)
+                .padding(vertical = 6.dp)
+                .testTag("top_overflow_menu_card")
+        ) {
+            OnyxOverflowMenuRow(
+                label = "Vault",
+                icon = Icons.Default.Lock,
+                onClick = {
+                    state.close()
+                    onOpenVaultClick()
+                },
+                modifier = Modifier.testTag("capsule_menu_vault")
+            )
+            OnyxOverflowMenuRow(
+                label = "App Theme",
+                icon = Icons.Default.Palette,
+                onClick = {
+                    state.close()
+                    onOpenAppThemeClick()
+                },
+                modifier = Modifier.testTag("capsule_menu_app_theme")
+            )
+            OnyxOverflowMenuRow(
+                label = "Network Stream",
+                icon = Icons.Outlined.Language,
+                onClick = {
+                    state.close()
+                    onOpenNetworkStreamClick()
+                },
+                modifier = Modifier.testTag("capsule_menu_network_stream")
+            )
+            if (showSettingsOverflowItem) {
+                OnyxOverflowMenuRow(
+                    label = "Settings",
+                    icon = Icons.Rounded.Settings,
+                    onClick = {
+                        state.close()
+                        onOpenSettingsClick()
+                    },
+                    modifier = Modifier.testTag("capsule_menu_settings")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnyxOverflowMenuRow(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = TextPrimary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 private fun OnyxCleanHeaderBar(
     title: String,
     showBackArrow: Boolean,
     onBackClick: () -> Unit,
     onSortAndViewClick: () -> Unit,
-    onOpenVaultClick: () -> Unit,
-    onOpenAppThemeClick: () -> Unit,
-    onOpenNetworkStreamClick: () -> Unit = {},
-    showSettingsOverflowItem: Boolean = false,
-    onOpenSettingsClick: () -> Unit = {},
+    onMoreClick: () -> Unit,
     showSortAndViewAction: Boolean = true,
     showSearchAction: Boolean = false,
     onSearchClick: () -> Unit = {}
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    var showOverflowMenu by remember { mutableStateOf(false) }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1970,183 +2170,74 @@ private fun OnyxCleanHeaderBar(
         Spacer(modifier = Modifier.width(12.dp))
 
         // Top-Right Smoked Capsule: Context-aware leading action (Home: Sort & View, Settings: Search, History: Overflow only)
-        Box {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(onyxTheme.glassElevatedColor)
-                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .testTag("top_right_smoked_capsule")
-            ) {
-                if (showSearchAction) {
-                    IconButton(
-                        onClick = onSearchClick,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("settings_header_search_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search Settings",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .width(0.8.dp)
-                            .height(18.dp)
-                            .background(onyxTheme.glassBorderColor)
-                    )
-                } else if (showSortAndViewAction) {
-                    // Icon 1: Sort & View Icon (Home tab only)
-                    IconButton(
-                        onClick = onSortAndViewClick,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("sort_view_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Sort & View",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    // Subtle vertical separator inside capsule
-                    Box(
-                        modifier = Modifier
-                            .width(0.8.dp)
-                            .height(18.dp)
-                            .background(onyxTheme.glassBorderColor)
-                    )
-                }
-
-                // Overflow Menu Icon (⋮)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(onyxTheme.glassElevatedColor)
+                .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .testTag("top_right_smoked_capsule")
+        ) {
+            if (showSearchAction) {
                 IconButton(
-                    onClick = { showOverflowMenu = true },
+                    onClick = onSearchClick,
                     modifier = Modifier
                         .size(36.dp)
-                        .testTag("top_capsule_more_button")
+                        .testTag("settings_header_search_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "More Options",
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search Settings",
                         tint = TextPrimary,
                         modifier = Modifier.size(19.dp)
                     )
                 }
-            }
 
-            // Compact 3-item smoked-glass menu: Vault, App Theme, Network Stream
-            DropdownMenu(
-                expanded = showOverflowMenu,
-                onDismissRequest = { showOverflowMenu = false },
-                offset = DpOffset(x = 0.dp, y = 8.dp),
-                shape = RoundedCornerShape(14.dp),
-                containerColor = onyxTheme.modalSurfaceColor,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-                border = BorderStroke(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor)
-            ) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "Vault",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenVaultClick()
-                    },
-                    modifier = Modifier.testTag("capsule_menu_vault")
+                Box(
+                    modifier = Modifier
+                        .width(0.8.dp)
+                        .height(18.dp)
+                        .background(onyxTheme.glassBorderColor)
                 )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "App Theme",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Palette,
-                            contentDescription = null,
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenAppThemeClick()
-                    },
-                    modifier = Modifier.testTag("capsule_menu_app_theme")
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "Network Stream",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Language,
-                            contentDescription = null,
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenNetworkStreamClick()
-                    },
-                    modifier = Modifier.testTag("capsule_menu_network_stream")
-                )
-                if (showSettingsOverflowItem) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "Settings",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = null,
-                                tint = TextPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        onClick = {
-                            showOverflowMenu = false
-                            onOpenSettingsClick()
-                        },
-                        modifier = Modifier.testTag("capsule_menu_settings")
+            } else if (showSortAndViewAction) {
+                // Icon 1: Sort & View Icon (Home tab only)
+                IconButton(
+                    onClick = onSortAndViewClick,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("sort_view_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = "Sort & View",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
+
+                // Subtle vertical separator inside capsule
+                Box(
+                    modifier = Modifier
+                        .width(0.8.dp)
+                        .height(18.dp)
+                        .background(onyxTheme.glassBorderColor)
+                )
+            }
+
+            // Overflow Menu Icon (⋮) — triggers isolated GPU overlay with zero PopupWindow delay
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("top_capsule_more_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "More Options",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
     }
@@ -2893,33 +2984,59 @@ private fun OnyxHomeTabContent(
                 .fillMaxWidth()
                 .testTag("home_pull_to_refresh_box")
         ) {
-        // 2. If inside a specific folder, show its videos (scroll persisted per folder)
-        if (selectedFolder != null) {
-            folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${selectedFolder.bucketId}") {
-                val folderVideos = selectedFolder.videos
-                OnyxVideosCollectionContent(
-                    videos = folderVideos,
-                    layoutMode = layoutMode,
-                    globalSettings = globalSettings,
-                    lastPlayedVideo = lastPlayedVideo,
-                    selectedVideoUris = selectedVideoUris,
-                    favoriteVideoUris = favoriteVideoUris,
-                    scrollToTopTick = scrollToTopTick,
-                    onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
-                    onToggleSelectVideo = onToggleSelectVideo,
-                    onToggleFavorite = onToggleFavorite,
-                    onAddToPlaylist = onAddToPlaylist,
-                    onLockInVault = onLockInVault,
-                    onToggleWatched = onToggleWatched,
-                    onRenameVideo = onRenameVideo,
-                    onDeleteVideo = onDeleteVideo,
-                    onInspectVideo = onInspectVideo,
-                    onRefreshScan = onRefreshScan,
-                    onPickExternalVideo = onPickExternalVideo,
-                    onOpenNetworkStream = onOpenNetworkStream
-                )
+        // 2. Smooth 144Hz GPU transition between Home Folders and Open Folder Videos (scroll persisted per folder)
+        AnimatedContent(
+            targetState = selectedFolder?.bucketId,
+            transitionSpec = {
+                val enteringFolder = initialState == null && targetState != null
+                if (enteringFolder) {
+                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 } +
+                        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { -it / 10 } +
+                            fadeOut(tween(180, easing = FastOutLinearInEasing)))
+                } else {
+                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 10 } +
+                        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { it / 6 } +
+                            fadeOut(tween(180, easing = FastOutLinearInEasing)))
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "HomeFolderTransition"
+        ) { targetBucketId ->
+            val displayedFolder = remember(targetBucketId, selectedFolder, folders) {
+                when {
+                    targetBucketId == null -> null
+                    selectedFolder?.bucketId == targetBucketId -> selectedFolder
+                    else -> folders.firstOrNull { it.bucketId == targetBucketId }
+                }
             }
-        } else if (hasStoragePermission && isInitialScanComplete && !isScanning && folders.isEmpty() && allVideos.isEmpty()) {
+            if (displayedFolder != null) {
+                folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${displayedFolder.bucketId}") {
+                    val folderVideos = displayedFolder.videos
+                    OnyxVideosCollectionContent(
+                        videos = folderVideos,
+                        layoutMode = layoutMode,
+                        globalSettings = globalSettings,
+                        lastPlayedVideo = lastPlayedVideo,
+                        selectedVideoUris = selectedVideoUris,
+                        favoriteVideoUris = favoriteVideoUris,
+                        scrollToTopTick = scrollToTopTick,
+                        onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
+                        onToggleSelectVideo = onToggleSelectVideo,
+                        onToggleFavorite = onToggleFavorite,
+                        onAddToPlaylist = onAddToPlaylist,
+                        onLockInVault = onLockInVault,
+                        onToggleWatched = onToggleWatched,
+                        onRenameVideo = onRenameVideo,
+                        onDeleteVideo = onDeleteVideo,
+                        onInspectVideo = onInspectVideo,
+                        onRefreshScan = onRefreshScan,
+                        onPickExternalVideo = onPickExternalVideo,
+                        onOpenNetworkStream = onOpenNetworkStream
+                    )
+                }
+            } else if (hasStoragePermission && isInitialScanComplete && !isScanning && folders.isEmpty() && allVideos.isEmpty()) {
             // 3. Root Home view when genuinely empty after scan completion
             OnyxEmptyStorageScreen(
                 onRescanClick = onRefreshScan,
@@ -3168,6 +3285,7 @@ private fun OnyxHomeTabContent(
                     }
                 }
             }
+        }
         }
     }
     }
@@ -3462,20 +3580,28 @@ private fun OnyxBorderlessFolderRow(
     }
     val previewUris = remember(previewVideos) { previewVideos.map { it.uri } }
 
-    val metaParts = buildList {
-        if (globalSettings.showFolderVideoCount) {
-            add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
-        }
-        if (globalSettings.showFolderTotalSize) {
-            add(formatFileSize(folder.totalSizeBytes))
-        }
+    val subtitleText = remember(
+        folder.videoCount,
+        folder.totalSizeBytes,
+        globalSettings.showFolderVideoCount,
+        globalSettings.showFolderTotalSize
+    ) {
+        buildList {
+            if (globalSettings.showFolderVideoCount) {
+                add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
+            }
+            if (globalSettings.showFolderTotalSize) {
+                add(formatFileSize(folder.totalSizeBytes))
+            }
+        }.joinToString(" • ")
     }
-    val subtitleText = metaParts.joinToString(" • ")
 
     val isTextOnlyCompact = compact && compactListStyle == CompactListFolderStyle.TEXT_ONLY
     val isFolderIconCompact = compact && compactListStyle == CompactListFolderStyle.FOLDER_ICON
 
-    val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
+        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    }
     val rowVerticalPadding = when {
         isTextOnlyCompact -> 10.dp
         compact -> (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
@@ -3744,14 +3870,23 @@ private fun OnyxCinemaFolderGridCard(
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val latestVideo = folder.latestVideo
-    val gridShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val gridShape = remember(onyxTheme.thumbnailCornerRadius) {
+        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    }
 
-    val metaParts = buildList {
-        if (globalSettings.showFolderVideoCount) {
-            add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
-        }
-        if (globalSettings.showFolderTotalSize) {
-            add(formatFileSize(folder.totalSizeBytes))
+    val metaParts = remember(
+        folder.videoCount,
+        folder.totalSizeBytes,
+        globalSettings.showFolderVideoCount,
+        globalSettings.showFolderTotalSize
+    ) {
+        buildList {
+            if (globalSettings.showFolderVideoCount) {
+                add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
+            }
+            if (globalSettings.showFolderTotalSize) {
+                add(formatFileSize(folder.totalSizeBytes))
+            }
         }
     }
 
@@ -4394,14 +4529,28 @@ private fun OnyxBorderlessVideoRow(
     val haptic = LocalHapticFeedback.current
     var showMenu by remember { mutableStateOf(false) }
 
-    val metadataParts = buildList {
-        if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
-        if (globalSettings.showFileSize && video.sizeBytes > 0L) add(formatFileSize(video.sizeBytes))
-        if (globalSettings.showFileExtension) add(video.extension.uppercase())
+    val metadataLine = remember(
+        video.resolutionBadge,
+        video.sizeBytes,
+        video.extension,
+        video.bucketName,
+        globalSettings.showResolutionBadge,
+        globalSettings.showFileSize,
+        globalSettings.showFileExtension
+    ) {
+        buildList {
+            if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
+            if (globalSettings.showFileSize && video.sizeBytes > 0L) add(formatFileSize(video.sizeBytes))
+            if (globalSettings.showFileExtension) add(video.extension.uppercase())
+        }.joinToString(" • ").ifEmpty { video.bucketName }
     }
-    val metadataLine = metadataParts.joinToString(" • ").ifEmpty { video.bucketName }
+    val durationLabel = remember(video.durationMs) {
+        if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
+    }
 
-    val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
+        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    }
     val rowVerticalPadding = if (compact) {
         (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
     } else {
@@ -4467,7 +4616,7 @@ private fun OnyxBorderlessVideoRow(
             )
 
             // Tiny bottom-right dark duration badge ("14:20")
-            if (video.durationMs > 0L) {
+            if (durationLabel.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -4477,7 +4626,7 @@ private fun OnyxBorderlessVideoRow(
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 ) {
                     Text(
-                        text = formatDuration(video.durationMs),
+                        text = durationLabel,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 9.sp,
@@ -4617,7 +4766,26 @@ private fun OnyxCinemaGridCard(
                 }
             )
     ) {
-        val gridShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+        val gridShape = remember(onyxTheme.thumbnailCornerRadius) {
+            RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+        }
+        val durationLabel = remember(video.durationMs) {
+            if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
+        }
+        val metaLine = remember(
+            video.resolutionBadge,
+            video.sizeBytes,
+            video.extension,
+            globalSettings.showResolutionBadge,
+            globalSettings.showFileSize,
+            globalSettings.showFileExtension
+        ) {
+            buildList {
+                if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
+                if (globalSettings.showFileSize && video.sizeBytes > 0L) add(formatFileSize(video.sizeBytes))
+                if (globalSettings.showFileExtension) add(video.extension.uppercase())
+            }.joinToString(" • ")
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4653,7 +4821,7 @@ private fun OnyxCinemaGridCard(
                         .size(18.dp)
                 )
             }
-            if (video.durationMs > 0L) {
+            if (durationLabel.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -4663,7 +4831,7 @@ private fun OnyxCinemaGridCard(
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = formatDuration(video.durationMs),
+                        text = durationLabel,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.sp,
                         color = Color.White
@@ -4704,13 +4872,8 @@ private fun OnyxCinemaGridCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val metaParts = buildList {
-                    if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
-                    if (globalSettings.showFileSize && video.sizeBytes > 0L) add(formatFileSize(video.sizeBytes))
-                    if (globalSettings.showFileExtension) add(video.extension.uppercase())
-                }
                 Text(
-                    text = metaParts.joinToString(" • "),
+                    text = metaLine,
                     fontSize = 11.sp,
                     color = TextSecondary,
                     maxLines = 1
@@ -4943,9 +5106,19 @@ private fun OnyxHistoryTabContent(
     }
     val startOfYesterdayMs = startOfTodayMs - 86_400_000L
 
-    val todayVideos = videos.filter { it.lastPlayedTimestamp >= startOfTodayMs }
-    val yesterdayVideos = videos.filter { it.lastPlayedTimestamp in startOfYesterdayMs until startOfTodayMs }
-    val earlierVideos = videos.filter { it.lastPlayedTimestamp < startOfYesterdayMs }
+    val (todayVideos, yesterdayVideos, earlierVideos) = remember(videos, startOfTodayMs) {
+        val today = ArrayList<VideoItem>()
+        val yesterday = ArrayList<VideoItem>()
+        val earlier = ArrayList<VideoItem>()
+        for (v in videos) {
+            when {
+                v.lastPlayedTimestamp >= startOfTodayMs -> today.add(v)
+                v.lastPlayedTimestamp >= startOfYesterdayMs -> yesterday.add(v)
+                else -> earlier.add(v)
+            }
+        }
+        Triple(today, yesterday, earlier)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -5120,7 +5293,19 @@ private fun OnyxHistoryVideoRow(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     var showMenu by remember { mutableStateOf(false) }
-    val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
+        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    }
+    val durationLabel = remember(video.durationMs) {
+        if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
+    }
+    val watchedSubtitle = remember(video.lastPositionMs, video.durationMs) {
+        if (video.durationMs > 0L) {
+            "Watched up to ${formatDuration(video.lastPositionMs)} / ${formatDuration(video.durationMs)}"
+        } else {
+            "Watched up to ${formatDuration(video.lastPositionMs)}"
+        }
+    }
     val thumbH = onyxTheme.rowThumbnailHeight
     val thumbW = onyxTheme.rowVideoThumbWidth
 
@@ -5144,7 +5329,7 @@ private fun OnyxHistoryVideoRow(
                 video = video,
                 modifier = Modifier.fillMaxSize()
             )
-            if (video.durationMs > 0L) {
+            if (durationLabel.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -5154,7 +5339,7 @@ private fun OnyxHistoryVideoRow(
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 ) {
                     Text(
-                        text = formatDuration(video.durationMs),
+                        text = durationLabel,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 9.sp,
                         color = Color.White
@@ -5192,11 +5377,6 @@ private fun OnyxHistoryVideoRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(3.dp))
-            val watchedSubtitle = if (video.durationMs > 0L) {
-                "Watched up to ${formatDuration(video.lastPositionMs)} / ${formatDuration(video.durationMs)}"
-            } else {
-                "Watched up to ${formatDuration(video.lastPositionMs)}"
-            }
             Text(
                 text = watchedSubtitle,
                 fontFamily = JetBrainsMonoFontFamily,
@@ -5940,25 +6120,27 @@ fun VideoAsyncThumbnail(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var bitmap by remember(video.uri) {
-        mutableStateOf<Bitmap?>(
-            VideoThumbnailCache.getCachedById(video.id)
-                ?: VideoThumbnailCache.getCached(video.uri.toString())
+    val uriKey = remember(video.uri) { video.uri.toString() }
+    var imageBitmap by remember(uriKey, video.id) {
+        mutableStateOf<ImageBitmap?>(
+            VideoThumbnailCache.getCachedImageBitmapById(video.id)
+                ?: VideoThumbnailCache.getCachedImageBitmap(uriKey)
         )
     }
 
-    LaunchedEffect(video.uri) {
-        if (bitmap == null) {
-            bitmap = VideoThumbnailCache.loadThumbnail(context, video)
+    if (imageBitmap == null) {
+        LaunchedEffect(uriKey, video.id) {
+            imageBitmap = VideoThumbnailCache.loadThumbnailImageBitmap(context, video)
         }
     }
 
-    val currentBmp = bitmap
+    val currentBmp = imageBitmap
     if (currentBmp != null) {
         Image(
-            bitmap = currentBmp.asImageBitmap(),
+            bitmap = currentBmp,
             contentDescription = video.title,
             contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.Low,
             modifier = modifier
         )
     } else {
