@@ -27,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -257,7 +258,9 @@ fun NocturneSettingsScreen(
     onOpenVault: () -> Unit = {},
     isSearchOpen: Boolean = false,
     onDismissSearch: () -> Unit = {},
-    embeddedRootHeader: (@Composable () -> Unit)? = null
+    isBlockedByOverlay: () -> Boolean = { false },
+    embeddedRootHeader: (@Composable () -> Unit)? = null,
+    rootFabOverlay: (@Composable BoxScope.() -> Unit)? = null
 ) {
     val activeCategory by viewModel.activeSettingsCategory.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
@@ -680,7 +683,9 @@ fun NocturneSettingsScreen(
 
     OnyxPredictiveBackContainer(
         enabled = activeCategory != SettingsCategory.ROOT && !isSearchOpen,
+        routeKey = activeCategory,
         state = settingsPredictiveBackState,
+        isBlockedByOverlay = isBlockedByOverlay,
         onCommitBack = {
             if (!viewModel.navigateBackSettingsCategory()) {
                 onClose()
@@ -690,18 +695,23 @@ fun NocturneSettingsScreen(
             .fillMaxSize()
             .testTag("settings_suite_screen"),
         previousContent = {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(onyxTheme.canvasBackgroundBrush)
             ) {
-                renderCategoryHeader(previousCategory)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    renderCategoryBody(previousCategory, true)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    renderCategoryHeader(previousCategory)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        renderCategoryBody(previousCategory, true)
+                    }
+                }
+                if (previousCategory == SettingsCategory.ROOT) {
+                    rootFabOverlay?.invoke(this)
                 }
             }
         },
@@ -722,18 +732,23 @@ fun NocturneSettingsScreen(
                 modifier = Modifier.fillMaxSize(),
                 label = "SettingsCategoryTransition"
             ) { targetCategory ->
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(onyxTheme.canvasBackgroundBrush)
                 ) {
-                    renderCategoryHeader(targetCategory)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        renderCategoryBody(targetCategory, false)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        renderCategoryHeader(targetCategory)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            renderCategoryBody(targetCategory, false)
+                        }
+                    }
+                    if (targetCategory == SettingsCategory.ROOT) {
+                        rootFabOverlay?.invoke(this)
                     }
                 }
             }

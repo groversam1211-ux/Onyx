@@ -45,6 +45,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -374,7 +375,7 @@ fun NocturneLibraryScreen(
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
 
-    LaunchedEffect(activeSubScreen, activeTab, selectedFolder) {
+    LaunchedEffect(activeSubScreen, activeTab, selectedFolder, activeSettingsCategory) {
         topOverflowMenuState.close()
     }
 
@@ -554,15 +555,66 @@ fun NocturneLibraryScreen(
             )
         }
 
-        // Reusable main library renderer so each screen owns its own opaque background + top header
-        // and Predictive Back can mount the real previous screen live underneath with zero reloads.
+        // Screen-layer FAB state (exact bottom clearance above floating bottom nav pill in all glass styles)
+        val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
+        val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
+            val uriStr = video.uri.toString()
+            !video.isExternalIntent &&
+                !video.isSampleStream &&
+                !uriStr.startsWith("http://", ignoreCase = true) &&
+                !uriStr.startsWith("https://", ignoreCase = true) &&
+                !uriStr.contains("/.onyx_vault/") &&
+                video.bucketId != "network_stream_transient" &&
+                uriStr !in viewModel.lockedVaultUris.value
+        }
+        val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
+        val canShowResumeFab = globalSettings.showFloatingResumeMiniBar &&
+            resumeTarget != null &&
+            !isPlayerOpen &&
+            !isMultiSelectActive &&
+            !isFolderMultiSelectActive &&
+            !isInAppPipActive
+        val canShowSettingsSearchFab = !isPlayerOpen &&
+            !isInAppPipActive &&
+            !isSettingsSearchOpen
+        val fabBottomClearance = if (isBackdropGlass) 94.dp else 0.dp
+
+        val renderResumeFabOverlay: @Composable BoxScope.() -> Unit = {
+            if (canShowResumeFab && resumeTarget != null) {
+                OnyxLiveResumeFabHost(
+                    viewModel = viewModel,
+                    resumeTarget = resumeTarget,
+                    localCurrentEngineVideo = localCurrentEngineVideo,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(end = 16.dp, bottom = fabBottomClearance)
+                )
+            }
+        }
+
+        val renderSettingsSearchFabOverlay: @Composable BoxScope.() -> Unit = {
+            if (canShowSettingsSearchFab) {
+                OnyxFloatingSettingsSearchFab(
+                    onClick = { isSettingsSearchOpen = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(end = 16.dp, bottom = fabBottomClearance)
+                )
+            }
+        }
+
+        // Reusable main library renderer so each screen owns its own opaque background, top header,
+        // and floating action button — ensuring Predictive Back crossfades every pixel 1:1 with zero snap.
         val renderMainLibraryView: @Composable (displayTab: BottomTab, displayFolder: VideoFolder?, isUnderlay: Boolean) -> Unit =
             { displayTab, displayFolder, isUnderlay ->
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(onyxTheme.canvasBackgroundBrush)
                 ) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     // Home owns "Onyx"/"← FolderName", Settings owns "Settings"/"← Category", Vault owns "← Vault".
                     val showTabTopHeaderBar = displayTab != BottomTab.HOME &&
                         displayTab != BottomTab.SETTINGS &&
@@ -615,6 +667,7 @@ fun NocturneLibraryScreen(
                                     onCloseFolder = { viewModel.openFolder(null) },
                                     onSortAndViewClick = { showSortAndViewSheet = true },
                                     onMoreClick = { topOverflowMenuState.toggle() },
+                                    resumeFabOverlay = renderResumeFabOverlay,
                                     hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
                                     hasStoragePermission = hasStoragePermission,
                                     isPartialVideoAccess = isPartialVideoAccess,
@@ -802,6 +855,7 @@ fun NocturneLibraryScreen(
                                     },
                                     isSearchOpen = isSettingsSearchOpen,
                                     onDismissSearch = { isSettingsSearchOpen = false },
+                                    isBlockedByOverlay = { topOverflowMenuState.expanded },
                                     embeddedRootHeader = {
                                         OnyxCleanHeaderBar(
                                             title = "Settings",
@@ -813,7 +867,8 @@ fun NocturneLibraryScreen(
                                             onSortAndViewClick = { showSortAndViewSheet = true },
                                             onMoreClick = { topOverflowMenuState.toggle() }
                                         )
-                                    }
+                                    },
+                                    rootFabOverlay = renderSettingsSearchFabOverlay
                                 )
                             }
 
@@ -971,6 +1026,16 @@ fun NocturneLibraryScreen(
                         }
                     }
                 }
+
+                // Tabs that carry the Resume Play FAB own it inside their screen layer (Home owns it per folder/root layer)
+                if (displayTab == BottomTab.HISTORY ||
+                    displayTab == BottomTab.ALL_VIDEOS ||
+                    displayTab == BottomTab.FAVORITES ||
+                    displayTab == BottomTab.PLAYLISTS
+                ) {
+                    renderResumeFabOverlay()
+                }
+                }
             }
 
         val isSubScreenPredictiveBackEnabled = activeSubScreen != LibrarySubScreen.NONE &&
@@ -989,7 +1054,9 @@ fun NocturneLibraryScreen(
         ) {
             OnyxPredictiveBackContainer(
                 enabled = isSubScreenPredictiveBackEnabled,
+                routeKey = activeSubScreen,
                 state = subScreenPredictiveBackState,
+                isBlockedByOverlay = { topOverflowMenuState.expanded },
                 onCommitBack = {
                     if (activeSubScreen == LibrarySubScreen.PRIVATE_VAULT) {
                         if (!isVaultUnlocked) {
@@ -1002,7 +1069,17 @@ fun NocturneLibraryScreen(
                     }
                 },
                 previousContent = {
-                    renderMainLibraryView(activeTab, selectedFolder, true)
+                    val prevTab = when {
+                        activeSubScreen == LibrarySubScreen.PRIVATE_VAULT && !isVaultUnlocked -> rootTab
+                        activeSubScreen == LibrarySubScreen.PRIVATE_VAULT && activeTab == BottomTab.VAULT -> rootTab
+                        else -> activeTab
+                    }
+                    val prevFolder = if (activeSubScreen == LibrarySubScreen.PRIVATE_VAULT && !isVaultUnlocked) {
+                        null
+                    } else {
+                        selectedFolder
+                    }
+                    renderMainLibraryView(prevTab, prevFolder, true)
                 },
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -1176,7 +1253,9 @@ fun NocturneLibraryScreen(
                                     onOpenExternalFilePicker = { openDocumentLauncher.launch(arrayOf("video/*")) },
                                     onOpenVault = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
                                     isSearchOpen = isSettingsSearchOpen,
-                                    onDismissSearch = { isSettingsSearchOpen = false }
+                                    onDismissSearch = { isSettingsSearchOpen = false },
+                                    isBlockedByOverlay = { topOverflowMenuState.expanded },
+                                    rootFabOverlay = renderSettingsSearchFabOverlay
                                 )
                             }
 
@@ -1229,7 +1308,9 @@ fun NocturneLibraryScreen(
 
                                 OnyxPredictiveBackContainer(
                                     enabled = isMainLibraryPredictiveBackEnabled,
+                                    routeKey = activeTab to selectedFolder?.bucketId,
                                     state = mainLibraryPredictiveBackState,
+                                    isBlockedByOverlay = { topOverflowMenuState.expanded },
                                     onCommitBack = {
                                         when {
                                             isInHomeFolder -> viewModel.openFolder(null)
@@ -1245,10 +1326,12 @@ fun NocturneLibraryScreen(
                                         }
                                     },
                                     previousContent = {
-                                        if (isInHomeFolder) {
-                                            renderMainLibraryView(BottomTab.HOME, null, true)
-                                        } else {
-                                            renderMainLibraryView(rootTab, selectedFolder, true)
+                                        when {
+                                            isInHomeFolder -> renderMainLibraryView(BottomTab.HOME, null, true)
+                                            activeTab == BottomTab.VAULT && !isVaultUnlocked -> {
+                                                renderMainLibraryView(rootTab, null, true)
+                                            }
+                                            else -> renderMainLibraryView(rootTab, selectedFolder, true)
                                         }
                                     },
                                     modifier = Modifier.fillMaxSize()
@@ -1340,67 +1423,8 @@ fun NocturneLibraryScreen(
             )
         }
 
-        // 3B. FLOATING RESUME FAB — Independent sibling strictly pinned at its exact resting coordinates
-        // (Alignment.BottomEnd, end = 16dp, bottom = 94dp above navigationBars: 12dp + 70dp pill + 12dp)
-        // on lower zIndex(1f) with ZERO slide/drop/scale animation so Multi-Select Batch Bar NEVER shifts it.
-        val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
-        val isVaultScreenOpen = activeSubScreen == LibrarySubScreen.PRIVATE_VAULT ||
-            (activeSubScreen == LibrarySubScreen.NONE && activeTab == BottomTab.VAULT)
-        val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
-            val uriStr = video.uri.toString()
-            !video.isExternalIntent &&
-                !video.isSampleStream &&
-                !uriStr.startsWith("http://", ignoreCase = true) &&
-                !uriStr.startsWith("https://", ignoreCase = true) &&
-                !uriStr.contains("/.onyx_vault/") &&
-                video.bucketId != "network_stream_transient" &&
-                uriStr !in viewModel.lockedVaultUris.value
-        }
-        val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
-        val showResumeFab = globalSettings.showFloatingResumeMiniBar &&
-            resumeTarget != null &&
-            !isPlayerOpen &&
-            !isMultiSelectActive &&
-            !isFolderMultiSelectActive &&
-            !isInAppPipActive &&
-            !isVaultScreenOpen &&
-            !isSettingsScreenActive &&
-            (activeTab == BottomTab.HOME ||
-                activeTab == BottomTab.HISTORY ||
-                activeTab == BottomTab.ALL_VIDEOS ||
-                activeTab == BottomTab.FAVORITES ||
-                activeTab == BottomTab.PLAYLISTS)
-
-        if (showResumeFab && resumeTarget != null) {
-            OnyxLiveResumeFabHost(
-                viewModel = viewModel,
-                resumeTarget = resumeTarget,
-                localCurrentEngineVideo = localCurrentEngineVideo,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .zIndex(1f)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(end = 16.dp, bottom = 94.dp)
-            )
-        }
-
-        // 3B-2. SETTINGS-ONLY FLOATING SEARCH FAB — Root Settings categories screen only (hidden on sub-pages)
-        val showSettingsSearchFab = isSettingsScreenActive &&
-            activeSettingsCategory == SettingsCategory.ROOT &&
-            !isPlayerOpen &&
-            !isInAppPipActive &&
-            !isSettingsSearchOpen
-
-        if (showSettingsSearchFab) {
-            OnyxFloatingSettingsSearchFab(
-                onClick = { isSettingsSearchOpen = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .zIndex(1f)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(end = 16.dp, bottom = 94.dp)
-            )
-        }
+        // 3B. Resume Play (▶) & Settings Search (🔍) FABs now live inside their respective
+        // screen transition layers so they crossfade 1:1 with Home / Settings during Predictive Back.
 
         // 3B-3. THEMED FLOATING UNDO SNACKBAR (Hide Folder / Remove from History)
         SnackbarHost(
@@ -2110,15 +2134,18 @@ private fun OnyxTopOverflowMenuOverlay(
         }
     }
 
+    // Register unconditionally at the highest BackHandler priority (above all screen-level
+    // PredictiveBackHandlers) so edge-back swipes or Back button presses on Home, Settings, or
+    // any other tab ALWAYS dismiss the 3-dots overflow menu cleanly on the very first try.
+    BackHandler(enabled = expanded) {
+        state.close()
+    }
+
     if (!isMounted && !expanded) return
 
     val onyxTheme = LocalOnyxThemeState.current
     val menuShape = remember { RoundedCornerShape(14.dp) }
     val scrimInteractionSource = remember { MutableInteractionSource() }
-
-    BackHandler(enabled = expanded) {
-        state.close()
-    }
 
     Box(
         modifier = Modifier
@@ -2966,6 +2993,7 @@ private fun OnyxHomeTabContent(
     onCloseFolder: () -> Unit = {},
     onSortAndViewClick: () -> Unit = {},
     onMoreClick: () -> Unit = {},
+    resumeFabOverlay: (@Composable BoxScope.() -> Unit)? = null,
     hasCheckedPermissions: Boolean,
     hasStoragePermission: Boolean,
     isPartialVideoAccess: Boolean = false,
@@ -3112,11 +3140,12 @@ private fun OnyxHomeTabContent(
         val branchPullRefreshState = rememberPullToRefreshState()
 
         if (displayedFolder != null) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(onyxTheme.canvasBackgroundBrush)
             ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 OnyxCleanHeaderBar(
                     title = displayedFolder.name,
                     showBackArrow = true,
@@ -3175,12 +3204,15 @@ private fun OnyxHomeTabContent(
                     }
                 }
             }
+            resumeFabOverlay?.invoke(this)
+            }
         } else {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(onyxTheme.canvasBackgroundBrush)
             ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 renderHomeHeader()
                 if (isPartialVideoAccess && !isPartialAccessChipDismissed) {
                     Row(
@@ -3502,6 +3534,8 @@ private fun OnyxHomeTabContent(
             }
         }
                 }
+            }
+            resumeFabOverlay?.invoke(this)
             }
         }
     }
