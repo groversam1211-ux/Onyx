@@ -16,15 +16,25 @@ Onyx is a free, ad-free, open-source offline Android video player built with And
 ## Screenshots
 
 <p align="center">
-<img width="2160" height="3840" alt="onyx-v1 2 0-slide5-subtitles-vertical-4k(1)" src="https://github.com/user-attachments/assets/2fdb7d6c-e572-4527-85d9-10fed62c5cc3" />
-<img width="2160" height="3840" alt="onyx-v1 2 0-slide3-interface-vertical-4k(1)" src="https://github.com/user-attachments/assets/647caf3f-9eed-41f3-9eff-ab2f6d76f0fb" />
-<img width="2160" height="3840" alt="onyx-v1 2 0-slide2-formats-vertical-4k(1)" src="https://github.com/user-attachments/assets/55a57f7c-f8a6-471c-a9ab-a3765d99e95f" />
-<img width="2160" height="3840" alt="onyx-v1 2 0-slide1-themes-vertical-4k(1)" src="https://github.com/user-attachments/assets/8c553eb7-29b5-405e-8558-a5811c77e785" />
+  <img width="46%" alt="Onyx Themes" src="https://github.com/user-attachments/assets/8c553eb7-29b5-405e-8558-a5811c77e785" />
+  &nbsp;&nbsp;
+  <img width="46%" alt="Onyx Video Formats" src="https://github.com/user-attachments/assets/55a57f7c-f8a6-471c-a9ab-a3765d99e95f" />
 </p>
+
 <p align="center">
-<img width="2160" height="3840" alt="onyx-v1 2 0-slide7-opensource-vertical-4k(1)" src="https://github.com/user-attachments/assets/593b85d1-df54-4313-ad7c-206488323309" />
-<img width="2160" height="3840" alt="onyx-v1 2 0-slide6-privacy-vertical-4k(1)" src="https://github.com/user-attachments/assets/c8120995-b59d-42dd-9ad4-2804ba4c42d0" />
-<img width="2160" height="3840" alt="onyx-v1 2 0-slide4-gestures-vertical-4k(1)" src="https://github.com/user-attachments/assets/a89a73df-ab84-4939-abd6-056a9fd498af" />
+  <img width="46%" alt="Onyx Customization" src="https://github.com/user-attachments/assets/647caf3f-9eed-41f3-9eff-ab2f6d76f0fb" />
+  &nbsp;&nbsp;
+  <img width="46%" alt="Onyx Gesture Controls" src="https://github.com/user-attachments/assets/a89a73df-ab84-4939-abd6-056a9fd498af" />
+</p>
+
+<p align="center">
+  <img width="46%" alt="Onyx Subtitles & OpenSubtitles" src="https://github.com/user-attachments/assets/2fdb7d6c-e572-4527-85d9-10fed62c5cc3" />
+  &nbsp;&nbsp;
+  <img width="46%" alt="Onyx Private Vault" src="https://github.com/user-attachments/assets/c8120995-b59d-42dd-9ad4-2804ba4c42d0" />
+</p>
+
+<p align="center">
+  <img width="46%" alt="Onyx Free & Open Source" src="https://github.com/user-attachments/assets/593b85d1-df54-4313-ad7c-206488323309" />
 </p>
 
 ## Download
