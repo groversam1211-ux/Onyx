@@ -3,18 +3,11 @@ package com.example.data
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import android.util.LruCache
-import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -38,273 +31,66 @@ import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 internal fun computeThumbnailCacheSizeKb(maxMemoryBytes: Long): Int {
-    val maxMemoryKb = (maxMemoryBytes / 1024L).toInt().coerceAtLeast(1)
-    return (maxMemoryKb / 10).coerceIn(8 * 1024, 64 * 1024)
+    return computeOnyxThumbMemoryCacheKb(
+        maxMemoryBytes = maxMemoryBytes,
+        percent = 12,
+        minKb = 12 * 1024,
+        maxKb = 64 * 1024
+    )
 }
 
+/**
+ * Compatibility facade delegating all thumbnail caching, eviction, and loading to [OnyxThumbnailLoader].
+ */
 object VideoThumbnailCache {
-    private const val MAX_THUMB_WIDTH = 320
-    private const val MAX_THUMB_HEIGHT = 180
+    fun cacheKeyFor(
+        video: VideoItem,
+        widthPx: Int = OnyxThumbnailLoader.DEFAULT_WIDTH_PX,
+        heightPx: Int = OnyxThumbnailLoader.DEFAULT_HEIGHT_PX
+    ): String = OnyxThumbnailLoader.thumbKeyFor(video, widthPx, heightPx)
 
-    private val cacheSizeKb: Int = computeThumbnailCacheSizeKb(Runtime.getRuntime().maxMemory())
+    fun getCached(uriString: String): Bitmap? = OnyxThumbnailLoader.getBitmapByRawKey(uriString)
 
-    private val imageBitmapCache = ConcurrentHashMap<String, ImageBitmap>()
-    private val activeCacheKeys = ConcurrentHashMap.newKeySet<String>()
-
-    private val bitmapCache = object : LruCache<String, Bitmap>(cacheSizeKb) {
-        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
-
-        override fun entryRemoved(
-            evicted: Boolean,
-            key: String,
-            oldValue: Bitmap,
-            newValue: Bitmap?
-        ) {
-            if (newValue == null) {
-                imageBitmapCache.remove(key)
-                activeCacheKeys.remove(key)
-            }
-        }
-    }
-
-    // Deduplicate concurrent thumbnail decodes for the same unique video key during fast 144Hz scrolling
-    private val inFlightLoads = ConcurrentHashMap<String, CompletableDeferred<Bitmap>>()
-
-    // Cap concurrent video frame decodes on Dispatchers.IO so fast flings never thrash low-RAM devices
-    private val decodeSemaphore = Semaphore(permits = 3)
-
-    /**
-     * Strictly unique per-file cache key combining full path/URI, size, and lastModified timestamp
-     * so recycled list slots or reused IDs can NEVER resolve another video's bitmap.
-     */
-    fun cacheKeyFor(video: VideoItem): String {
-        val primaryIdentity = video.path.takeIf { it.isNotBlank() } ?: video.uri.toString()
-        return "$primaryIdentity|${video.uri}|${video.sizeBytes}|${video.dateModifiedSec}"
-    }
-
-    fun getCached(uriString: String): Bitmap? = bitmapCache.get(uriString)
-
-    fun getCached(video: VideoItem): Bitmap? = bitmapCache.get(cacheKeyFor(video))
+    fun getCached(video: VideoItem): Bitmap? = OnyxThumbnailLoader.getBitmapFromMemory(video)
 
     fun getCachedById(id: Long): Bitmap? = null
 
-    fun getCachedImageBitmap(uriString: String): ImageBitmap? {
-        imageBitmapCache[uriString]?.let { return it }
-        val bmp = bitmapCache.get(uriString) ?: return null
-        return bmp.asImageBitmap().also { imageBitmapCache[uriString] = it }
-    }
+    fun getCachedImageBitmap(uriString: String): ImageBitmap? =
+        OnyxThumbnailLoader.getImageBitmapByRawKey(uriString)
 
     fun getCachedImageBitmap(video: VideoItem): ImageBitmap? =
-        getCachedImageBitmap(cacheKeyFor(video))
+        OnyxThumbnailLoader.getFromMemory(video)
 
     fun getCachedImageBitmapById(id: Long): ImageBitmap? = null
 
-    suspend fun loadThumbnailImageBitmap(context: Context, video: VideoItem): ImageBitmap {
-        val cacheKey = cacheKeyFor(video)
-        getCachedImageBitmap(cacheKey)?.let { return it }
-        val bmp = loadThumbnail(context, video)
-        return imageBitmapCache[cacheKey] ?: bmp.asImageBitmap()
-    }
+    suspend fun loadThumbnailImageBitmap(
+        context: Context,
+        video: VideoItem,
+        widthPx: Int = OnyxThumbnailLoader.DEFAULT_WIDTH_PX,
+        heightPx: Int = OnyxThumbnailLoader.DEFAULT_HEIGHT_PX,
+        isVault: Boolean = OnyxThumbnailLoader.isVaultVideo(video)
+    ): ImageBitmap? = OnyxThumbnailLoader.loadThumbnail(context, video, widthPx, heightPx, isVault)
 
-    fun evictVideo(video: VideoItem) {
-        val exactKey = cacheKeyFor(video)
-        bitmapCache.remove(exactKey)
-        imageBitmapCache.remove(exactKey)
-        activeCacheKeys.remove(exactKey)
-        evict(video.uri.toString())
-        if (video.path.isNotBlank()) {
-            evict(video.path)
-        }
-    }
+    suspend fun loadThumbnail(
+        context: Context,
+        video: VideoItem,
+        widthPx: Int = OnyxThumbnailLoader.DEFAULT_WIDTH_PX,
+        heightPx: Int = OnyxThumbnailLoader.DEFAULT_HEIGHT_PX,
+        isVault: Boolean = OnyxThumbnailLoader.isVaultVideo(video)
+    ): Bitmap? = OnyxThumbnailLoader.loadThumbnailBitmap(context, video, widthPx, heightPx, isVault)
 
-    fun evict(uriString: String, id: Long = 0L) {
-        if (uriString.isBlank()) return
-        bitmapCache.remove(uriString)
-        imageBitmapCache.remove(uriString)
-        activeCacheKeys.remove(uriString)
+    fun evictVideo(video: VideoItem) = OnyxThumbnailLoader.evictVideo(video)
 
-        val matchingKeys = activeCacheKeys.filter { key ->
-            key == uriString || key.startsWith("$uriString|") || key.contains("|$uriString|")
-        }
-        matchingKeys.forEach { key ->
-            bitmapCache.remove(key)
-            imageBitmapCache.remove(key)
-            activeCacheKeys.remove(key)
-        }
-    }
+    fun evict(uriString: String, id: Long = 0L) = OnyxThumbnailLoader.evict(uriString)
 
-    fun trimHalf() {
-        val currentKb = bitmapCache.size()
-        if (currentKb > 0) {
-            bitmapCache.trimToSize(currentKb / 2)
-        }
-    }
+    fun clearVaultMemoryCache() = OnyxThumbnailLoader.clearVaultMemoryCache()
 
-    private fun downscaleIfNeeded(source: Bitmap): Bitmap {
-        val w = source.width
-        val h = source.height
-        if (w <= MAX_THUMB_WIDTH && h <= MAX_THUMB_HEIGHT) return source
-        val scale = minOf(MAX_THUMB_WIDTH.toFloat() / w.toFloat(), MAX_THUMB_HEIGHT.toFloat() / h.toFloat())
-        val targetW = (w * scale).toInt().coerceAtLeast(1)
-        val targetH = (h * scale).toInt().coerceAtLeast(1)
-        return try {
-            val scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true)
-            if (scaled !== source) {
-                source.recycle()
-            }
-            scaled
-        } catch (_: Exception) {
-            source
-        }
-    }
-
-    suspend fun loadThumbnail(context: Context, video: VideoItem): Bitmap = withContext(Dispatchers.IO) {
-        val cacheKey = cacheKeyFor(video)
-        val uriString = video.uri.toString()
-        bitmapCache.get(cacheKey)?.let { return@withContext it }
-
-        // Join an already in-flight decode for this exact unique video key instead of running duplicate I/O
-        val newDeferred = CompletableDeferred<Bitmap>()
-        val existingDeferred = inFlightLoads.putIfAbsent(cacheKey, newDeferred)
-        if (existingDeferred != null) {
-            return@withContext existingDeferred.await()
-        }
-
-        try {
-            val extracted: Bitmap? = decodeSemaphore.withPermit {
-                // Re-check cache after acquiring semaphore permit in case another coroutine already decoded it
-                bitmapCache.get(cacheKey)?.let { return@withPermit it }
-
-                try {
-                    var bmp: Bitmap? = null
-                    // 1. Prefer Android 10+ ContentResolver.loadThumbnail at compact 320x180 dimensions
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uriString.startsWith("content://")) {
-                        try {
-                            bmp = context.contentResolver.loadThumbnail(
-                                video.uri,
-                                Size(MAX_THUMB_WIDTH, MAX_THUMB_HEIGHT),
-                                null
-                            )
-                        } catch (_: Exception) {
-                        }
-                    }
-                    // 2. Fallback to MediaStore.Video.Thumbnails for local MediaStore IDs
-                    if (bmp == null && video.id > 0L && uriString.startsWith("content://media")) {
-                        @Suppress("DEPRECATION")
-                        try {
-                            bmp = MediaStore.Video.Thumbnails.getThumbnail(
-                                context.contentResolver,
-                                video.id,
-                                MediaStore.Video.Thumbnails.MINI_KIND,
-                                null
-                            )
-                        } catch (_: Exception) {
-                        }
-                    }
-                    // 3. Fallback to MediaMetadataRetriever with scaled frame decoding to prevent full-4K bitmap OOMs
-                    if (bmp == null && (uriString.startsWith("file://") || uriString.startsWith("content://"))) {
-                        val retriever = MediaMetadataRetriever()
-                        try {
-                            if (uriString.startsWith("file://")) {
-                                retriever.setDataSource(video.uri.path)
-                            } else {
-                                retriever.setDataSource(context, video.uri)
-                            }
-                            val frameTimeUs = if (video.lastPositionMs > 1000L) {
-                                video.lastPositionMs * 1000L
-                            } else {
-                                1_000_000L
-                            }
-                            bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                                retriever.getScaledFrameAtTime(
-                                    frameTimeUs,
-                                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                                    MAX_THUMB_WIDTH,
-                                    MAX_THUMB_HEIGHT
-                                ) ?: retriever.getScaledFrameAtTime(
-                                    0L,
-                                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                                    MAX_THUMB_WIDTH,
-                                    MAX_THUMB_HEIGHT
-                                )
-                            } else {
-                                retriever.getFrameAtTime(frameTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                    ?: retriever.getFrameAtTime(0L)
-                            }
-                        } catch (_: Exception) {
-                        } finally {
-                            try {
-                                retriever.release()
-                            } catch (_: Exception) {
-                            }
-                        }
-                    }
-                    bmp?.let { downscaleIfNeeded(it) }
-                } catch (_: Exception) {
-                    null
-                }
-            }
-
-            val finalBitmap = if (extracted != null) {
-                activeCacheKeys.add(cacheKey)
-                imageBitmapCache[cacheKey] = extracted.asImageBitmap()
-                bitmapCache.put(cacheKey, extracted)
-                extracted
-            } else {
-                // Never poison memory cache with a monochrome placeholder on transient MediaStore locks
-                generateMonochromeOnyxPlaceholder(video)
-            }
-            newDeferred.complete(finalBitmap)
-            finalBitmap
-        } catch (t: Throwable) {
-            newDeferred.completeExceptionally(t)
-            throw t
-        } finally {
-            inFlightLoads.remove(cacheKey, newDeferred)
-        }
-    }
-
-    private fun generateMonochromeOnyxPlaceholder(video: VideoItem): Bitmap {
-        val w = MAX_THUMB_WIDTH
-        val h = MAX_THUMB_HEIGHT
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, w.toFloat(), h.toFloat(),
-                intArrayOf(0xFF101012.toInt(), 0xFF1A1A1E.toInt(), 0xFF121215.toInt()),
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
-
-        // Subtle monochrome film frame border & center play glyph
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = 0x26FFFFFF
-        }
-        canvas.drawRoundRect(RectF(2f, 2f, w - 2f, h - 2f), 12f, 12f, borderPaint)
-
-        val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0x22FFFFFF
-        }
-        val cx = w / 2f
-        val cy = h / 2f
-        canvas.drawCircle(cx, cy, 20f, circlePaint)
-        return bmp
-    }
+    fun trimHalf() = OnyxThumbnailLoader.trimHalf()
 }
 
 @Composable

@@ -1061,15 +1061,21 @@ private fun SettingsRootOverview(
             key = { it.first.name },
             contentType = { "settings_category_card" }
         ) { (category, icon, tint) ->
+            val onCategoryClick = remember(category, onSelectCategory) {
+                { onSelectCategory(category) }
+            }
             SettingsCategoryCard(
                 category = category,
                 icon = icon,
                 tint = tint,
-                onClick = { onSelectCategory(category) }
+                onClick = onCategoryClick
             )
         }
     }
 }
+
+private val SettingsCategoryCardShape = RoundedCornerShape(20.dp)
+private val SettingsCategoryIconShape = RoundedCornerShape(14.dp)
 
 @Composable
 private fun SettingsCategoryCard(
@@ -1084,7 +1090,7 @@ private fun SettingsCategoryCard(
         modifier = Modifier
             .fillMaxWidth()
             .onyxGlassSurface(
-                shape = RoundedCornerShape(20.dp),
+                shape = SettingsCategoryCardShape,
                 theme = onyxTheme,
                 useLiveBackdropBlur = false
             )
@@ -1096,9 +1102,9 @@ private fun SettingsCategoryCard(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(46.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(SettingsCategoryIconShape)
                 .background(onyxTheme.glassElevatedColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, SettingsCategoryIconShape)
         ) {
             Icon(
                 imageVector = icon,

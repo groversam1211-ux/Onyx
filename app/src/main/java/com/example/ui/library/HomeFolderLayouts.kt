@@ -28,12 +28,12 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -53,7 +53,6 @@ import com.example.model.GlassPocketsFolderStyle
 import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
-import com.example.model.formatFileSize
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.OnyxThemeState
@@ -69,6 +68,72 @@ import com.example.ui.theme.onyxGlassSurface
 // 3. Cinema Cards (Strip | Cinema | Poster)
 // ============================================================================
 
+private val FilmDeckFrontVignetteBrush = Brush.verticalGradient(
+    0.0f to Color.Transparent,
+    0.65f to Color(0x0E000000),
+    1.0f to Color(0x38000000)
+)
+
+private val PocketFrontVignetteBrush = Brush.verticalGradient(
+    0.0f to Color(0x30000000),
+    0.35f to Color.Transparent,
+    1.0f to Color(0x38000000)
+)
+
+private val PocketContactLightBrush = Brush.verticalGradient(
+    0.0f to Color.Transparent,
+    1.0f to Color.Black.copy(alpha = 0.14f)
+)
+
+private val PocketContactDarkBrush = Brush.verticalGradient(
+    0.0f to Color.Transparent,
+    1.0f to Color.Black.copy(alpha = 0.42f)
+)
+
+private val CinemaBannerVerticalScrimBrush = Brush.verticalGradient(
+    0.0f to Color(0x22000000),
+    0.38f to Color(0x3A000000),
+    1.0f to Color(0xE805070B)
+)
+
+private val CinemaBannerHorizontalScrimBrush = Brush.horizontalGradient(
+    0.0f to Color(0xA805070B),
+    0.58f to Color(0x2E05070B),
+    1.0f to Color.Transparent
+)
+
+private val PocketLipLightBrush = Brush.horizontalGradient(
+    0.0f to Color.Transparent,
+    0.16f to Color.White.copy(alpha = 0.78f),
+    0.50f to Color.White.copy(alpha = 0.96f),
+    0.84f to Color.White.copy(alpha = 0.78f),
+    1.0f to Color.Transparent
+)
+
+private val PocketLipDarkBrush = Brush.horizontalGradient(
+    0.0f to Color.Transparent,
+    0.16f to Color.White.copy(alpha = 0.34f),
+    0.50f to Color.White.copy(alpha = 0.52f),
+    0.84f to Color.White.copy(alpha = 0.34f),
+    1.0f to Color.Transparent
+)
+
+private val FolderPillShapeCompact = RoundedCornerShape(4.5.dp)
+private val FolderPillShapeRegular = RoundedCornerShape(6.dp)
+private val PocketOuterShapeThreeCol = RoundedCornerShape(15.dp)
+private val PocketOuterShapeTwoCol = RoundedCornerShape(20.dp)
+private val PocketLipShapeThreeCol = RoundedCornerShape(
+    topStart = 11.dp, topEnd = 11.dp, bottomStart = 15.dp, bottomEnd = 15.dp
+)
+private val PocketLipShapeTwoCol = RoundedCornerShape(
+    topStart = 14.dp, topEnd = 14.dp, bottomStart = 20.dp, bottomEnd = 20.dp
+)
+private val PocketFrameShapeThreeCol = RoundedCornerShape(8.5.dp)
+private val PocketFrameShapeTwoCol = RoundedCornerShape(11.dp)
+private val PocketStackedFarShape = RoundedCornerShape(9.5.dp)
+private val PocketStackedMidShape = RoundedCornerShape(10.dp)
+
+@Immutable
 private data class FolderDeckVisualSpec(
     val frontBorderColor: Color,
     val frontBorderWidth: Dp,
@@ -140,11 +205,11 @@ private fun formatFolderMetaSubtitle(
             if (compactUnits) {
                 add(if (folder.videoCount == 1) "1 vid" else "${folder.videoCount} vids")
             } else {
-                add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
+                add(folder.videoCountLabel)
             }
         }
         if (globalSettings.showFolderTotalSize) {
-            add(formatFileSize(folder.totalSizeBytes))
+            add(folder.formattedTotalSize)
         }
     }
     return parts.joinToString(" • ")
@@ -165,26 +230,28 @@ private fun FolderGhostCardSurface(
 ) {
     val fillColor = if (isFarBack) spec.ghostFarFillColor else spec.ghostMidFillColor
     val borderColor = if (isFarBack) spec.ghostFarBorderColor else spec.ghostMidBorderColor
-    val topSheenAlpha = if (isFarBack) 0.45f else 0.75f
+    val verticalSheenBrush = remember(spec.ghostSpecularColor, isFarBack) {
+        val topSheenAlpha = if (isFarBack) 0.45f else 0.75f
+        Brush.verticalGradient(
+            0.0f to spec.ghostSpecularColor.copy(alpha = spec.ghostSpecularColor.alpha * topSheenAlpha),
+            0.48f to Color.Transparent,
+            1.0f to Color.Black.copy(alpha = if (isFarBack) 0.12f else 0.06f)
+        )
+    }
+    val topRimBrush = remember(spec.ghostSpecularColor) {
+        Brush.horizontalGradient(
+            0.0f to Color.Transparent,
+            0.18f to spec.ghostSpecularColor,
+            0.82f to spec.ghostSpecularColor,
+            1.0f to Color.Transparent
+        )
+    }
 
     Box(
         modifier = modifier
-            .then(
-                if (shadowElevation > 0.dp) {
-                    Modifier.shadow(elevation = shadowElevation, shape = shape)
-                } else {
-                    Modifier
-                }
-            )
             .clip(shape)
             .background(fillColor)
-            .background(
-                Brush.verticalGradient(
-                    0.0f to spec.ghostSpecularColor.copy(alpha = spec.ghostSpecularColor.alpha * topSheenAlpha),
-                    0.48f to Color.Transparent,
-                    1.0f to Color.Black.copy(alpha = if (isFarBack) 0.12f else 0.06f)
-                )
-            )
+            .background(verticalSheenBrush)
             .border(borderWidth, borderColor, shape)
     ) {
         // Subtle luminous specular edge along the top rim so the frosted sheet reads crisply in AMOLED/Dark/Light
@@ -193,14 +260,7 @@ private fun FolderGhostCardSurface(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .height(0.9.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to Color.Transparent,
-                        0.18f to spec.ghostSpecularColor,
-                        0.82f to spec.ghostSpecularColor,
-                        1.0f to Color.Transparent
-                    )
-                )
+                .background(topRimBrush)
         )
     }
 }
@@ -232,9 +292,9 @@ fun FolderFilmDeckThumbnail(
     val midVideo = if (videoCount >= 2 && previewUris.isNotEmpty()) previewVideos.getOrNull(1) else null
     val farVideo = if (videoCount >= 3 && previewUris.isNotEmpty()) previewVideos.getOrNull(2) else null
 
-    val frontShape = RoundedCornerShape(cornerRadius)
-    val midShape = RoundedCornerShape((cornerRadius - 1.dp).coerceAtLeast(5.dp))
-    val farShape = RoundedCornerShape((cornerRadius - 2.dp).coerceAtLeast(4.dp))
+    val frontShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val midShape = remember(cornerRadius) { RoundedCornerShape((cornerRadius - 1.dp).coerceAtLeast(5.dp)) }
+    val farShape = remember(cornerRadius) { RoundedCornerShape((cornerRadius - 2.dp).coerceAtLeast(4.dp)) }
     val midPeek = stackPeekStep
     val totalTopStack = (stackPeekStep * 2f - 0.5.dp).coerceAtLeast(stackPeekStep)
 
@@ -256,6 +316,8 @@ fun FolderFilmDeckThumbnail(
             ) {
                 VideoAsyncThumbnail(
                     video = farVideo,
+                    targetWidthPx = 240,
+                    targetHeightPx = 160,
                     modifier = Modifier
                         .fillMaxSize()
                         .alpha(0.80f)
@@ -288,13 +350,14 @@ fun FolderFilmDeckThumbnail(
                     .padding(top = totalTopStack - midPeek, bottom = midPeek)
                     .fillMaxWidth(0.90f)
                     .fillMaxHeight()
-                    .shadow(elevation = 2.dp, shape = midShape)
                     .clip(midShape)
                     .background(spec.cardFallbackBg)
                     .border(0.95.dp, spec.backMidBorderColor, midShape)
             ) {
                 VideoAsyncThumbnail(
                     video = midVideo,
+                    targetWidthPx = 240,
+                    targetHeightPx = 160,
                     modifier = Modifier
                         .fillMaxSize()
                         .alpha(0.92f)
@@ -311,7 +374,6 @@ fun FolderFilmDeckThumbnail(
                 spec = spec,
                 isFarBack = false,
                 borderWidth = 0.95.dp,
-                shadowElevation = 1.5.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = totalTopStack - midPeek, bottom = midPeek)
@@ -326,7 +388,6 @@ fun FolderFilmDeckThumbnail(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = totalTopStack)
-                .shadow(elevation = spec.rimShadowElevation, shape = frontShape)
                 .clip(frontShape)
                 .background(spec.cardFallbackBg)
                 .border(
@@ -338,18 +399,14 @@ fun FolderFilmDeckThumbnail(
             if (frontVideo != null) {
                 VideoAsyncThumbnail(
                     video = frontVideo,
+                    targetWidthPx = 320,
+                    targetHeightPx = 180,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.65f to Color(0x0E000000),
-                                1.0f to Color(0x38000000)
-                            )
-                        )
+                        .background(FilmDeckFrontVignetteBrush)
                 )
             }
 
@@ -436,7 +493,7 @@ private fun FolderOverlayStatusBadges(
         compact -> 2.dp
         else -> 2.5.dp
     }
-    val pillRadius = if (extraCompact) 4.5.dp else 6.dp
+    val pillShape = if (extraCompact) FolderPillShapeCompact else FolderPillShapeRegular
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -446,12 +503,12 @@ private fun FolderOverlayStatusBadges(
         if (showNew) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(pillRadius))
+                    .clip(pillShape)
                     .background(if (onDarkMedia) Color(0xD410131B) else onyxTheme.badgeFillColor)
                     .border(
                         width = if (onDarkMedia) 0.75.dp else onyxTheme.badgeBorderWidth,
                         color = if (onDarkMedia) Color.White.copy(alpha = 0.28f) else onyxTheme.badgeBorderColor,
-                        shape = RoundedCornerShape(pillRadius)
+                        shape = pillShape
                     )
                     .padding(horizontal = hPadNew, vertical = vPad)
             ) {
@@ -476,7 +533,7 @@ private fun FolderOverlayStatusBadges(
             }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(pillRadius))
+                    .clip(pillShape)
                     .background(
                         when {
                             onDarkMedia -> Color(0xCC10131B)
@@ -491,7 +548,7 @@ private fun FolderOverlayStatusBadges(
                         } else {
                             accentPillColor.copy(alpha = 0.88f)
                         },
-                        shape = RoundedCornerShape(pillRadius)
+                        shape = pillShape
                     )
                     .padding(horizontal = hPadLast, vertical = vPad)
             ) {
@@ -546,22 +603,11 @@ fun OnyxGlassPocketFolderCard(
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
 
     val cardHeight = if (isThreeCol) 136.dp else 176.dp
-    val outerCorner = if (isThreeCol) 15.dp else 20.dp
-    val pocketLipShape = RoundedCornerShape(
-        topStart = if (isThreeCol) 11.dp else 14.dp,
-        topEnd = if (isThreeCol) 11.dp else 14.dp,
-        bottomStart = outerCorner,
-        bottomEnd = outerCorner
-    )
-    val frameShape = RoundedCornerShape(if (isThreeCol) 8.5.dp else 11.dp)
+    val outerShape = if (isThreeCol) PocketOuterShapeThreeCol else PocketOuterShapeTwoCol
+    val pocketLipShape = if (isThreeCol) PocketLipShapeThreeCol else PocketLipShapeTwoCol
+    val frameShape = if (isThreeCol) PocketFrameShapeThreeCol else PocketFrameShapeTwoCol
 
-    val lipHighlightBrush = Brush.horizontalGradient(
-        0.0f to Color.Transparent,
-        0.16f to Color.White.copy(alpha = if (onyxTheme.isLightTheme) 0.78f else 0.34f),
-        0.50f to Color.White.copy(alpha = if (onyxTheme.isLightTheme) 0.96f else 0.52f),
-        0.84f to Color.White.copy(alpha = if (onyxTheme.isLightTheme) 0.78f else 0.34f),
-        1.0f to Color.Transparent
-    )
+    val lipHighlightBrush = if (onyxTheme.isLightTheme) PocketLipLightBrush else PocketLipDarkBrush
     val pocketSleeveBorderColor = when {
         isSelected -> onyxTheme.accentColor
         onyxTheme.isLightTheme -> Color(0xFF0F172A).copy(alpha = 0.12f)
@@ -575,7 +621,7 @@ fun OnyxGlassPocketFolderCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(cardHeight)
-            .clip(RoundedCornerShape(outerCorner))
+            .clip(outerShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = if (onLongClick != null) {
@@ -601,7 +647,7 @@ fun OnyxGlassPocketFolderCard(
                     // Crisp vertical top-peeking 3-card stepped deck emerging straight out of the pocket
                     PocketDeckSlotCard(
                         video = thirdVideo,
-                        shape = RoundedCornerShape(9.5.dp),
+                        shape = PocketStackedFarShape,
                         spec = spec,
                         isFarBack = true,
                         dimAlpha = 0.24f,
@@ -612,7 +658,7 @@ fun OnyxGlassPocketFolderCard(
                     )
                     PocketDeckSlotCard(
                         video = secondVideo,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = PocketStackedMidShape,
                         spec = spec,
                         isFarBack = false,
                         dimAlpha = 0.14f,
@@ -721,12 +767,7 @@ fun OnyxGlassPocketFolderCard(
                 .fillMaxWidth()
                 .padding(bottom = if (isThreeCol) 44.dp else 58.dp)
                 .height(if (isThreeCol) 12.dp else 16.dp)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.42f)
-                    )
-                )
+                .background(if (onyxTheme.isLightTheme) PocketContactLightBrush else PocketContactDarkBrush)
         )
 
         // Lower Frosted Glass Pocket Sleeve
@@ -734,12 +775,6 @@ fun OnyxGlassPocketFolderCard(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .shadow(
-                    elevation = if (onyxTheme.isLightTheme) 4.dp else 6.dp,
-                    shape = pocketLipShape,
-                    ambientColor = Color.Black.copy(alpha = 0.35f),
-                    spotColor = Color.Black.copy(alpha = 0.35f)
-                )
                 .onyxGlassSurface(
                     shape = pocketLipShape,
                     theme = onyxTheme,
@@ -843,7 +878,6 @@ private fun PocketPrimaryFrontCard(
 ) {
     Box(
         modifier = modifier
-            .shadow(elevation = 6.dp, shape = shape)
             .clip(shape)
             .background(spec.cardFallbackBg)
             .border(
@@ -855,19 +889,15 @@ private fun PocketPrimaryFrontCard(
         if (video != null) {
             VideoAsyncThumbnail(
                 video = video,
+                targetWidthPx = 320,
+                targetHeightPx = 180,
                 modifier = Modifier.fillMaxSize()
             )
             // Subtle top-right legibility vignette for floating status pills
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color(0x30000000),
-                            0.35f to Color.Transparent,
-                            1.0f to Color(0x38000000)
-                        )
-                    )
+                    .background(PocketFrontVignetteBrush)
             )
         }
     }
@@ -886,13 +916,14 @@ private fun PocketDeckSlotCard(
         val borderColor = if (isFarBack) spec.backFarBorderColor else spec.backMidBorderColor
         Box(
             modifier = modifier
-                .shadow(elevation = 4.dp, shape = shape)
                 .clip(shape)
                 .background(spec.cardFallbackBg)
                 .border(0.95.dp, borderColor, shape)
         ) {
             VideoAsyncThumbnail(
                 video = video,
+                targetWidthPx = 240,
+                targetHeightPx = 160,
                 modifier = Modifier.fillMaxSize()
             )
             if (dimAlpha > 0f) {
@@ -909,7 +940,6 @@ private fun PocketDeckSlotCard(
             spec = spec,
             isFarBack = isFarBack,
             borderWidth = 0.95.dp,
-            shadowElevation = 2.5.dp,
             modifier = modifier
         )
     }
@@ -947,13 +977,15 @@ fun OnyxCinemaBannerFolderCard(
         CinemaCardsFolderStyle.CINEMA -> 6.dp
         CinemaCardsFolderStyle.POSTER -> 6.5.dp
     }
-    val frontShape = RoundedCornerShape(
-        when (style) {
-            CinemaCardsFolderStyle.STRIP -> 15.dp
-            CinemaCardsFolderStyle.CINEMA -> 16.dp
-            CinemaCardsFolderStyle.POSTER -> 18.dp
-        }
-    )
+    val frontShape = remember(style) {
+        RoundedCornerShape(
+            when (style) {
+                CinemaCardsFolderStyle.STRIP -> 15.dp
+                CinemaCardsFolderStyle.CINEMA -> 16.dp
+                CinemaCardsFolderStyle.POSTER -> 18.dp
+            }
+        )
+    }
     val rimCornerRadius = when (style) {
         CinemaCardsFolderStyle.STRIP -> 13.dp
         CinemaCardsFolderStyle.CINEMA -> 14.dp
@@ -1015,7 +1047,6 @@ fun OnyxCinemaBannerFolderCard(
             modifier = Modifier
                 .padding(top = rimStep * 2)
                 .then(sizingModifier)
-                .shadow(elevation = 6.dp, shape = frontShape)
                 .clip(frontShape)
                 .background(spec.cardFallbackBg)
                 .border(
@@ -1028,6 +1059,8 @@ fun OnyxCinemaBannerFolderCard(
             if (primaryVideo != null) {
                 VideoAsyncThumbnail(
                     video = primaryVideo,
+                    targetWidthPx = 480,
+                    targetHeightPx = 270,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -1036,24 +1069,12 @@ fun OnyxCinemaBannerFolderCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color(0x22000000),
-                            0.38f to Color(0x3A000000),
-                            1.0f to Color(0xE805070B)
-                        )
-                    )
+                    .background(CinemaBannerVerticalScrimBrush)
             )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0.0f to Color(0xA805070B),
-                            0.58f to Color(0x2E05070B),
-                            1.0f to Color.Transparent
-                        )
-                    )
+                    .background(CinemaBannerHorizontalScrimBrush)
             )
 
             if (isMultiSelectMode) {
@@ -1139,11 +1160,15 @@ private fun StackedTopBannerRims(
 ) {
     val secondVideo = if (videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (videoCount >= 3) previewVideos.getOrNull(2) else null
-    val farShape = RoundedCornerShape(
-        topStart = (cornerRadius - 1.dp).coerceAtLeast(10.dp),
-        topEnd = (cornerRadius - 1.dp).coerceAtLeast(10.dp)
-    )
-    val midShape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+    val farShape = remember(cornerRadius) {
+        RoundedCornerShape(
+            topStart = (cornerRadius - 1.dp).coerceAtLeast(10.dp),
+            topEnd = (cornerRadius - 1.dp).coerceAtLeast(10.dp)
+        )
+    }
+    val midShape = remember(cornerRadius) {
+        RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+    }
 
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -1161,6 +1186,8 @@ private fun StackedTopBannerRims(
             ) {
                 VideoAsyncThumbnail(
                     video = thirdVideo,
+                    targetWidthPx = 240,
+                    targetHeightPx = 160,
                     modifier = Modifier
                         .fillMaxSize()
                         .alpha(0.76f)
@@ -1190,13 +1217,14 @@ private fun StackedTopBannerRims(
                     .padding(top = rimStep)
                     .fillMaxWidth(0.93f)
                     .height(rimStep + 18.dp)
-                    .shadow(elevation = 2.dp, shape = midShape)
                     .clip(midShape)
                     .background(spec.cardFallbackBg)
                     .border(0.95.dp, spec.backMidBorderColor, midShape)
             ) {
                 VideoAsyncThumbnail(
                     video = secondVideo,
+                    targetWidthPx = 240,
+                    targetHeightPx = 160,
                     modifier = Modifier
                         .fillMaxSize()
                         .alpha(0.90f)
@@ -1213,7 +1241,6 @@ private fun StackedTopBannerRims(
                 spec = spec,
                 isFarBack = false,
                 borderWidth = 0.95.dp,
-                shadowElevation = 2.dp,
                 modifier = Modifier
                     .padding(top = rimStep)
                     .fillMaxWidth(0.93f)

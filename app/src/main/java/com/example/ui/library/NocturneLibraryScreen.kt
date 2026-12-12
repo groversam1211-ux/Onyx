@@ -212,6 +212,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.data.OnyxThumbnailLoader
 import com.example.data.VideoThumbnailCache
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
@@ -883,7 +884,7 @@ fun NocturneLibraryScreen(
                                         viewModel.moveVideosToPrivateVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
-                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
+                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) }
                                 )
                             }
 
@@ -1118,7 +1119,7 @@ fun NocturneLibraryScreen(
                                         viewModel.moveVideosToPrivateVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
-                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
+                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) }
                                 )
                             }
 
@@ -3880,7 +3881,6 @@ private fun OnyxBorderlessFolderRow(
                         modifier = Modifier
                             .width(thumbW)
                             .height(thumbH)
-                            .shadow(elevation = 4.dp, shape = thumbShape)
                             .clip(thumbShape)
                             .background(Color(0xFF18181B))
                             .border(
@@ -3932,9 +3932,9 @@ private fun OnyxBorderlessFolderRow(
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
+                                .clip(OnyxListBadgeShape5Dp)
                                 .background(onyxTheme.badgeFillColor)
-                                .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(5.dp))
+                                .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape5Dp)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
@@ -3950,7 +3950,7 @@ private fun OnyxBorderlessFolderRow(
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
+                                .clip(OnyxListBadgeShape5Dp)
                                 .background(
                                     if (onyxTheme.appThemePalette.isWireframe) Color.Transparent
                                     else onyxTheme.accentColor.copy(alpha = 0.2f)
@@ -3958,7 +3958,7 @@ private fun OnyxBorderlessFolderRow(
                                 .border(
                                     width = if (onyxTheme.appThemePalette.isWireframe) 1.1.dp else 0.7.dp,
                                     color = if (onyxTheme.appThemePalette.isWireframe) onyxTheme.badgeBorderColor else onyxTheme.accentColor,
-                                    shape = RoundedCornerShape(5.dp)
+                                    shape = OnyxListBadgeShape5Dp
                                 )
                                 .padding(horizontal = 5.dp, vertical = 1.5.dp)
                         ) {
@@ -4022,17 +4022,17 @@ private fun OnyxCinemaFolderGridCard(
     }
 
     val metaParts = remember(
-        folder.videoCount,
-        folder.totalSizeBytes,
+        folder.videoCountLabel,
+        folder.formattedTotalSize,
         globalSettings.showFolderVideoCount,
         globalSettings.showFolderTotalSize
     ) {
         buildList {
             if (globalSettings.showFolderVideoCount) {
-                add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
+                add(folder.videoCountLabel)
             }
             if (globalSettings.showFolderTotalSize) {
-                add(formatFileSize(folder.totalSizeBytes))
+                add(folder.formattedTotalSize)
             }
         }
     }
@@ -4055,7 +4055,6 @@ private fun OnyxCinemaFolderGridCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .shadow(elevation = 4.dp, shape = gridShape)
                 .clip(gridShape)
                 .background(Color(0xFF18181B))
                 .border(
@@ -4092,7 +4091,7 @@ private fun OnyxCinemaFolderGridCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(OnyxListBadgeShape6Dp)
                     .background(Color(0xCC000000))
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
@@ -4683,8 +4682,8 @@ private fun OnyxBorderlessVideoRow(
 
     val metadataLine = remember(
         video.resolutionBadge,
-        video.sizeBytes,
-        video.extension,
+        video.formattedSize,
+        video.extensionUppercase,
         video.bucketName,
         globalSettings.showResolutionBadge,
         globalSettings.showFileSize,
@@ -4692,13 +4691,11 @@ private fun OnyxBorderlessVideoRow(
     ) {
         buildList {
             if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
-            if (globalSettings.showFileSize && video.sizeBytes > 0L) add(formatFileSize(video.sizeBytes))
-            if (globalSettings.showFileExtension) add(video.extension.uppercase())
+            if (globalSettings.showFileSize && video.formattedSize.isNotEmpty()) add(video.formattedSize)
+            if (globalSettings.showFileExtension) add(video.extensionUppercase)
         }.joinToString(" • ").ifEmpty { video.bucketName }
     }
-    val durationLabel = remember(video.durationMs) {
-        if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
-    }
+    val durationLabel = video.formattedDuration
 
     val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
         RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
@@ -4750,7 +4747,6 @@ private fun OnyxBorderlessVideoRow(
             modifier = Modifier
                 .width(thumbW)
                 .height(thumbH)
-                .shadow(elevation = 4.dp, shape = thumbShape)
                 .clip(thumbShape)
                 .background(Color(0xFF141416))
                 .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
@@ -4773,7 +4769,7 @@ private fun OnyxBorderlessVideoRow(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(4.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 ) {
@@ -4825,9 +4821,9 @@ private fun OnyxBorderlessVideoRow(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(OnyxListBadgeShape4Dp)
                             .background(onyxTheme.badgeFillColor)
-                            .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, RoundedCornerShape(4.dp))
+                            .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
@@ -4921,28 +4917,25 @@ private fun OnyxCinemaGridCard(
         val gridShape = remember(onyxTheme.thumbnailCornerRadius) {
             RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
         }
-        val durationLabel = remember(video.durationMs) {
-            if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
-        }
+        val durationLabel = video.formattedDuration
         val metaLine = remember(
             video.resolutionBadge,
-            video.sizeBytes,
-            video.extension,
+            video.formattedSize,
+            video.extensionUppercase,
             globalSettings.showResolutionBadge,
             globalSettings.showFileSize,
             globalSettings.showFileExtension
         ) {
             buildList {
                 if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
-                if (globalSettings.showFileSize && video.sizeBytes > 0L) add(formatFileSize(video.sizeBytes))
-                if (globalSettings.showFileExtension) add(video.extension.uppercase())
+                if (globalSettings.showFileSize && video.formattedSize.isNotEmpty()) add(video.formattedSize)
+                if (globalSettings.showFileExtension) add(video.extensionUppercase)
             }.joinToString(" • ")
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .shadow(elevation = 4.dp, shape = gridShape)
                 .clip(gridShape)
                 .background(Color(0xFF141416))
                 .border(
@@ -4978,7 +4971,7 @@ private fun OnyxCinemaGridCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
@@ -5448,12 +5441,10 @@ private fun OnyxHistoryVideoRow(
     val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
         RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
     }
-    val durationLabel = remember(video.durationMs) {
-        if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
-    }
-    val watchedSubtitle = remember(video.lastPositionMs, video.durationMs) {
-        if (video.durationMs > 0L) {
-            "Watched up to ${formatDuration(video.lastPositionMs)} / ${formatDuration(video.durationMs)}"
+    val durationLabel = video.formattedDuration
+    val watchedSubtitle = remember(video.lastPositionMs, video.formattedDuration) {
+        if (video.formattedDuration.isNotEmpty()) {
+            "Watched up to ${formatDuration(video.lastPositionMs)} / ${video.formattedDuration}"
         } else {
             "Watched up to ${formatDuration(video.lastPositionMs)}"
         }
@@ -5472,7 +5463,6 @@ private fun OnyxHistoryVideoRow(
             modifier = Modifier
                 .width(thumbW)
                 .height(thumbH)
-                .shadow(elevation = 4.dp, shape = thumbShape)
                 .clip(thumbShape)
                 .background(Color(0xFF141416))
                 .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
@@ -5486,7 +5476,7 @@ private fun OnyxHistoryVideoRow(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(4.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(OnyxListBadgeShape4Dp)
                         .background(Color(0xCC000000))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 ) {
@@ -6266,22 +6256,43 @@ private fun BatchActionButton(
     }
 }
 
+private val OnyxListBadgeShape4Dp = RoundedCornerShape(4.dp)
+private val OnyxListBadgeShape5Dp = RoundedCornerShape(5.dp)
+private val OnyxListBadgeShape6Dp = RoundedCornerShape(6.dp)
+
 @Composable
 fun VideoAsyncThumbnail(
     video: VideoItem,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    targetWidthPx: Int = OnyxThumbnailLoader.DEFAULT_WIDTH_PX,
+    targetHeightPx: Int = OnyxThumbnailLoader.DEFAULT_HEIGHT_PX,
+    isVault: Boolean = false
 ) {
     val context = LocalContext.current
-    val thumbKey = remember(video.uri, video.path, video.sizeBytes, video.dateModifiedSec) {
-        VideoThumbnailCache.cacheKeyFor(video)
+    val isVaultItem = isVault || OnyxThumbnailLoader.isVaultVideo(video)
+    val thumbKey = remember(
+        video.uri,
+        video.path,
+        video.sizeBytes,
+        video.dateModifiedSec,
+        targetWidthPx,
+        targetHeightPx
+    ) {
+        OnyxThumbnailLoader.thumbKeyFor(video, targetWidthPx, targetHeightPx)
     }
-    var imageBitmap by remember(thumbKey) {
-        mutableStateOf<ImageBitmap?>(VideoThumbnailCache.getCachedImageBitmap(video))
+    var imageBitmap by remember(thumbKey, isVaultItem) {
+        mutableStateOf<ImageBitmap?>(OnyxThumbnailLoader.getFromMemory(thumbKey, isVaultItem))
     }
 
-    LaunchedEffect(thumbKey) {
+    LaunchedEffect(thumbKey, isVaultItem) {
         if (imageBitmap == null) {
-            imageBitmap = VideoThumbnailCache.loadThumbnailImageBitmap(context, video)
+            imageBitmap = OnyxThumbnailLoader.loadThumbnail(
+                context = context,
+                video = video,
+                widthPx = targetWidthPx,
+                heightPx = targetHeightPx,
+                isVault = isVaultItem
+            )
         }
     }
 

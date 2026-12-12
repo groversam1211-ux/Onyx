@@ -1,6 +1,7 @@
 package com.example.model
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import java.util.Locale
 import kotlin.math.abs
 
@@ -77,6 +78,7 @@ enum class CinemaCardsFolderStyle(val label: String) {
     POSTER("Poster")
 }
 
+@Immutable
 data class FolderLayoutStyles(
     val cleanList: CleanListFolderStyle = CleanListFolderStyle.BALANCED,
     val compactList: CompactListFolderStyle = CompactListFolderStyle.THUMBNAIL,
@@ -718,6 +720,7 @@ enum class FolderSwipeAction(
     }
 }
 
+@Immutable
 data class NocturneGlobalSettings(
     // UI & Themes settings
     val appUiTheme: AppUiTheme = AppUiTheme.PURE_ONYX,
@@ -1032,6 +1035,7 @@ data class ExternalLaunchRequest(
     val isWarmLaunch: Boolean = false
 )
 
+@Immutable
 data class VideoItem(
     val id: Long,
     val uri: Uri,
@@ -1057,14 +1061,29 @@ data class VideoItem(
     val isExternalIntent: Boolean = false,
     val matchedInternalUriString: String? = null
 ) {
-    val resolutionPixels: Int
-        get() = width * height
+    val resolutionPixels: Int = width * height
 
-    val resolutionBadge: String
-        get() = formatResolutionBadge(width, height)
+    val resolutionBadge: String = formatResolutionBadge(width, height)
 
-    val extension: String
-        get() = displayName.substringAfterLast('.', "mp4").lowercase(Locale.US)
+    val extension: String = displayName.substringAfterLast('.', "mp4").lowercase(Locale.US)
+
+    val extensionUppercase: String = extension.uppercase(Locale.US)
+
+    val formattedDuration: String = if (durationMs > 0L) formatDuration(durationMs) else ""
+
+    val formattedSize: String = if (sizeBytes > 0L) formatFileSize(sizeBytes) else ""
+
+    val progressFraction: Float = if (durationMs > 0L) {
+        (lastPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    val watchStatus: WatchStatus = when {
+        explicitWatched == true -> WatchStatus.WATCHED
+        explicitWatched == false -> WatchStatus.UNWATCHED
+        watchCount > 0 && progressFraction >= 0.92f -> WatchStatus.WATCHED
+        lastPositionMs > 3_000L -> WatchStatus.IN_PROGRESS
+        else -> WatchStatus.UNWATCHED
+    }
 
     val isNew: Boolean
         get() {
@@ -1072,22 +1091,9 @@ data class VideoItem(
             val nowSec = System.currentTimeMillis() / 1000L
             return (nowSec - dateModifiedSec) <= newThresholdSeconds
         }
-
-    val progressFraction: Float
-        get() = if (durationMs > 0L) {
-            (lastPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-        } else 0f
-
-    val watchStatus: WatchStatus
-        get() {
-            if (explicitWatched == true) return WatchStatus.WATCHED
-            if (explicitWatched == false) return WatchStatus.UNWATCHED
-            if (watchCount > 0 && progressFraction >= 0.92f) return WatchStatus.WATCHED
-            if (lastPositionMs > 3_000L) return WatchStatus.IN_PROGRESS
-            return WatchStatus.UNWATCHED
-        }
 }
 
+@Immutable
 data class VideoFolder(
     val bucketId: String,
     val name: String,
@@ -1095,20 +1101,28 @@ data class VideoFolder(
     val videos: List<VideoItem>,
     val containsLastPlayed: Boolean = false
 ) {
-    val videoCount: Int
-        get() = videos.size
+    val videoCount: Int = videos.size
 
-    val totalSizeBytes: Long
-        get() = videos.sumOf { it.sizeBytes }
+    val videoCountLabel: String = if (videoCount == 1) "1 video" else "$videoCount videos"
 
-    val newestModifiedSec: Long
-        get() = videos.maxOfOrNull { it.dateModifiedSec } ?: 0L
+    val totalSizeBytes: Long = videos.sumOf { it.sizeBytes }
 
-    val latestVideo: VideoItem?
-        get() = videos.maxByOrNull { it.dateModifiedSec } ?: videos.firstOrNull()
+    val formattedTotalSize: String = formatFileSize(totalSizeBytes)
 
-    val previewVideos: List<VideoItem>
-        get() {
+    val newestModifiedSec: Long = videos.maxOfOrNull { it.dateModifiedSec } ?: 0L
+
+    val latestVideo: VideoItem? = videos.maxByOrNull { it.dateModifiedSec } ?: videos.firstOrNull()
+
+    val previewVideos: List<VideoItem> = computeTopPreviewVideos(videos)
+
+    val previewUris: List<Uri> = previewVideos.map { it.uri }
+
+    val newVideoCount: Int = videos.count { it.isNew }
+
+    val hasNewVideos: Boolean = newVideoCount > 0
+
+    companion object {
+        private fun computeTopPreviewVideos(videos: List<VideoItem>): List<VideoItem> {
             if (videos.size <= 3) {
                 return videos.sortedByDescending { it.dateModifiedSec }
             }
@@ -1124,17 +1138,10 @@ data class VideoFolder(
             }
             return top
         }
-
-    val previewUris: List<Uri>
-        get() = previewVideos.map { it.uri }
-
-    val newVideoCount: Int
-        get() = videos.count { it.isNew }
-
-    val hasNewVideos: Boolean
-        get() = newVideoCount > 0
+    }
 }
 
+@Immutable
 data class TrackItem(
     val groupIndex: Int,
     val trackIndex: Int,
@@ -1150,6 +1157,7 @@ data class TrackItem(
     val textTrackIndex: Int = -1
 )
 
+@Immutable
 data class EqBand(
     val index: Int,
     val centerFreqHz: Int,
@@ -1157,12 +1165,11 @@ data class EqBand(
     val maxLevelMb: Int,
     val currentLevelMb: Int
 ) {
-    val freqLabel: String
-        get() = if (centerFreqHz >= 1000) {
-            String.format(Locale.US, "%.1fkHz", centerFreqHz / 1000f).replace(".0", "")
-        } else {
-            "${centerFreqHz}Hz"
-        }
+    val freqLabel: String = if (centerFreqHz >= 1000) {
+        String.format(Locale.US, "%.1fkHz", centerFreqHz / 1000f).replace(".0", "")
+    } else {
+        "${centerFreqHz}Hz"
+    }
 }
 
 fun formatDuration(ms: Long, prefixNegative: Boolean = false): String {

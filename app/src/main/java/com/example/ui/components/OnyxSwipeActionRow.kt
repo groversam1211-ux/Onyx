@@ -19,7 +19,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,6 +69,7 @@ enum class OnyxSwipeActionTone {
     UTILITY
 }
 
+@Immutable
 data class OnyxSwipeAction(
     val label: String,
     val icon: ImageVector,
@@ -310,14 +313,18 @@ fun OnyxSwipeActionRow(
         Modifier
     }
 
+    val showBackdrop by remember {
+        derivedStateOf { isSwiping && swipeDirection != 0 && abs(offsetPx.floatValue) > 1f }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { containerWidthPx = it.width }
             .then(gestureModifier)
     ) {
-        // Layer 1: Background action pill — composed ONLY while actively swiping/returning
-        if (isSwiping && swipeDirection != 0) {
+        // Layer 1: Background action pill — composed ONLY while actively displaced (> 1px)
+        if (showBackdrop) {
             val revealingRight = swipeDirection > 0
             val activeAction = if (revealingRight) startAction else endAction
             if (activeAction != null) {
@@ -410,7 +417,7 @@ private fun SwipeRevealPillBackground(
         label = "SwipePillArmedPop"
     )
 
-    val pillShape = RoundedCornerShape(cornerRadius)
+    val pillShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val containerColor: Color
     val borderColor: Color
     val contentTint: Color

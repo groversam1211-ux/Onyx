@@ -321,7 +321,10 @@ fun PrivateVaultScreen(
                         }
                     }
                 } else {
-                    val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+                    val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
+                        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+                    }
+                    val badgeShape4Dp = remember { RoundedCornerShape(4.dp) }
                     val thumbH = onyxTheme.rowThumbnailHeight
                     val thumbW = (thumbH.value * 16f / 9f).dp
                     val selectedVaultItems = remember(vaultVideos, selectedVaultUris) {
@@ -355,11 +358,13 @@ fun PrivateVaultScreen(
                         ) { video ->
                             val uriStr = remember(video.uri) { video.uri.toString() }
                             val isSelected = uriStr in selectedVaultUris
-                            val durationLabel = remember(video.durationMs) {
-                                if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
-                            }
-                            val metaLabel = remember(video.resolutionBadge, video.sizeBytes) {
-                                "${video.resolutionBadge} • ${formatFileSize(video.sizeBytes)}"
+                            val durationLabel = video.formattedDuration
+                            val metaLabel = remember(video.resolutionBadge, video.formattedSize) {
+                                if (video.formattedSize.isNotEmpty()) {
+                                    "${video.resolutionBadge} • ${video.formattedSize}"
+                                } else {
+                                    "${video.resolutionBadge} • Stream"
+                                }
                             }
                             val toggleSelection: () -> Unit = remember(uriStr, isSelected) {
                                 {
@@ -441,7 +446,7 @@ fun PrivateVaultScreen(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
                                                     .padding(4.dp)
-                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .clip(badgeShape4Dp)
                                                     .background(OledBlack.copy(alpha = 0.82f))
                                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                                             ) {

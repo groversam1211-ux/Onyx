@@ -858,7 +858,7 @@ class NocturneViewModel @JvmOverloads constructor(
         return try {
             val sourceBitmap = com.example.data.VideoThumbnailCache.getCached(video)
                 ?: com.example.data.VideoThumbnailCache.loadThumbnail(app, video)
-            if (sourceBitmap.isRecycled || sourceBitmap.width <= 0 || sourceBitmap.height <= 0) {
+            if (sourceBitmap == null || sourceBitmap.isRecycled || sourceBitmap.width <= 0 || sourceBitmap.height <= 0) {
                 return null
             }
             val tiny = android.graphics.Bitmap.createScaledBitmap(sourceBitmap, 32, 32, true)
@@ -1561,6 +1561,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun onExitVaultScreen() {
         clearVaultMediaIfLoaded()
+        com.example.data.OnyxThumbnailLoader.clearVaultMemoryCache()
         _isVaultUnlocked.value = false
         _isPlayingFromVault.value = false
         _activeSubScreen.value = LibrarySubScreen.NONE
@@ -1586,6 +1587,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 _isPlayerFullScreenOpen.value = false
             }
         }
+        com.example.data.OnyxThumbnailLoader.clearVaultMemoryCache()
         _isVaultUnlocked.value = false
         _activeSubScreen.value = LibrarySubScreen.NONE
         _selectedFolder.value = null
@@ -3617,6 +3619,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun lockVaultImmediately() {
+        com.example.data.OnyxThumbnailLoader.clearVaultMemoryCache()
         _isVaultUnlocked.value = false
         _isPlayingFromVault.value = false
         val currentPlayingUri = playerEngine.currentVideo.value?.uri?.toString()
