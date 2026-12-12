@@ -817,7 +817,10 @@ fun NocturneLibraryScreen(
                                         OnyxCleanHeaderBar(
                                             title = "Settings",
                                             showBackArrow = false,
+                                            onBackClick = {},
                                             showSortAndViewAction = false,
+                                            showSearchAction = true,
+                                            onSearchClick = { isSettingsSearchOpen = true },
                                             onSortAndViewClick = { showSortAndViewSheet = true },
                                             onMoreClick = { topOverflowMenuState.toggle() }
                                         )
