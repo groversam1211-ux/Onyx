@@ -388,7 +388,7 @@ fun PrivateVaultScreen(
                     val vaultRowPlacementSpec = remember {
                         spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = 340f,
+                            stiffness = 500f,
                             visibilityThreshold = IntOffset.VisibilityThreshold
                         )
                     }
@@ -444,6 +444,8 @@ fun PrivateVaultScreen(
                                 startAction = restoreSwipeAction,
                                 endAction = deleteSwipeAction,
                                 modifier = Modifier.animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
                                     placementSpec = vaultRowPlacementSpec
                                 )
                             ) {

@@ -4538,6 +4538,8 @@ private fun OnyxVideosCollectionContent(
                 }
                 Column(
                     modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        fadeOutSpec = null,
                         placementSpec = OnyxRowPlacementSpec
                     )
                 ) {
@@ -5416,6 +5418,8 @@ private fun OnyxHistoryTabContent(
                     }
                     Column(
                         modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
                             placementSpec = OnyxRowPlacementSpec
                         )
                     ) {
@@ -5465,6 +5469,8 @@ private fun OnyxHistoryTabContent(
                     }
                     Column(
                         modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
                             placementSpec = OnyxRowPlacementSpec
                         )
                     ) {
@@ -5514,6 +5520,8 @@ private fun OnyxHistoryTabContent(
                     }
                     Column(
                         modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
                             placementSpec = OnyxRowPlacementSpec
                         )
                     ) {
@@ -6389,7 +6397,7 @@ private fun BatchActionButton(
 
 private val OnyxRowPlacementSpec = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 340f,
+    stiffness = 500f,
     visibilityThreshold = IntOffset.VisibilityThreshold
 )
 

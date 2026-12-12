@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -291,20 +292,24 @@ fun OnyxSwipeActionRow(
                     springJobHolder.job = coroutineScope.launch {
                         val startVal = offsetPx.floatValue
                         if (actionToFire != null && actionToFire.dismissOnTrigger) {
-                            val offscreenMagnitude = containerWidthPx.toFloat().coerceAtLeast(armThresholdPx * 3.5f)
+                            val offscreenMagnitude = if (containerWidthPx > 0) {
+                                containerWidthPx.toFloat()
+                            } else {
+                                armThresholdPx * 3.5f
+                            }
                             val targetOffscreen = if (releaseOffset >= 0f) offscreenMagnitude else -offscreenMagnitude
                             animate(
                                 initialValue = startVal,
                                 targetValue = targetOffscreen,
                                 animationSpec = tween(
-                                    durationMillis = 180,
-                                    easing = FastOutSlowInEasing
+                                    durationMillis = 135,
+                                    easing = FastOutLinearInEasing
                                 )
                             ) { value, _ ->
                                 offsetPx.floatValue = value
                             }
                             if (isActive) {
-                                // Trigger file/list operation strictly AFTER the off-screen swipe animation completes
+                                // Fire list removal immediately the instant the row clears the visible edge
                                 actionToFire.onTrigger()
                                 // Keep row parked off-screen while the list removes it; safety reset if still mounted
                                 delay(450L)
