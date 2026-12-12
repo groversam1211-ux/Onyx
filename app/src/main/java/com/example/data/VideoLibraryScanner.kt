@@ -107,7 +107,7 @@ object VideoThumbnailCache {
         getCachedImageBitmapById(video.id)?.let { return it }
         getCachedImageBitmap(key)?.let { return it }
         val bmp = loadThumbnail(context, video)
-        return imageBitmapCache[key] ?: bmp.asImageBitmap().also { imageBitmapCache[key] = it }
+        return imageBitmapCache[key] ?: bmp.asImageBitmap()
     }
 
     fun evict(uriString: String, id: Long = 0L) {
@@ -236,12 +236,17 @@ object VideoThumbnailCache {
                 }
             }
 
-            val finalBitmap = extracted ?: generateMonochromeOnyxPlaceholder(video)
-            if (video.id > 0L) {
-                idToUriKey[video.id] = key
+            val finalBitmap = if (extracted != null) {
+                if (video.id > 0L) {
+                    idToUriKey[video.id] = key
+                }
+                imageBitmapCache[key] = extracted.asImageBitmap()
+                bitmapCache.put(key, extracted)
+                extracted
+            } else {
+                // Never poison memory cache with a monochrome placeholder on transient MediaStore locks
+                generateMonochromeOnyxPlaceholder(video)
             }
-            imageBitmapCache[key] = finalBitmap.asImageBitmap()
-            bitmapCache.put(key, finalBitmap)
             newDeferred.complete(finalBitmap)
             finalBitmap
         } catch (t: Throwable) {

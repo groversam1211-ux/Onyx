@@ -490,6 +490,7 @@ class NocturneViewModel @JvmOverloads constructor(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private var mediaStoreDebounceJob: Job? = null
+    private var emptyFolderExitJob: Job? = null
     private val mediaStoreContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             onMediaStoreChanged()
@@ -1093,6 +1094,35 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun mergeScannedVideosPreservingUnchanged(
+        previous: List<VideoItem>,
+        scanned: List<VideoItem>
+    ): List<VideoItem> {
+        if (previous.isEmpty()) return scanned
+        val previousByUri = HashMap<String, VideoItem>(previous.size)
+        previous.forEach { item -> previousByUri[item.uri.toString()] = item }
+        return scanned.map { fresh ->
+            val existing = previousByUri[fresh.uri.toString()]
+            if (existing != null && existing == fresh) existing else fresh
+        }
+    }
+
+    private fun syncLibraryDiffInBackground() {
+        viewModelScope.launch {
+            val granted = checkVideoPermission(getApplication())
+            _hasStoragePermission.value = granted
+            if (!granted) return@launch
+            val scanned = withContext(Dispatchers.IO) {
+                scanner.scanFullLibrary()
+            }
+            val merged = mergeScannedVideosPreservingUnchanged(_rawScannedVideos.value, scanned)
+            if (merged != _rawScannedVideos.value) {
+                _rawScannedVideos.value = merged
+                applySortingAndGrouping(merged, deferEmptyFolderExit = true)
+            }
+        }
+    }
+
     fun onMediaStoreChanged() {
         mediaStoreDebounceJob?.cancel()
         mediaStoreDebounceJob = viewModelScope.launch {
@@ -1103,9 +1133,10 @@ class NocturneViewModel @JvmOverloads constructor(
             val scanned = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
-            if (scanned != _rawScannedVideos.value) {
-                _rawScannedVideos.value = scanned
-                applySortingAndGrouping(scanned)
+            val merged = mergeScannedVideosPreservingUnchanged(_rawScannedVideos.value, scanned)
+            if (merged != _rawScannedVideos.value) {
+                _rawScannedVideos.value = merged
+                applySortingAndGrouping(merged, deferEmptyFolderExit = true)
             }
         }
     }
@@ -1178,7 +1209,10 @@ class NocturneViewModel @JvmOverloads constructor(
         _totalPlaysCount.value = prefs.totalPlaysCount
     }
 
-    private fun applySortingAndGrouping(rawVideos: List<VideoItem>) {
+    private fun applySortingAndGrouping(
+        rawVideos: List<VideoItem>,
+        deferEmptyFolderExit: Boolean = false
+    ) {
         val vaultSet = _lockedVaultUris.value
         val vaultEntries = prefs.getVaultMediaEntries()
         val vaultOriginalUris = vaultEntries.map { it.originalUriString }.toSet()
@@ -1265,12 +1299,17 @@ class NocturneViewModel @JvmOverloads constructor(
         val sortedPublic = scanner.sortVideos(publicVideos, _sortField.value, _sortOrder.value)
         _allVideos.value = sortedPublic
 
-        // Spec 7.1: If a folder has 0 visible videos remaining after moving its videos to the Vault, hide that folder
+        // Spec 7.1: If a folder has 0 visible videos remaining after moving its videos to the Vault, hide that folder.
+        // Preserve exact existing VideoFolder references for all unaffected folders so Home rows & thumbnails never re-bind or blink.
+        val previousFoldersByBucket = _folders.value.associateBy { it.bucketId }
         val publicFolders = scanner.groupIntoFolders(
             videos = sortedPublic,
             lastPlayedUri = if (highlightLast) lastUri else null
         ).filter { it.videos.isNotEmpty() }
         val sortedFolders = scanner.sortFolders(publicFolders, _sortField.value, _sortOrder.value)
+            .map { folder ->
+                previousFoldersByBucket[folder.bucketId]?.takeIf { it == folder } ?: folder
+            }
         _folders.value = sortedFolders
 
         // Point 2B: Pre-build O(1) folder lookup maps preserving current folder sort order
@@ -1311,7 +1350,29 @@ class NocturneViewModel @JvmOverloads constructor(
         }
 
         _selectedFolder.value?.let { currentFolder ->
-            _selectedFolder.value = sortedFolders.find { it.bucketId == currentFolder.bucketId }
+            val updatedFolder = sortedFolders.find { it.bucketId == currentFolder.bucketId }
+            if (updatedFolder != null) {
+                emptyFolderExitJob?.cancel()
+                emptyFolderExitJob = null
+                _selectedFolder.value = updatedFolder
+            } else if (deferEmptyFolderExit) {
+                // Keep the open folder screen mounted briefly (~160ms) so the swipe row finishes its
+                // spring-back / removal cleanly, then trigger the standard smooth opaque slide-out to Home.
+                _selectedFolder.value = currentFolder.copy(videos = emptyList())
+                emptyFolderExitJob?.cancel()
+                emptyFolderExitJob = viewModelScope.launch {
+                    delay(160L)
+                    if (_selectedFolder.value?.bucketId == currentFolder.bucketId &&
+                        _selectedFolder.value?.videos.isNullOrEmpty()
+                    ) {
+                        _selectedFolder.value = null
+                    }
+                }
+            } else {
+                emptyFolderExitJob?.cancel()
+                emptyFolderExitJob = null
+                _selectedFolder.value = null
+            }
         }
 
         // Point 5: Floating Resume Play Button strictly targets public local videos (never Network Streams or Vault items)
@@ -1931,6 +1992,8 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun openFolder(folder: VideoFolder?) {
+        emptyFolderExitJob?.cancel()
+        emptyFolderExitJob = null
         _selectedFolder.value = folder
     }
 
@@ -3222,7 +3285,7 @@ class NocturneViewModel @JvmOverloads constructor(
         }
         _rawScannedVideos.value = _rawScannedVideos.value.filterNot { it.uri in deletedUriSet }
         clearMultiSelection()
-        applySortingAndGrouping(_rawScannedVideos.value)
+        applySortingAndGrouping(_rawScannedVideos.value, deferEmptyFolderExit = true)
         playerEngine.showGlassToast(
             if (videos.size == 1) "Deleted \"${videos.first().title}\""
             else "Deleted ${videos.size} videos"
@@ -3600,7 +3663,15 @@ class NocturneViewModel @JvmOverloads constructor(
         if (prefs.lastPublicLocalVideoUri in allIdentifiers) {
             prefs.lastPublicLocalVideoUri = null
         }
-        applySortingAndGrouping(_rawScannedVideos.value)
+        // Optimistically remove only the moved video(s) in-memory first so unaffected folders keep
+        // exact object identity & cached thumbnails, and an emptied open folder exits smoothly after ~160ms.
+        val movedIdentifierSet = allIdentifiers.toSet()
+        val remainingRaw = _rawScannedVideos.value.filterNot { video ->
+            video.uri.toString() in movedIdentifierSet ||
+                (video.path.isNotBlank() && video.path in movedIdentifierSet)
+        }
+        _rawScannedVideos.value = remainingRaw
+        applySortingAndGrouping(remainingRaw, deferEmptyFolderExit = true)
 
         // Spec 3 (Part A): Physically move/copy files into private `context.filesDir/.onyx_vault/vault_item_${uuid}.bin`
         // and delete the original public file using BOTH File(originalFilePath).delete() AND contentResolver.delete() + MediaScannerConnection.scanFile()
@@ -3746,7 +3817,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 } else if (firstRecoverableSender != null && onNeedIntentSender != null) {
                     onNeedIntentSender.invoke(firstRecoverableSender!!)
                 }
-                applySortingAndGrouping(_rawScannedVideos.value)
+                applySortingAndGrouping(_rawScannedVideos.value, deferEmptyFolderExit = true)
             }
         }
     }
@@ -3925,7 +3996,7 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             withContext(Dispatchers.Main) {
                 _lockedVaultUris.value = updated
-                refreshLibrary()
+                syncLibraryDiffInBackground()
                 playerEngine.showGlassToast(
                     if (uris.size == 1) "Restored 1 video from Vault"
                     else "Restored ${uris.size} videos from Vault"

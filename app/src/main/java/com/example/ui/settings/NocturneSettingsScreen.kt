@@ -120,15 +120,18 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.ui.components.OnyxOpaqueTransitionSurface
 import com.example.ui.components.OnyxPredictiveBackContainer
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.components.OnyxSwitch
+import com.example.ui.components.onyxOpaquePushPopTransition
 import com.example.ui.components.rememberOnyxPredictiveBackState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -257,7 +260,8 @@ fun NocturneSettingsScreen(
     onOpenExternalFilePicker: () -> Unit = {},
     onOpenVault: () -> Unit = {},
     isSearchOpen: Boolean = false,
-    onDismissSearch: () -> Unit = {}
+    onDismissSearch: () -> Unit = {},
+    embeddedRootHeader: (@Composable () -> Unit)? = null
 ) {
     val activeCategory by viewModel.activeSettingsCategory.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
@@ -645,6 +649,44 @@ fun NocturneSettingsScreen(
         }
     }
 
+    val renderCategoryHeader: @Composable (SettingsCategory) -> Unit = { category ->
+        if (category == SettingsCategory.ROOT && isEmbeddedTab) {
+            if (embeddedRootHeader != null) {
+                embeddedRootHeader()
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        text = "Settings",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            renderSubPageTopBar(category)
+        }
+    }
+
+    val categoryDepth: (SettingsCategory) -> Float = { category ->
+        when (category) {
+            SettingsCategory.ROOT -> 0f
+            SettingsCategory.NAVIGATION_BAR,
+            SettingsCategory.VISUAL_STYLING,
+            SettingsCategory.GESTURE_SENSITIVITY -> 2f
+            else -> 1f
+        }
+    }
+    val transitionMaxDepth = remember { mutableFloatStateOf(0f) }
+
     OnyxPredictiveBackContainer(
         enabled = activeCategory != SettingsCategory.ROOT && !isSearchOpen,
         state = settingsPredictiveBackState,
@@ -662,30 +704,7 @@ fun NocturneSettingsScreen(
                     .fillMaxSize()
                     .background(onyxTheme.canvasBackgroundBrush)
             ) {
-                if (previousCategory == SettingsCategory.ROOT) {
-                    if (isEmbeddedTab) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            Text(
-                                text = "Settings",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 28.sp,
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        renderSubPageTopBar(SettingsCategory.ROOT)
-                    }
-                } else {
-                    renderSubPageTopBar(previousCategory)
-                }
+                renderCategoryHeader(previousCategory)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -696,53 +715,39 @@ fun NocturneSettingsScreen(
             }
         },
         currentContent = {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (isEmbeddedTab && !settingsPredictiveBackState.isPredictingBack) {
-                            Modifier
-                        } else {
-                            Modifier.background(onyxTheme.canvasBackgroundBrush)
-                        }
+            AnimatedContent(
+                targetState = activeCategory,
+                transitionSpec = {
+                    transitionMaxDepth.floatValue = maxOf(
+                        categoryDepth(initialState),
+                        categoryDepth(targetState)
                     )
-            ) {
-                // Dedicated Sub-Page Top Bar (`← Category Title`) when inside a sub-category or standalone
-                if (!isEmbeddedTab || activeCategory != SettingsCategory.ROOT) {
-                    renderSubPageTopBar(activeCategory)
-                }
-
-                AnimatedContent(
-                    targetState = activeCategory,
-                    transitionSpec = {
-                        if (settingsPredictiveBackState.consumeSuppressNextTransition()) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            val isGoingBackToRoot = targetState == SettingsCategory.ROOT && initialState != SettingsCategory.ROOT
-                            val isGoingBackFromNested = (initialState == SettingsCategory.NAVIGATION_BAR ||
-                                initialState == SettingsCategory.VISUAL_STYLING ||
-                                initialState == SettingsCategory.GESTURE_SENSITIVITY) &&
-                                targetState != SettingsCategory.ROOT
-                            val reverse = isGoingBackToRoot || isGoingBackFromNested
-                            if (!reverse) {
-                                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 } +
-                                    fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
-                                    (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { -it / 10 } +
-                                        fadeOut(tween(180, easing = FastOutLinearInEasing)))
-                            } else {
-                                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 10 } +
-                                    fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
-                                    (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { it / 6 } +
-                                        fadeOut(tween(180, easing = FastOutLinearInEasing)))
-                            }
+                    if (settingsPredictiveBackState.consumeSuppressNextTransition()) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        val isPush = categoryDepth(targetState) >= categoryDepth(initialState)
+                        onyxOpaquePushPopTransition(
+                            isPush = isPush,
+                            targetZIndex = categoryDepth(targetState)
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "SettingsCategoryTransition"
+            ) { targetCategory ->
+                OnyxOpaqueTransitionSurface(
+                    isUnderneathLayer = categoryDepth(targetCategory) < transitionMaxDepth.floatValue
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        renderCategoryHeader(targetCategory)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            renderCategoryBody(targetCategory)
                         }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    label = "SettingsCategoryTransition"
-                ) { targetCategory ->
-                    renderCategoryBody(targetCategory)
+                    }
                 }
             }
         }

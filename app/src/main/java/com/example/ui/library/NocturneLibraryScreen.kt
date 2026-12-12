@@ -237,10 +237,12 @@ import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.NocturneViewModel
 import com.example.ui.components.OnyxBottomNavigationPill
+import com.example.ui.components.OnyxOpaqueTransitionSurface
 import com.example.ui.components.OnyxPredictiveBackContainer
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
+import com.example.ui.components.onyxOpaquePushPopTransition
 import com.example.ui.components.rememberOnyxPredictiveBackState
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.playlists.AddVideosToPlaylistDialog
@@ -362,6 +364,15 @@ fun NocturneLibraryScreen(
             if (result == SnackbarResult.ActionPerformed) {
                 onUndo()
             }
+        }
+    }
+    val showInfoSnackbar: (String) -> Unit = { message ->
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short
+            )
         }
     }
 
@@ -550,25 +561,29 @@ fun NocturneLibraryScreen(
 
         val renderMainLibraryView: @Composable (BottomTab, VideoFolder?, Boolean) -> Unit =
             { displayTab, displayFolder, isUnderlay ->
-                Column(modifier = Modifier.fillMaxSize()) {
-                    val isInsideSettingsSubPage =
-                        displayTab == BottomTab.SETTINGS && activeSettingsCategory != SettingsCategory.ROOT
-                    val showTopHeaderBar = !isInsideSettingsSubPage && displayTab != BottomTab.VAULT
-                    if (showTopHeaderBar) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(onyxTheme.canvasBackgroundBrush)
+                ) {
+                    // Rule A: Home, Settings, and Vault each own their own header inside their respective
+                    // opaque screen containers so headers ALWAYS animate cohesively with their content.
+                    val showTabTopHeaderBar = displayTab != BottomTab.HOME &&
+                        displayTab != BottomTab.SETTINGS &&
+                        displayTab != BottomTab.VAULT
+                    if (showTabTopHeaderBar) {
                         OnyxCleanHeaderBar(
-                            title = when {
-                                displayTab == BottomTab.HOME && displayFolder != null -> displayFolder.name
-                                displayTab == BottomTab.HISTORY -> "Watch History"
-                                displayTab == BottomTab.SETTINGS -> "Settings"
-                                displayTab == BottomTab.ALL_VIDEOS -> "All Videos"
-                                displayTab == BottomTab.PLAYLISTS -> "Playlists"
-                                displayTab == BottomTab.FAVORITES -> "Favorites"
-                                displayTab == BottomTab.SEARCH -> "Search"
+                            title = when (displayTab) {
+                                BottomTab.HISTORY -> "Watch History"
+                                BottomTab.ALL_VIDEOS -> "All Videos"
+                                BottomTab.PLAYLISTS -> "Playlists"
+                                BottomTab.FAVORITES -> "Favorites"
+                                BottomTab.SEARCH -> "Search"
                                 else -> "Onyx"
                             },
-                            showBackArrow = displayTab == BottomTab.HOME && displayFolder != null,
+                            showBackArrow = false,
                             onBackClick = { viewModel.openFolder(null) },
-                            showSortAndViewAction = displayTab == BottomTab.HOME,
+                            showSortAndViewAction = false,
                             onSortAndViewClick = { showSortAndViewSheet = true },
                             onMoreClick = { topOverflowMenuState.toggle() }
                         )
@@ -601,6 +616,9 @@ fun NocturneLibraryScreen(
                                     suppressNextFolderTransition = {
                                         if (isUnderlay) false else mainLibraryPredictiveBackState.consumeSuppressNextTransition()
                                     },
+                                    onCloseFolder = { viewModel.openFolder(null) },
+                                    onSortAndViewClick = { showSortAndViewSheet = true },
+                                    onMoreClick = { topOverflowMenuState.toggle() },
                                     hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
                                     hasStoragePermission = hasStoragePermission,
                                     isPartialVideoAccess = isPartialVideoAccess,
@@ -684,7 +702,10 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr ->
+                                        viewModel.moveVideosToPrivateVault(listOf(uriStr))
+                                        showInfoSnackbar("Moved to Private Vault")
+                                    },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -734,6 +755,7 @@ fun NocturneLibraryScreen(
                                     },
                                     onMoveToVault = { video ->
                                         viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
+                                        showInfoSnackbar("Moved to Private Vault")
                                     },
                                     onInspectVideo = { inspectedVideo = it },
                                     onClearAllHistory = { viewModel.clearWatchHistory() }
@@ -763,7 +785,10 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr ->
+                                        viewModel.moveVideosToPrivateVault(listOf(uriStr))
+                                        showInfoSnackbar("Moved to Private Vault")
+                                    },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -787,7 +812,16 @@ fun NocturneLibraryScreen(
                                         viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT)
                                     },
                                     isSearchOpen = isSettingsSearchOpen,
-                                    onDismissSearch = { isSettingsSearchOpen = false }
+                                    onDismissSearch = { isSettingsSearchOpen = false },
+                                    embeddedRootHeader = {
+                                        OnyxCleanHeaderBar(
+                                            title = "Settings",
+                                            showBackArrow = false,
+                                            showSortAndViewAction = false,
+                                            onSortAndViewClick = { showSortAndViewSheet = true },
+                                            onMoreClick = { topOverflowMenuState.toggle() }
+                                        )
+                                    }
                                 )
                             }
 
@@ -882,7 +916,10 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr ->
+                                        viewModel.moveVideosToPrivateVault(listOf(uriStr))
+                                        showInfoSnackbar("Moved to Private Vault")
+                                    },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -917,7 +954,10 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr ->
+                                        viewModel.moveVideosToPrivateVault(listOf(uriStr))
+                                        showInfoSnackbar("Moved to Private Vault")
+                                    },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -995,36 +1035,21 @@ fun NocturneLibraryScreen(
                             val enteringSub = initialState == LibrarySubScreen.NONE && targetState != LibrarySubScreen.NONE
                             val exitingSub = initialState != LibrarySubScreen.NONE && targetState == LibrarySubScreen.NONE
                             when {
-                                enteringSub -> {
-                                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 } +
-                                        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
-                                        (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { -it / 10 } +
-                                            fadeOut(tween(180, easing = FastOutLinearInEasing)))
-                                }
-                                exitingSub -> {
-                                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 10 } +
-                                        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
-                                        (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { it / 6 } +
-                                            fadeOut(tween(180, easing = FastOutLinearInEasing)))
-                                }
+                                enteringSub -> onyxOpaquePushPopTransition(isPush = true, targetZIndex = 1f)
+                                exitingSub -> onyxOpaquePushPopTransition(isPush = false, targetZIndex = 0f)
                                 else -> {
-                                    fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
-                                        fadeOut(tween(150, easing = FastOutLinearInEasing))
+                                    fadeIn(tween(130, delayMillis = 70, easing = FastOutSlowInEasing)) togetherWith
+                                        fadeOut(tween(70, easing = FastOutLinearInEasing))
                                 }
                             }
                         }
                     },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (subScreenPredictiveBackState.isPredictingBack) {
-                                Modifier.background(onyxTheme.canvasBackgroundBrush)
-                            } else {
-                                Modifier
-                            }
-                        ),
+                    modifier = Modifier.fillMaxSize(),
                     label = "LibrarySubScreenTransition"
                 ) { targetSubScreen ->
+                    OnyxOpaqueTransitionSurface(
+                        isUnderneathLayer = targetSubScreen == LibrarySubScreen.NONE
+                    ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         when (targetSubScreen) {
                             LibrarySubScreen.PRIVATE_VAULT -> {
@@ -1117,6 +1142,7 @@ fun NocturneLibraryScreen(
                                     onToggleWatched = { video -> viewModel.toggleVideoWatchedStatus(video) },
                                     onMoveToVault = { video ->
                                         viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
+                                        showInfoSnackbar("Moved to Private Vault")
                                     },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
                                 )
@@ -1208,7 +1234,10 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr ->
+                                        viewModel.moveVideosToPrivateVault(listOf(uriStr))
+                                        showInfoSnackbar("Moved to Private Vault")
+                                    },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -1233,15 +1262,12 @@ fun NocturneLibraryScreen(
                                         when {
                                             isInHomeFolder -> viewModel.openFolder(null)
                                             activeTab == BottomTab.VAULT && !isVaultUnlocked -> {
-                                                mainLibraryPredictiveBackState.consumeSuppressNextTransition()
                                                 viewModel.exitVaultPinLockToHome()
                                             }
                                             activeTab == BottomTab.VAULT -> {
-                                                mainLibraryPredictiveBackState.consumeSuppressNextTransition()
                                                 viewModel.onExitVaultScreen()
                                             }
                                             else -> {
-                                                mainLibraryPredictiveBackState.consumeSuppressNextTransition()
                                                 viewModel.selectTab(rootTab)
                                             }
                                         }
@@ -1261,22 +1287,43 @@ fun NocturneLibraryScreen(
                                     },
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    Box(
+                                    // Rule D: Non-overlapping sequential bottom-tab switch (fadeOut 70ms -> fadeIn 130ms)
+                                    // on 100% opaque backgrounds so Settings cards never bleed over Home folders.
+                                    AnimatedContent(
+                                        targetState = activeTab,
+                                        transitionSpec = {
+                                            if (mainLibraryPredictiveBackState.consumeSuppressNextTransition()) {
+                                                EnterTransition.None togetherWith ExitTransition.None
+                                            } else {
+                                                fadeIn(
+                                                    animationSpec = tween(
+                                                        durationMillis = 130,
+                                                        delayMillis = 70,
+                                                        easing = FastOutSlowInEasing
+                                                    )
+                                                ) togetherWith fadeOut(
+                                                    animationSpec = tween(
+                                                        durationMillis = 70,
+                                                        easing = FastOutLinearInEasing
+                                                    )
+                                                )
+                                            }
+                                        },
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .then(
-                                                if (mainLibraryPredictiveBackState.isPredictingBack) {
-                                                    Modifier.background(onyxTheme.canvasBackgroundBrush)
-                                                } else {
-                                                    Modifier
-                                                }
-                                            )
-                                    ) {
-                                        renderMainLibraryView(activeTab, selectedFolder, false)
+                                            .background(onyxTheme.canvasBackgroundBrush),
+                                        label = "BottomTabOpaqueTransition"
+                                    ) { targetTab ->
+                                        renderMainLibraryView(
+                                            targetTab,
+                                            if (targetTab == BottomTab.HOME) selectedFolder else null,
+                                            false
+                                        )
                                     }
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -1398,65 +1445,6 @@ fun NocturneLibraryScreen(
             )
         }
 
-        // 3B-3. THEMED FLOATING UNDO SNACKBAR (Hide Folder / Remove from History)
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .zIndex(3f)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 16.dp, end = 16.dp, bottom = 96.dp)
-        ) { snackbarData ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .onyxGlassSurface(
-                        shape = RoundedCornerShape(18.dp),
-                        theme = onyxTheme,
-                        useLiveBackdropBlur = false,
-                        isModal = true
-                    )
-                    .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
-                    .testTag("onyx_undo_snackbar")
-            ) {
-                Text(
-                    text = snackbarData.visuals.message,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.5.sp,
-                    color = TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp)
-                )
-                snackbarData.visuals.actionLabel?.let { label ->
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.16f else 0.20f))
-                            .border(0.9.dp, accentColor.copy(alpha = 0.6f), CircleShape)
-                            .clickable { snackbarData.performAction() }
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                            .testTag("onyx_undo_snackbar_action")
-                    ) {
-                        Text(
-                            text = label,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
-                            color = if (onyxTheme.isLightTheme) Color(0xFF14171F) else accentColor
-                        )
-                    }
-                }
-            }
-        }
-
         // 3C. MULTI-SELECT BATCH ACTION BAR — Independent sibling pinned at Alignment.BottomCenter above bottom nav
         // (bottom = 92dp above navigationBars: 12dp + 70dp pill + 10dp gap) on higher zIndex(2f).
         Box(
@@ -1533,7 +1521,16 @@ fun NocturneLibraryScreen(
                             videoToRename = singleTarget
                         }
                     },
-                    onMoveToVault = { viewModel.batchMoveSelectedToVault() },
+                    onMoveToVault = {
+                        val moveCount = selectedVideoUris.size
+                        viewModel.batchMoveSelectedToVault()
+                        if (moveCount > 0) {
+                            showInfoSnackbar(
+                                if (moveCount == 1) "Moved to Private Vault"
+                                else "Moved $moveCount videos to Private Vault"
+                            )
+                        }
+                    },
                     onDeleteSelected = {
                         if (selectedItems.isNotEmpty()) {
                             videosToDelete = selectedItems
@@ -1642,21 +1639,24 @@ fun NocturneLibraryScreen(
             }
         }
 
-        // 4. MONOCHROME SMOKED-GLASS TOAST
+        // 4. MONOCHROME SMOKED-GLASS TOAST (Elevated strictly above content & status bar)
         AnimatedVisibility(
             visible = toastMessage != null,
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 72.dp)
+                .zIndex(16f)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 64.dp)
         ) {
             Box(
                 modifier = Modifier
                     .onyxGlassSurface(
                         shape = RoundedCornerShape(18.dp),
                         theme = onyxTheme,
-                        useLiveBackdropBlur = true
+                        useLiveBackdropBlur = false,
+                        isModal = true
                     )
                     .padding(horizontal = 20.dp, vertical = 11.dp)
             ) {
@@ -1667,6 +1667,72 @@ fun NocturneLibraryScreen(
                     fontSize = 13.sp,
                     color = TextPrimary
                 )
+            }
+        }
+
+        // 4B. ELEVATED FLOATING SNACKBAR HOST — Always renders strictly ABOVE the floating bottom nav bar
+        // (zIndex 15f) with generous dynamic clearance above the 70dp pill dock + navigationBars insets.
+        val snackbarBottomClearance = if (isMultiSelectActive || isFolderMultiSelectActive) 176.dp else 104.dp
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(15f)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 16.dp, end = 16.dp, bottom = snackbarBottomClearance)
+        ) { snackbarData ->
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 520.dp)
+                        .onyxGlassSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            theme = onyxTheme,
+                            useLiveBackdropBlur = false,
+                            isModal = true
+                        )
+                        .padding(start = 16.dp, end = 10.dp, top = 11.dp, bottom = 11.dp)
+                        .testTag("onyx_undo_snackbar")
+                ) {
+                    Text(
+                        text = snackbarData.visuals.message,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.5.sp,
+                        color = TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    )
+                    snackbarData.visuals.actionLabel?.let { label ->
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.16f else 0.20f))
+                                .border(0.9.dp, accentColor.copy(alpha = 0.6f), CircleShape)
+                                .clickable { snackbarData.performAction() }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .testTag("onyx_undo_snackbar_action")
+                        ) {
+                            Text(
+                                text = label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                color = if (onyxTheme.isLightTheme) Color(0xFF14171F) else accentColor
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -2959,6 +3025,9 @@ private fun OnyxHomeTabContent(
     foldersGridState: LazyGridState = rememberLazyGridState(),
     isPredictiveBackPreview: Boolean = false,
     suppressNextFolderTransition: () -> Boolean = { false },
+    onCloseFolder: () -> Unit = {},
+    onSortAndViewClick: () -> Unit = {},
+    onMoreClick: () -> Unit = {},
     hasCheckedPermissions: Boolean,
     hasStoragePermission: Boolean,
     isPartialVideoAccess: Boolean = false,
@@ -3005,6 +3074,10 @@ private fun OnyxHomeTabContent(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     var isPartialAccessChipDismissed by remember { mutableStateOf(false) }
+    var lastOpenedFolderSnapshot by remember { mutableStateOf<VideoFolder?>(selectedFolder) }
+    if (selectedFolder != null && selectedFolder != lastOpenedFolderSnapshot) {
+        lastOpenedFolderSnapshot = selectedFolder
+    }
 
     LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) {
@@ -3017,178 +3090,231 @@ private fun OnyxHomeTabContent(
         }
     }
 
+    val renderHomeHeader: @Composable () -> Unit = {
+        OnyxCleanHeaderBar(
+            title = "Onyx",
+            showBackArrow = false,
+            onBackClick = onCloseFolder,
+            showSortAndViewAction = true,
+            onSortAndViewClick = onSortAndViewClick,
+            onMoreClick = onMoreClick
+        )
+    }
+
     // Strict Section 4 Gate: Never flash permission or empty state before initial permission & scan gate
     if (!hasCheckedPermissions) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Transparent)
-        )
+                .background(onyxTheme.canvasBackgroundBrush)
+        ) {
+            renderHomeHeader()
+        }
         return
     }
 
     // 1. If permission is not granted and not in an isolated external intent, show Onyx-themed permission card
     if (!hasStoragePermission && !isExternalIntentSession && allVideos.isEmpty()) {
-        OnyxPermissionStateScreen(
-            onGrantAccessClick = onRequestPermission,
-            onOpenAppSettingsClick = onOpenAppSettings,
-            onPickExternalVideoClick = onPickExternalVideo
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(onyxTheme.canvasBackgroundBrush)
+        ) {
+            renderHomeHeader()
+            OnyxPermissionStateScreen(
+                onGrantAccessClick = onRequestPermission,
+                onOpenAppSettingsClick = onOpenAppSettings,
+                onPickExternalVideoClick = onPickExternalVideo
+            )
+        }
         return
     }
 
     // Strict Empty-State Rendering Rule:
     // NEVER compose or display the "No Local Videos Found" screen while isInitialScanComplete == false or isScanning == true
     if ((!isInitialScanComplete || isScanning) && folders.isEmpty() && allVideos.isEmpty()) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Transparent)
-        )
+                .background(onyxTheme.canvasBackgroundBrush)
+        ) {
+            renderHomeHeader()
+        }
         return
     }
 
-    val pullRefreshState = rememberPullToRefreshState()
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (isPartialVideoAccess && !isPartialAccessChipDismissed) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(onyxTheme.glassSurfaceColor)
-                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                    .clickable { onManagePartialAccess() }
-                    .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp)
-                    .testTag("partial_video_access_chip")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.VideoLibrary,
-                        contentDescription = null,
-                        tint = onyxTheme.accentColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Limited video access • Manage",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = { isPartialAccessChipDismissed = true },
-                    modifier = Modifier
-                        .size(28.dp)
-                        .testTag("dismiss_partial_video_access_chip")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Dismiss limited access notice",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+    // 2. Flagship opaque 144Hz GPU Push/Pop between Home Folders and Open Folder Videos.
+    // Rule A & B: Both headers ("Onyx" and "← FolderName") live INSIDE their respective opaque screens
+    // so header + list ALWAYS animate together as one solid unit with zero ghosting.
+    AnimatedContent(
+        targetState = selectedFolder?.bucketId,
+        transitionSpec = {
+            val enteringFolder = initialState == null && targetState != null
+            val exitingFolder = initialState != null && targetState == null
+            if (exitingFolder && suppressNextFolderTransition()) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                onyxOpaquePushPopTransition(
+                    isPush = enteringFolder,
+                    targetZIndex = if (targetState != null) 1f else 0f
+                )
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = "HomeFolderTransition"
+    ) { targetBucketId ->
+        val displayedFolder = remember(targetBucketId, selectedFolder, folders, lastOpenedFolderSnapshot) {
+            when {
+                targetBucketId == null -> null
+                selectedFolder?.bucketId == targetBucketId -> selectedFolder
+                else -> folders.firstOrNull { it.bucketId == targetBucketId }
+                    ?: lastOpenedFolderSnapshot?.takeIf { it.bucketId == targetBucketId }
             }
         }
+        val branchPullRefreshState = rememberPullToRefreshState()
 
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = onPullToRefresh,
-            state = pullRefreshState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullRefreshState,
-                    isRefreshing = isRefreshing,
-                    containerColor = onyxTheme.glassElevatedColor,
-                    color = onyxTheme.accentColor,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-            },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("home_pull_to_refresh_box")
-        ) {
-        // 2. Smooth 144Hz GPU transition between Home Folders and Open Folder Videos (scroll persisted per folder)
-        AnimatedContent(
-            targetState = selectedFolder?.bucketId,
-            transitionSpec = {
-                val enteringFolder = initialState == null && targetState != null
-                val exitingFolder = initialState != null && targetState == null
-                if (exitingFolder && suppressNextFolderTransition()) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else if (enteringFolder) {
-                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 } +
-                        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
-                        (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { -it / 10 } +
-                            fadeOut(tween(180, easing = FastOutLinearInEasing)))
-                } else {
-                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 10 } +
-                        fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
-                        (slideOutHorizontally(tween(180, easing = FastOutLinearInEasing)) { it / 6 } +
-                            fadeOut(tween(180, easing = FastOutLinearInEasing)))
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "HomeFolderTransition"
-        ) { targetBucketId ->
-            val displayedFolder = remember(targetBucketId, selectedFolder, folders) {
-                when {
-                    targetBucketId == null -> null
-                    selectedFolder?.bucketId == targetBucketId -> selectedFolder
-                    else -> folders.firstOrNull { it.bucketId == targetBucketId }
-                }
-            }
-            if (displayedFolder != null) {
-                val folderVideos = displayedFolder.videos
-                val renderFolderVideos: @Composable () -> Unit = {
-                    OnyxVideosCollectionContent(
-                        videos = folderVideos,
-                        layoutMode = layoutMode,
-                        globalSettings = globalSettings,
-                        lastPlayedVideo = lastPlayedVideo,
-                        selectedVideoUris = selectedVideoUris,
-                        favoriteVideoUris = favoriteVideoUris,
-                        scrollToTopTick = if (isPredictiveBackPreview) 0 else scrollToTopTick,
-                        onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
-                        onToggleSelectVideo = onToggleSelectVideo,
-                        onToggleFavorite = onToggleFavorite,
-                        onAddToPlaylist = onAddToPlaylist,
-                        onLockInVault = onLockInVault,
-                        onToggleWatched = onToggleWatched,
-                        onRenameVideo = onRenameVideo,
-                        onDeleteVideo = onDeleteVideo,
-                        onInspectVideo = onInspectVideo,
-                        onRefreshScan = onRefreshScan,
-                        onPickExternalVideo = onPickExternalVideo,
-                        onOpenNetworkStream = onOpenNetworkStream
+        if (displayedFolder != null) {
+            OnyxOpaqueTransitionSurface(isUnderneathLayer = false) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    OnyxCleanHeaderBar(
+                        title = displayedFolder.name,
+                        showBackArrow = true,
+                        onBackClick = onCloseFolder,
+                        showSortAndViewAction = true,
+                        onSortAndViewClick = onSortAndViewClick,
+                        onMoreClick = onMoreClick
                     )
-                }
-                if (isPredictiveBackPreview) {
-                    renderFolderVideos()
-                } else {
-                    folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${displayedFolder.bucketId}") {
-                        renderFolderVideos()
+                    PullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onPullToRefresh,
+                        state = branchPullRefreshState,
+                        indicator = {
+                            PullToRefreshDefaults.Indicator(
+                                state = branchPullRefreshState,
+                                isRefreshing = isRefreshing,
+                                containerColor = onyxTheme.glassElevatedColor,
+                                color = onyxTheme.accentColor,
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        val folderVideos = displayedFolder.videos
+                        val renderFolderVideos: @Composable () -> Unit = {
+                            OnyxVideosCollectionContent(
+                                videos = folderVideos,
+                                layoutMode = layoutMode,
+                                globalSettings = globalSettings,
+                                lastPlayedVideo = lastPlayedVideo,
+                                selectedVideoUris = selectedVideoUris,
+                                favoriteVideoUris = favoriteVideoUris,
+                                scrollToTopTick = if (isPredictiveBackPreview) 0 else scrollToTopTick,
+                                onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
+                                onToggleSelectVideo = onToggleSelectVideo,
+                                onToggleFavorite = onToggleFavorite,
+                                onAddToPlaylist = onAddToPlaylist,
+                                onLockInVault = onLockInVault,
+                                onToggleWatched = onToggleWatched,
+                                onRenameVideo = onRenameVideo,
+                                onDeleteVideo = onDeleteVideo,
+                                onInspectVideo = onInspectVideo,
+                                onRefreshScan = onRefreshScan,
+                                onPickExternalVideo = onPickExternalVideo,
+                                onOpenNetworkStream = onOpenNetworkStream
+                            )
+                        }
+                        if (isPredictiveBackPreview) {
+                            renderFolderVideos()
+                        } else {
+                            folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${displayedFolder.bucketId}") {
+                                renderFolderVideos()
+                            }
+                        }
                     }
                 }
-            } else if (hasStoragePermission && isInitialScanComplete && !isScanning && folders.isEmpty() && allVideos.isEmpty()) {
-            // 3. Root Home view when genuinely empty after scan completion
-            OnyxEmptyStorageScreen(
-                onRescanClick = onRefreshScan,
-                onPickExternalVideoClick = onPickExternalVideo,
-                onOpenNetworkStreamClick = onOpenNetworkStream
-            )
+            }
+        } else {
+            OnyxOpaqueTransitionSurface(isUnderneathLayer = true) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    renderHomeHeader()
+                    if (isPartialVideoAccess && !isPartialAccessChipDismissed) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(onyxTheme.glassSurfaceColor)
+                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
+                                .clickable { onManagePartialAccess() }
+                                .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp)
+                                .testTag("partial_video_access_chip")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VideoLibrary,
+                                    contentDescription = null,
+                                    tint = onyxTheme.accentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Limited video access • Manage",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { isPartialAccessChipDismissed = true },
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .testTag("dismiss_partial_video_access_chip")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Dismiss limited access notice",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    PullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onPullToRefresh,
+                        state = branchPullRefreshState,
+                        indicator = {
+                            PullToRefreshDefaults.Indicator(
+                                state = branchPullRefreshState,
+                                isRefreshing = isRefreshing,
+                                containerColor = onyxTheme.glassElevatedColor,
+                                color = onyxTheme.accentColor,
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("home_pull_to_refresh_box")
+                    ) {
+                        if (hasStoragePermission && isInitialScanComplete && !isScanning && folders.isEmpty() && allVideos.isEmpty()) {
+                            // 3. Root Home view when genuinely empty after scan completion
+                            OnyxEmptyStorageScreen(
+                                onRescanClick = onRefreshScan,
+                                onPickExternalVideoClick = onPickExternalVideo,
+                                onOpenNetworkStreamClick = onOpenNetworkStream
+                            )
         } else if (viewMode == ViewMode.FILES) {
             OnyxVideosCollectionContent(
                 videos = allVideos,
@@ -3432,8 +3558,10 @@ private fun OnyxHomeTabContent(
                 }
             }
         }
+                    }
+                }
+            }
         }
-    }
     }
 }
 
@@ -6267,20 +6395,21 @@ fun VideoAsyncThumbnail(
 ) {
     val context = LocalContext.current
     val uriKey = remember(video.uri) { video.uri.toString() }
-    var imageBitmap by remember(uriKey, video.id) {
-        mutableStateOf<ImageBitmap?>(
-            VideoThumbnailCache.getCachedImageBitmapById(video.id)
-                ?: VideoThumbnailCache.getCachedImageBitmap(uriKey)
-        )
-    }
+    val cachedNow = VideoThumbnailCache.getCachedImageBitmapById(video.id)
+        ?: VideoThumbnailCache.getCachedImageBitmap(uriKey)
+    var loadedBitmap by remember { mutableStateOf<ImageBitmap?>(cachedNow) }
 
-    if (imageBitmap == null) {
-        LaunchedEffect(uriKey, video.id) {
-            imageBitmap = VideoThumbnailCache.loadThumbnailImageBitmap(context, video)
+    LaunchedEffect(uriKey, video.id) {
+        val cached = VideoThumbnailCache.getCachedImageBitmapById(video.id)
+            ?: VideoThumbnailCache.getCachedImageBitmap(uriKey)
+        if (cached != null) {
+            loadedBitmap = cached
+        } else {
+            loadedBitmap = VideoThumbnailCache.loadThumbnailImageBitmap(context, video)
         }
     }
 
-    val currentBmp = imageBitmap
+    val currentBmp = cachedNow ?: loadedBitmap
     if (currentBmp != null) {
         Image(
             bitmap = currentBmp,
