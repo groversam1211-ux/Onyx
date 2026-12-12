@@ -258,14 +258,16 @@ fun PrivateVaultScreen(
                     onCancel = if (showChangePinFlow) {
                         { showChangePinFlow = false }
                     } else null,
-                    onBackExit = onBackClick
+                    onBackExit = onBackClick,
+                    enableInternalBackHandler = showChangePinFlow
                 )
             } else if (!isVaultUnlocked) {
                 VaultPinPadLockView(
                     hasRecoveryPhrase = hasRecoveryPhrase,
                     onVerifyPin = onVerifyPin,
                     onVerifyRecoveryPhrase = onVerifyRecoveryPhrase,
-                    onBackClick = onBackClick
+                    onBackClick = onBackClick,
+                    enableInternalBackHandler = false
                 )
             } else {
                 // Unlocked Private Vault Content: ONLY clean centered empty state OR clean borderless list
@@ -856,9 +858,10 @@ private fun VaultPinSetupView(
     isChangingExisting: Boolean,
     onSavePin: (String, String) -> Unit,
     onCancel: (() -> Unit)?,
-    onBackExit: () -> Unit = {}
+    onBackExit: () -> Unit = {},
+    enableInternalBackHandler: Boolean = true
 ) {
-    BackHandler(enabled = true) {
+    BackHandler(enabled = enableInternalBackHandler) {
         if (onCancel != null) {
             onCancel()
         } else {
@@ -1031,10 +1034,11 @@ fun VaultPinPadLockView(
     onVerifyPin: (String) -> Boolean,
     onVerifyRecoveryPhrase: (String) -> Boolean,
     onBackClick: () -> Unit = {},
-    showTopBackArrow: Boolean = false
+    showTopBackArrow: Boolean = false,
+    enableInternalBackHandler: Boolean = true
 ) {
     // Point 3: High-priority BackHandler on the Vault PIN Lock screen so pressing Back ALWAYS exits to Home
-    BackHandler(enabled = true) {
+    BackHandler(enabled = enableInternalBackHandler) {
         onBackClick()
     }
     val onyxTheme = LocalOnyxThemeState.current

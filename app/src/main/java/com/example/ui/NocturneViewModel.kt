@@ -1449,6 +1449,17 @@ class NocturneViewModel @JvmOverloads constructor(
      * Point 1 & 6: Pops one level up in the Settings sub-page hierarchy:
      * GESTURE_SENSITIVITY -> PLAYER -> ROOT, NAVIGATION_BAR -> UI_THEMES -> ROOT. Returns true if consumed.
      */
+    fun peekPreviousSettingsCategory(category: SettingsCategory = _activeSettingsCategory.value): SettingsCategory {
+        return when (category) {
+            SettingsCategory.GESTURE_SENSITIVITY -> SettingsCategory.PLAYER
+            SettingsCategory.BACKGROUND_PIP -> backgroundPipSettingsParent
+            SettingsCategory.NAVIGATION_BAR,
+            SettingsCategory.VISUAL_STYLING -> SettingsCategory.UI_THEMES
+            SettingsCategory.ROOT -> SettingsCategory.ROOT
+            else -> SettingsCategory.ROOT
+        }
+    }
+
     fun navigateBackSettingsCategory(): Boolean {
         return when (_activeSettingsCategory.value) {
             SettingsCategory.GESTURE_SENSITIVITY -> {
