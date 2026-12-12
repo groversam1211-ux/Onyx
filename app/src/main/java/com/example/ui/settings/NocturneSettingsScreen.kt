@@ -983,16 +983,17 @@ private fun SettingsRootOverview(
     onSelectCategory: (SettingsCategory) -> Unit
 ) {
     // Clean Main Settings Screen: ONLY shows the vertical list of Settings Category Folders
-    val categories = remember(TextPrimary) {
+    val iconTint = TextPrimary
+    val categories = remember(iconTint) {
         listOf(
-            Triple(SettingsCategory.UI_THEMES, Icons.Default.Palette, TextPrimary),
-            Triple(SettingsCategory.LIST, Icons.Default.ViewList, TextPrimary),
-            Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, TextPrimary),
-            Triple(SettingsCategory.BACKGROUND_PIP, Icons.Default.PictureInPictureAlt, TextPrimary),
-            Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, TextPrimary),
-            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, TextPrimary),
-            Triple(SettingsCategory.GENERAL, Icons.Default.Build, TextPrimary),
-            Triple(SettingsCategory.ABOUT, Icons.Default.Info, TextPrimary)
+            Triple(SettingsCategory.UI_THEMES, Icons.Default.Palette, iconTint),
+            Triple(SettingsCategory.LIST, Icons.Default.ViewList, iconTint),
+            Triple(SettingsCategory.PLAYER, Icons.Default.PlayCircleOutline, iconTint),
+            Triple(SettingsCategory.BACKGROUND_PIP, Icons.Default.PictureInPictureAlt, iconTint),
+            Triple(SettingsCategory.AUDIO, Icons.AutoMirrored.Filled.VolumeUp, iconTint),
+            Triple(SettingsCategory.SUBTITLE, Icons.Default.Subtitles, iconTint),
+            Triple(SettingsCategory.GENERAL, Icons.Default.Build, iconTint),
+            Triple(SettingsCategory.ABOUT, Icons.Default.Info, iconTint)
         )
     }
 
