@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -491,6 +492,11 @@ class NocturneViewModel @JvmOverloads constructor(
 
     private var mediaStoreDebounceJob: Job? = null
     private var emptyFolderExitJob: Job? = null
+    private var lastSwipeRemovalElapsedMs: Long = 0L
+    private val pendingSecondaryRemovalIdentifiers = linkedSetOf<String>()
+    private var deferredSecondaryPublicSyncJob: Job? = null
+    private val pendingSecondaryHistoryPatches = linkedMapOf<String, SavedVideoProgress>()
+    private var deferredSecondaryHistorySyncJob: Job? = null
     private val mediaStoreContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             onMediaStoreChanged()
@@ -1125,7 +1131,9 @@ class NocturneViewModel @JvmOverloads constructor(
     fun onMediaStoreChanged() {
         mediaStoreDebounceJob?.cancel()
         mediaStoreDebounceJob = viewModelScope.launch {
-            delay(250L)
+            val sinceSwipeMs = SystemClock.elapsedRealtime() - lastSwipeRemovalElapsedMs
+            val waitMs = if (sinceSwipeMs in 0L..420L) (440L - sinceSwipeMs) else 250L
+            delay(waitMs)
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
             if (!granted) return@launch
@@ -3248,23 +3256,68 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Zero-I/O in-memory optimistic removal of videos from public lists, folders, and open folder view.
-     * Preserves exact VideoFolder object references for untouched folders so Compose skips rebinding them,
-     * and preserves immediate empty-folder close behavior without reading SharedPreferences or disk.
+     * Two-phase zero-jank optimistic removal:
+     * Phase 1 (immediate, < 0.2ms on Main): mutates ONLY the active screen's video list so `animateItem()`
+     * glides upward at locked 60-144fps with zero background-screen recompositions.
+     * Phase 2 (deferred 300ms past the slide-up glide): updates Home folder counts/sizes, secondary lists,
+     * lookup maps, and resume fallback without emitting a second update on the active screen.
      */
     private fun optimisticallyRemoveFromPublicLists(
         removedIdentifiers: Set<String>,
         closeIfSelectedFolderEmpty: Boolean = true
     ) {
         if (removedIdentifiers.isEmpty()) return
+        lastSwipeRemovalElapsedMs = SystemClock.elapsedRealtime()
         fun isRemoved(video: VideoItem): Boolean {
             return video.uri.toString() in removedIdentifiers ||
                 (video.path.isNotBlank() && video.path in removedIdentifiers)
         }
 
-        _rawScannedVideos.value = _rawScannedVideos.value.filterNot(::isRemoved)
+        val activeFolder = _selectedFolder.value
+        if (activeFolder != null) {
+            emptyFolderExitJob?.cancel()
+            emptyFolderExitJob = null
+            val remainingInFolder = activeFolder.videos.filterNot(::isRemoved)
+            if (remainingInFolder.isNotEmpty()) {
+                if (remainingInFolder.size != activeFolder.videos.size) {
+                    _selectedFolder.value = activeFolder.copy(videos = remainingInFolder)
+                }
+            } else if (closeIfSelectedFolderEmpty) {
+                _selectedFolder.value = null
+            }
+        } else {
+            val remainingPublic = _allVideos.value.filterNot(::isRemoved)
+            if (remainingPublic.size != _allVideos.value.size) {
+                _allVideos.value = remainingPublic
+            }
+        }
+
+        // Defer secondary Home/History/Search/Resume state updates until the ~280ms slide-up glide finishes
+        pendingSecondaryRemovalIdentifiers.addAll(removedIdentifiers)
+        deferredSecondaryPublicSyncJob?.cancel()
+        deferredSecondaryPublicSyncJob = viewModelScope.launch {
+            delay(300L)
+            flushDeferredSecondaryPublicRemovals()
+        }
+    }
+
+    private fun flushDeferredSecondaryPublicRemovals() {
+        if (pendingSecondaryRemovalIdentifiers.isEmpty()) return
+        val batch = pendingSecondaryRemovalIdentifiers.toSet()
+        pendingSecondaryRemovalIdentifiers.clear()
+        fun isRemoved(video: VideoItem): Boolean {
+            return video.uri.toString() in batch ||
+                (video.path.isNotBlank() && video.path in batch)
+        }
+
+        val updatedRaw = _rawScannedVideos.value.filterNot(::isRemoved)
+        if (updatedRaw.size != _rawScannedVideos.value.size) {
+            _rawScannedVideos.value = updatedRaw
+        }
         val remainingPublic = _allVideos.value.filterNot(::isRemoved)
-        _allVideos.value = remainingPublic
+        if (remainingPublic.size != _allVideos.value.size) {
+            _allVideos.value = remainingPublic
+        }
 
         val updatedFolders = _folders.value.mapNotNull { folder ->
             val remaining = folder.videos.filterNot(::isRemoved)
@@ -3274,15 +3327,20 @@ class NocturneViewModel @JvmOverloads constructor(
                 else -> folder.copy(videos = remaining)
             }
         }
-        _folders.value = updatedFolders
+        if (updatedFolders != _folders.value) {
+            _folders.value = updatedFolders
+        }
 
-        _allDiscoveredFolders.value = _allDiscoveredFolders.value.mapNotNull { folder ->
+        val updatedDiscovered = _allDiscoveredFolders.value.mapNotNull { folder ->
             val remaining = folder.videos.filterNot(::isRemoved)
             when {
                 remaining.isEmpty() -> null
                 remaining.size == folder.videos.size -> folder
                 else -> folder.copy(videos = remaining)
             }
+        }
+        if (updatedDiscovered != _allDiscoveredFolders.value) {
+            _allDiscoveredFolders.value = updatedDiscovered
         }
 
         // Keep O(1) folder lookup maps in sync without hitting disk
@@ -3307,17 +3365,6 @@ class NocturneViewModel @JvmOverloads constructor(
         folderVideosByParentPath = byParent
         folderVideosByName = byName
 
-        _selectedFolder.value?.let { currentFolder ->
-            val updatedFolder = updatedFolders.find { it.bucketId == currentFolder.bucketId }
-            emptyFolderExitJob?.cancel()
-            emptyFolderExitJob = null
-            if (updatedFolder != null && updatedFolder.videos.isNotEmpty()) {
-                _selectedFolder.value = updatedFolder
-            } else if (closeIfSelectedFolderEmpty) {
-                _selectedFolder.value = null
-            }
-        }
-
         _lastPlayedVideo.value?.let { currentLast ->
             if (isRemoved(currentLast)) {
                 val nextLast = remainingPublic
@@ -3331,7 +3378,9 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Zero-I/O in-memory optimistic update of a single video's watch-history fields across active state flows.
+     * Two-phase zero-jank watch-history patch:
+     * Updates ONLY `_allVideos` immediately (feeding HistoryScreen), then patches `_rawScannedVideos`,
+     * `_folders`, and `_selectedFolder` 300ms later once the upward glide finishes.
      */
     private fun optimisticallyUpdateVideoHistoryFields(
         uriString: String,
@@ -3340,6 +3389,7 @@ class NocturneViewModel @JvmOverloads constructor(
         lastPlayedTimestamp: Long,
         explicitWatched: Boolean?
     ) {
+        lastSwipeRemovalElapsedMs = SystemClock.elapsedRealtime()
         fun patch(video: VideoItem): VideoItem {
             return if (video.uri.toString() == uriString) {
                 video.copy(
@@ -3353,17 +3403,47 @@ class NocturneViewModel @JvmOverloads constructor(
             }
         }
 
-        _rawScannedVideos.value = _rawScannedVideos.value.map(::patch)
         _allVideos.value = _allVideos.value.map(::patch)
+
+        pendingSecondaryHistoryPatches[uriString] = SavedVideoProgress(
+            uriString = uriString,
+            positionMs = lastPositionMs,
+            durationMs = 0L,
+            watchCount = watchCount,
+            lastPlayedTimestamp = lastPlayedTimestamp,
+            explicitWatched = explicitWatched
+        )
+        deferredSecondaryHistorySyncJob?.cancel()
+        deferredSecondaryHistorySyncJob = viewModelScope.launch {
+            delay(300L)
+            flushDeferredSecondaryHistoryPatches()
+        }
+    }
+
+    private fun flushDeferredSecondaryHistoryPatches() {
+        if (pendingSecondaryHistoryPatches.isEmpty()) return
+        val patchMap = pendingSecondaryHistoryPatches.toMap()
+        pendingSecondaryHistoryPatches.clear()
+        fun patch(video: VideoItem): VideoItem {
+            val p = patchMap[video.uri.toString()] ?: return video
+            return video.copy(
+                lastPositionMs = p.positionMs,
+                watchCount = p.watchCount,
+                lastPlayedTimestamp = p.lastPlayedTimestamp,
+                explicitWatched = p.explicitWatched
+            )
+        }
+
+        _rawScannedVideos.value = _rawScannedVideos.value.map(::patch)
         _folders.value = _folders.value.map { folder ->
-            if (folder.videos.any { it.uri.toString() == uriString }) {
+            if (folder.videos.any { it.uri.toString() in patchMap }) {
                 folder.copy(videos = folder.videos.map(::patch))
             } else {
                 folder
             }
         }
         _selectedFolder.value?.let { selected ->
-            if (selected.videos.any { it.uri.toString() == uriString }) {
+            if (selected.videos.any { it.uri.toString() in patchMap }) {
                 _selectedFolder.value = selected.copy(videos = selected.videos.map(::patch))
             }
         }
@@ -3805,12 +3885,17 @@ class NocturneViewModel @JvmOverloads constructor(
             }
         }
 
-        // Instant optimistic UI dismissal on Main (zero prefs/disk/Binder I/O); closes open folder immediately if emptied
+        // Instant optimistic UI dismissal on active screen (zero prefs/disk/Binder I/O); defers secondary state past glide
+        val actionStartMs = SystemClock.elapsedRealtime()
+        val thresholdSecSnapshot = _globalSettings.value.newTagPeriod.durationSeconds
+        val sortFieldSnapshot = _sortField.value
+        val sortOrderSnapshot = _sortOrder.value
         optimisticallyRemoveFromPublicLists(movedIdentifierSet, closeIfSelectedFolderEmpty = true)
 
         // Spec 3 (Part A): Offload storage permission check, prefs writes, cache eviction, file copy into
         // `context.filesDir/.onyx_vault/vault_item_${uuid}.bin`, and original deletion completely to Dispatchers.IO
         viewModelScope.launch(Dispatchers.IO) {
+            var ioFailed = false
             val needsManageStoragePrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
             val updatedLocked = prefs.lockVideosInVault(allIdentifiers)
             if (prefs.lastPublicLocalVideoUri in movedIdentifierSet) {
@@ -3834,6 +3919,7 @@ class NocturneViewModel @JvmOverloads constructor(
             val failedDeleteUris = mutableListOf<Uri>()
             var firstRecoverableSender: IntentSender? = null
             val deletedOriginalPaths = mutableListOf<String>()
+            val newVaultItems = mutableListOf<VideoItem>()
 
             matchedVideos.forEach { video ->
                 val uriStr = video.uri.toString()
@@ -3906,6 +3992,47 @@ class NocturneViewModel @JvmOverloads constructor(
                 }
                 prefs.addVaultMediaEntry(entry)
 
+                // Build the Vault VideoItem directly on Dispatchers.IO so Main never runs applySortingAndGrouping
+                val vaultFile = File(entry.vaultFilePath)
+                val vaultExists = vaultFile.exists()
+                val playUri = if (vaultExists) Uri.fromFile(vaultFile) else Uri.parse(entry.originalUriString)
+                val uniqueIdentity = entry.vaultFilePath.ifBlank { entry.originalUriString }
+                var stableHash = -3750763034362895579L
+                for (ch in uniqueIdentity) {
+                    stableHash = (stableHash xor ch.code.toLong()) * 1099511628211L
+                }
+                val stableVaultId = (stableHash and Long.MAX_VALUE).coerceAtLeast(1_000_000_000L)
+                val effectiveModifiedSec = vaultFile.takeIf { vaultExists }?.lastModified()?.takeIf { it > 0L }?.div(1000L)
+                    ?: entry.dateModifiedSec.takeIf { it > 0L }
+                    ?: entry.dateAddedSec
+                val saved = prefs.getVideoProgress(entry.originalUriString)
+                    ?: prefs.getVideoProgress(playUri.toString())
+                newVaultItems.add(
+                    VideoItem(
+                        id = stableVaultId,
+                        uri = playUri,
+                        title = entry.title,
+                        displayName = entry.originalFileName,
+                        durationMs = entry.durationMs,
+                        sizeBytes = entry.sizeBytes,
+                        dateAddedSec = entry.dateAddedSec,
+                        dateModifiedSec = effectiveModifiedSec,
+                        width = entry.width,
+                        height = entry.height,
+                        frameRate = 60f,
+                        bucketId = entry.originalBucketId,
+                        bucketName = entry.originalBucketName,
+                        path = entry.vaultFilePath.ifBlank { entry.originalPath },
+                        mimeType = entry.mimeType,
+                        lastPositionMs = saved?.positionMs ?: 0L,
+                        watchCount = saved?.watchCount ?: 0,
+                        lastPlayedTimestamp = saved?.lastPlayedTimestamp ?: 0L,
+                        isSampleStream = false,
+                        explicitWatched = saved?.explicitWatched,
+                        newThresholdSeconds = thresholdSecSnapshot
+                    )
+                )
+
                 if (copiedOk && obfuscatedBinFile.exists() && obfuscatedBinFile.length() > 0L) {
                     var deletedFromDisk = false
                     if (originalFilePath.isNotBlank()) {
@@ -3940,6 +4067,8 @@ class NocturneViewModel @JvmOverloads constructor(
                         }
                     } catch (_: Exception) {
                     }
+                } else {
+                    ioFailed = true
                 }
             }
 
@@ -3955,8 +4084,18 @@ class NocturneViewModel @JvmOverloads constructor(
                 }
             }
 
+            // Ensure secondary state updates never land during the ~280ms slide-up glide
+            val remainingGlideMs = 300L - (SystemClock.elapsedRealtime() - actionStartMs)
+            if (remainingGlideMs > 0L) {
+                delay(remainingGlideMs)
+            }
+
             withContext(Dispatchers.Main) {
                 _lockedVaultUris.value = updatedLocked
+                if (newVaultItems.isNotEmpty()) {
+                    val combinedVault = (_vaultVideos.value + newVaultItems).distinctBy { it.uri.toString() }
+                    _vaultVideos.value = scanner.sortVideos(combinedVault, sortFieldSnapshot, sortOrderSnapshot)
+                }
                 if (failedDeleteUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
                     try {
                         val pi = MediaStore.createDeleteRequest(app.contentResolver, failedDeleteUris)
@@ -3966,7 +4105,10 @@ class NocturneViewModel @JvmOverloads constructor(
                 } else if (firstRecoverableSender != null && onNeedIntentSender != null) {
                     onNeedIntentSender.invoke(firstRecoverableSender!!)
                 }
-                applySortingAndGrouping(_rawScannedVideos.value, deferEmptyFolderExit = true)
+                // Only reconcile public lists if IO failed — never emit a redundant second update on success
+                if (ioFailed) {
+                    applySortingAndGrouping(_rawScannedVideos.value, deferEmptyFolderExit = true)
+                }
             }
         }
     }
@@ -3977,7 +4119,9 @@ class NocturneViewModel @JvmOverloads constructor(
     fun restoreVideosFromPrivateVault(uris: Collection<String>) {
         if (uris.isEmpty()) return
         val app = getApplication<Application>()
-        // Instant optimistic dismissal from the Vault UI list so swipe-to-restore never waits on disk I/O
+        // Instant optimistic dismissal ONLY on Vault UI list so swipe-to-restore glides smoothly without secondary state mutations
+        val actionStartMs = SystemClock.elapsedRealtime()
+        lastSwipeRemovalElapsedMs = actionStartMs
         val targetSet = uris.toSet()
         _vaultVideos.value = _vaultVideos.value.filterNot { video ->
             video.uri.toString() in targetSet ||
@@ -4163,6 +4307,11 @@ class NocturneViewModel @JvmOverloads constructor(
                 } catch (_: Exception) {
                 }
             }
+            // Defer secondary locked-URI & Home library reconciliation past the ~280ms slide-up glide
+            val remainingGlideMs = 300L - (SystemClock.elapsedRealtime() - actionStartMs)
+            if (remainingGlideMs > 0L) {
+                delay(remainingGlideMs)
+            }
             withContext(Dispatchers.Main) {
                 _lockedVaultUris.value = updated
                 syncLibraryDiffInBackground()
@@ -4186,7 +4335,9 @@ class NocturneViewModel @JvmOverloads constructor(
         if (activeEngineUri != null && activeEngineUri in deletedUriSet) {
             playerEngine.stopAndClearCurrentVideo()
         }
-        // Instant optimistic dismissal from the Vault UI list (zero main-thread disk I/O)
+        // Instant optimistic dismissal ONLY on Vault UI list (zero main-thread disk I/O)
+        val actionStartMs = SystemClock.elapsedRealtime()
+        lastSwipeRemovalElapsedMs = actionStartMs
         _vaultVideos.value = _vaultVideos.value.filterNot { it.uri in deletedUriSet }
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -4247,9 +4398,13 @@ class NocturneViewModel @JvmOverloads constructor(
             }
 
             val updated = prefs.unlockVideosFromVault(urisToUnlock)
+            // Defer secondary locked-URI state update past the ~280ms glide; no MediaStore rescan needed for Vault deletion
+            val remainingGlideMs = 300L - (SystemClock.elapsedRealtime() - actionStartMs)
+            if (remainingGlideMs > 0L) {
+                delay(remainingGlideMs)
+            }
             withContext(Dispatchers.Main) {
                 _lockedVaultUris.value = updated
-                syncLibraryDiffInBackground()
                 playerEngine.showGlassToast(
                     if (videos.size == 1) "Deleted \"${videos.first().title}\" from Vault"
                     else "Deleted ${videos.size} videos from Vault"

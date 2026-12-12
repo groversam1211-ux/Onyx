@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -39,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,23 +79,31 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.data.OnyxThumbnailLoader
 import com.example.model.VideoItem
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
@@ -347,7 +358,43 @@ fun PrivateVaultScreen(
                         listBaseBottomPadding
                     }
 
+                    val vaultListState = rememberLazyListState()
+                    val vaultContext = LocalContext.current
+                    val latestVaultVideos by rememberUpdatedState(vaultVideos)
+                    LaunchedEffect(vaultListState) {
+                        snapshotFlow { vaultListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                            .distinctUntilChanged()
+                            .collect { lastVisibleIdx ->
+                                if (lastVisibleIdx == null) return@collect
+                                val currentList = latestVaultVideos
+                                if (lastVisibleIdx >= 0 && lastVisibleIdx + 1 < currentList.size) {
+                                    val endIdx = (lastVisibleIdx + 3).coerceAtMost(currentList.lastIndex)
+                                    val targets = currentList.subList(lastVisibleIdx + 1, endIdx + 1).toList()
+                                    withContext(Dispatchers.IO) {
+                                        targets.forEach { target ->
+                                            if (OnyxThumbnailLoader.getFromMemory(target, isVault = true) == null) {
+                                                OnyxThumbnailLoader.loadThumbnail(
+                                                    context = vaultContext,
+                                                    video = target,
+                                                    isVault = true
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                    }
+
+                    val vaultRowPlacementSpec = remember {
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = 340f,
+                            visibilityThreshold = IntOffset.VisibilityThreshold
+                        )
+                    }
+
                     LazyColumn(
+                        state = vaultListState,
                         contentPadding = PaddingValues(bottom = listBottomPadding),
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -396,7 +443,9 @@ fun PrivateVaultScreen(
                                 enabled = listSwipeGesturesEnabled && !isVaultSelectionActive,
                                 startAction = restoreSwipeAction,
                                 endAction = deleteSwipeAction,
-                                modifier = Modifier.animateItem()
+                                modifier = Modifier.animateItem(
+                                    placementSpec = vaultRowPlacementSpec
+                                )
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

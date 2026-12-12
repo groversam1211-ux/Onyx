@@ -19,6 +19,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -155,10 +157,12 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -205,6 +209,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
@@ -330,7 +336,6 @@ fun NocturneLibraryScreen(
 
     val currentEngineVideo by viewModel.playerEngine.currentVideo.collectAsState()
     val isEnginePlaying by viewModel.playerEngine.isPlaying.collectAsState()
-    val toastMessage by viewModel.playerEngine.toastMessage.collectAsState()
 
     // Isolated state holder so toggling the top-right 3-dot overflow menu NEVER recomposes lists or root layout
     val topOverflowMenuState = remember { OnyxTopOverflowMenuState() }
@@ -350,16 +355,18 @@ fun NocturneLibraryScreen(
     var hasAutoPromptedPermission by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val showUndoSnackbar: (String, () -> Unit) -> Unit = { message, onUndo ->
-        coroutineScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = "Undo",
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                onUndo()
+    val showUndoSnackbar: (String, () -> Unit) -> Unit = remember(coroutineScope, snackbarHostState) {
+        { message, onUndo ->
+            coroutineScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = "Undo",
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    onUndo()
+                }
             }
         }
     }
@@ -1582,33 +1589,13 @@ fun NocturneLibraryScreen(
             }
         }
 
-        // 4. MONOCHROME SMOKED-GLASS TOAST
-        AnimatedVisibility(
-            visible = toastMessage != null,
-            enter = fadeIn() + slideInVertically { -it / 2 },
-            exit = fadeOut(),
+        // 4. ISOLATED MONOCHROME SMOKED-GLASS TOAST (never recomposes root or active LazyColumn)
+        OnyxGlassToastHost(
+            toastMessageFlow = viewModel.playerEngine.toastMessage,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 72.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .onyxGlassSurface(
-                        shape = RoundedCornerShape(18.dp),
-                        theme = onyxTheme,
-                        useLiveBackdropBlur = true
-                    )
-                    .padding(horizontal = 20.dp, vertical = 11.dp)
-            ) {
-                Text(
-                    text = toastMessage ?: "",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = TextPrimary
-                )
-            }
-        }
+        )
 
         // 5. SHEETS & DIALOGS
         if (showSortAndViewSheet) {
@@ -4475,6 +4462,32 @@ private fun OnyxVideosCollectionContent(
         val compact = layoutMode == LayoutMode.COMPACT_LIST
         val rowContext = LocalContext.current
         val swipeEnabled = globalSettings.listSwipeGesturesEnabled && selectedVideoUris.isEmpty()
+        val latestVideos by rememberUpdatedState(videos)
+        LaunchedEffect(listState) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                .distinctUntilChanged()
+                .collect { lastVisibleItemIndex ->
+                    if (lastVisibleItemIndex == null) return@collect
+                    // Index 0 is the section_header item
+                    val lastVideoIdx = lastVisibleItemIndex - 1
+                    val currentList = latestVideos
+                    if (lastVideoIdx >= 0 && lastVideoIdx + 1 < currentList.size) {
+                        val endIdx = (lastVideoIdx + 3).coerceAtMost(currentList.lastIndex)
+                        val targets = currentList.subList(lastVideoIdx + 1, endIdx + 1).toList()
+                        withContext(Dispatchers.IO) {
+                            targets.forEach { target ->
+                                if (OnyxThumbnailLoader.getFromMemory(target, isVault = false) == null) {
+                                    OnyxThumbnailLoader.loadThumbnail(
+                                        context = rowContext,
+                                        video = target,
+                                        isVault = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+        }
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = videosBottomPadding),
@@ -4486,28 +4499,52 @@ private fun OnyxVideosCollectionContent(
                 OnyxSectionOverlineHeader(title = sectionHeaderTitle)
             }
             items(videos, key = { "${it.uri}|${it.path}" }, contentType = { "video_list_row" }) { video ->
-                val uriStr = video.uri.toString()
-                Column(modifier = Modifier.animateItem()) {
+                val uriStr = remember(video.uri) { video.uri.toString() }
+                val startSwipeAction = remember(
+                    globalSettings.videoSwipeRightAction,
+                    video,
+                    onLockInVault,
+                    onDeleteVideo,
+                    onRenameVideo,
+                    onInspectVideo
+                ) {
+                    buildVideoListSwipeAction(
+                        action = globalSettings.videoSwipeRightAction,
+                        video = video,
+                        onLockInVault = onLockInVault,
+                        onDeleteVideo = onDeleteVideo,
+                        onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
+                        onRenameVideo = onRenameVideo,
+                        onInspectVideo = onInspectVideo
+                    )
+                }
+                val endSwipeAction = remember(
+                    globalSettings.videoSwipeLeftAction,
+                    video,
+                    onLockInVault,
+                    onDeleteVideo,
+                    onRenameVideo,
+                    onInspectVideo
+                ) {
+                    buildVideoListSwipeAction(
+                        action = globalSettings.videoSwipeLeftAction,
+                        video = video,
+                        onLockInVault = onLockInVault,
+                        onDeleteVideo = onDeleteVideo,
+                        onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
+                        onRenameVideo = onRenameVideo,
+                        onInspectVideo = onInspectVideo
+                    )
+                }
+                Column(
+                    modifier = Modifier.animateItem(
+                        placementSpec = OnyxRowPlacementSpec
+                    )
+                ) {
                     OnyxSwipeActionRow(
                         enabled = swipeEnabled,
-                        startAction = buildVideoListSwipeAction(
-                            action = globalSettings.videoSwipeRightAction,
-                            video = video,
-                            onLockInVault = onLockInVault,
-                            onDeleteVideo = onDeleteVideo,
-                            onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
-                            onRenameVideo = onRenameVideo,
-                            onInspectVideo = onInspectVideo
-                        ),
-                        endAction = buildVideoListSwipeAction(
-                            action = globalSettings.videoSwipeLeftAction,
-                            video = video,
-                            onLockInVault = onLockInVault,
-                            onDeleteVideo = onDeleteVideo,
-                            onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
-                            onRenameVideo = onRenameVideo,
-                            onInspectVideo = onInspectVideo
-                        )
+                        startAction = startSwipeAction,
+                        endAction = endSwipeAction
                     ) {
                         OnyxBorderlessVideoRow(
                             video = video,
@@ -5302,6 +5339,53 @@ private fun OnyxHistoryTabContent(
         }
 
         val dockBottomClearance = LocalOnyxDockBottomClearance.current
+        val historyContext = LocalContext.current
+        val flatHistorySlotVideos = remember(todayVideos, yesterdayVideos, earlierVideos) {
+            buildList<VideoItem?>(todayVideos.size + yesterdayVideos.size + earlierVideos.size + 3) {
+                if (todayVideos.isNotEmpty()) {
+                    add(null) // header
+                    addAll(todayVideos)
+                }
+                if (yesterdayVideos.isNotEmpty()) {
+                    add(null) // header
+                    addAll(yesterdayVideos)
+                }
+                if (earlierVideos.isNotEmpty()) {
+                    add(null) // header
+                    addAll(earlierVideos)
+                }
+            }
+        }
+        val latestHistorySlots by rememberUpdatedState(flatHistorySlotVideos)
+        LaunchedEffect(historyListState) {
+            snapshotFlow { historyListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                .distinctUntilChanged()
+                .collect { lastVisibleSlotIdx ->
+                    if (lastVisibleSlotIdx == null) return@collect
+                    val slots = latestHistorySlots
+                    if (lastVisibleSlotIdx >= 0 && lastVisibleSlotIdx + 1 < slots.size) {
+                        val targets = ArrayList<VideoItem>(3)
+                        var idx = lastVisibleSlotIdx + 1
+                        while (idx < slots.size && targets.size < 3) {
+                            slots[idx]?.let { targets.add(it) }
+                            idx++
+                        }
+                        if (targets.isNotEmpty()) {
+                            withContext(Dispatchers.IO) {
+                                targets.forEach { target ->
+                                    if (OnyxThumbnailLoader.getFromMemory(target, isVault = false) == null) {
+                                        OnyxThumbnailLoader.loadThumbnail(
+                                            context = historyContext,
+                                            video = target,
+                                            isVault = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+        }
         LazyColumn(
             state = historyListState,
             contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
@@ -5310,25 +5394,35 @@ private fun OnyxHistoryTabContent(
                 .testTag("history_list")
         ) {
             if (todayVideos.isNotEmpty()) {
-                item(contentType = "history_section_header") { HistorySectionHeader("Today") }
+                item(key = "history_hdr_today", contentType = "history_section_header") { HistorySectionHeader("Today") }
                 items(todayVideos, key = { "today_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
-                    val uriStr = video.uri.toString()
-                    Column(modifier = Modifier.animateItem()) {
+                    val uriStr = remember(video.uri) { video.uri.toString() }
+                    val restartAction = remember(video, videos, onPlayVideoFromStart) {
+                        OnyxSwipeAction(
+                            label = "Restart",
+                            icon = Icons.Default.RestartAlt,
+                            tone = OnyxSwipeActionTone.UTILITY,
+                            onTrigger = { onPlayVideoFromStart(video, videos) }
+                        )
+                    }
+                    val removeAction = remember(video, onSwipeRemoveFromHistory) {
+                        OnyxSwipeAction(
+                            label = "Remove",
+                            icon = Icons.Default.DeleteOutline,
+                            tone = OnyxSwipeActionTone.DESTRUCTIVE,
+                            dismissOnTrigger = true,
+                            onTrigger = { onSwipeRemoveFromHistory(video) }
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.animateItem(
+                            placementSpec = OnyxRowPlacementSpec
+                        )
+                    ) {
                         OnyxSwipeActionRow(
                             enabled = listSwipeGesturesEnabled,
-                            startAction = OnyxSwipeAction(
-                                label = "Restart",
-                                icon = Icons.Default.RestartAlt,
-                                tone = OnyxSwipeActionTone.UTILITY,
-                                onTrigger = { onPlayVideoFromStart(video, videos) }
-                            ),
-                            endAction = OnyxSwipeAction(
-                                label = "Remove",
-                                icon = Icons.Default.DeleteOutline,
-                                tone = OnyxSwipeActionTone.DESTRUCTIVE,
-                                dismissOnTrigger = true,
-                                onTrigger = { onSwipeRemoveFromHistory(video) }
-                            )
+                            startAction = restartAction,
+                            endAction = removeAction
                         ) {
                             OnyxHistoryVideoRow(
                                 video = video,
@@ -5349,25 +5443,35 @@ private fun OnyxHistoryTabContent(
                 }
             }
             if (yesterdayVideos.isNotEmpty()) {
-                item(contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
+                item(key = "history_hdr_yesterday", contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
                 items(yesterdayVideos, key = { "yesterday_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
-                    val uriStr = video.uri.toString()
-                    Column(modifier = Modifier.animateItem()) {
+                    val uriStr = remember(video.uri) { video.uri.toString() }
+                    val restartAction = remember(video, videos, onPlayVideoFromStart) {
+                        OnyxSwipeAction(
+                            label = "Restart",
+                            icon = Icons.Default.RestartAlt,
+                            tone = OnyxSwipeActionTone.UTILITY,
+                            onTrigger = { onPlayVideoFromStart(video, videos) }
+                        )
+                    }
+                    val removeAction = remember(video, onSwipeRemoveFromHistory) {
+                        OnyxSwipeAction(
+                            label = "Remove",
+                            icon = Icons.Default.DeleteOutline,
+                            tone = OnyxSwipeActionTone.DESTRUCTIVE,
+                            dismissOnTrigger = true,
+                            onTrigger = { onSwipeRemoveFromHistory(video) }
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.animateItem(
+                            placementSpec = OnyxRowPlacementSpec
+                        )
+                    ) {
                         OnyxSwipeActionRow(
                             enabled = listSwipeGesturesEnabled,
-                            startAction = OnyxSwipeAction(
-                                label = "Restart",
-                                icon = Icons.Default.RestartAlt,
-                                tone = OnyxSwipeActionTone.UTILITY,
-                                onTrigger = { onPlayVideoFromStart(video, videos) }
-                            ),
-                            endAction = OnyxSwipeAction(
-                                label = "Remove",
-                                icon = Icons.Default.DeleteOutline,
-                                tone = OnyxSwipeActionTone.DESTRUCTIVE,
-                                dismissOnTrigger = true,
-                                onTrigger = { onSwipeRemoveFromHistory(video) }
-                            )
+                            startAction = restartAction,
+                            endAction = removeAction
                         ) {
                             OnyxHistoryVideoRow(
                                 video = video,
@@ -5388,25 +5492,35 @@ private fun OnyxHistoryTabContent(
                 }
             }
             if (earlierVideos.isNotEmpty()) {
-                item(contentType = "history_section_header") { HistorySectionHeader("Earlier") }
+                item(key = "history_hdr_earlier", contentType = "history_section_header") { HistorySectionHeader("Earlier") }
                 items(earlierVideos, key = { "earlier_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
-                    val uriStr = video.uri.toString()
-                    Column(modifier = Modifier.animateItem()) {
+                    val uriStr = remember(video.uri) { video.uri.toString() }
+                    val restartAction = remember(video, videos, onPlayVideoFromStart) {
+                        OnyxSwipeAction(
+                            label = "Restart",
+                            icon = Icons.Default.RestartAlt,
+                            tone = OnyxSwipeActionTone.UTILITY,
+                            onTrigger = { onPlayVideoFromStart(video, videos) }
+                        )
+                    }
+                    val removeAction = remember(video, onSwipeRemoveFromHistory) {
+                        OnyxSwipeAction(
+                            label = "Remove",
+                            icon = Icons.Default.DeleteOutline,
+                            tone = OnyxSwipeActionTone.DESTRUCTIVE,
+                            dismissOnTrigger = true,
+                            onTrigger = { onSwipeRemoveFromHistory(video) }
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.animateItem(
+                            placementSpec = OnyxRowPlacementSpec
+                        )
+                    ) {
                         OnyxSwipeActionRow(
                             enabled = listSwipeGesturesEnabled,
-                            startAction = OnyxSwipeAction(
-                                label = "Restart",
-                                icon = Icons.Default.RestartAlt,
-                                tone = OnyxSwipeActionTone.UTILITY,
-                                onTrigger = { onPlayVideoFromStart(video, videos) }
-                            ),
-                            endAction = OnyxSwipeAction(
-                                label = "Remove",
-                                icon = Icons.Default.DeleteOutline,
-                                tone = OnyxSwipeActionTone.DESTRUCTIVE,
-                                dismissOnTrigger = true,
-                                onTrigger = { onSwipeRemoveFromHistory(video) }
-                            )
+                            startAction = restartAction,
+                            endAction = removeAction
                         ) {
                             OnyxHistoryVideoRow(
                                 video = video,
@@ -6270,6 +6384,45 @@ private fun BatchActionButton(
             maxLines = 1,
             softWrap = false
         )
+    }
+}
+
+private val OnyxRowPlacementSpec = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 340f,
+    visibilityThreshold = IntOffset.VisibilityThreshold
+)
+
+@Composable
+private fun OnyxGlassToastHost(
+    toastMessageFlow: StateFlow<String?>,
+    modifier: Modifier = Modifier
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val toastMessage by toastMessageFlow.collectAsState()
+    AnimatedVisibility(
+        visible = toastMessage != null,
+        enter = fadeIn() + slideInVertically { -it / 2 },
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false
+                )
+                .padding(horizontal = 20.dp, vertical = 11.dp)
+        ) {
+            Text(
+                text = toastMessage ?: "",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = TextPrimary
+            )
+        }
     }
 }
 
