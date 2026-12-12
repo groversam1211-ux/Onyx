@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import com.example.ui.theme.LocalOnyxThemeState
 import kotlinx.coroutines.CancellationException
@@ -214,10 +215,17 @@ fun <T : Any> OnyxOverlayTransition(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Underneath parent screen: always mounted stationary at alpha = 1f (zero reload / zero scroll reset)
+        // 1. Underneath parent screen: stays mounted stationary (zero reload / zero scroll reset)
+        //    but skips 100% of GPU drawing while fully occluded (overlayAlpha >= 0.999f).
+        //    Reads overlayAlpha.value strictly in the Draw phase (zero recompositions).
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .drawWithContent {
+                    if (renderedOverlay == null || overlayAlpha.value < 0.999f) {
+                        drawContent()
+                    }
+                }
                 .background(onyxTheme.canvasBackgroundBrush)
         ) {
             backgroundContent()

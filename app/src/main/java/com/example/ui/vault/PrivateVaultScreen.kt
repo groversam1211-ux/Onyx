@@ -102,6 +102,8 @@ import com.example.model.VideoItem
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import com.example.ui.components.OnyxSwipeAction
@@ -148,8 +150,31 @@ fun PrivateVaultScreen(
     var showAddVideosDialog by remember { mutableStateOf(false) }
     var selectedVaultUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var vaultVideosToDelete by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var optimisticallyRemovedKeys by remember { mutableStateOf(emptySet<String>()) }
 
     val isVaultSelectionActive = selectedVaultUris.isNotEmpty() && isVaultUnlocked && !showChangePinFlow
+
+    LaunchedEffect(vaultVideos) {
+        if (optimisticallyRemovedKeys.isNotEmpty()) {
+            val liveKeys = vaultVideos.mapTo(HashSet(vaultVideos.size)) {
+                "${it.path.ifBlank { it.uri.toString() }}|${it.uri}"
+            }
+            val stillPresent = optimisticallyRemovedKeys.filterTo(LinkedHashSet()) { it in liveKeys }
+            if (stillPresent.size != optimisticallyRemovedKeys.size) {
+                optimisticallyRemovedKeys = stillPresent
+            }
+        }
+    }
+
+    val visibleVaultVideos = remember(vaultVideos, optimisticallyRemovedKeys) {
+        if (optimisticallyRemovedKeys.isEmpty()) {
+            vaultVideos
+        } else {
+            vaultVideos.filterNot {
+                "${it.path.ifBlank { it.uri.toString() }}|${it.uri}" in optimisticallyRemovedKeys
+            }
+        }
+    }
 
     LaunchedEffect(vaultVideos, isVaultUnlocked, showChangePinFlow) {
         if (!isVaultUnlocked || showChangePinFlow || vaultVideos.isEmpty()) {
@@ -360,12 +385,20 @@ fun PrivateVaultScreen(
 
                     val vaultListState = rememberLazyListState()
                     val vaultContext = LocalContext.current
-                    val latestVaultVideos by rememberUpdatedState(vaultVideos)
+                    val latestVaultVideos by rememberUpdatedState(visibleVaultVideos)
                     LaunchedEffect(vaultListState) {
-                        snapshotFlow { vaultListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+                        snapshotFlow {
+                            if (vaultListState.isScrollInProgress) {
+                                null
+                            } else {
+                                vaultListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                            }
+                        }
                             .distinctUntilChanged()
-                            .collect { lastVisibleIdx ->
-                                if (lastVisibleIdx == null) return@collect
+                            .collectLatest { lastVisibleIdx ->
+                                if (lastVisibleIdx == null) return@collectLatest
+                                delay(80L)
+                                if (vaultListState.isScrollInProgress) return@collectLatest
                                 val currentList = latestVaultVideos
                                 if (lastVisibleIdx >= 0 && lastVisibleIdx + 1 < currentList.size) {
                                     val endIdx = (lastVisibleIdx + 3).coerceAtMost(currentList.lastIndex)
@@ -388,7 +421,7 @@ fun PrivateVaultScreen(
                     val vaultRowPlacementSpec = remember {
                         spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = 500f,
+                            stiffness = 520f,
                             visibilityThreshold = IntOffset.VisibilityThreshold
                         )
                     }
@@ -399,11 +432,14 @@ fun PrivateVaultScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(
-                            items = vaultVideos,
+                            items = visibleVaultVideos,
                             key = { "${it.path.ifBlank { it.uri.toString() }}|${it.uri}" },
                             contentType = { "vault_video_row" }
                         ) { video ->
                             val uriStr = remember(video.uri) { video.uri.toString() }
+                            val itemKey = remember(video.path, video.uri) {
+                                "${video.path.ifBlank { video.uri.toString() }}|${video.uri}"
+                            }
                             val isSelected = uriStr in selectedVaultUris
                             val durationLabel = video.formattedDuration
                             val metaLabel = remember(video.resolutionBadge, video.formattedSize) {
@@ -422,13 +458,17 @@ fun PrivateVaultScreen(
                                     }
                                 }
                             }
-                            val restoreSwipeAction = remember(video, onRestoreVideoToPublic) {
+                            val restoreSwipeAction = remember(video, itemKey, onRestoreVideoToPublic) {
                                 OnyxSwipeAction(
                                     label = "Restore",
                                     icon = Icons.Default.LockOpen,
                                     tone = OnyxSwipeActionTone.ACCENT,
                                     dismissOnTrigger = true,
-                                    onTrigger = { onRestoreVideoToPublic(video) }
+                                    onTrigger = {
+                                        // Synchronously remove from local LazyColumn items FIRST (0ms upward glide start)
+                                        optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                                        onRestoreVideoToPublic(video)
+                                    }
                                 )
                             }
                             val deleteSwipeAction = remember(video) {
@@ -627,6 +667,10 @@ fun PrivateVaultScreen(
         DeleteVaultVideosConfirmDialog(
             videos = targets,
             onConfirmDelete = {
+                val targetKeys = targets.map {
+                    "${it.path.ifBlank { it.uri.toString() }}|${it.uri}"
+                }
+                optimisticallyRemovedKeys = optimisticallyRemovedKeys + targetKeys
                 onDeleteVaultVideos(targets)
                 selectedVaultUris = emptySet()
                 vaultVideosToDelete = emptyList()

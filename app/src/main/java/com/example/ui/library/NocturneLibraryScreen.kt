@@ -209,7 +209,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -4462,12 +4464,37 @@ private fun OnyxVideosCollectionContent(
         val compact = layoutMode == LayoutMode.COMPACT_LIST
         val rowContext = LocalContext.current
         val swipeEnabled = globalSettings.listSwipeGesturesEnabled && selectedVideoUris.isEmpty()
-        val latestVideos by rememberUpdatedState(videos)
+        var optimisticallyRemovedKeys by remember { mutableStateOf(emptySet<String>()) }
+        LaunchedEffect(videos) {
+            if (optimisticallyRemovedKeys.isNotEmpty()) {
+                val liveKeys = videos.mapTo(HashSet(videos.size)) { "${it.uri}|${it.path}" }
+                val stillPresent = optimisticallyRemovedKeys.filterTo(LinkedHashSet()) { it in liveKeys }
+                if (stillPresent.size != optimisticallyRemovedKeys.size) {
+                    optimisticallyRemovedKeys = stillPresent
+                }
+            }
+        }
+        val visibleVideos = remember(videos, optimisticallyRemovedKeys) {
+            if (optimisticallyRemovedKeys.isEmpty()) {
+                videos
+            } else {
+                videos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedKeys }
+            }
+        }
+        val latestVideos by rememberUpdatedState(visibleVideos)
         LaunchedEffect(listState) {
-            snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+            snapshotFlow {
+                if (listState.isScrollInProgress) {
+                    null
+                } else {
+                    listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                }
+            }
                 .distinctUntilChanged()
-                .collect { lastVisibleItemIndex ->
-                    if (lastVisibleItemIndex == null) return@collect
+                .collectLatest { lastVisibleItemIndex ->
+                    if (lastVisibleItemIndex == null) return@collectLatest
+                    delay(80L)
+                    if (listState.isScrollInProgress) return@collectLatest
                     // Index 0 is the section_header item
                     val lastVideoIdx = lastVisibleItemIndex - 1
                     val currentList = latestVideos
@@ -4498,12 +4525,20 @@ private fun OnyxVideosCollectionContent(
             item(contentType = "section_header") {
                 OnyxSectionOverlineHeader(title = sectionHeaderTitle)
             }
-            items(videos, key = { "${it.uri}|${it.path}" }, contentType = { "video_list_row" }) { video ->
+            items(visibleVideos, key = { "${it.uri}|${it.path}" }, contentType = { "video_list_row" }) { video ->
                 val uriStr = remember(video.uri) { video.uri.toString() }
+                val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                val onOptimisticLockInVault: (String) -> Unit = remember(itemKey, onLockInVault) {
+                    { targetUri ->
+                        // Synchronously remove from local LazyColumn items FIRST (0ms upward glide start)
+                        optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                        onLockInVault(targetUri)
+                    }
+                }
                 val startSwipeAction = remember(
                     globalSettings.videoSwipeRightAction,
                     video,
-                    onLockInVault,
+                    onOptimisticLockInVault,
                     onDeleteVideo,
                     onRenameVideo,
                     onInspectVideo
@@ -4511,7 +4546,7 @@ private fun OnyxVideosCollectionContent(
                     buildVideoListSwipeAction(
                         action = globalSettings.videoSwipeRightAction,
                         video = video,
-                        onLockInVault = onLockInVault,
+                        onLockInVault = onOptimisticLockInVault,
                         onDeleteVideo = onDeleteVideo,
                         onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
                         onRenameVideo = onRenameVideo,
@@ -4521,7 +4556,7 @@ private fun OnyxVideosCollectionContent(
                 val endSwipeAction = remember(
                     globalSettings.videoSwipeLeftAction,
                     video,
-                    onLockInVault,
+                    onOptimisticLockInVault,
                     onDeleteVideo,
                     onRenameVideo,
                     onInspectVideo
@@ -4529,7 +4564,7 @@ private fun OnyxVideosCollectionContent(
                     buildVideoListSwipeAction(
                         action = globalSettings.videoSwipeLeftAction,
                         video = video,
-                        onLockInVault = onLockInVault,
+                        onLockInVault = onOptimisticLockInVault,
                         onDeleteVideo = onDeleteVideo,
                         onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
                         onRenameVideo = onRenameVideo,
@@ -5297,11 +5332,29 @@ private fun OnyxHistoryTabContent(
     }
     val startOfYesterdayMs = startOfTodayMs - 86_400_000L
 
-    val (todayVideos, yesterdayVideos, earlierVideos) = remember(videos, startOfTodayMs) {
+    var optimisticallyRemovedKeys by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(videos) {
+        if (optimisticallyRemovedKeys.isNotEmpty()) {
+            val liveKeys = videos.mapTo(HashSet(videos.size)) { "${it.uri}|${it.path}" }
+            val stillPresent = optimisticallyRemovedKeys.filterTo(LinkedHashSet()) { it in liveKeys }
+            if (stillPresent.size != optimisticallyRemovedKeys.size) {
+                optimisticallyRemovedKeys = stillPresent
+            }
+        }
+    }
+    val visibleHistoryVideos = remember(videos, optimisticallyRemovedKeys) {
+        if (optimisticallyRemovedKeys.isEmpty()) {
+            videos
+        } else {
+            videos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedKeys }
+        }
+    }
+
+    val (todayVideos, yesterdayVideos, earlierVideos) = remember(visibleHistoryVideos, startOfTodayMs) {
         val today = ArrayList<VideoItem>()
         val yesterday = ArrayList<VideoItem>()
         val earlier = ArrayList<VideoItem>()
-        for (v in videos) {
+        for (v in visibleHistoryVideos) {
             when {
                 v.lastPlayedTimestamp >= startOfTodayMs -> today.add(v)
                 v.lastPlayedTimestamp >= startOfYesterdayMs -> yesterday.add(v)
@@ -5360,10 +5413,18 @@ private fun OnyxHistoryTabContent(
         }
         val latestHistorySlots by rememberUpdatedState(flatHistorySlotVideos)
         LaunchedEffect(historyListState) {
-            snapshotFlow { historyListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+            snapshotFlow {
+                if (historyListState.isScrollInProgress) {
+                    null
+                } else {
+                    historyListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                }
+            }
                 .distinctUntilChanged()
-                .collect { lastVisibleSlotIdx ->
-                    if (lastVisibleSlotIdx == null) return@collect
+                .collectLatest { lastVisibleSlotIdx ->
+                    if (lastVisibleSlotIdx == null) return@collectLatest
+                    delay(80L)
+                    if (historyListState.isScrollInProgress) return@collectLatest
                     val slots = latestHistorySlots
                     if (lastVisibleSlotIdx >= 0 && lastVisibleSlotIdx + 1 < slots.size) {
                         val targets = ArrayList<VideoItem>(3)
@@ -5399,21 +5460,25 @@ private fun OnyxHistoryTabContent(
                 item(key = "history_hdr_today", contentType = "history_section_header") { HistorySectionHeader("Today") }
                 items(todayVideos, key = { "today_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = remember(video.uri) { video.uri.toString() }
-                    val restartAction = remember(video, videos, onPlayVideoFromStart) {
+                    val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
                         OnyxSwipeAction(
                             label = "Restart",
                             icon = Icons.Default.RestartAlt,
                             tone = OnyxSwipeActionTone.UTILITY,
-                            onTrigger = { onPlayVideoFromStart(video, videos) }
+                            onTrigger = { onPlayVideoFromStart(video, visibleHistoryVideos) }
                         )
                     }
-                    val removeAction = remember(video, onSwipeRemoveFromHistory) {
+                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory) {
                         OnyxSwipeAction(
                             label = "Remove",
                             icon = Icons.Default.DeleteOutline,
                             tone = OnyxSwipeActionTone.DESTRUCTIVE,
                             dismissOnTrigger = true,
-                            onTrigger = { onSwipeRemoveFromHistory(video) }
+                            onTrigger = {
+                                optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                                onSwipeRemoveFromHistory(video)
+                            }
                         )
                     }
                     Column(
@@ -5431,7 +5496,7 @@ private fun OnyxHistoryTabContent(
                             OnyxHistoryVideoRow(
                                 video = video,
                                 isFavorite = uriStr in favoriteVideoUris,
-                                onClick = { onPlayVideo(video, videos) },
+                                onClick = { onPlayVideo(video, visibleHistoryVideos) },
                                 onToggleFavorite = { onToggleFavorite(uriStr) },
                                 onRemoveFromHistory = { onRemoveFromHistory(video) },
                                 onMoveToVault = { onMoveToVault(video) },
@@ -5450,21 +5515,25 @@ private fun OnyxHistoryTabContent(
                 item(key = "history_hdr_yesterday", contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
                 items(yesterdayVideos, key = { "yesterday_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = remember(video.uri) { video.uri.toString() }
-                    val restartAction = remember(video, videos, onPlayVideoFromStart) {
+                    val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
                         OnyxSwipeAction(
                             label = "Restart",
                             icon = Icons.Default.RestartAlt,
                             tone = OnyxSwipeActionTone.UTILITY,
-                            onTrigger = { onPlayVideoFromStart(video, videos) }
+                            onTrigger = { onPlayVideoFromStart(video, visibleHistoryVideos) }
                         )
                     }
-                    val removeAction = remember(video, onSwipeRemoveFromHistory) {
+                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory) {
                         OnyxSwipeAction(
                             label = "Remove",
                             icon = Icons.Default.DeleteOutline,
                             tone = OnyxSwipeActionTone.DESTRUCTIVE,
                             dismissOnTrigger = true,
-                            onTrigger = { onSwipeRemoveFromHistory(video) }
+                            onTrigger = {
+                                optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                                onSwipeRemoveFromHistory(video)
+                            }
                         )
                     }
                     Column(
@@ -5482,7 +5551,7 @@ private fun OnyxHistoryTabContent(
                             OnyxHistoryVideoRow(
                                 video = video,
                                 isFavorite = uriStr in favoriteVideoUris,
-                                onClick = { onPlayVideo(video, videos) },
+                                onClick = { onPlayVideo(video, visibleHistoryVideos) },
                                 onToggleFavorite = { onToggleFavorite(uriStr) },
                                 onRemoveFromHistory = { onRemoveFromHistory(video) },
                                 onMoveToVault = { onMoveToVault(video) },
@@ -5501,21 +5570,25 @@ private fun OnyxHistoryTabContent(
                 item(key = "history_hdr_earlier", contentType = "history_section_header") { HistorySectionHeader("Earlier") }
                 items(earlierVideos, key = { "earlier_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = remember(video.uri) { video.uri.toString() }
-                    val restartAction = remember(video, videos, onPlayVideoFromStart) {
+                    val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                    val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
                         OnyxSwipeAction(
                             label = "Restart",
                             icon = Icons.Default.RestartAlt,
                             tone = OnyxSwipeActionTone.UTILITY,
-                            onTrigger = { onPlayVideoFromStart(video, videos) }
+                            onTrigger = { onPlayVideoFromStart(video, visibleHistoryVideos) }
                         )
                     }
-                    val removeAction = remember(video, onSwipeRemoveFromHistory) {
+                    val removeAction = remember(video, itemKey, onSwipeRemoveFromHistory) {
                         OnyxSwipeAction(
                             label = "Remove",
                             icon = Icons.Default.DeleteOutline,
                             tone = OnyxSwipeActionTone.DESTRUCTIVE,
                             dismissOnTrigger = true,
-                            onTrigger = { onSwipeRemoveFromHistory(video) }
+                            onTrigger = {
+                                optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                                onSwipeRemoveFromHistory(video)
+                            }
                         )
                     }
                     Column(
@@ -6397,7 +6470,7 @@ private fun BatchActionButton(
 
 private val OnyxRowPlacementSpec = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 500f,
+    stiffness = 520f,
     visibilityThreshold = IntOffset.VisibilityThreshold
 )
 

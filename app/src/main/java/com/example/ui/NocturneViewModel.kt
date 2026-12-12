@@ -4108,6 +4108,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 // Only reconcile public lists if IO failed — never emit a redundant second update on success
                 if (ioFailed) {
                     applySortingAndGrouping(_rawScannedVideos.value, deferEmptyFolderExit = true)
+                    playerEngine.showGlassToast("Could not move video to Vault", isCritical = true)
                 }
             }
         }

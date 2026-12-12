@@ -302,21 +302,21 @@ fun OnyxSwipeActionRow(
                                 initialValue = startVal,
                                 targetValue = targetOffscreen,
                                 animationSpec = tween(
-                                    durationMillis = 135,
+                                    durationMillis = 120,
                                     easing = FastOutLinearInEasing
                                 )
                             ) { value, _ ->
                                 offsetPx.floatValue = value
                             }
                             if (isActive) {
-                                // Fire list removal immediately the instant the row clears the visible edge
+                                // Fire list removal synchronously the exact millisecond the row clears the visible edge
                                 actionToFire.onTrigger()
-                                // Keep row parked off-screen while the list removes it; safety reset if still mounted
+                                swipeDirection = 0
+                                isSwiping = false
+                                // Keep foreground parked off-screen while the list removes it; safety reset only if still mounted
                                 delay(450L)
                                 if (isActive) {
                                     offsetPx.floatValue = 0f
-                                    swipeDirection = 0
-                                    isSwiping = false
                                     springJobHolder.job = null
                                 }
                             }
