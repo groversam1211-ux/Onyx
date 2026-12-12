@@ -1,23 +1,23 @@
 {
   "enabled": true,
-  "id": "release-v1.1.0",
+  "id": "release-v1.2.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
-  "latestVersionName": "1.1.0",
-  "latestVersionCode": 3,
-  "title": "Onyx v1.1.0 is Here",
-  "message": "A major visual, security, and usability upgrade with signature Home folder layouts, upgraded Private Vault, and smoother performance throughout.",
+  "latestVersionName": "1.2.0",
+  "latestVersionCode": 4,
+  "title": "Onyx v1.2.0 is Here",
+  "message": "A flagship smoothness, gesture, and reliability upgrade with customizable swipe actions, 1:1 Predictive Back, and a brand-new thumbnail engine.",
   "changelog": [
-    "4 Signature Home Layouts x 3 Styles: Glass Pockets, Clean List Film Decks, Cinema Cards & Compact List",
-    "Bespoke Dune ONYX wordmark in the Home header",
-    "Upgraded Private Vault with batch Restore/Delete, theme-matched PIN screen & FLAG_SECURE",
-    "Folder multi-select bulk Delete + Back button deselection",
-    "Refined 3-dot dropdown spacing, scrollable Sort & View sheet & smoother bug fixes"
+    "Customizable List Swipe Gestures for Videos, Folders, History & Vault",
+    "Hidden Folders Manager with 1-swipe hide, instant Undo & Unhide",
+    "1:1 finger-tracked Predictive Back with synced FAB crossfades",
+    "60–144Hz fluidity pass, instant 3-dot menus & new OnyxThumbnailLoader",
+    "Fixed A–B Loop bounds, Vault 4K WEBM thumbnails & empty-folder flash"
   ],
   "apkUrls": {
-    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.1.0/Onyx-v1.1.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.1.0/Onyx-v1.1.0-armeabi-v7a.apk",
-    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.1.0/Onyx-v1.1.0-universal.apk"
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.2.0/Onyx-v1.2.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.2.0/Onyx-v1.2.0-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.2.0/Onyx-v1.2.0-universal.apk"
   },
   "actionText": "",
   "actionUrl": "",
