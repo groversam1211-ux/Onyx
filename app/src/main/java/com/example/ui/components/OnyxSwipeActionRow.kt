@@ -1,8 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -56,6 +58,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.contrastContentColor
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -74,6 +77,7 @@ data class OnyxSwipeAction(
     val label: String,
     val icon: ImageVector,
     val tone: OnyxSwipeActionTone,
+    val dismissOnTrigger: Boolean = false,
     val onTrigger: () -> Unit
 )
 
@@ -281,29 +285,76 @@ fun OnyxSwipeActionRow(
                         releaseOffset < 0f -> latestEndAction
                         else -> null
                     }
-                    actionToFire?.onTrigger?.invoke()
                     isArmed = false
 
                     springJobHolder.job?.cancel()
                     springJobHolder.job = coroutineScope.launch {
                         val startVal = offsetPx.floatValue
-                        if (abs(startVal) > 0.5f) {
+                        if (actionToFire != null && actionToFire.dismissOnTrigger) {
+                            val offscreenMagnitude = containerWidthPx.toFloat().coerceAtLeast(armThresholdPx * 3.5f)
+                            val targetOffscreen = if (releaseOffset >= 0f) offscreenMagnitude else -offscreenMagnitude
                             animate(
                                 initialValue = startVal,
-                                targetValue = 0f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.78f,
-                                    stiffness = 420f
+                                targetValue = targetOffscreen,
+                                animationSpec = tween(
+                                    durationMillis = 180,
+                                    easing = FastOutSlowInEasing
                                 )
                             ) { value, _ ->
                                 offsetPx.floatValue = value
                             }
-                        }
-                        if (isActive) {
-                            offsetPx.floatValue = 0f
-                            swipeDirection = 0
-                            isSwiping = false
-                            springJobHolder.job = null
+                            if (isActive) {
+                                // Trigger file/list operation strictly AFTER the off-screen swipe animation completes
+                                actionToFire.onTrigger()
+                                // Keep row parked off-screen while the list removes it; safety reset if still mounted
+                                delay(450L)
+                                if (isActive) {
+                                    offsetPx.floatValue = 0f
+                                    swipeDirection = 0
+                                    isSwiping = false
+                                    springJobHolder.job = null
+                                }
+                            }
+                        } else if (actionToFire != null) {
+                            if (abs(startVal) > 0.5f) {
+                                animate(
+                                    initialValue = startVal,
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = 180,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                ) { value, _ ->
+                                    offsetPx.floatValue = value
+                                }
+                            }
+                            if (isActive) {
+                                offsetPx.floatValue = 0f
+                                swipeDirection = 0
+                                isSwiping = false
+                                springJobHolder.job = null
+                                // Fire non-dismissing action (e.g., dialog/sheet/restart) after settle so UI stays jank-free
+                                actionToFire.onTrigger()
+                            }
+                        } else {
+                            if (abs(startVal) > 0.5f) {
+                                animate(
+                                    initialValue = startVal,
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.78f,
+                                        stiffness = 420f
+                                    )
+                                ) { value, _ ->
+                                    offsetPx.floatValue = value
+                                }
+                            }
+                            if (isActive) {
+                                offsetPx.floatValue = 0f
+                                swipeDirection = 0
+                                isSwiping = false
+                                springJobHolder.job = null
+                            }
                         }
                     }
                 }
@@ -341,12 +392,21 @@ fun OnyxSwipeActionRow(
             }
         }
 
-        // Layer 2: Foreground row — GPU-only translationX, zero composition reads during drag
+        // Layer 2: Foreground row — GPU-only translationX & exit fade, zero composition reads during drag
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    translationX = offsetPx.floatValue
+                    val off = offsetPx.floatValue
+                    translationX = off
+                    val fadeStart = armThresholdPx * 1.85f
+                    if (containerWidthPx > 0 && abs(off) > fadeStart) {
+                        val fadeSpan = (containerWidthPx.toFloat() * 0.45f).coerceAtLeast(1f)
+                        val exitProgress = ((abs(off) - fadeStart) / fadeSpan).coerceIn(0f, 1f)
+                        alpha = 1f - exitProgress * 0.70f
+                    } else {
+                        alpha = 1f
+                    }
                 }
         ) {
             content()
@@ -508,7 +568,14 @@ private fun SwipeRevealPillBackground(
                     val finalScale = (0.80f + 0.20f * progress) * armedPopScaleState.value
                     scaleX = finalScale
                     scaleY = finalScale
-                    alpha = (progress * 1.45f).coerceIn(0f, 1f)
+                    val revealAlpha = (progress * 1.45f).coerceIn(0f, 1f)
+                    val exitFadeStart = armThresholdPx * 2.2f
+                    val exitFade = if (absOff > exitFadeStart) {
+                        (1f - ((absOff - exitFadeStart) / (armThresholdPx * 2.0f))).coerceIn(0f, 1f)
+                    } else {
+                        1f
+                    }
+                    alpha = revealAlpha * exitFade
 
                     // Gently center pill inside the exposed gutter as it stretches beyond threshold
                     val extraSlack = (absOff - (size.width + marginPx * 2f)).coerceAtLeast(0f) * 0.5f

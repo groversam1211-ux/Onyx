@@ -3326,7 +3326,8 @@ private fun OnyxHomeTabContent(
                                 startAction = rightFolderAction,
                                 endAction = leftFolderAction,
                                 pillCornerRadius = 18.dp,
-                                pillHorizontalMargin = 6.dp
+                                pillHorizontalMargin = 6.dp,
+                                modifier = Modifier.animateItem()
                             ) {
                                 OnyxCinemaBannerFolderCard(
                                     folder = folder,
@@ -3389,42 +3390,44 @@ private fun OnyxHomeTabContent(
                                 onMarkFolderWatched = onMarkFolderWatched,
                                 onInspectFolder = onInspectFolder
                             )
-                            OnyxSwipeActionRow(
-                                enabled = globalSettings.listSwipeGesturesEnabled &&
-                                    globalSettings.swipeHomeFoldersEnabled &&
-                                    !isFolderSelectMode &&
-                                    (rightFolderAction != null || leftFolderAction != null),
-                                startAction = rightFolderAction,
-                                endAction = leftFolderAction
-                            ) {
-                                OnyxBorderlessFolderRow(
-                                    folder = folder,
-                                    compact = compactFolder,
-                                    useFilmDeckThumbnail = !compactFolder,
-                                    cleanListStyle = cleanStyle,
-                                    compactListStyle = compactStyle,
-                                    globalSettings = globalSettings,
-                                    isSelected = isFolderSelected,
-                                    isMultiSelectMode = isFolderSelectMode,
-                                    onClick = {
-                                        if (isFolderSelectMode) {
-                                            onToggleSelectFolder(folder.bucketId)
-                                        } else {
-                                            onOpenFolder(folder)
-                                        }
-                                    },
-                                    onLongClick = { onFolderLongClick(folder) }
-                                )
-                            }
-                            if (!isTextOnlyCompact) {
-                                HorizontalDivider(
-                                    color = OnyxHairlineDivider,
-                                    thickness = 0.5.dp,
-                                    modifier = Modifier.padding(
-                                        start = dividerStartPadding,
-                                        end = 16.dp
+                            Column(modifier = Modifier.animateItem()) {
+                                OnyxSwipeActionRow(
+                                    enabled = globalSettings.listSwipeGesturesEnabled &&
+                                        globalSettings.swipeHomeFoldersEnabled &&
+                                        !isFolderSelectMode &&
+                                        (rightFolderAction != null || leftFolderAction != null),
+                                    startAction = rightFolderAction,
+                                    endAction = leftFolderAction
+                                ) {
+                                    OnyxBorderlessFolderRow(
+                                        folder = folder,
+                                        compact = compactFolder,
+                                        useFilmDeckThumbnail = !compactFolder,
+                                        cleanListStyle = cleanStyle,
+                                        compactListStyle = compactStyle,
+                                        globalSettings = globalSettings,
+                                        isSelected = isFolderSelected,
+                                        isMultiSelectMode = isFolderSelectMode,
+                                        onClick = {
+                                            if (isFolderSelectMode) {
+                                                onToggleSelectFolder(folder.bucketId)
+                                            } else {
+                                                onOpenFolder(folder)
+                                            }
+                                        },
+                                        onLongClick = { onFolderLongClick(folder) }
                                     )
-                                )
+                                }
+                                if (!isTextOnlyCompact) {
+                                    HorizontalDivider(
+                                        color = OnyxHairlineDivider,
+                                        thickness = 0.5.dp,
+                                        modifier = Modifier.padding(
+                                            start = dividerStartPadding,
+                                            end = 16.dp
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
@@ -4484,64 +4487,66 @@ private fun OnyxVideosCollectionContent(
             }
             items(videos, key = { "${it.uri}|${it.path}" }, contentType = { "video_list_row" }) { video ->
                 val uriStr = video.uri.toString()
-                OnyxSwipeActionRow(
-                    enabled = swipeEnabled,
-                    startAction = buildVideoListSwipeAction(
-                        action = globalSettings.videoSwipeRightAction,
-                        video = video,
-                        onLockInVault = onLockInVault,
-                        onDeleteVideo = onDeleteVideo,
-                        onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
-                        onRenameVideo = onRenameVideo,
-                        onInspectVideo = onInspectVideo
-                    ),
-                    endAction = buildVideoListSwipeAction(
-                        action = globalSettings.videoSwipeLeftAction,
-                        video = video,
-                        onLockInVault = onLockInVault,
-                        onDeleteVideo = onDeleteVideo,
-                        onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
-                        onRenameVideo = onRenameVideo,
-                        onInspectVideo = onInspectVideo
-                    )
-                ) {
-                    OnyxBorderlessVideoRow(
-                        video = video,
-                        compact = compact,
-                        globalSettings = globalSettings,
-                        isSelected = uriStr in selectedVideoUris,
-                        isFavorite = uriStr in favoriteVideoUris,
-                        isMultiSelectMode = selectedVideoUris.isNotEmpty(),
-                        onClick = {
-                            if (selectedVideoUris.isNotEmpty()) {
-                                onToggleSelectVideo(uriStr)
-                            } else {
-                                onPlayVideo(video)
-                            }
-                        },
-                        onLongClick = { onToggleSelectVideo(uriStr) },
-                        onThumbnailClick = {
-                            if (globalSettings.selectThumbnailToMultiSelect || selectedVideoUris.isNotEmpty()) {
-                                onToggleSelectVideo(uriStr)
-                            } else {
-                                onPlayVideo(video)
-                            }
-                        },
-                        onPlay = { onPlayVideo(video) },
-                        onToggleFavorite = { onToggleFavorite(uriStr) },
-                        onAddToPlaylist = { onAddToPlaylist(uriStr) },
-                        onLockInVault = { onLockInVault(uriStr) },
-                        onToggleWatched = { onToggleWatched(video) },
-                        onRenameVideo = { onRenameVideo(video) },
-                        onDeleteVideo = { onDeleteVideo(video) },
-                        onInspectVideo = { onInspectVideo(video) }
+                Column(modifier = Modifier.animateItem()) {
+                    OnyxSwipeActionRow(
+                        enabled = swipeEnabled,
+                        startAction = buildVideoListSwipeAction(
+                            action = globalSettings.videoSwipeRightAction,
+                            video = video,
+                            onLockInVault = onLockInVault,
+                            onDeleteVideo = onDeleteVideo,
+                            onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
+                            onRenameVideo = onRenameVideo,
+                            onInspectVideo = onInspectVideo
+                        ),
+                        endAction = buildVideoListSwipeAction(
+                            action = globalSettings.videoSwipeLeftAction,
+                            video = video,
+                            onLockInVault = onLockInVault,
+                            onDeleteVideo = onDeleteVideo,
+                            onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
+                            onRenameVideo = onRenameVideo,
+                            onInspectVideo = onInspectVideo
+                        )
+                    ) {
+                        OnyxBorderlessVideoRow(
+                            video = video,
+                            compact = compact,
+                            globalSettings = globalSettings,
+                            isSelected = uriStr in selectedVideoUris,
+                            isFavorite = uriStr in favoriteVideoUris,
+                            isMultiSelectMode = selectedVideoUris.isNotEmpty(),
+                            onClick = {
+                                if (selectedVideoUris.isNotEmpty()) {
+                                    onToggleSelectVideo(uriStr)
+                                } else {
+                                    onPlayVideo(video)
+                                }
+                            },
+                            onLongClick = { onToggleSelectVideo(uriStr) },
+                            onThumbnailClick = {
+                                if (globalSettings.selectThumbnailToMultiSelect || selectedVideoUris.isNotEmpty()) {
+                                    onToggleSelectVideo(uriStr)
+                                } else {
+                                    onPlayVideo(video)
+                                }
+                            },
+                            onPlay = { onPlayVideo(video) },
+                            onToggleFavorite = { onToggleFavorite(uriStr) },
+                            onAddToPlaylist = { onAddToPlaylist(uriStr) },
+                            onLockInVault = { onLockInVault(uriStr) },
+                            onToggleWatched = { onToggleWatched(video) },
+                            onRenameVideo = { onRenameVideo(video) },
+                            onDeleteVideo = { onDeleteVideo(video) },
+                            onInspectVideo = { onInspectVideo(video) }
+                        )
+                    }
+                    HorizontalDivider(
+                        color = OnyxHairlineDivider,
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = if (compact) 104.dp else 124.dp, end = 16.dp)
                     )
                 }
-                HorizontalDivider(
-                    color = OnyxHairlineDivider,
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = if (compact) 104.dp else 124.dp, end = 16.dp)
-                )
             }
         }
     }
@@ -4588,6 +4593,7 @@ private fun buildVideoListSwipeAction(
             label = action.shortLabel,
             icon = Icons.Default.Lock,
             tone = OnyxSwipeActionTone.ACCENT,
+            dismissOnTrigger = true,
             onTrigger = { onLockInVault(video.uri.toString()) }
         )
         ListSwipeAction.DELETE -> OnyxSwipeAction(
@@ -4637,6 +4643,7 @@ private fun buildFolderSwipeAction(
             label = action.shortLabel,
             icon = Icons.Default.VisibilityOff,
             tone = OnyxSwipeActionTone.UTILITY,
+            dismissOnTrigger = true,
             onTrigger = { onHideFolder(folder) }
         )
         FolderSwipeAction.MARK_WATCHED -> OnyxSwipeAction(
@@ -5306,108 +5313,117 @@ private fun OnyxHistoryTabContent(
                 item(contentType = "history_section_header") { HistorySectionHeader("Today") }
                 items(todayVideos, key = { "today_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = video.uri.toString()
-                    OnyxSwipeActionRow(
-                        enabled = listSwipeGesturesEnabled,
-                        startAction = OnyxSwipeAction(
-                            label = "Restart",
-                            icon = Icons.Default.RestartAlt,
-                            tone = OnyxSwipeActionTone.UTILITY,
-                            onTrigger = { onPlayVideoFromStart(video, videos) }
-                        ),
-                        endAction = OnyxSwipeAction(
-                            label = "Remove",
-                            icon = Icons.Default.DeleteOutline,
-                            tone = OnyxSwipeActionTone.DESTRUCTIVE,
-                            onTrigger = { onSwipeRemoveFromHistory(video) }
-                        )
-                    ) {
-                        OnyxHistoryVideoRow(
-                            video = video,
-                            isFavorite = uriStr in favoriteVideoUris,
-                            onClick = { onPlayVideo(video, videos) },
-                            onToggleFavorite = { onToggleFavorite(uriStr) },
-                            onRemoveFromHistory = { onRemoveFromHistory(video) },
-                            onMoveToVault = { onMoveToVault(video) },
-                            onInspectVideo = { onInspectVideo(video) }
+                    Column(modifier = Modifier.animateItem()) {
+                        OnyxSwipeActionRow(
+                            enabled = listSwipeGesturesEnabled,
+                            startAction = OnyxSwipeAction(
+                                label = "Restart",
+                                icon = Icons.Default.RestartAlt,
+                                tone = OnyxSwipeActionTone.UTILITY,
+                                onTrigger = { onPlayVideoFromStart(video, videos) }
+                            ),
+                            endAction = OnyxSwipeAction(
+                                label = "Remove",
+                                icon = Icons.Default.DeleteOutline,
+                                tone = OnyxSwipeActionTone.DESTRUCTIVE,
+                                dismissOnTrigger = true,
+                                onTrigger = { onSwipeRemoveFromHistory(video) }
+                            )
+                        ) {
+                            OnyxHistoryVideoRow(
+                                video = video,
+                                isFavorite = uriStr in favoriteVideoUris,
+                                onClick = { onPlayVideo(video, videos) },
+                                onToggleFavorite = { onToggleFavorite(uriStr) },
+                                onRemoveFromHistory = { onRemoveFromHistory(video) },
+                                onMoveToVault = { onMoveToVault(video) },
+                                onInspectVideo = { onInspectVideo(video) }
+                            )
+                        }
+                        HorizontalDivider(
+                            color = OnyxHairlineDivider,
+                            thickness = 0.6.dp,
+                            modifier = Modifier.padding(start = 124.dp, end = 16.dp)
                         )
                     }
-                    HorizontalDivider(
-                        color = OnyxHairlineDivider,
-                        thickness = 0.6.dp,
-                        modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                    )
                 }
             }
             if (yesterdayVideos.isNotEmpty()) {
                 item(contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
                 items(yesterdayVideos, key = { "yesterday_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = video.uri.toString()
-                    OnyxSwipeActionRow(
-                        enabled = listSwipeGesturesEnabled,
-                        startAction = OnyxSwipeAction(
-                            label = "Restart",
-                            icon = Icons.Default.RestartAlt,
-                            tone = OnyxSwipeActionTone.UTILITY,
-                            onTrigger = { onPlayVideoFromStart(video, videos) }
-                        ),
-                        endAction = OnyxSwipeAction(
-                            label = "Remove",
-                            icon = Icons.Default.DeleteOutline,
-                            tone = OnyxSwipeActionTone.DESTRUCTIVE,
-                            onTrigger = { onSwipeRemoveFromHistory(video) }
-                        )
-                    ) {
-                        OnyxHistoryVideoRow(
-                            video = video,
-                            isFavorite = uriStr in favoriteVideoUris,
-                            onClick = { onPlayVideo(video, videos) },
-                            onToggleFavorite = { onToggleFavorite(uriStr) },
-                            onRemoveFromHistory = { onRemoveFromHistory(video) },
-                            onMoveToVault = { onMoveToVault(video) },
-                            onInspectVideo = { onInspectVideo(video) }
+                    Column(modifier = Modifier.animateItem()) {
+                        OnyxSwipeActionRow(
+                            enabled = listSwipeGesturesEnabled,
+                            startAction = OnyxSwipeAction(
+                                label = "Restart",
+                                icon = Icons.Default.RestartAlt,
+                                tone = OnyxSwipeActionTone.UTILITY,
+                                onTrigger = { onPlayVideoFromStart(video, videos) }
+                            ),
+                            endAction = OnyxSwipeAction(
+                                label = "Remove",
+                                icon = Icons.Default.DeleteOutline,
+                                tone = OnyxSwipeActionTone.DESTRUCTIVE,
+                                dismissOnTrigger = true,
+                                onTrigger = { onSwipeRemoveFromHistory(video) }
+                            )
+                        ) {
+                            OnyxHistoryVideoRow(
+                                video = video,
+                                isFavorite = uriStr in favoriteVideoUris,
+                                onClick = { onPlayVideo(video, videos) },
+                                onToggleFavorite = { onToggleFavorite(uriStr) },
+                                onRemoveFromHistory = { onRemoveFromHistory(video) },
+                                onMoveToVault = { onMoveToVault(video) },
+                                onInspectVideo = { onInspectVideo(video) }
+                            )
+                        }
+                        HorizontalDivider(
+                            color = OnyxHairlineDivider,
+                            thickness = 0.6.dp,
+                            modifier = Modifier.padding(start = 124.dp, end = 16.dp)
                         )
                     }
-                    HorizontalDivider(
-                        color = OnyxHairlineDivider,
-                        thickness = 0.6.dp,
-                        modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                    )
                 }
             }
             if (earlierVideos.isNotEmpty()) {
                 item(contentType = "history_section_header") { HistorySectionHeader("Earlier") }
                 items(earlierVideos, key = { "earlier_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = video.uri.toString()
-                    OnyxSwipeActionRow(
-                        enabled = listSwipeGesturesEnabled,
-                        startAction = OnyxSwipeAction(
-                            label = "Restart",
-                            icon = Icons.Default.RestartAlt,
-                            tone = OnyxSwipeActionTone.UTILITY,
-                            onTrigger = { onPlayVideoFromStart(video, videos) }
-                        ),
-                        endAction = OnyxSwipeAction(
-                            label = "Remove",
-                            icon = Icons.Default.DeleteOutline,
-                            tone = OnyxSwipeActionTone.DESTRUCTIVE,
-                            onTrigger = { onSwipeRemoveFromHistory(video) }
-                        )
-                    ) {
-                        OnyxHistoryVideoRow(
-                            video = video,
-                            isFavorite = uriStr in favoriteVideoUris,
-                            onClick = { onPlayVideo(video, videos) },
-                            onToggleFavorite = { onToggleFavorite(uriStr) },
-                            onRemoveFromHistory = { onRemoveFromHistory(video) },
-                            onMoveToVault = { onMoveToVault(video) },
-                            onInspectVideo = { onInspectVideo(video) }
+                    Column(modifier = Modifier.animateItem()) {
+                        OnyxSwipeActionRow(
+                            enabled = listSwipeGesturesEnabled,
+                            startAction = OnyxSwipeAction(
+                                label = "Restart",
+                                icon = Icons.Default.RestartAlt,
+                                tone = OnyxSwipeActionTone.UTILITY,
+                                onTrigger = { onPlayVideoFromStart(video, videos) }
+                            ),
+                            endAction = OnyxSwipeAction(
+                                label = "Remove",
+                                icon = Icons.Default.DeleteOutline,
+                                tone = OnyxSwipeActionTone.DESTRUCTIVE,
+                                dismissOnTrigger = true,
+                                onTrigger = { onSwipeRemoveFromHistory(video) }
+                            )
+                        ) {
+                            OnyxHistoryVideoRow(
+                                video = video,
+                                isFavorite = uriStr in favoriteVideoUris,
+                                onClick = { onPlayVideo(video, videos) },
+                                onToggleFavorite = { onToggleFavorite(uriStr) },
+                                onRemoveFromHistory = { onRemoveFromHistory(video) },
+                                onMoveToVault = { onMoveToVault(video) },
+                                onInspectVideo = { onInspectVideo(video) }
+                            )
+                        }
+                        HorizontalDivider(
+                            color = OnyxHairlineDivider,
+                            thickness = 0.6.dp,
+                            modifier = Modifier.padding(start = 124.dp, end = 16.dp)
                         )
                     }
-                    HorizontalDivider(
-                        color = OnyxHairlineDivider,
-                        thickness = 0.6.dp,
-                        modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                    )
                 }
             }
         }
@@ -5809,7 +5825,8 @@ private fun OnyxSearchTabContent(
                         onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
                         onRenameVideo = onRenameVideo,
                         onInspectVideo = onInspectVideo
-                    )
+                    ),
+                    modifier = Modifier.animateItem()
                 ) {
                     OnyxBorderlessVideoRow(
                         video = video,

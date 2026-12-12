@@ -22,6 +22,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileDescriptor
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -288,7 +290,7 @@ object OnyxThumbnailLoader {
                         )
                     }
 
-                    if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
+                    if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0 && !isBitmapBlankOrBlack(bitmap)) {
                         bitmap.prepareToDraw()
                         val cached = CachedThumb(bitmap, bitmap.asImageBitmap())
                         if (isVault) {
@@ -301,7 +303,13 @@ object OnyxThumbnailLoader {
                         }
                         cached
                     } else {
-                        // Never cache null or monochrome placeholders so returning to viewport can retry cleanly
+                        if (bitmap != null && !bitmap.isRecycled) {
+                            try {
+                                bitmap.recycle()
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        // Never cache null, all-black frames, or monochrome placeholders
                         null
                     }
                 }
@@ -337,44 +345,157 @@ object OnyxThumbnailLoader {
 
         // Step 1: API 29+ ContentResolver.loadThumbnail (local content:// URIs only, never Vault)
         if (!isVault && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLocalContentUri) {
-            extracted = try {
-                context.contentResolver.loadThumbnail(
-                    video.uri,
-                    Size(widthPx, heightPx),
+            extracted = acceptNonBlank(
+                try {
+                    context.contentResolver.loadThumbnail(
+                        video.uri,
+                        Size(widthPx, heightPx),
+                        null
+                    )
+                } catch (_: Throwable) {
                     null
-                )
-            } catch (_: Throwable) {
-                null
-            }
+                }
+            )
         }
 
-        // Step 2: MediaMetadataRetriever with URI -> ParcelFileDescriptor -> filePath + safeTimeUs + -1L retry
+        // Step 2: MediaMetadataRetriever with safe FileDescriptor / URI / path + 4K WEBM / MKV blank-frame fallback chain
         if (extracted == null) {
-            extracted = extractViaMediaMetadataRetriever(context, video, widthPx, heightPx)
+            extracted = extractViaMediaMetadataRetriever(context, video, widthPx, heightPx, isVault)
         }
 
         // Step 3: ThumbnailUtils.createVideoThumbnail fallback for direct readable local files
         if (extracted == null) {
-            extracted = extractViaThumbnailUtils(video, widthPx, heightPx)
+            extracted = acceptNonBlank(extractViaThumbnailUtils(video, widthPx, heightPx))
         }
 
         return extracted?.let { downscaleIfNeeded(it, widthPx, heightPx) }
+    }
+
+    /**
+     * Samples an 8x6 luminance grid across the inner 80% of the bitmap to detect
+     * completely blank or all-black frames (common at t=0 on 4K WEBM/VP9/AV1/MKV and Vault files).
+     */
+    private fun isBitmapBlankOrBlack(bitmap: Bitmap): Boolean {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+            return false
+        }
+        return try {
+            val w = bitmap.width
+            val h = bitmap.height
+            val cols = 8
+            val rows = 6
+            var totalLum = 0L
+            var maxChannel = 0
+            var sampleCount = 0
+            for (row in 1..rows) {
+                val y = ((h * row) / (rows + 1)).coerceIn(0, h - 1)
+                for (col in 1..cols) {
+                    val x = ((w * col) / (cols + 1)).coerceIn(0, w - 1)
+                    val pixel = bitmap.getPixel(x, y)
+                    val r = (pixel shr 16) and 0xFF
+                    val g = (pixel shr 8) and 0xFF
+                    val b = pixel and 0xFF
+                    totalLum += (r + g + b) / 3
+                    val peak = maxOf(r, g, b)
+                    if (peak > maxChannel) maxChannel = peak
+                    sampleCount++
+                }
+            }
+            if (sampleCount == 0) return true
+            val avgLum = totalLum.toFloat() / sampleCount.toFloat()
+            avgLum < 5.5f && maxChannel <= 12
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun acceptNonBlank(candidate: Bitmap?): Bitmap? {
+        if (candidate == null || candidate.isRecycled || candidate.width <= 0 || candidate.height <= 0) {
+            return null
+        }
+        if (isBitmapBlankOrBlack(candidate)) {
+            try {
+                candidate.recycle()
+            } catch (_: Throwable) {
+            }
+            return null
+        }
+        return candidate
+    }
+
+    private fun decodeRetrieverFrame(
+        retriever: MediaMetadataRetriever,
+        timeUs: Long,
+        option: Int,
+        widthPx: Int,
+        heightPx: Int,
+        scaled: Boolean
+    ): Bitmap? {
+        val raw = try {
+            if (scaled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(timeUs, option, widthPx, heightPx)
+            } else {
+                retriever.getFrameAtTime(timeUs, option)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        return acceptNonBlank(raw)
     }
 
     private fun extractViaMediaMetadataRetriever(
         context: Context,
         video: VideoItem,
         widthPx: Int,
-        heightPx: Int
+        heightPx: Int,
+        isVault: Boolean
     ): Bitmap? {
         val retriever = MediaMetadataRetriever()
+        var fis: FileInputStream? = null
         var pfd: ParcelFileDescriptor? = null
         try {
             val uriString = video.uri.toString()
+            val resolvedFile = resolveReadableLocalFile(video)
             var dataSourceReady = false
 
-            // 2a. Try setDataSource(context, uri) for content:// URIs
-            if (uriString.startsWith("content://", ignoreCase = true)) {
+            // For Private Vault (.bin / extensionless) or direct local files, prefer a raw FileDescriptor
+            // so MediaExtractor sniffs container headers (WEBM/MKV/MP4/AV1/VP9) without relying on file extension.
+            if ((isVault || !uriString.startsWith("content://", ignoreCase = true)) && resolvedFile != null) {
+                dataSourceReady = try {
+                    val stream = FileInputStream(resolvedFile)
+                    fis = stream
+                    val fd: FileDescriptor = stream.fd
+                    retriever.setDataSource(fd)
+                    true
+                } catch (_: Throwable) {
+                    try {
+                        fis?.close()
+                    } catch (_: Throwable) {
+                    }
+                    fis = null
+                    false
+                }
+
+                if (!dataSourceReady) {
+                    dataSourceReady = try {
+                        val descriptor = ParcelFileDescriptor.open(resolvedFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                        pfd = descriptor
+                        retriever.setDataSource(descriptor.fileDescriptor)
+                        true
+                    } catch (_: Throwable) {
+                        try {
+                            pfd?.close()
+                        } catch (_: Throwable) {
+                        }
+                        pfd = null
+                        false
+                    }
+                }
+            }
+
+            // Try setDataSource(context, uri) for content:// URIs (or fallback)
+            if (!dataSourceReady && uriString.startsWith("content://", ignoreCase = true)) {
                 dataSourceReady = try {
                     retriever.setDataSource(context, video.uri)
                     true
@@ -383,7 +504,7 @@ object OnyxThumbnailLoader {
                 }
             }
 
-            // 2b. Fallback to ParcelFileDescriptor ("r") for scoped-storage / SAF / MediaStore URIs
+            // Fallback to ParcelFileDescriptor ("r") for scoped-storage / SAF / MediaStore URIs
             if (!dataSourceReady && uriString.startsWith("content://", ignoreCase = true)) {
                 dataSourceReady = try {
                     val descriptor = context.contentResolver.openFileDescriptor(video.uri, "r")
@@ -399,10 +520,23 @@ object OnyxThumbnailLoader {
                 }
             }
 
-            // 2c. Fallback to direct filesystem path (covers Vault files, file:// URIs, and MediaStore DATA paths)
-            if (!dataSourceReady) {
-                val resolvedFile = resolveReadableLocalFile(video)
-                if (resolvedFile != null) {
+            // Fallback to FileDescriptor / direct filesystem path for any remaining local files
+            if (!dataSourceReady && resolvedFile != null) {
+                dataSourceReady = try {
+                    val stream = FileInputStream(resolvedFile)
+                    fis = stream
+                    val fd: FileDescriptor = stream.fd
+                    retriever.setDataSource(fd)
+                    true
+                } catch (_: Throwable) {
+                    try {
+                        fis?.close()
+                    } catch (_: Throwable) {
+                    }
+                    fis = null
+                    false
+                }
+                if (!dataSourceReady) {
                     dataSourceReady = try {
                         retriever.setDataSource(resolvedFile.absolutePath)
                         true
@@ -420,46 +554,66 @@ object OnyxThumbnailLoader {
             } catch (_: Throwable) {
                 video.durationMs
             }.coerceAtLeast(0L)
+            val durationUs = durationMs * 1000L
 
-            val safeTimeUs = when {
-                durationMs > 2500L -> 1_000_000L
-                durationMs > 0L -> (durationMs * 1000L) / 3L
-                else -> 0L
-            }
-
-            var bmp: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                try {
-                    retriever.getScaledFrameAtTime(
-                        safeTimeUs,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                        widthPx,
-                        heightPx
-                    )
-                } catch (_: Throwable) {
-                    null
-                }
+            val oneSecUs = if (durationUs in 1L..1_499_999L) {
+                (durationUs / 3L).coerceAtLeast(0L)
             } else {
-                try {
-                    retriever.getFrameAtTime(safeTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                } catch (_: Throwable) {
-                    null
-                }
+                1_000_000L
+            }
+            val deepProbeUs = when {
+                durationUs > 6_000_000L -> minOf(durationUs / 5L, 5_000_000L)
+                durationUs > 2_000_000L -> durationUs / 2L
+                else -> oneSecUs
             }
 
-            // Critical Retry: sparse-keyframe MKVs / HEVC / HDR / very short clips often return null at fixed timestamps
+            // 1. Primary fast keyframe decode at 0L (4K WEBM / VP9 / AV1 / MKV / Vault)
+            var bmp: Bitmap? = decodeRetrieverFrame(
+                retriever, 0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, widthPx, heightPx, scaled = true
+            )
+
+            // 2. If null or all-black/blank, probe 1s with OPTION_NEXT_SYNC, OPTION_PREVIOUS_SYNC, and OPTION_CLOSEST_SYNC
             if (bmp == null) {
-                bmp = try {
-                    retriever.getFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                } catch (_: Throwable) {
-                    null
-                }
+                bmp = decodeRetrieverFrame(
+                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, widthPx, heightPx, scaled = true
+                )
             }
             if (bmp == null) {
-                bmp = try {
-                    retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST)
-                } catch (_: Throwable) {
-                    null
-                }
+                bmp = decodeRetrieverFrame(
+                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC, widthPx, heightPx, scaled = true
+                )
+            }
+            if (bmp == null) {
+                bmp = decodeRetrieverFrame(
+                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, widthPx, heightPx, scaled = true
+                )
+            }
+
+            // 3. Deeper timestamp + unscaled frame fallback (bypasses OEM hardware-scaler black frames on 4K WEBM/VP9/AV1)
+            if (bmp == null && deepProbeUs != oneSecUs) {
+                bmp = decodeRetrieverFrame(
+                    retriever, deepProbeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, widthPx, heightPx, scaled = true
+                )
+            }
+            if (bmp == null) {
+                bmp = decodeRetrieverFrame(
+                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, widthPx, heightPx, scaled = false
+                )
+            }
+            if (bmp == null) {
+                bmp = decodeRetrieverFrame(
+                    retriever, deepProbeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, widthPx, heightPx, scaled = false
+                )
+            }
+            if (bmp == null) {
+                bmp = decodeRetrieverFrame(
+                    retriever, -1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, widthPx, heightPx, scaled = false
+                )
+            }
+            if (bmp == null) {
+                bmp = decodeRetrieverFrame(
+                    retriever, 0L, MediaMetadataRetriever.OPTION_CLOSEST, widthPx, heightPx, scaled = false
+                )
             }
 
             return bmp
@@ -468,6 +622,10 @@ object OnyxThumbnailLoader {
         } finally {
             try {
                 retriever.release()
+            } catch (_: Throwable) {
+            }
+            try {
+                fis?.close()
             } catch (_: Throwable) {
             }
             try {
@@ -565,7 +723,7 @@ object OnyxThumbnailLoader {
         if (!file.exists() || !file.isFile || file.length() <= 0L) return null
         return try {
             val decoded = BitmapFactory.decodeFile(file.absolutePath)
-            if (decoded != null && decoded.width > 0 && decoded.height > 0) {
+            if (decoded != null && decoded.width > 0 && decoded.height > 0 && !isBitmapBlankOrBlack(decoded)) {
                 decoded.prepareToDraw()
                 // Touch lastModified to maintain LRU recency without blocking
                 try {
@@ -574,6 +732,12 @@ object OnyxThumbnailLoader {
                 }
                 decoded
             } else {
+                if (decoded != null && !decoded.isRecycled) {
+                    try {
+                        decoded.recycle()
+                    } catch (_: Throwable) {
+                    }
+                }
                 file.delete()
                 null
             }

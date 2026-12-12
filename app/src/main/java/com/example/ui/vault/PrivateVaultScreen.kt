@@ -380,6 +380,7 @@ fun PrivateVaultScreen(
                                     label = "Restore",
                                     icon = Icons.Default.LockOpen,
                                     tone = OnyxSwipeActionTone.ACCENT,
+                                    dismissOnTrigger = true,
                                     onTrigger = { onRestoreVideoToPublic(video) }
                                 )
                             }
@@ -394,7 +395,8 @@ fun PrivateVaultScreen(
                             OnyxSwipeActionRow(
                                 enabled = listSwipeGesturesEnabled && !isVaultSelectionActive,
                                 startAction = restoreSwipeAction,
-                                endAction = deleteSwipeAction
+                                endAction = deleteSwipeAction,
+                                modifier = Modifier.animateItem()
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

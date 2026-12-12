@@ -3248,10 +3248,131 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     /**
+     * Zero-I/O in-memory optimistic removal of videos from public lists, folders, and open folder view.
+     * Preserves exact VideoFolder object references for untouched folders so Compose skips rebinding them,
+     * and preserves immediate empty-folder close behavior without reading SharedPreferences or disk.
+     */
+    private fun optimisticallyRemoveFromPublicLists(
+        removedIdentifiers: Set<String>,
+        closeIfSelectedFolderEmpty: Boolean = true
+    ) {
+        if (removedIdentifiers.isEmpty()) return
+        fun isRemoved(video: VideoItem): Boolean {
+            return video.uri.toString() in removedIdentifiers ||
+                (video.path.isNotBlank() && video.path in removedIdentifiers)
+        }
+
+        _rawScannedVideos.value = _rawScannedVideos.value.filterNot(::isRemoved)
+        val remainingPublic = _allVideos.value.filterNot(::isRemoved)
+        _allVideos.value = remainingPublic
+
+        val updatedFolders = _folders.value.mapNotNull { folder ->
+            val remaining = folder.videos.filterNot(::isRemoved)
+            when {
+                remaining.isEmpty() -> null
+                remaining.size == folder.videos.size -> folder
+                else -> folder.copy(videos = remaining)
+            }
+        }
+        _folders.value = updatedFolders
+
+        _allDiscoveredFolders.value = _allDiscoveredFolders.value.mapNotNull { folder ->
+            val remaining = folder.videos.filterNot(::isRemoved)
+            when {
+                remaining.isEmpty() -> null
+                remaining.size == folder.videos.size -> folder
+                else -> folder.copy(videos = remaining)
+            }
+        }
+
+        // Keep O(1) folder lookup maps in sync without hitting disk
+        val byBucket = HashMap<String, List<VideoItem>>(updatedFolders.size)
+        val byParent = HashMap<String, List<VideoItem>>(updatedFolders.size)
+        val byName = HashMap<String, List<VideoItem>>(updatedFolders.size)
+        updatedFolders.forEach { folder ->
+            val folderVideos = folder.videos
+            if (folder.bucketId.isNotBlank()) {
+                byBucket[folder.bucketId] = folderVideos
+            }
+            val normalizedFolderPath = folder.path.trim().trimEnd('/').lowercase(Locale.US)
+            if (normalizedFolderPath.isNotBlank()) {
+                byParent[normalizedFolderPath] = folderVideos
+            }
+            val normalizedName = folder.name.trim().lowercase(Locale.US)
+            if (normalizedName.isNotBlank() && !byName.containsKey(normalizedName)) {
+                byName[normalizedName] = folderVideos
+            }
+        }
+        folderVideosByBucketId = byBucket
+        folderVideosByParentPath = byParent
+        folderVideosByName = byName
+
+        _selectedFolder.value?.let { currentFolder ->
+            val updatedFolder = updatedFolders.find { it.bucketId == currentFolder.bucketId }
+            emptyFolderExitJob?.cancel()
+            emptyFolderExitJob = null
+            if (updatedFolder != null && updatedFolder.videos.isNotEmpty()) {
+                _selectedFolder.value = updatedFolder
+            } else if (closeIfSelectedFolderEmpty) {
+                _selectedFolder.value = null
+            }
+        }
+
+        _lastPlayedVideo.value?.let { currentLast ->
+            if (isRemoved(currentLast)) {
+                val nextLast = remainingPublic
+                    .asSequence()
+                    .filter { !it.isSampleStream && !it.uri.toString().contains("/.onyx_vault/") }
+                    .filter { it.lastPlayedTimestamp > 0L }
+                    .maxByOrNull { it.lastPlayedTimestamp }
+                _lastPlayedVideo.value = nextLast ?: if (suppressUnwatchedResumeFallback) null else remainingPublic.firstOrNull()
+            }
+        }
+    }
+
+    /**
+     * Zero-I/O in-memory optimistic update of a single video's watch-history fields across active state flows.
+     */
+    private fun optimisticallyUpdateVideoHistoryFields(
+        uriString: String,
+        lastPositionMs: Long,
+        watchCount: Int,
+        lastPlayedTimestamp: Long,
+        explicitWatched: Boolean?
+    ) {
+        fun patch(video: VideoItem): VideoItem {
+            return if (video.uri.toString() == uriString) {
+                video.copy(
+                    lastPositionMs = lastPositionMs,
+                    watchCount = watchCount,
+                    lastPlayedTimestamp = lastPlayedTimestamp,
+                    explicitWatched = explicitWatched
+                )
+            } else {
+                video
+            }
+        }
+
+        _rawScannedVideos.value = _rawScannedVideos.value.map(::patch)
+        _allVideos.value = _allVideos.value.map(::patch)
+        _folders.value = _folders.value.map { folder ->
+            if (folder.videos.any { it.uri.toString() == uriString }) {
+                folder.copy(videos = folder.videos.map(::patch))
+            } else {
+                folder
+            }
+        }
+        _selectedFolder.value?.let { selected ->
+            if (selected.videos.any { it.uri.toString() == uriString }) {
+                _selectedFolder.value = selected.copy(videos = selected.videos.map(::patch))
+            }
+        }
+    }
+
+    /**
      * Point 5B: Single-Confirmation Instant Delete (Zero OS Secondary Popup):
-     * Immediately removes the deleted video(s) from _rawScannedVideos, _allVideos, and _folders and clears selection mode (< 50ms),
-     * then deletes the file on Dispatchers.IO via File(video.path).delete() + contentResolver.delete() + MediaScannerConnection.scanFile()
-     * without launching MediaStore.createDeleteRequest when full storage access is granted or direct File.delete() succeeds.
+     * Immediately removes the deleted video(s) from _rawScannedVideos, _allVideos, and _folders and clears selection mode (< 1ms on Main),
+     * then offloads SharedPreferences updates, thumbnail eviction, and file deletion completely to Dispatchers.IO.
      */
     fun deleteVideos(
         videos: List<VideoItem>,
@@ -3261,35 +3382,41 @@ class NocturneViewModel @JvmOverloads constructor(
         val app = getApplication<Application>()
         val resolver = app.contentResolver
 
-        // 1. Immediately update UI state (< 50ms) and clear selection mode
+        // 1. Instant optimistic UI dismissal on Main (zero prefs/disk/Binder I/O)
         val deletedUriSet = videos.map { it.uri }.toSet()
-        val deletedUriStrings = videos.map { it.uri.toString() }.toSet()
-        videos.forEach { video ->
-            val uriStr = video.uri.toString()
-            prefs.markVideoDeleted(uriStr)
-            if (video.path.isNotBlank()) {
-                prefs.markVideoDeleted(video.path)
+        val deletedIdentifiers = buildSet {
+            videos.forEach { video ->
+                add(video.uri.toString())
+                if (video.path.isNotBlank()) add(video.path)
             }
-            prefs.removeVideoFromHistory(uriStr)
-            com.example.data.VideoThumbnailCache.evict(uriStr, video.id)
         }
         val activeEngineUri = playerEngine.currentVideo.value?.uri
         if (activeEngineUri != null && activeEngineUri in deletedUriSet) {
             playerEngine.stopAndClearCurrentVideo()
         }
-        if (prefs.lastPublicLocalVideoUri in deletedUriStrings) {
-            prefs.lastPublicLocalVideoUri = null
-        }
-        _rawScannedVideos.value = _rawScannedVideos.value.filterNot { it.uri in deletedUriSet }
         clearMultiSelection()
-        applySortingAndGrouping(_rawScannedVideos.value, deferEmptyFolderExit = true)
+        optimisticallyRemoveFromPublicLists(deletedIdentifiers, closeIfSelectedFolderEmpty = true)
         playerEngine.showGlassToast(
             if (videos.size == 1) "Deleted \"${videos.first().title}\""
             else "Deleted ${videos.size} videos"
         )
 
-        // 2. Delete files directly on Dispatchers.IO
+        // 2. Offload prefs writes, thumbnail cache eviction, and disk/MediaStore deletion to Dispatchers.IO
         viewModelScope.launch(Dispatchers.IO) {
+            videos.forEach { video ->
+                val uriStr = video.uri.toString()
+                prefs.markVideoDeleted(uriStr)
+                if (video.path.isNotBlank()) {
+                    prefs.markVideoDeleted(video.path)
+                }
+                prefs.removeVideoFromHistory(uriStr)
+                com.example.data.OnyxThumbnailLoader.evictVideo(video)
+                com.example.data.VideoThumbnailCache.evict(uriStr, video.id)
+            }
+            if (prefs.lastPublicLocalVideoUri in deletedIdentifiers) {
+                prefs.lastPublicLocalVideoUri = null
+            }
+
             val hasAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
             val failedContentUris = mutableListOf<Uri>()
             var firstRecoverableSender: IntentSender? = null
@@ -3361,14 +3488,23 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun removeVideoFromWatchHistory(video: VideoItem) {
-        prefs.removeVideoFromHistory(video.uri.toString())
-        refreshSavedMetadataOnItems()
+        val uriStr = video.uri.toString()
+        optimisticallyUpdateVideoHistoryFields(
+            uriString = uriStr,
+            lastPositionMs = 0L,
+            watchCount = 0,
+            lastPlayedTimestamp = 0L,
+            explicitWatched = null
+        )
         playerEngine.showGlassToast("Removed from History")
+        viewModelScope.launch(Dispatchers.IO) {
+            prefs.removeVideoFromHistory(uriStr)
+        }
     }
 
     fun removeVideoFromWatchHistoryWithSnapshot(video: VideoItem): SavedVideoProgress? {
         val uriStr = video.uri.toString()
-        val snapshot = prefs.getVideoProgress(uriStr) ?: SavedVideoProgress(
+        val snapshot = SavedVideoProgress(
             uriString = uriStr,
             positionMs = video.lastPositionMs,
             durationMs = video.durationMs,
@@ -3379,14 +3515,30 @@ class NocturneViewModel @JvmOverloads constructor(
             title = video.title,
             sizeBytes = video.sizeBytes
         )
-        prefs.removeVideoFromHistory(uriStr)
-        refreshSavedMetadataOnItems()
+        optimisticallyUpdateVideoHistoryFields(
+            uriString = uriStr,
+            lastPositionMs = 0L,
+            watchCount = 0,
+            lastPlayedTimestamp = 0L,
+            explicitWatched = null
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            prefs.removeVideoFromHistory(uriStr)
+        }
         return snapshot
     }
 
     fun restoreVideoWatchHistorySnapshot(snapshot: SavedVideoProgress) {
-        prefs.restoreVideoProgressSnapshot(snapshot)
-        refreshSavedMetadataOnItems()
+        optimisticallyUpdateVideoHistoryFields(
+            uriString = snapshot.uriString,
+            lastPositionMs = snapshot.positionMs,
+            watchCount = snapshot.watchCount,
+            lastPlayedTimestamp = snapshot.lastPlayedTimestamp,
+            explicitWatched = snapshot.explicitWatched
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            prefs.restoreVideoProgressSnapshot(snapshot)
+        }
     }
 
     fun clearWatchHistory() {
@@ -3635,48 +3787,43 @@ class NocturneViewModel @JvmOverloads constructor(
         if (uris.isEmpty()) return
         val app = getApplication<Application>()
 
-        // Spec 3 (Part A): On Android 11+ (API 30+), check if Environment.isExternalStorageManager() is true.
-        // If false, prompt the user with a clean dialog to grant All Files Access so Vault can delete/restore directly.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-            _showManageStoragePermissionDialog.value = true
-        }
-
-        val matchedVideos = _rawScannedVideos.value.filter { it.uri.toString() in uris }
+        val uriSet = uris.toSet()
+        val matchedVideos = _rawScannedVideos.value.filter { it.uri.toString() in uriSet }
         val allIdentifiers = mutableListOf<String>().apply {
             addAll(uris)
             matchedVideos.forEach { v ->
                 if (v.path.isNotBlank()) add(v.path)
             }
         }
-        val updated = prefs.lockVideosInVault(allIdentifiers)
-        _lockedVaultUris.value = updated
+        val movedIdentifierSet = allIdentifiers.toSet()
         clearMultiSelection()
 
         val activeUri = playerEngine.currentVideo.value?.uri?.toString()
-        if (activeUri != null && activeUri in allIdentifiers) {
+        if (activeUri != null && activeUri in movedIdentifierSet) {
             if (!_isVaultUnlocked.value) {
                 playerEngine.stopAndClearCurrentVideo()
             }
         }
-        if (prefs.lastPublicLocalVideoUri in allIdentifiers) {
-            prefs.lastPublicLocalVideoUri = null
-        }
-        matchedVideos.forEach { video ->
-            com.example.data.VideoThumbnailCache.evictVideo(video)
-        }
-        // Optimistically remove only the moved video(s) in-memory first so unaffected folders keep
-        // exact object identity & cached thumbnails, and an emptied open folder closes immediately.
-        val movedIdentifierSet = allIdentifiers.toSet()
-        val remainingRaw = _rawScannedVideos.value.filterNot { video ->
-            video.uri.toString() in movedIdentifierSet ||
-                (video.path.isNotBlank() && video.path in movedIdentifierSet)
-        }
-        _rawScannedVideos.value = remainingRaw
-        applySortingAndGrouping(remainingRaw, deferEmptyFolderExit = false)
 
-        // Spec 3 (Part A): Physically move/copy files into private `context.filesDir/.onyx_vault/vault_item_${uuid}.bin`
-        // and delete the original public file using BOTH File(originalFilePath).delete() AND contentResolver.delete() + MediaScannerConnection.scanFile()
+        // Instant optimistic UI dismissal on Main (zero prefs/disk/Binder I/O); closes open folder immediately if emptied
+        optimisticallyRemoveFromPublicLists(movedIdentifierSet, closeIfSelectedFolderEmpty = true)
+
+        // Spec 3 (Part A): Offload storage permission check, prefs writes, cache eviction, file copy into
+        // `context.filesDir/.onyx_vault/vault_item_${uuid}.bin`, and original deletion completely to Dispatchers.IO
         viewModelScope.launch(Dispatchers.IO) {
+            val needsManageStoragePrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
+            val updatedLocked = prefs.lockVideosInVault(allIdentifiers)
+            if (prefs.lastPublicLocalVideoUri in movedIdentifierSet) {
+                prefs.lastPublicLocalVideoUri = null
+            }
+            matchedVideos.forEach { video ->
+                com.example.data.OnyxThumbnailLoader.evictVideo(video)
+            }
+            if (needsManageStoragePrompt) {
+                withContext(Dispatchers.Main) {
+                    _showManageStoragePermissionDialog.value = true
+                }
+            }
             val vaultDir = File(app.filesDir, ".onyx_vault").apply {
                 mkdirs()
                 try {
@@ -3809,6 +3956,7 @@ class NocturneViewModel @JvmOverloads constructor(
             }
 
             withContext(Dispatchers.Main) {
+                _lockedVaultUris.value = updatedLocked
                 if (failedDeleteUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
                     try {
                         val pi = MediaStore.createDeleteRequest(app.contentResolver, failedDeleteUris)
@@ -3829,6 +3977,12 @@ class NocturneViewModel @JvmOverloads constructor(
     fun restoreVideosFromPrivateVault(uris: Collection<String>) {
         if (uris.isEmpty()) return
         val app = getApplication<Application>()
+        // Instant optimistic dismissal from the Vault UI list so swipe-to-restore never waits on disk I/O
+        val targetSet = uris.toSet()
+        _vaultVideos.value = _vaultVideos.value.filterNot { video ->
+            video.uri.toString() in targetSet ||
+                (video.path.isNotBlank() && video.path in targetSet)
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val allVaultEntries = prefs.getVaultMediaEntries()
             val urisToUnlock = mutableListOf<String>()
@@ -4032,11 +4186,13 @@ class NocturneViewModel @JvmOverloads constructor(
         if (activeEngineUri != null && activeEngineUri in deletedUriSet) {
             playerEngine.stopAndClearCurrentVideo()
         }
-        videos.forEach { video ->
-            com.example.data.VideoThumbnailCache.evictVideo(video)
-        }
+        // Instant optimistic dismissal from the Vault UI list (zero main-thread disk I/O)
+        _vaultVideos.value = _vaultVideos.value.filterNot { it.uri in deletedUriSet }
 
         viewModelScope.launch(Dispatchers.IO) {
+            videos.forEach { video ->
+                com.example.data.OnyxThumbnailLoader.evictVideo(video)
+            }
             val allVaultEntries = prefs.getVaultMediaEntries()
             val urisToUnlock = mutableListOf<String>()
 
@@ -4078,14 +4234,14 @@ class NocturneViewModel @JvmOverloads constructor(
                     if (matchedEntry.vaultFilePath.isNotBlank()) {
                         urisToUnlock.add(matchedEntry.vaultFilePath)
                         prefs.removeVaultMediaEntry(matchedEntry.vaultFilePath)
-                        com.example.data.VideoThumbnailCache.evict(
+                        com.example.data.OnyxThumbnailLoader.evict(
                             Uri.fromFile(File(matchedEntry.vaultFilePath)).toString()
                         )
                     }
                     if (matchedEntry.originalUriString.isNotBlank()) {
                         prefs.removeVideoFromHistory(matchedEntry.originalUriString)
                         prefs.removeVaultMediaEntry(matchedEntry.originalUriString)
-                        com.example.data.VideoThumbnailCache.evict(matchedEntry.originalUriString)
+                        com.example.data.OnyxThumbnailLoader.evict(matchedEntry.originalUriString)
                     }
                 }
             }
@@ -4093,7 +4249,7 @@ class NocturneViewModel @JvmOverloads constructor(
             val updated = prefs.unlockVideosFromVault(urisToUnlock)
             withContext(Dispatchers.Main) {
                 _lockedVaultUris.value = updated
-                refreshLibrary()
+                syncLibraryDiffInBackground()
                 playerEngine.showGlassToast(
                     if (videos.size == 1) "Deleted \"${videos.first().title}\" from Vault"
                     else "Deleted ${videos.size} videos from Vault"
