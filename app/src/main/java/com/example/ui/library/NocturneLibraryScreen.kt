@@ -2308,7 +2308,7 @@ private fun OnyxOverflowMenuRow(
 private fun OnyxCleanHeaderBar(
     title: String,
     showBackArrow: Boolean,
-    onBackClick: () -> Unit,
+    onBackClick: () -> Unit = {},
     onSortAndViewClick: () -> Unit,
     onMoreClick: () -> Unit,
     showSortAndViewAction: Boolean = true,
