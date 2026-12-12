@@ -16,15 +16,15 @@ Onyx is a free, ad-free, open-source offline Android video player built with And
 ## Screenshots
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8bc52848-482b-4466-a6a3-87e723ce586a" width="23%" alt="Onyx Themes" />
-  <img src="https://github.com/user-attachments/assets/007276e8-28c0-430c-b2d4-c57e27d2c106" width="23%" alt="Onyx Video Formats" />
-  <img src="https://github.com/user-attachments/assets/32eddb66-fd54-4631-8c39-5f06b374bc0f" width="23%" alt="Onyx Customization" />
-  <img src="https://github.com/user-attachments/assets/2eacf82a-c02b-49ce-b608-521b977f545a" width="23%" alt="Onyx Gesture Controls" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide5-subtitles-vertical-4k(1)" src="https://github.com/user-attachments/assets/2fdb7d6c-e572-4527-85d9-10fed62c5cc3" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide3-interface-vertical-4k(1)" src="https://github.com/user-attachments/assets/647caf3f-9eed-41f3-9eff-ab2f6d76f0fb" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide2-formats-vertical-4k(1)" src="https://github.com/user-attachments/assets/55a57f7c-f8a6-471c-a9ab-a3765d99e95f" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide1-themes-vertical-4k(1)" src="https://github.com/user-attachments/assets/8c553eb7-29b5-405e-8558-a5811c77e785" />
 </p>
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/a3de09f0-479d-4886-8569-dd7f7a75f28d" width="23%" alt="Onyx Subtitles & OpenSubtitles" />
-  <img src="https://github.com/user-attachments/assets/14dd155f-6213-41e1-ace4-7de677483f0b" width="23%" alt="Onyx Private Vault" />
-  <img src="https://github.com/user-attachments/assets/99952029-6d35-4358-8096-5cae67a896c8" width="23%" alt="Onyx Free & Open Source" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide7-opensource-vertical-4k(1)" src="https://github.com/user-attachments/assets/593b85d1-df54-4313-ad7c-206488323309" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide6-privacy-vertical-4k(1)" src="https://github.com/user-attachments/assets/c8120995-b59d-42dd-9ad4-2804ba4c42d0" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide4-gestures-vertical-4k(1)" src="https://github.com/user-attachments/assets/a89a73df-ab84-4939-abd6-056a9fd498af" />
 </p>
 
 ## Download
