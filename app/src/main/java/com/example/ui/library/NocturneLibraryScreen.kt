@@ -15,8 +15,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -238,12 +236,10 @@ import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.ui.NocturneViewModel
 import com.example.ui.components.OnyxBottomNavigationPill
-import com.example.ui.components.OnyxPredictiveBackContainer
+import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
-import com.example.ui.components.onyxInPlaceCrossfadeTransition
-import com.example.ui.components.rememberOnyxPredictiveBackState
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.playlists.AddVideosToPlaylistDialog
 import com.example.ui.playlists.VideoPlaylistsScreen
@@ -494,15 +490,8 @@ fun NocturneLibraryScreen(
         }
     }
 
-    val subScreenPredictiveBackState = rememberOnyxPredictiveBackState()
-    val mainLibraryPredictiveBackState = rememberOnyxPredictiveBackState()
     val homeFoldersListState = rememberLazyListState()
     val homeFoldersGridState = rememberLazyGridState()
-    val tabZIndexTracker = remember {
-        object {
-            var nextZIndex = 1f
-        }
-    }
 
     val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass
     val hazeState = remember { HazeState() }
@@ -607,8 +596,8 @@ fun NocturneLibraryScreen(
 
         // Reusable main library renderer so each screen owns its own opaque background, top header,
         // and floating action button — ensuring Predictive Back crossfades every pixel 1:1 with zero snap.
-        val renderMainLibraryView: @Composable (displayTab: BottomTab, displayFolder: VideoFolder?, isUnderlay: Boolean) -> Unit =
-            { displayTab, displayFolder, isUnderlay ->
+        val renderMainLibraryView: @Composable (displayTab: BottomTab) -> Unit =
+            { displayTab ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -640,30 +629,17 @@ fun NocturneLibraryScreen(
                     val renderTabBody: @Composable () -> Unit = {
                         when (displayTab) {
                             BottomTab.HOME -> {
-                                val effectiveFoldersListState = if (isUnderlay) {
-                                    rememberLazyListState(
-                                        initialFirstVisibleItemIndex = homeFoldersListState.firstVisibleItemIndex,
-                                        initialFirstVisibleItemScrollOffset = homeFoldersListState.firstVisibleItemScrollOffset
-                                    )
-                                } else {
-                                    homeFoldersListState
-                                }
-                                val effectiveFoldersGridState = if (isUnderlay) {
-                                    rememberLazyGridState(
-                                        initialFirstVisibleItemIndex = homeFoldersGridState.firstVisibleItemIndex,
-                                        initialFirstVisibleItemScrollOffset = homeFoldersGridState.firstVisibleItemScrollOffset
-                                    )
-                                } else {
-                                    homeFoldersGridState
-                                }
+                                val isFolderBackEnabled = activeSubScreen == LibrarySubScreen.NONE &&
+                                    activeTab == BottomTab.HOME &&
+                                    !isMultiSelectActive &&
+                                    !isFolderMultiSelectActive &&
+                                    !isSettingsSearchOpen
                                 OnyxHomeTabContent(
                                     folderSaveableStateHolder = folderSaveableStateHolder,
-                                    foldersListState = effectiveFoldersListState,
-                                    foldersGridState = effectiveFoldersGridState,
-                                    isPredictiveBackPreview = isUnderlay,
-                                    suppressNextFolderTransition = {
-                                        if (isUnderlay) false else mainLibraryPredictiveBackState.consumeSuppressNextTransition()
-                                    },
+                                    foldersListState = homeFoldersListState,
+                                    foldersGridState = homeFoldersGridState,
+                                    isFolderBackEnabled = isFolderBackEnabled,
+                                    isBlockedByOverlay = { topOverflowMenuState.expanded },
                                     onCloseFolder = { viewModel.openFolder(null) },
                                     onSortAndViewClick = { showSortAndViewSheet = true },
                                     onMoreClick = { topOverflowMenuState.toggle() },
@@ -676,7 +652,7 @@ fun NocturneLibraryScreen(
                                     isScanning = isScanning,
                                     allVideos = allVideos,
                                     folders = folders,
-                                    selectedFolder = displayFolder,
+                                    selectedFolder = selectedFolder,
                                     viewMode = viewMode,
                                     layoutMode = layoutMode,
                                     folderViewMode = folderViewMode,
@@ -687,7 +663,7 @@ fun NocturneLibraryScreen(
                                     selectedFolderBucketIds = selectedFolderBucketIds,
                                     favoriteVideoUris = favoriteVideoUris,
                                     isRefreshing = isRefreshing,
-                                    scrollToTopTick = if (!isUnderlay && tabScrollToTopTick.first == BottomTab.HOME) tabScrollToTopTick.second else 0,
+                                    scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HOME) tabScrollToTopTick.second else 0,
                                     onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
                                     onRequestPermission = requestVideoPermission,
                                     onManagePartialAccess = launchRuntimeVideoPermission,
@@ -780,7 +756,7 @@ fun NocturneLibraryScreen(
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled &&
                                         globalSettings.swipeHistoryEnabled &&
                                         selectedVideoUris.isEmpty(),
-                                    scrollToTopTick = if (!isUnderlay && tabScrollToTopTick.first == BottomTab.HISTORY) tabScrollToTopTick.second else 0,
+                                    scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HISTORY) tabScrollToTopTick.second else 0,
                                     onPlayVideo = { video, queue ->
                                         viewModel.openLibraryVideoSafely(video, queue)
                                     },
@@ -816,7 +792,7 @@ fun NocturneLibraryScreen(
                                     globalSettings = globalSettings,
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
-                                    scrollToTopTick = if (!isUnderlay && tabScrollToTopTick.first == BottomTab.SEARCH) tabScrollToTopTick.second else 0,
+                                    scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.SEARCH) tabScrollToTopTick.second else 0,
                                     onQueryChange = { viewModel.setSearchQuery(it) },
                                     onPillToggle = { viewModel.setSearchQuickFilter(it) },
                                     onOpenFolder = { folder ->
@@ -955,7 +931,7 @@ fun NocturneLibraryScreen(
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
                                     isRefreshing = isRefreshing,
-                                    scrollToTopTick = if (!isUnderlay && tabScrollToTopTick.first == BottomTab.ALL_VIDEOS) tabScrollToTopTick.second else 0,
+                                    scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.ALL_VIDEOS) tabScrollToTopTick.second else 0,
                                     onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
                                     onRequestPermission = requestVideoPermission,
                                     onOpenAppSettings = openAppPermissionSettings,
@@ -991,7 +967,7 @@ fun NocturneLibraryScreen(
                                     lastPlayedVideo = lastPlayedVideo,
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
-                                    scrollToTopTick = if (!isUnderlay && tabScrollToTopTick.first == BottomTab.FAVORITES) tabScrollToTopTick.second else 0,
+                                    scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.FAVORITES) tabScrollToTopTick.second else 0,
                                     onPlayVideo = { video ->
                                         viewModel.openLibraryVideoSafely(video, favoriteVideos)
                                     },
@@ -1018,12 +994,8 @@ fun NocturneLibraryScreen(
                     }
 
                     // Dynamic Bottom Navigation Tab Content (8 supported tabs) with persistent scroll state
-                    if (isUnderlay) {
+                    tabSaveableStateHolder.SaveableStateProvider(key = "bottom_tab_${displayTab.name}") {
                         renderTabBody()
-                    } else {
-                        tabSaveableStateHolder.SaveableStateProvider(key = "bottom_tab_${displayTab.name}") {
-                            renderTabBody()
-                        }
                     }
                 }
 
@@ -1038,11 +1010,16 @@ fun NocturneLibraryScreen(
                 }
             }
 
-        val isSubScreenPredictiveBackEnabled = activeSubScreen != LibrarySubScreen.NONE &&
-            !isMultiSelectActive &&
+        val isSubScreenBackEnabled = !isMultiSelectActive &&
             !isFolderMultiSelectActive &&
             !isSettingsSearchOpen &&
             !(activeSubScreen == LibrarySubScreen.SETTINGS_SUITE && activeSettingsCategory != SettingsCategory.ROOT)
+
+        val isSecondaryTabBackEnabled = activeSubScreen == LibrarySubScreen.NONE &&
+            !isMultiSelectActive &&
+            !isFolderMultiSelectActive &&
+            !isSettingsSearchOpen &&
+            !(activeTab == BottomTab.SETTINGS && activeSettingsCategory != SettingsCategory.ROOT)
 
         Column(
             modifier = Modifier
@@ -1052,12 +1029,11 @@ fun NocturneLibraryScreen(
                     if (isBackdropGlass) Modifier else Modifier.padding(bottom = 94.dp)
                 )
         ) {
-            OnyxPredictiveBackContainer(
-                enabled = isSubScreenPredictiveBackEnabled,
-                routeKey = activeSubScreen,
-                state = subScreenPredictiveBackState,
-                isBlockedByOverlay = { topOverflowMenuState.expanded },
-                onCommitBack = {
+            // Single-Animatable unified overlay transition for Sub-Screens (Private Vault, Network Stream,
+            // Settings Suite, etc.) over the live Main Library underneath — zero AnimatedContent, zero flash-back!
+            OnyxOverlayTransition(
+                targetOverlay = activeSubScreen.takeIf { it != LibrarySubScreen.NONE },
+                onDismiss = {
                     if (activeSubScreen == LibrarySubScreen.PRIVATE_VAULT) {
                         if (!isVaultUnlocked) {
                             viewModel.exitVaultPinLockToHome()
@@ -1068,37 +1044,39 @@ fun NocturneLibraryScreen(
                         viewModel.openSubScreen(LibrarySubScreen.NONE)
                     }
                 },
-                previousContent = {
-                    val prevTab = when {
-                        activeSubScreen == LibrarySubScreen.PRIVATE_VAULT && !isVaultUnlocked -> rootTab
-                        activeSubScreen == LibrarySubScreen.PRIVATE_VAULT && activeTab == BottomTab.VAULT -> rootTab
-                        else -> activeTab
-                    }
-                    val prevFolder = if (activeSubScreen == LibrarySubScreen.PRIVATE_VAULT && !isVaultUnlocked) {
-                        null
-                    } else {
-                        selectedFolder
-                    }
-                    renderMainLibraryView(prevTab, prevFolder, true)
-                },
-                modifier = Modifier.fillMaxSize()
-            ) {
-                AnimatedContent(
-                    targetState = activeSubScreen,
-                    transitionSpec = {
-                        if (subScreenPredictiveBackState.consumeSuppressNextTransition()) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            val enteringSub = targetState != LibrarySubScreen.NONE
-                            onyxInPlaceCrossfadeTransition(
-                                isOpening = enteringSub,
-                                targetZIndex = if (enteringSub) 1f else 0f
-                            )
+                backEnabled = isSubScreenBackEnabled,
+                isBlockedByOverlay = { topOverflowMenuState.expanded },
+                modifier = Modifier.fillMaxSize(),
+                backgroundContent = {
+                    // Single-Animatable unified overlay transition for Secondary Bottom Tabs (Settings, History,
+                    // Search, Vault, etc.) over the stationary root tab (Home) underneath!
+                    OnyxOverlayTransition(
+                        targetOverlay = activeTab.takeIf { it != rootTab },
+                        onDismiss = {
+                            when {
+                                activeTab == BottomTab.VAULT && !isVaultUnlocked -> {
+                                    viewModel.exitVaultPinLockToHome()
+                                }
+                                activeTab == BottomTab.VAULT -> {
+                                    viewModel.onExitVaultScreen()
+                                }
+                                else -> {
+                                    viewModel.selectTab(rootTab)
+                                }
+                            }
+                        },
+                        backEnabled = isSecondaryTabBackEnabled,
+                        isBlockedByOverlay = { topOverflowMenuState.expanded },
+                        modifier = Modifier.fillMaxSize(),
+                        backgroundContent = {
+                            renderMainLibraryView(rootTab)
+                        },
+                        overlayContent = { secondaryTab ->
+                            renderMainLibraryView(secondaryTab)
                         }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    label = "LibrarySubScreenTransition"
-                ) { targetSubScreen ->
+                    )
+                },
+                overlayContent = { targetSubScreen ->
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1296,77 +1274,11 @@ fun NocturneLibraryScreen(
                                 )
                             }
 
-                            LibrarySubScreen.NONE -> {
-                                val isInHomeFolder = activeTab == BottomTab.HOME && selectedFolder != null
-                                val isSecondaryBottomTab = activeTab != rootTab
-                                val isMainLibraryPredictiveBackEnabled =
-                                    activeSubScreen == LibrarySubScreen.NONE &&
-                                        !isMultiSelectActive &&
-                                        !isFolderMultiSelectActive &&
-                                        !isSettingsSearchOpen &&
-                                        (isInHomeFolder || (isSecondaryBottomTab && !(activeTab == BottomTab.SETTINGS && activeSettingsCategory != SettingsCategory.ROOT)))
-
-                                OnyxPredictiveBackContainer(
-                                    enabled = isMainLibraryPredictiveBackEnabled,
-                                    routeKey = activeTab to selectedFolder?.bucketId,
-                                    state = mainLibraryPredictiveBackState,
-                                    isBlockedByOverlay = { topOverflowMenuState.expanded },
-                                    onCommitBack = {
-                                        when {
-                                            isInHomeFolder -> viewModel.openFolder(null)
-                                            activeTab == BottomTab.VAULT && !isVaultUnlocked -> {
-                                                viewModel.exitVaultPinLockToHome()
-                                            }
-                                            activeTab == BottomTab.VAULT -> {
-                                                viewModel.onExitVaultScreen()
-                                            }
-                                            else -> {
-                                                viewModel.selectTab(rootTab)
-                                            }
-                                        }
-                                    },
-                                    previousContent = {
-                                        when {
-                                            isInHomeFolder -> renderMainLibraryView(BottomTab.HOME, null, true)
-                                            activeTab == BottomTab.VAULT && !isVaultUnlocked -> {
-                                                renderMainLibraryView(rootTab, null, true)
-                                            }
-                                            else -> renderMainLibraryView(rootTab, selectedFolder, true)
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    // Unified in-place crossfade across bottom tabs (pinned bottom nav stays stationary)
-                                    AnimatedContent(
-                                        targetState = activeTab,
-                                        transitionSpec = {
-                                            if (mainLibraryPredictiveBackState.consumeSuppressNextTransition()) {
-                                                EnterTransition.None togetherWith ExitTransition.None
-                                            } else {
-                                                tabZIndexTracker.nextZIndex += 1f
-                                                onyxInPlaceCrossfadeTransition(
-                                                    isOpening = true,
-                                                    targetZIndex = tabZIndexTracker.nextZIndex
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(onyxTheme.canvasBackgroundBrush),
-                                        label = "BottomTabInPlaceCrossfade"
-                                    ) { targetTab ->
-                                        renderMainLibraryView(
-                                            targetTab,
-                                            if (targetTab == BottomTab.HOME) selectedFolder else null,
-                                            false
-                                        )
-                                    }
-                                }
-                            }
+                            LibrarySubScreen.NONE -> Unit
                         }
                     }
                 }
-            }
+            )
         }
         }
         }
@@ -2988,8 +2900,8 @@ private fun OnyxHomeTabContent(
     folderSaveableStateHolder: SaveableStateHolder,
     foldersListState: LazyListState = rememberLazyListState(),
     foldersGridState: LazyGridState = rememberLazyGridState(),
-    isPredictiveBackPreview: Boolean = false,
-    suppressNextFolderTransition: () -> Boolean = { false },
+    isFolderBackEnabled: Boolean = true,
+    isBlockedByOverlay: () -> Boolean = { false },
     onCloseFolder: () -> Unit = {},
     onSortAndViewClick: () -> Unit = {},
     onMoreClick: () -> Unit = {},
@@ -3040,10 +2952,6 @@ private fun OnyxHomeTabContent(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     var isPartialAccessChipDismissed by remember { mutableStateOf(false) }
-    var lastOpenedFolderSnapshot by remember { mutableStateOf<VideoFolder?>(null) }
-    if (selectedFolder != null && selectedFolder != lastOpenedFolderSnapshot) {
-        lastOpenedFolderSnapshot = selectedFolder
-    }
 
     LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) {
@@ -3109,42 +3017,16 @@ private fun OnyxHomeTabContent(
         return
     }
 
-    // 2. Unified in-place GPU crossfade between Home Folders and Open Folder Videos.
-    // Both headers ("Onyx" and "← FolderName") live INSIDE their respective opaque layers
-    // so header + list ALWAYS crossfade smoothly in place together with zero desync.
-    AnimatedContent(
-        targetState = selectedFolder?.bucketId,
-        transitionSpec = {
-            val enteringFolder = initialState == null && targetState != null
-            val exitingFolder = initialState != null && targetState == null
-            if (exitingFolder && suppressNextFolderTransition()) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else {
-                onyxInPlaceCrossfadeTransition(
-                    isOpening = enteringFolder,
-                    targetZIndex = if (targetState != null) 1f else 0f
-                )
-            }
-        },
-        modifier = Modifier.fillMaxSize(),
-        label = "HomeFolderTransition"
-    ) { targetBucketId ->
-        val displayedFolder = remember(targetBucketId, selectedFolder, folders, lastOpenedFolderSnapshot) {
-            when {
-                targetBucketId == null -> null
-                selectedFolder?.bucketId == targetBucketId -> selectedFolder
-                else -> folders.firstOrNull { it.bucketId == targetBucketId }
-                    ?: lastOpenedFolderSnapshot?.takeIf { it.bucketId == targetBucketId }
-            }
-        }
-        val branchPullRefreshState = rememberPullToRefreshState()
-
-        if (displayedFolder != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(onyxTheme.canvasBackgroundBrush)
-            ) {
+    // 2. Single-Animatable unified overlay transition between Home Folders and Open Folder Videos.
+    // Home Folders stay mounted live underneath (zero scroll reset / zero reload) while Folder Videos
+    // (including its "← FolderName" header & FAB) crossfade smoothly in place on tap or Predictive Back.
+    val renderFolderOverlay: @Composable (VideoFolder) -> Unit = { displayedFolder ->
+        val folderPullRefreshState = rememberPullToRefreshState()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(onyxTheme.canvasBackgroundBrush)
+        ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 OnyxCleanHeaderBar(
                     title = displayedFolder.name,
@@ -3157,10 +3039,10 @@ private fun OnyxHomeTabContent(
                 PullToRefreshBox(
                     isRefreshing = isRefreshing,
                     onRefresh = onPullToRefresh,
-                    state = branchPullRefreshState,
+                    state = folderPullRefreshState,
                     indicator = {
                         PullToRefreshDefaults.Indicator(
-                            state = branchPullRefreshState,
+                            state = folderPullRefreshState,
                             isRefreshing = isRefreshing,
                             containerColor = onyxTheme.glassElevatedColor,
                             color = onyxTheme.accentColor,
@@ -3172,7 +3054,7 @@ private fun OnyxHomeTabContent(
                         .fillMaxWidth()
                 ) {
                     val folderVideos = displayedFolder.videos
-                    val renderFolderVideos: @Composable () -> Unit = {
+                    folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${displayedFolder.bucketId}") {
                         OnyxVideosCollectionContent(
                             videos = folderVideos,
                             layoutMode = layoutMode,
@@ -3180,7 +3062,7 @@ private fun OnyxHomeTabContent(
                             lastPlayedVideo = lastPlayedVideo,
                             selectedVideoUris = selectedVideoUris,
                             favoriteVideoUris = favoriteVideoUris,
-                            scrollToTopTick = if (isPredictiveBackPreview) 0 else scrollToTopTick,
+                            scrollToTopTick = scrollToTopTick,
                             onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
                             onToggleSelectVideo = onToggleSelectVideo,
                             onToggleFavorite = onToggleFavorite,
@@ -3195,18 +3077,22 @@ private fun OnyxHomeTabContent(
                             onOpenNetworkStream = onOpenNetworkStream
                         )
                     }
-                    if (isPredictiveBackPreview) {
-                        renderFolderVideos()
-                    } else {
-                        folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${displayedFolder.bucketId}") {
-                            renderFolderVideos()
-                        }
-                    }
                 }
             }
             resumeFabOverlay?.invoke(this)
-            }
-        } else {
+        }
+    }
+
+    OnyxOverlayTransition(
+        targetOverlay = selectedFolder,
+        onDismiss = onCloseFolder,
+        backEnabled = isFolderBackEnabled,
+        isBlockedByOverlay = isBlockedByOverlay,
+        overlayKey = { it.bucketId },
+        modifier = Modifier.fillMaxSize(),
+        overlayContent = renderFolderOverlay,
+        backgroundContent = {
+            val branchPullRefreshState = rememberPullToRefreshState()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -3538,7 +3424,7 @@ private fun OnyxHomeTabContent(
             resumeFabOverlay?.invoke(this)
             }
         }
-    }
+    )
 }
 
 @Composable

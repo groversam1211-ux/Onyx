@@ -8,10 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -20,7 +17,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -119,11 +115,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.example.ui.components.OnyxPredictiveBackContainer
+import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.components.OnyxSwitch
-import com.example.ui.components.onyxInPlaceCrossfadeTransition
-import com.example.ui.components.rememberOnyxPredictiveBackState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -369,25 +363,19 @@ fun NocturneSettingsScreen(
 
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
-    val settingsPredictiveBackState = rememberOnyxPredictiveBackState()
 
-    val previousCategory = remember(activeCategory) {
-        when (activeCategory) {
-            SettingsCategory.NAVIGATION_BAR,
-            SettingsCategory.VISUAL_STYLING -> SettingsCategory.UI_THEMES
-            SettingsCategory.GESTURE_SENSITIVITY -> SettingsCategory.PLAYER
-            else -> SettingsCategory.ROOT
-        }
+    val level1Category: SettingsCategory? = when (activeCategory) {
+        SettingsCategory.ROOT -> null
+        SettingsCategory.NAVIGATION_BAR,
+        SettingsCategory.VISUAL_STYLING -> SettingsCategory.UI_THEMES
+        SettingsCategory.GESTURE_SENSITIVITY -> SettingsCategory.PLAYER
+        else -> activeCategory
     }
-
-    val categoryDepth: (SettingsCategory) -> Float = { category ->
-        when (category) {
-            SettingsCategory.ROOT -> 0f
-            SettingsCategory.NAVIGATION_BAR,
-            SettingsCategory.VISUAL_STYLING,
-            SettingsCategory.GESTURE_SENSITIVITY -> 2f
-            else -> 1f
-        }
+    val level2Category: SettingsCategory? = when (activeCategory) {
+        SettingsCategory.NAVIGATION_BAR,
+        SettingsCategory.VISUAL_STYLING,
+        SettingsCategory.GESTURE_SENSITIVITY -> activeCategory
+        else -> null
     }
 
     val renderSubPageTopBar: @Composable (SettingsCategory) -> Unit = { category ->
@@ -681,77 +669,63 @@ fun NocturneSettingsScreen(
         }
     }
 
-    OnyxPredictiveBackContainer(
-        enabled = activeCategory != SettingsCategory.ROOT && !isSearchOpen,
-        routeKey = activeCategory,
-        state = settingsPredictiveBackState,
-        isBlockedByOverlay = isBlockedByOverlay,
-        onCommitBack = {
+    val renderCategoryLayer: @Composable (SettingsCategory) -> Unit = { category ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(onyxTheme.canvasBackgroundBrush)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                renderCategoryHeader(category)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    renderCategoryBody(category, false)
+                }
+            }
+            if (category == SettingsCategory.ROOT) {
+                rootFabOverlay?.invoke(this)
+            }
+        }
+    }
+
+    // Unified single-Animatable overlay transition: Settings Main stays mounted live underneath
+    // (preserving scroll state & Search FAB 🔍) while Level-1 & Level-2 sub-screens crossfade in place.
+    OnyxOverlayTransition(
+        targetOverlay = level1Category,
+        onDismiss = {
             if (!viewModel.navigateBackSettingsCategory()) {
                 onClose()
             }
         },
+        backEnabled = !isSearchOpen && level2Category == null,
+        isBlockedByOverlay = isBlockedByOverlay,
         modifier = Modifier
             .fillMaxSize()
             .testTag("settings_suite_screen"),
-        previousContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(onyxTheme.canvasBackgroundBrush)
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    renderCategoryHeader(previousCategory)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        renderCategoryBody(previousCategory, true)
-                    }
-                }
-                if (previousCategory == SettingsCategory.ROOT) {
-                    rootFabOverlay?.invoke(this)
-                }
-            }
+        backgroundContent = {
+            renderCategoryLayer(SettingsCategory.ROOT)
         },
-        currentContent = {
-            AnimatedContent(
-                targetState = activeCategory,
-                transitionSpec = {
-                    if (settingsPredictiveBackState.consumeSuppressNextTransition()) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        val isOpening = categoryDepth(targetState) >= categoryDepth(initialState)
-                        onyxInPlaceCrossfadeTransition(
-                            isOpening = isOpening,
-                            targetZIndex = categoryDepth(targetState)
-                        )
+        overlayContent = { activeLevel1 ->
+            OnyxOverlayTransition(
+                targetOverlay = level2Category,
+                onDismiss = {
+                    if (!viewModel.navigateBackSettingsCategory()) {
+                        onClose()
                     }
                 },
+                backEnabled = !isSearchOpen,
+                isBlockedByOverlay = isBlockedByOverlay,
                 modifier = Modifier.fillMaxSize(),
-                label = "SettingsCategoryTransition"
-            ) { targetCategory ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(onyxTheme.canvasBackgroundBrush)
-                ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        renderCategoryHeader(targetCategory)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            renderCategoryBody(targetCategory, false)
-                        }
-                    }
-                    if (targetCategory == SettingsCategory.ROOT) {
-                        rootFabOverlay?.invoke(this)
-                    }
+                backgroundContent = {
+                    renderCategoryLayer(activeLevel1)
+                },
+                overlayContent = { activeLevel2 ->
+                    renderCategoryLayer(activeLevel2)
                 }
-            }
+            )
         }
     )
 
