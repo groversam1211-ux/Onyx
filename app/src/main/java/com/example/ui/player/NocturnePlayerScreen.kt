@@ -8560,10 +8560,10 @@ private fun resolveHudPillGlassAlpha(
     minLegibleAlpha: Float
 ): Float {
     val factor = when (glassStyle) {
-        HudGlassStyle.DEEP_OBSIDIAN -> 1.00f
+        HudGlassStyle.DEEP_OBSIDIAN,
+        HudGlassStyle.SIMPLE_LIQUID_GLASS -> 1.00f
         HudGlassStyle.LIGHT_BLUR -> 0.94f
         HudGlassStyle.ULTRA_TRANSPARENT -> 0.84f
-        HudGlassStyle.SIMPLE_LIQUID_GLASS -> 0.88f
         HudGlassStyle.SUSPENDED_LIQUID_GLASS -> 0.78f
         HudGlassStyle.CRYSTAL_CLEAR_GLASS -> 0.72f
         HudGlassStyle.OBSIDIAN_ACRYLIC -> 0.92f
@@ -8576,15 +8576,11 @@ private fun resolveHudPillGlassSheenBrush(
     accentColor: Color
 ): Brush? = when (glassStyle) {
     HudGlassStyle.DEEP_OBSIDIAN,
+    HudGlassStyle.SIMPLE_LIQUID_GLASS,
     HudGlassStyle.ULTRA_TRANSPARENT -> null
     HudGlassStyle.LIGHT_BLUR -> Brush.verticalGradient(
         0.00f to Color.White.copy(alpha = 0.11f),
         0.48f to Color.Transparent,
-        1.00f to Color.Transparent
-    )
-    HudGlassStyle.SIMPLE_LIQUID_GLASS -> Brush.verticalGradient(
-        0.00f to Color.White.copy(alpha = 0.12f),
-        0.40f to Color.White.copy(alpha = 0.03f),
         1.00f to Color.Transparent
     )
     HudGlassStyle.SUSPENDED_LIQUID_GLASS -> Brush.verticalGradient(

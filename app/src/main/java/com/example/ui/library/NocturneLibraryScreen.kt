@@ -503,10 +503,10 @@ fun NocturneLibraryScreen(
     val homeFoldersListState = rememberLazyListState()
     val homeFoldersGridState = rememberLazyGridState()
 
-    val isBackdropGlass = onyxTheme.glassStyle.isBackdropGlass
+    val hasFloatingGlassBottomBar = onyxTheme.glassStyle.hasFloatingGlassBottomBar
     val hazeState = remember { HazeState() }
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val dockBottomClearance = if (isBackdropGlass) 94.dp + navBarBottomInset else 0.dp
+    val dockBottomClearance = if (hasFloatingGlassBottomBar) 94.dp + navBarBottomInset else 0.dp
 
     CompositionLocalProvider(
         LocalOnyxHazeState provides hazeState,
@@ -518,13 +518,13 @@ fun NocturneLibraryScreen(
             .background(onyxTheme.canvasBackgroundBrush)
             .testTag("nocturne_library_root")
     ) {
-        // Scrollable content + canvas background layer (sole Haze source when any backdrop glass style is active)
+        // Scrollable content + canvas background layer (sole Haze source when floating glass bottom bar is active)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
                 .then(
-                    if (isBackdropGlass) Modifier.hazeSource(state = hazeState) else Modifier
+                    if (hasFloatingGlassBottomBar) Modifier.hazeSource(state = hazeState) else Modifier
                 )
         ) {
         // Structurally prevent any descendant inside hazeSource from ever attaching a circular hazeEffect
@@ -576,7 +576,7 @@ fun NocturneLibraryScreen(
         val canShowSettingsSearchFab = !isPlayerOpen &&
             !isInAppPipActive &&
             !isSettingsSearchOpen
-        val fabBottomClearance = if (isBackdropGlass) 94.dp else 0.dp
+        val fabBottomClearance = if (hasFloatingGlassBottomBar) 94.dp else 0.dp
 
         val renderResumeFabOverlay: @Composable BoxScope.() -> Unit = {
             if (canShowResumeFab && resumeTarget != null) {
@@ -1035,7 +1035,7 @@ fun NocturneLibraryScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .then(
-                    if (isBackdropGlass) Modifier else Modifier.padding(bottom = 94.dp)
+                    if (hasFloatingGlassBottomBar) Modifier else Modifier.padding(bottom = 94.dp)
                 )
         ) {
             // Single-Animatable unified overlay transition for Sub-Screens (Private Vault, Network Stream,
@@ -1317,7 +1317,7 @@ fun NocturneLibraryScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .then(
-                    if (isBackdropGlass) {
+                    if (hasFloatingGlassBottomBar) {
                         Modifier
                     } else {
                         Modifier.background(

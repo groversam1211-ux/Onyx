@@ -5503,8 +5503,6 @@ private fun SettingsSectionCard(
                 .background(onyxTheme.glassSurfaceColor)
                 .then(
                     when {
-                        onyxTheme.glassStyle == HudGlassStyle.SIMPLE_LIQUID_GLASS ->
-                            Modifier.border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, containerShape)
                         onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme ->
                             Modifier.border(0.7.dp, onyxTheme.glassBorderColor.copy(alpha = 0.55f), containerShape)
                         else -> Modifier
