@@ -58,6 +58,7 @@ object VideoThumbnailCache {
     private val cacheSizeKb: Int = computeThumbnailCacheSizeKb(Runtime.getRuntime().maxMemory())
 
     private val imageBitmapCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val activeCacheKeys = ConcurrentHashMap.newKeySet<String>()
 
     private val bitmapCache = object : LruCache<String, Bitmap>(cacheSizeKb) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
@@ -70,25 +71,31 @@ object VideoThumbnailCache {
         ) {
             if (newValue == null) {
                 imageBitmapCache.remove(key)
+                activeCacheKeys.remove(key)
             }
         }
     }
 
-    private val idToUriKey = ConcurrentHashMap<Long, String>()
-
-    // Deduplicate concurrent thumbnail decodes for the same URI during fast 144Hz scrolling
+    // Deduplicate concurrent thumbnail decodes for the same unique video key during fast 144Hz scrolling
     private val inFlightLoads = ConcurrentHashMap<String, CompletableDeferred<Bitmap>>()
 
     // Cap concurrent video frame decodes on Dispatchers.IO so fast flings never thrash low-RAM devices
     private val decodeSemaphore = Semaphore(permits = 3)
 
+    /**
+     * Strictly unique per-file cache key combining full path/URI, size, and lastModified timestamp
+     * so recycled list slots or reused IDs can NEVER resolve another video's bitmap.
+     */
+    fun cacheKeyFor(video: VideoItem): String {
+        val primaryIdentity = video.path.takeIf { it.isNotBlank() } ?: video.uri.toString()
+        return "$primaryIdentity|${video.uri}|${video.sizeBytes}|${video.dateModifiedSec}"
+    }
+
     fun getCached(uriString: String): Bitmap? = bitmapCache.get(uriString)
 
-    fun getCachedById(id: Long): Bitmap? {
-        if (id <= 0L) return null
-        val uriKey = idToUriKey[id] ?: return null
-        return bitmapCache.get(uriKey)
-    }
+    fun getCached(video: VideoItem): Bitmap? = bitmapCache.get(cacheKeyFor(video))
+
+    fun getCachedById(id: Long): Bitmap? = null
 
     fun getCachedImageBitmap(uriString: String): ImageBitmap? {
         imageBitmapCache[uriString]?.let { return it }
@@ -96,30 +103,42 @@ object VideoThumbnailCache {
         return bmp.asImageBitmap().also { imageBitmapCache[uriString] = it }
     }
 
-    fun getCachedImageBitmapById(id: Long): ImageBitmap? {
-        if (id <= 0L) return null
-        val uriKey = idToUriKey[id] ?: return null
-        return getCachedImageBitmap(uriKey)
-    }
+    fun getCachedImageBitmap(video: VideoItem): ImageBitmap? =
+        getCachedImageBitmap(cacheKeyFor(video))
+
+    fun getCachedImageBitmapById(id: Long): ImageBitmap? = null
 
     suspend fun loadThumbnailImageBitmap(context: Context, video: VideoItem): ImageBitmap {
-        val key = video.uri.toString()
-        getCachedImageBitmapById(video.id)?.let { return it }
-        getCachedImageBitmap(key)?.let { return it }
+        val cacheKey = cacheKeyFor(video)
+        getCachedImageBitmap(cacheKey)?.let { return it }
         val bmp = loadThumbnail(context, video)
-        return imageBitmapCache[key] ?: bmp.asImageBitmap()
+        return imageBitmapCache[cacheKey] ?: bmp.asImageBitmap()
+    }
+
+    fun evictVideo(video: VideoItem) {
+        val exactKey = cacheKeyFor(video)
+        bitmapCache.remove(exactKey)
+        imageBitmapCache.remove(exactKey)
+        activeCacheKeys.remove(exactKey)
+        evict(video.uri.toString())
+        if (video.path.isNotBlank()) {
+            evict(video.path)
+        }
     }
 
     fun evict(uriString: String, id: Long = 0L) {
-        if (uriString.isNotBlank()) {
-            bitmapCache.remove(uriString)
-            imageBitmapCache.remove(uriString)
+        if (uriString.isBlank()) return
+        bitmapCache.remove(uriString)
+        imageBitmapCache.remove(uriString)
+        activeCacheKeys.remove(uriString)
+
+        val matchingKeys = activeCacheKeys.filter { key ->
+            key == uriString || key.startsWith("$uriString|") || key.contains("|$uriString|")
         }
-        if (id > 0L) {
-            idToUriKey.remove(id)?.let { mappedKey ->
-                bitmapCache.remove(mappedKey)
-                imageBitmapCache.remove(mappedKey)
-            }
+        matchingKeys.forEach { key ->
+            bitmapCache.remove(key)
+            imageBitmapCache.remove(key)
+            activeCacheKeys.remove(key)
         }
     }
 
@@ -149,13 +168,13 @@ object VideoThumbnailCache {
     }
 
     suspend fun loadThumbnail(context: Context, video: VideoItem): Bitmap = withContext(Dispatchers.IO) {
-        val key = video.uri.toString()
-        getCachedById(video.id)?.let { return@withContext it }
-        bitmapCache.get(key)?.let { return@withContext it }
+        val cacheKey = cacheKeyFor(video)
+        val uriString = video.uri.toString()
+        bitmapCache.get(cacheKey)?.let { return@withContext it }
 
-        // Join an already in-flight decode for this same video URI instead of running duplicate I/O
+        // Join an already in-flight decode for this exact unique video key instead of running duplicate I/O
         val newDeferred = CompletableDeferred<Bitmap>()
-        val existingDeferred = inFlightLoads.putIfAbsent(key, newDeferred)
+        val existingDeferred = inFlightLoads.putIfAbsent(cacheKey, newDeferred)
         if (existingDeferred != null) {
             return@withContext existingDeferred.await()
         }
@@ -163,13 +182,12 @@ object VideoThumbnailCache {
         try {
             val extracted: Bitmap? = decodeSemaphore.withPermit {
                 // Re-check cache after acquiring semaphore permit in case another coroutine already decoded it
-                getCachedById(video.id)?.let { return@withPermit it }
-                bitmapCache.get(key)?.let { return@withPermit it }
+                bitmapCache.get(cacheKey)?.let { return@withPermit it }
 
                 try {
                     var bmp: Bitmap? = null
                     // 1. Prefer Android 10+ ContentResolver.loadThumbnail at compact 320x180 dimensions
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && key.startsWith("content://")) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uriString.startsWith("content://")) {
                         try {
                             bmp = context.contentResolver.loadThumbnail(
                                 video.uri,
@@ -180,7 +198,7 @@ object VideoThumbnailCache {
                         }
                     }
                     // 2. Fallback to MediaStore.Video.Thumbnails for local MediaStore IDs
-                    if (bmp == null && video.id > 0L && key.startsWith("content://media")) {
+                    if (bmp == null && video.id > 0L && uriString.startsWith("content://media")) {
                         @Suppress("DEPRECATION")
                         try {
                             bmp = MediaStore.Video.Thumbnails.getThumbnail(
@@ -193,10 +211,10 @@ object VideoThumbnailCache {
                         }
                     }
                     // 3. Fallback to MediaMetadataRetriever with scaled frame decoding to prevent full-4K bitmap OOMs
-                    if (bmp == null && (key.startsWith("file://") || key.startsWith("content://"))) {
+                    if (bmp == null && (uriString.startsWith("file://") || uriString.startsWith("content://"))) {
                         val retriever = MediaMetadataRetriever()
                         try {
-                            if (key.startsWith("file://")) {
+                            if (uriString.startsWith("file://")) {
                                 retriever.setDataSource(video.uri.path)
                             } else {
                                 retriever.setDataSource(context, video.uri)
@@ -237,11 +255,9 @@ object VideoThumbnailCache {
             }
 
             val finalBitmap = if (extracted != null) {
-                if (video.id > 0L) {
-                    idToUriKey[video.id] = key
-                }
-                imageBitmapCache[key] = extracted.asImageBitmap()
-                bitmapCache.put(key, extracted)
+                activeCacheKeys.add(cacheKey)
+                imageBitmapCache[cacheKey] = extracted.asImageBitmap()
+                bitmapCache.put(cacheKey, extracted)
                 extracted
             } else {
                 // Never poison memory cache with a monochrome placeholder on transient MediaStore locks
@@ -253,7 +269,7 @@ object VideoThumbnailCache {
             newDeferred.completeExceptionally(t)
             throw t
         } finally {
-            inFlightLoads.remove(key, newDeferred)
+            inFlightLoads.remove(cacheKey, newDeferred)
         }
     }
 

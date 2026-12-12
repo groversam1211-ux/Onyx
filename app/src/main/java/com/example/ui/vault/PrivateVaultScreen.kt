@@ -350,7 +350,7 @@ fun PrivateVaultScreen(
                     ) {
                         items(
                             items = vaultVideos,
-                            key = { it.uri.toString() },
+                            key = { "${it.path.ifBlank { it.uri.toString() }}|${it.uri}" },
                             contentType = { "vault_video_row" }
                         ) { video ->
                             val uriStr = remember(video.uri) { video.uri.toString() }
@@ -1465,7 +1465,7 @@ private fun SelectVideosForVaultDialog(
             ) {
                 items(
                     items = publicVideos,
-                    key = { it.uri.toString() },
+                    key = { "${it.path.ifBlank { it.uri.toString() }}|${it.uri}" },
                     contentType = { "vault_picker_video_row" }
                 ) { video ->
                     val uriStr = remember(video.uri) { video.uri.toString() }

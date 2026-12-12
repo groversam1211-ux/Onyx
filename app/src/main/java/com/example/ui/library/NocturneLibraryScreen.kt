@@ -838,8 +838,7 @@ fun NocturneLibraryScreen(
                                             showBackArrow = false,
                                             onBackClick = {},
                                             showSortAndViewAction = false,
-                                            showSearchAction = true,
-                                            onSearchClick = { isSettingsSearchOpen = true },
+                                            showSearchAction = false,
                                             onSortAndViewClick = { showSortAndViewSheet = true },
                                             onMoreClick = { topOverflowMenuState.toggle() }
                                         )
@@ -2246,14 +2245,18 @@ private fun OnyxCleanHeaderBar(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Top-Right Smoked Capsule: Context-aware leading action (Home: Sort & View, Settings: Search, History: Overflow only)
+        // Top-Right Smoked Capsule: Context-aware leading action (Home: Sort & View, Settings/History: single circular 3-dots button)
+        val isSingleOverflowButton = !showSearchAction && !showSortAndViewAction
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(CircleShape)
                 .background(onyxTheme.glassElevatedColor)
                 .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .padding(
+                    horizontal = if (isSingleOverflowButton) 4.dp else 6.dp,
+                    vertical = 4.dp
+                )
                 .testTag("top_right_smoked_capsule")
         ) {
             if (showSearchAction) {
@@ -3053,7 +3056,14 @@ private fun OnyxHomeTabContent(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    val folderVideos = displayedFolder.videos
+                    val folderVideos = remember(displayedFolder.bucketId, folders) {
+                        folders.firstOrNull { it.bucketId == displayedFolder.bucketId }?.videos.orEmpty()
+                    }
+                    LaunchedEffect(displayedFolder.bucketId, folderVideos.isEmpty()) {
+                        if (folderVideos.isEmpty() && selectedFolder?.bucketId == displayedFolder.bucketId) {
+                            onCloseFolder()
+                        }
+                    }
                     folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${displayedFolder.bucketId}") {
                         OnyxVideosCollectionContent(
                             videos = folderVideos,
@@ -3062,6 +3072,7 @@ private fun OnyxHomeTabContent(
                             lastPlayedVideo = lastPlayedVideo,
                             selectedVideoUris = selectedVideoUris,
                             favoriteVideoUris = favoriteVideoUris,
+                            showEmptyState = false,
                             scrollToTopTick = scrollToTopTick,
                             onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
                             onToggleSelectVideo = onToggleSelectVideo,
@@ -4348,6 +4359,7 @@ private fun OnyxVideosCollectionContent(
     favoriteVideoUris: Set<String> = emptySet(),
     isInitialScanComplete: Boolean = true,
     isScanning: Boolean = false,
+    showEmptyState: Boolean = true,
     sectionHeaderTitle: String = "ALL LOCAL VIDEOS",
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
@@ -4364,6 +4376,10 @@ private fun OnyxVideosCollectionContent(
     scrollToTopTick: Int = 0
 ) {
     if (videos.isEmpty()) {
+        if (!showEmptyState) {
+            Box(modifier = Modifier.fillMaxSize())
+            return
+        }
         if (!isInitialScanComplete || isScanning) {
             Box(
                 modifier = Modifier
@@ -4419,7 +4435,7 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_grid")
         ) {
-            items(videos, key = { it.uri.toString() }, contentType = { "video_grid_card" }) { video ->
+            items(videos, key = { "${it.uri}|${it.path}" }, contentType = { "video_grid_card" }) { video ->
                 val uriStr = video.uri.toString()
                 OnyxCinemaGridCard(
                     video = video,
@@ -4467,7 +4483,7 @@ private fun OnyxVideosCollectionContent(
             item(contentType = "section_header") {
                 OnyxSectionOverlineHeader(title = sectionHeaderTitle)
             }
-            items(videos, key = { it.uri.toString() }, contentType = { "video_list_row" }) { video ->
+            items(videos, key = { "${it.uri}|${it.path}" }, contentType = { "video_list_row" }) { video ->
                 val uriStr = video.uri.toString()
                 OnyxSwipeActionRow(
                     enabled = swipeEnabled,
@@ -5295,7 +5311,7 @@ private fun OnyxHistoryTabContent(
         ) {
             if (todayVideos.isNotEmpty()) {
                 item(contentType = "history_section_header") { HistorySectionHeader("Today") }
-                items(todayVideos, key = { "today_${it.uri}" }, contentType = { "history_video_row" }) { video ->
+                items(todayVideos, key = { "today_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = video.uri.toString()
                     OnyxSwipeActionRow(
                         enabled = listSwipeGesturesEnabled,
@@ -5331,7 +5347,7 @@ private fun OnyxHistoryTabContent(
             }
             if (yesterdayVideos.isNotEmpty()) {
                 item(contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
-                items(yesterdayVideos, key = { "yesterday_${it.uri}" }, contentType = { "history_video_row" }) { video ->
+                items(yesterdayVideos, key = { "yesterday_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = video.uri.toString()
                     OnyxSwipeActionRow(
                         enabled = listSwipeGesturesEnabled,
@@ -5367,7 +5383,7 @@ private fun OnyxHistoryTabContent(
             }
             if (earlierVideos.isNotEmpty()) {
                 item(contentType = "history_section_header") { HistorySectionHeader("Earlier") }
-                items(earlierVideos, key = { "earlier_${it.uri}" }, contentType = { "history_video_row" }) { video ->
+                items(earlierVideos, key = { "earlier_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
                     val uriStr = video.uri.toString()
                     OnyxSwipeActionRow(
                         enabled = listSwipeGesturesEnabled,
@@ -5782,7 +5798,7 @@ private fun OnyxSearchTabContent(
                 }
             }
 
-            items(filteredVideos, key = { "search_video_${it.uri}" }, contentType = { "search_video_row" }) { video ->
+            items(filteredVideos, key = { "search_video_${it.uri}|${it.path}" }, contentType = { "search_video_row" }) { video ->
                 val uriStr = video.uri.toString()
                 OnyxSwipeActionRow(
                     enabled = searchSwipeEnabled,
@@ -6256,16 +6272,15 @@ fun VideoAsyncThumbnail(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val uriKey = remember(video.uri) { video.uri.toString() }
-    var imageBitmap by remember(uriKey, video.id) {
-        mutableStateOf<ImageBitmap?>(
-            VideoThumbnailCache.getCachedImageBitmapById(video.id)
-                ?: VideoThumbnailCache.getCachedImageBitmap(uriKey)
-        )
+    val thumbKey = remember(video.uri, video.path, video.sizeBytes, video.dateModifiedSec) {
+        VideoThumbnailCache.cacheKeyFor(video)
+    }
+    var imageBitmap by remember(thumbKey) {
+        mutableStateOf<ImageBitmap?>(VideoThumbnailCache.getCachedImageBitmap(video))
     }
 
-    if (imageBitmap == null) {
-        LaunchedEffect(uriKey, video.id) {
+    LaunchedEffect(thumbKey) {
+        if (imageBitmap == null) {
             imageBitmap = VideoThumbnailCache.loadThumbnailImageBitmap(context, video)
         }
     }

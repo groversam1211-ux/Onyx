@@ -856,8 +856,7 @@ class NocturneViewModel @JvmOverloads constructor(
      */
     private suspend fun extractDynamicCinemaColor(app: Application, video: VideoItem): Int? {
         return try {
-            val sourceBitmap = com.example.data.VideoThumbnailCache.getCachedById(video.id)
-                ?: com.example.data.VideoThumbnailCache.getCached(video.uri.toString())
+            val sourceBitmap = com.example.data.VideoThumbnailCache.getCached(video)
                 ?: com.example.data.VideoThumbnailCache.loadThumbnail(app, video)
             if (sourceBitmap.isRecycled || sourceBitmap.width <= 0 || sourceBitmap.height <= 0) {
                 return null
@@ -1227,24 +1226,33 @@ class NocturneViewModel @JvmOverloads constructor(
         val normalizedRaw = rawVideos.map { it.copy(newThresholdSeconds = thresholdSec) }
 
         // 1. Build Private Vault videos from relocated `.onyx_vault` entries + any matching raw items
-        val relocatedVaultItems = vaultEntries.mapIndexed { idx, entry ->
+        val relocatedVaultItems = vaultEntries.map { entry ->
             val vaultFile = File(entry.vaultFilePath)
             val playUri = if (vaultFile.exists()) {
                 Uri.fromFile(vaultFile)
             } else {
                 Uri.parse(entry.originalUriString)
             }
+            val uniqueIdentity = entry.vaultFilePath.ifBlank { entry.originalUriString }
+            var stableHash = -3750763034362895579L
+            for (ch in uniqueIdentity) {
+                stableHash = (stableHash xor ch.code.toLong()) * 1099511628211L
+            }
+            val stableVaultId = (stableHash and Long.MAX_VALUE).coerceAtLeast(1_000_000_000L)
+            val effectiveModifiedSec = vaultFile.takeIf { it.exists() }?.lastModified()?.takeIf { it > 0L }?.div(1000L)
+                ?: entry.dateModifiedSec.takeIf { it > 0L }
+                ?: entry.dateAddedSec
             val saved = prefs.getVideoProgress(entry.originalUriString)
                 ?: prefs.getVideoProgress(playUri.toString())
             VideoItem(
-                id = 900_000L + idx,
+                id = stableVaultId,
                 uri = playUri,
                 title = entry.title,
                 displayName = entry.originalFileName,
                 durationMs = entry.durationMs,
                 sizeBytes = entry.sizeBytes,
                 dateAddedSec = entry.dateAddedSec,
-                dateModifiedSec = entry.dateAddedSec,
+                dateModifiedSec = effectiveModifiedSec,
                 width = entry.width,
                 height = entry.height,
                 frameRate = 60f,
@@ -1351,26 +1359,13 @@ class NocturneViewModel @JvmOverloads constructor(
 
         _selectedFolder.value?.let { currentFolder ->
             val updatedFolder = sortedFolders.find { it.bucketId == currentFolder.bucketId }
-            if (updatedFolder != null) {
-                emptyFolderExitJob?.cancel()
-                emptyFolderExitJob = null
+            emptyFolderExitJob?.cancel()
+            emptyFolderExitJob = null
+            if (updatedFolder != null && updatedFolder.videos.isNotEmpty()) {
                 _selectedFolder.value = updatedFolder
-            } else if (deferEmptyFolderExit) {
-                // Keep the open folder screen mounted briefly (~160ms) so the swipe row finishes its
-                // spring-back / removal cleanly, then trigger the standard smooth opaque slide-out to Home.
-                _selectedFolder.value = currentFolder.copy(videos = emptyList())
-                emptyFolderExitJob?.cancel()
-                emptyFolderExitJob = viewModelScope.launch {
-                    delay(160L)
-                    if (_selectedFolder.value?.bucketId == currentFolder.bucketId &&
-                        _selectedFolder.value?.videos.isNullOrEmpty()
-                    ) {
-                        _selectedFolder.value = null
-                    }
-                }
             } else {
-                emptyFolderExitJob?.cancel()
-                emptyFolderExitJob = null
+                // Close emptied folder immediately so OnyxOverlayTransition begins its exact smooth
+                // fade-out back to Home without ever flashing an empty-folder state.
                 _selectedFolder.value = null
             }
         }
@@ -3663,15 +3658,18 @@ class NocturneViewModel @JvmOverloads constructor(
         if (prefs.lastPublicLocalVideoUri in allIdentifiers) {
             prefs.lastPublicLocalVideoUri = null
         }
+        matchedVideos.forEach { video ->
+            com.example.data.VideoThumbnailCache.evictVideo(video)
+        }
         // Optimistically remove only the moved video(s) in-memory first so unaffected folders keep
-        // exact object identity & cached thumbnails, and an emptied open folder exits smoothly after ~160ms.
+        // exact object identity & cached thumbnails, and an emptied open folder closes immediately.
         val movedIdentifierSet = allIdentifiers.toSet()
         val remainingRaw = _rawScannedVideos.value.filterNot { video ->
             video.uri.toString() in movedIdentifierSet ||
                 (video.path.isNotBlank() && video.path in movedIdentifierSet)
         }
         _rawScannedVideos.value = remainingRaw
-        applySortingAndGrouping(remainingRaw, deferEmptyFolderExit = true)
+        applySortingAndGrouping(remainingRaw, deferEmptyFolderExit = false)
 
         // Spec 3 (Part A): Physically move/copy files into private `context.filesDir/.onyx_vault/vault_item_${uuid}.bin`
         // and delete the original public file using BOTH File(originalFilePath).delete() AND contentResolver.delete() + MediaScannerConnection.scanFile()
@@ -3847,6 +3845,20 @@ class NocturneViewModel @JvmOverloads constructor(
                     if (matchedEntry.originalPath.isNotBlank()) {
                         urisToUnlock.add(matchedEntry.originalPath)
                     }
+                    // Evict ONLY this restored video's stale Vault/original thumbnail cache entries
+                    com.example.data.VideoThumbnailCache.evict(targetUriStr)
+                    if (matchedEntry.vaultFilePath.isNotBlank()) {
+                        com.example.data.VideoThumbnailCache.evict(matchedEntry.vaultFilePath)
+                        com.example.data.VideoThumbnailCache.evict(
+                            Uri.fromFile(File(matchedEntry.vaultFilePath)).toString()
+                        )
+                    }
+                    if (matchedEntry.originalUriString.isNotBlank()) {
+                        com.example.data.VideoThumbnailCache.evict(matchedEntry.originalUriString)
+                    }
+                    if (matchedEntry.originalPath.isNotBlank()) {
+                        com.example.data.VideoThumbnailCache.evict(matchedEntry.originalPath)
+                    }
 
                     val vaultFile = File(matchedEntry.vaultFilePath)
                     val targetOriginalPath = matchedEntry.originalPath.takeIf {
@@ -4018,7 +4030,7 @@ class NocturneViewModel @JvmOverloads constructor(
             playerEngine.stopAndClearCurrentVideo()
         }
         videos.forEach { video ->
-            com.example.data.VideoThumbnailCache.evict(video.uri.toString(), video.id)
+            com.example.data.VideoThumbnailCache.evictVideo(video)
         }
 
         viewModelScope.launch(Dispatchers.IO) {
