@@ -65,7 +65,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -75,7 +74,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -121,6 +119,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.onyxGlassSurface
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -142,12 +141,11 @@ fun OnyxSortAndViewBottomSheet(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val coroutineScope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { targetValue -> targetValue != SheetValue.PartiallyExpanded }
-    )
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val contentScrollState = rememberScrollState()
     var isDismissing by remember { mutableStateOf(false) }
-    val requestSmoothDismiss: () -> Unit = {
+
+    val dismissSmoothly: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
             coroutineScope.launch {
@@ -172,7 +170,6 @@ fun OnyxSortAndViewBottomSheet(
     var selectedSortOrder by remember(currentSortOrder) { mutableStateOf(currentSortOrder) }
 
     val isFoldersContext = !isInsideFolder && selectedViewMode != ViewMode.FILES
-    val bodyScrollState = rememberScrollState()
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -187,18 +184,26 @@ fun OnyxSortAndViewBottomSheet(
         scrimColor = Color(0xAA000000),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .testTag("onyx_sort_view_sheet")
-        ) {
-            // Fixed header outside verticalScroll so downward swipe from header never fights nested scroll
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val maxContentHeight = if (maxHeight.value.isFinite()) {
+                (maxHeight * 0.72f).coerceAtLeast(320.dp)
+            } else {
+                540.dp
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxContentHeight)
+                    .navigationBarsPadding()
+                    .testTag("onyx_sort_view_sheet")
+            ) {
+            // Fixed header outside verticalScroll so dragging downward never fights scroll
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
             ) {
                 Text(
                     text = when {
@@ -211,21 +216,19 @@ fun OnyxSortAndViewBottomSheet(
                     fontSize = 19.sp,
                     color = TextPrimary
                 )
-                IconButton(
-                    onClick = requestSmoothDismiss,
-                    modifier = Modifier.size(32.dp)
-                ) {
+                IconButton(onClick = dismissSmoothly, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 540.dp)
-                    .verticalScroll(bodyScrollState)
+                    .weight(1f, fill = false)
+                    .verticalScroll(contentScrollState)
+                    .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp)
             ) {
 
@@ -732,6 +735,7 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     )
                 }
+            }
             }
             }
         }

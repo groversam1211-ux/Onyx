@@ -1037,7 +1037,8 @@ fun VaultPinPadLockView(
     showTopBackArrow: Boolean = false,
     enableInternalBackHandler: Boolean = true
 ) {
-    // Point 3: High-priority BackHandler on the Vault PIN Lock screen so pressing Back ALWAYS exits to Home
+    // Point 3: High-priority BackHandler when hosted standalone; when hosted in PrivateVaultScreen,
+    // outer OnyxPredictiveBackContainer handles 1:1 finger-tracked Predictive Back to Home.
     BackHandler(enabled = enableInternalBackHandler) {
         onBackClick()
     }

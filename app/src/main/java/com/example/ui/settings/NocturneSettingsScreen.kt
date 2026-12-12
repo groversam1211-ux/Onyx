@@ -20,8 +20,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -120,18 +118,16 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.example.ui.components.OnyxOpaqueTransitionSurface
 import com.example.ui.components.OnyxPredictiveBackContainer
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.components.OnyxSwitch
-import com.example.ui.components.onyxOpaquePushPopTransition
+import com.example.ui.components.onyxInPlaceCrossfadeTransition
 import com.example.ui.components.rememberOnyxPredictiveBackState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -371,7 +367,25 @@ fun NocturneSettingsScreen(
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
     val settingsPredictiveBackState = rememberOnyxPredictiveBackState()
-    val previousCategory = viewModel.peekPreviousSettingsCategory(activeCategory)
+
+    val previousCategory = remember(activeCategory) {
+        when (activeCategory) {
+            SettingsCategory.NAVIGATION_BAR,
+            SettingsCategory.VISUAL_STYLING -> SettingsCategory.UI_THEMES
+            SettingsCategory.GESTURE_SENSITIVITY -> SettingsCategory.PLAYER
+            else -> SettingsCategory.ROOT
+        }
+    }
+
+    val categoryDepth: (SettingsCategory) -> Float = { category ->
+        when (category) {
+            SettingsCategory.ROOT -> 0f
+            SettingsCategory.NAVIGATION_BAR,
+            SettingsCategory.VISUAL_STYLING,
+            SettingsCategory.GESTURE_SENSITIVITY -> 2f
+            else -> 1f
+        }
+    }
 
     val renderSubPageTopBar: @Composable (SettingsCategory) -> Unit = { category ->
         Row(
@@ -461,8 +475,16 @@ fun NocturneSettingsScreen(
         }
     }
 
-    val renderCategoryBody: @Composable (SettingsCategory) -> Unit = { targetCategory ->
-        saveableStateHolder.SaveableStateProvider(key = "settings_category_${targetCategory.name}") {
+    val renderCategoryHeader: @Composable (SettingsCategory) -> Unit = { category ->
+        if (isEmbeddedTab && category == SettingsCategory.ROOT) {
+            embeddedRootHeader?.invoke()
+        } else {
+            renderSubPageTopBar(category)
+        }
+    }
+
+    val renderCategoryBody: @Composable (SettingsCategory, Boolean) -> Unit = { targetCategory, isPreview ->
+        val bodyContent: @Composable () -> Unit = {
             when (targetCategory) {
                 SettingsCategory.ROOT -> {
                     SettingsRootOverview(
@@ -506,130 +528,130 @@ fun NocturneSettingsScreen(
                     )
                 }
 
-                SettingsCategory.LIST -> {
-                    val hiddenFoldersTotalCount = remember(
-                        allDiscoveredFolders,
-                        globalSettings.hiddenFolderBucketIds,
-                        globalSettings.hiddenFolderPaths
-                    ) {
-                        buildHiddenFolderDisplayEntries(
-                            discoveredFolders = allDiscoveredFolders,
-                            hiddenBucketIds = globalSettings.hiddenFolderBucketIds,
-                            hiddenFolderPaths = globalSettings.hiddenFolderPaths
-                        ).size
+            SettingsCategory.LIST -> {
+                val hiddenFoldersTotalCount = remember(
+                    allDiscoveredFolders,
+                    globalSettings.hiddenFolderBucketIds,
+                    globalSettings.hiddenFolderPaths
+                ) {
+                    buildHiddenFolderDisplayEntries(
+                        discoveredFolders = allDiscoveredFolders,
+                        hiddenBucketIds = globalSettings.hiddenFolderBucketIds,
+                        hiddenFolderPaths = globalSettings.hiddenFolderPaths
+                    ).size
+                }
+                ListSettingsSubScreen(
+                    settings = globalSettings,
+                    discoveredFoldersCount = allDiscoveredFolders.size,
+                    hiddenFoldersCount = hiddenFoldersTotalCount,
+                    accentColor = accentColor,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
+                    onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onOpenFolderWhitelist = { showFolderScanDialog = true },
+                    onOpenFileExtensions = { showExtensionsDialog = true }
+                )
+            }
+
+            SettingsCategory.PLAYER -> {
+                PlayerSettingsSubScreen(
+                    settings = globalSettings,
+                    gestureConfig = gestureConfig,
+                    showBatteryAndClock = displaySettings.showBatteryAndClock,
+                    doubleTapBackToExit = gestureConfig.doubleTapBackToExit,
+                    accentColor = accentColor,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
+                    onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onToggleBatteryClock = { checked ->
+                        viewModel.updateVideoDisplaySettings { it.copy(showBatteryAndClock = checked) }
+                    },
+                    onToggleDoubleTapBack = { checked ->
+                        viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
+                    },
+                    onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
+                    onOpenRememberStateDialog = { showRememberStateDialog = true },
+                    onOpenGestureSensitivity = {
+                        viewModel.openSettingsCategory(SettingsCategory.GESTURE_SENSITIVITY)
+                    },
+                    onOpenGesturesHub = { showGesturesModal = true },
+                    onOpenListSwipeGestures = { showListSwipeGesturesModal = true }
+                )
+            }
+
+            SettingsCategory.BACKGROUND_PIP -> {
+                BackgroundPipSettingsSubScreen(
+                    settings = globalSettings,
+                    accentColor = accentColor,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
+                    onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onResetPopupBounds = {
+                        viewModel.prefs.clearSavedPopupWindowBounds()
+                        viewModel.playerEngine.showGlassToast("Popup Position & Size Reset")
                     }
-                    ListSettingsSubScreen(
-                        settings = globalSettings,
-                        discoveredFoldersCount = allDiscoveredFolders.size,
-                        hiddenFoldersCount = hiddenFoldersTotalCount,
-                        accentColor = accentColor,
-                        highlightedSettingId = highlightedSettingId,
-                        highlightScrollToken = highlightScrollToken,
-                        onUpdate = { viewModel.updateGlobalSettings(it) },
-                        onOpenFolderWhitelist = { showFolderScanDialog = true },
-                        onOpenFileExtensions = { showExtensionsDialog = true }
-                    )
-                }
+                )
+            }
 
-                SettingsCategory.PLAYER -> {
-                    PlayerSettingsSubScreen(
-                        settings = globalSettings,
-                        gestureConfig = gestureConfig,
-                        showBatteryAndClock = displaySettings.showBatteryAndClock,
-                        doubleTapBackToExit = gestureConfig.doubleTapBackToExit,
-                        accentColor = accentColor,
-                        highlightedSettingId = highlightedSettingId,
-                        highlightScrollToken = highlightScrollToken,
-                        onUpdate = { viewModel.updateGlobalSettings(it) },
-                        onToggleBatteryClock = { checked ->
-                            viewModel.updateVideoDisplaySettings { it.copy(showBatteryAndClock = checked) }
-                        },
-                        onToggleDoubleTapBack = { checked ->
-                            viewModel.updateGestureConfig { it.copy(doubleTapBackToExit = checked) }
-                        },
-                        onOpenAspectRatiosDialog = { showAspectRatiosDialog = true },
-                        onOpenRememberStateDialog = { showRememberStateDialog = true },
-                        onOpenGestureSensitivity = {
-                            viewModel.openSettingsCategory(SettingsCategory.GESTURE_SENSITIVITY)
-                        },
-                        onOpenGesturesHub = { showGesturesModal = true },
-                        onOpenListSwipeGestures = { showListSwipeGesturesModal = true }
-                    )
-                }
+            SettingsCategory.GESTURE_SENSITIVITY -> {
+                GestureSensitivitySubScreen(
+                    config = gestureConfig,
+                    accentColor = accentColor,
+                    onUpdateConfig = { viewModel.updateGestureConfig(it) }
+                )
+            }
 
-                SettingsCategory.BACKGROUND_PIP -> {
-                    BackgroundPipSettingsSubScreen(
-                        settings = globalSettings,
-                        accentColor = accentColor,
-                        highlightedSettingId = highlightedSettingId,
-                        highlightScrollToken = highlightScrollToken,
-                        onUpdate = { viewModel.updateGlobalSettings(it) },
-                        onResetPopupBounds = {
-                            viewModel.prefs.clearSavedPopupWindowBounds()
-                            viewModel.playerEngine.showGlassToast("Popup Position & Size Reset")
-                        }
-                    )
-                }
+            SettingsCategory.AUDIO -> {
+                AudioSettingsSubScreen(
+                    settings = globalSettings,
+                    volumeBoostEnabled = volumeBoostEnabled,
+                    swAudioPreferred = swAudioPreferred,
+                    accentColor = accentColor,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
+                    onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onToggleBoostLimit = { viewModel.playerEngine.toggleVolumeBoostEnabled(it) },
+                    onToggleSwAudioDefault = { viewModel.playerEngine.toggleSwAudioPreferred(it) },
+                    onOpenPreferredAudioLanguage = { showPreferredAudioLangDialog = true }
+                )
+            }
 
-                SettingsCategory.GESTURE_SENSITIVITY -> {
-                    GestureSensitivitySubScreen(
-                        config = gestureConfig,
-                        accentColor = accentColor,
-                        onUpdateConfig = { viewModel.updateGestureConfig(it) }
-                    )
-                }
+            SettingsCategory.SUBTITLE -> {
+                SubtitleSettingsSubScreen(
+                    settings = globalSettings,
+                    subtitleCustomization = subtitleCustomization,
+                    accentColor = accentColor,
+                    prefs = viewModel.prefs,
+                    onlineSubtitleManager = viewModel.onlineSubtitleManager,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
+                    onUpdateGlobal = { viewModel.updateGlobalSettings(it) },
+                    onUpdateSub = { viewModel.updateSubtitleCustomization(it) },
+                    onOpenPreferredSubtitleLanguage = { showPreferredSubtitleLangDialog = true }
+                )
+            }
 
-                SettingsCategory.AUDIO -> {
-                    AudioSettingsSubScreen(
-                        settings = globalSettings,
-                        volumeBoostEnabled = volumeBoostEnabled,
-                        swAudioPreferred = swAudioPreferred,
-                        accentColor = accentColor,
-                        highlightedSettingId = highlightedSettingId,
-                        highlightScrollToken = highlightScrollToken,
-                        onUpdate = { viewModel.updateGlobalSettings(it) },
-                        onToggleBoostLimit = { viewModel.playerEngine.toggleVolumeBoostEnabled(it) },
-                        onToggleSwAudioDefault = { viewModel.playerEngine.toggleSwAudioPreferred(it) },
-                        onOpenPreferredAudioLanguage = { showPreferredAudioLangDialog = true }
-                    )
-                }
-
-                SettingsCategory.SUBTITLE -> {
-                    SubtitleSettingsSubScreen(
-                        settings = globalSettings,
-                        subtitleCustomization = subtitleCustomization,
-                        accentColor = accentColor,
-                        prefs = viewModel.prefs,
-                        onlineSubtitleManager = viewModel.onlineSubtitleManager,
-                        highlightedSettingId = highlightedSettingId,
-                        highlightScrollToken = highlightScrollToken,
-                        onUpdateGlobal = { viewModel.updateGlobalSettings(it) },
-                        onUpdateSub = { viewModel.updateSubtitleCustomization(it) },
-                        onOpenPreferredSubtitleLanguage = { showPreferredSubtitleLangDialog = true }
-                    )
-                }
-
-                SettingsCategory.GENERAL -> {
-                    GeneralSettingsSubScreen(
-                        settings = globalSettings,
-                        accentColor = accentColor,
-                        isBackupBusy = isBackupBusy,
-                        backupStatusFeedback = backupStatusFeedback,
-                        highlightedSettingId = highlightedSettingId,
-                        highlightScrollToken = highlightScrollToken,
-                        onUpdate = { viewModel.updateGlobalSettings(it) },
-                        onOpenNetworkStream = onOpenNetworkStream,
-                        onOpenExternalFilePicker = onOpenExternalFilePicker,
-                        onRequestExportBackup = {
-                            exportBackupLauncher.launch(NocturneBackupManager.defaultBackupFileName())
-                        },
-                        onRequestImportBackup = {
-                            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                        },
-                        onRequestClearHistory = { showClearHistoryConfirm = true },
-                        onRequestFactoryReset = { showFactoryResetConfirm = true }
-                    )
-                }
+            SettingsCategory.GENERAL -> {
+                GeneralSettingsSubScreen(
+                    settings = globalSettings,
+                    accentColor = accentColor,
+                    isBackupBusy = isBackupBusy,
+                    backupStatusFeedback = backupStatusFeedback,
+                    highlightedSettingId = highlightedSettingId,
+                    highlightScrollToken = highlightScrollToken,
+                    onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onOpenNetworkStream = onOpenNetworkStream,
+                    onOpenExternalFilePicker = onOpenExternalFilePicker,
+                    onRequestExportBackup = {
+                        exportBackupLauncher.launch(NocturneBackupManager.defaultBackupFileName())
+                    },
+                    onRequestImportBackup = {
+                        importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
+                    onRequestClearHistory = { showClearHistoryConfirm = true },
+                    onRequestFactoryReset = { showFactoryResetConfirm = true }
+                )
+            }
 
                 SettingsCategory.ABOUT -> {
                     val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsState()
@@ -645,47 +667,16 @@ fun NocturneSettingsScreen(
                         onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) }
                     )
                 }
-            }
-        }
-    }
-
-    val renderCategoryHeader: @Composable (SettingsCategory) -> Unit = { category ->
-        if (category == SettingsCategory.ROOT && isEmbeddedTab) {
-            if (embeddedRootHeader != null) {
-                embeddedRootHeader()
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = "Settings",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 28.sp,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
-            }
+        }
+        if (isPreview) {
+            bodyContent()
         } else {
-            renderSubPageTopBar(category)
+            saveableStateHolder.SaveableStateProvider(key = "settings_category_${targetCategory.name}") {
+                bodyContent()
+            }
         }
     }
-
-    val categoryDepth: (SettingsCategory) -> Float = { category ->
-        when (category) {
-            SettingsCategory.ROOT -> 0f
-            SettingsCategory.NAVIGATION_BAR,
-            SettingsCategory.VISUAL_STYLING,
-            SettingsCategory.GESTURE_SENSITIVITY -> 2f
-            else -> 1f
-        }
-    }
-    val transitionMaxDepth = remember { mutableFloatStateOf(0f) }
 
     OnyxPredictiveBackContainer(
         enabled = activeCategory != SettingsCategory.ROOT && !isSearchOpen,
@@ -710,7 +701,7 @@ fun NocturneSettingsScreen(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    renderCategoryBody(previousCategory)
+                    renderCategoryBody(previousCategory, true)
                 }
             }
         },
@@ -718,16 +709,12 @@ fun NocturneSettingsScreen(
             AnimatedContent(
                 targetState = activeCategory,
                 transitionSpec = {
-                    transitionMaxDepth.floatValue = maxOf(
-                        categoryDepth(initialState),
-                        categoryDepth(targetState)
-                    )
                     if (settingsPredictiveBackState.consumeSuppressNextTransition()) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
-                        val isPush = categoryDepth(targetState) >= categoryDepth(initialState)
-                        onyxOpaquePushPopTransition(
-                            isPush = isPush,
+                        val isOpening = categoryDepth(targetState) >= categoryDepth(initialState)
+                        onyxInPlaceCrossfadeTransition(
+                            isOpening = isOpening,
                             targetZIndex = categoryDepth(targetState)
                         )
                     }
@@ -735,18 +722,18 @@ fun NocturneSettingsScreen(
                 modifier = Modifier.fillMaxSize(),
                 label = "SettingsCategoryTransition"
             ) { targetCategory ->
-                OnyxOpaqueTransitionSurface(
-                    isUnderneathLayer = categoryDepth(targetCategory) < transitionMaxDepth.floatValue
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(onyxTheme.canvasBackgroundBrush)
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        renderCategoryHeader(targetCategory)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            renderCategoryBody(targetCategory)
-                        }
+                    renderCategoryHeader(targetCategory)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        renderCategoryBody(targetCategory, false)
                     }
                 }
             }
