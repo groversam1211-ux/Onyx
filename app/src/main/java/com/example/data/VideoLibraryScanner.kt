@@ -10,45 +10,27 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.LocalOnyxThemeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -116,77 +98,51 @@ fun NetworkStreamThumbnail(
     entry: CustomStreamEntry,
     modifier: Modifier = Modifier
 ) {
-    val onyxTheme = LocalOnyxThemeState.current
-    val formatLabel = remember(entry.uriString) {
-        val lower = entry.uriString.lowercase()
-        when {
-            lower.contains(".m3u8") || lower.contains("hls") -> "HLS"
-            lower.contains(".mpd") || lower.contains("dash") -> "DASH"
-            lower.startsWith("rtsp://") -> "RTSP"
-            lower.startsWith("rtmp://") -> "RTMP"
-            lower.contains(".mkv") -> "MKV"
-            lower.contains(".mp4") -> "MP4"
-            lower.contains(".webm") -> "WEBM"
-            else -> "STREAM"
-        }
-    }
-
-    val shape = remember { RoundedCornerShape(10.dp) }
-    val fallbackBrush = remember(onyxTheme.isLightTheme, onyxTheme.glassElevatedColor, onyxTheme.glassSurfaceColor, onyxTheme.accentColor) {
-        if (onyxTheme.isLightTheme) {
-            Brush.linearGradient(
-                colors = listOf(
-                    lerp(onyxTheme.glassElevatedColor, onyxTheme.accentColor, 0.14f),
-                    lerp(onyxTheme.glassSurfaceColor, onyxTheme.accentColor, 0.05f)
-                )
-            )
-        } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    lerp(Color(0xFF1A1C24), onyxTheme.accentColor, 0.18f),
-                    Color(0xFF101218)
-                )
-            )
-        }
-    }
-    val fallbackBorder = remember(onyxTheme.isLightTheme, onyxTheme.dockBorderColor, onyxTheme.accentColor) {
-        if (onyxTheme.isLightTheme) {
-            onyxTheme.dockBorderColor.copy(alpha = 0.85f)
-        } else {
-            lerp(onyxTheme.dockBorderColor, onyxTheme.accentColor, 0.22f)
+    val bmp by produceState<Bitmap?>(initialValue = null, key1 = entry.uriString, key2 = entry.thumbnailUrl) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val thumbUrl = entry.thumbnailUrl.trim()
+                if (thumbUrl.isNotBlank()) {
+                    val conn = (java.net.URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                        instanceFollowRedirects = true
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            android.graphics.BitmapFactory.decodeStream(conn.inputStream)
+                        } else null
+                    } finally {
+                        conn.disconnect()
+                    }
+                } else null
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .clip(shape)
-            .background(fallbackBrush)
-            .border(0.85.dp, fallbackBorder, shape)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF141418))
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Language,
-                contentDescription = null,
-                tint = onyxTheme.accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.90f else 0.88f),
-                modifier = Modifier.size(16.dp)
+        val loaded = bmp
+        if (loaded != null) {
+            val imageBmp = androidx.compose.runtime.remember(loaded) { loaded.asImageBitmap() }
+            Image(
+                bitmap = imageBmp,
+                contentDescription = entry.title,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Low,
+                modifier = Modifier.fillMaxSize()
             )
-            Spacer(modifier = Modifier.height(2.dp))
+        } else {
             Text(
-                text = formatLabel,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 8.5.sp,
-                letterSpacing = 0.5.sp,
-                color = if (onyxTheme.isLightTheme) {
-                    onyxTheme.primaryTextColor.copy(alpha = 0.78f)
-                } else {
-                    Color.White.copy(alpha = 0.82f)
-                }
+                text = "STREAM",
+                color = Color(0xFFA1A1AA),
+                fontSize = 9.sp
             )
         }
     }
