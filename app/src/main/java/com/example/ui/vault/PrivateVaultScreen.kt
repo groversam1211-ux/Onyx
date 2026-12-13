@@ -110,6 +110,9 @@ import kotlinx.coroutines.withContext
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
+import com.example.ui.components.OnyxSwipeFadeInSpec
+import com.example.ui.components.OnyxSwipeFadeOutSpec
+import com.example.ui.components.OnyxSwipePlacementSpec
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
@@ -164,6 +167,13 @@ fun PrivateVaultScreen(
             if (stillPresent.size != optimisticallyRemovedKeys.size) {
                 optimisticallyRemovedKeys = stillPresent
             }
+        }
+    }
+
+    LaunchedEffect(optimisticallyRemovedKeys) {
+        if (optimisticallyRemovedKeys.isNotEmpty()) {
+            delay(1500L)
+            optimisticallyRemovedKeys = emptySet()
         }
     }
 
@@ -308,7 +318,7 @@ fun PrivateVaultScreen(
                 )
             } else {
                 // Unlocked Private Vault Content: ONLY clean centered empty state OR clean borderless list
-                if (vaultVideos.isEmpty()) {
+                if (visibleVaultVideos.isEmpty()) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -419,14 +429,6 @@ fun PrivateVaultScreen(
                             }
                     }
 
-                    val vaultRowPlacementSpec = remember {
-                        spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = 520f,
-                            visibilityThreshold = IntOffset.VisibilityThreshold
-                        )
-                    }
-
                     LazyColumn(
                         state = vaultListState,
                         contentPadding = PaddingValues(bottom = listBottomPadding),
@@ -459,13 +461,14 @@ fun PrivateVaultScreen(
                                     }
                                 }
                             }
-                            val restoreSwipeAction = remember(video, onRestoreVideoToPublic) {
+                            val restoreSwipeAction = remember(video, itemKey, onRestoreVideoToPublic) {
                                 OnyxSwipeAction(
                                     label = "Restore",
                                     icon = Icons.Default.LockOpen,
                                     tone = OnyxSwipeActionTone.ACCENT,
                                     dismissOnTrigger = true,
                                     onTrigger = {
+                                        optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
                                         onRestoreVideoToPublic(video)
                                     }
                                 )
@@ -480,12 +483,9 @@ fun PrivateVaultScreen(
                             }
                             Column(
                                 modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                                    fadeOutSpec = null,
-                                    placementSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = 300f
-                                    )
+                                    fadeInSpec = OnyxSwipeFadeInSpec,
+                                    fadeOutSpec = OnyxSwipeFadeOutSpec,
+                                    placementSpec = OnyxSwipePlacementSpec
                                 )
                             ) {
                                 OnyxSwipeActionRow(

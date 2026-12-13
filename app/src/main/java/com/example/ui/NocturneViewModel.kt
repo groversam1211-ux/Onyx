@@ -3970,6 +3970,7 @@ class NocturneViewModel @JvmOverloads constructor(
         if (activeUriNow != null && activeUriNow in optimisticIds && !_isVaultUnlocked.value) {
             playerEngine.stopAndClearCurrentVideo()
         }
+        val actionStartMs = SystemClock.elapsedRealtime()
         val selectedFolderBucketBeforeLock = _selectedFolder.value?.bucketId
         // Instant optimistic removal on Main so LazyColumn's animateItem() glides smoothly with zero bounce
         optimisticallyRemoveFromPublicLists(optimisticIds, closeIfSelectedFolderEmpty = true)
@@ -4227,6 +4228,16 @@ class NocturneViewModel @JvmOverloads constructor(
 
             val succeededUriSet = succeededVideos.mapTo(HashSet(succeededVideos.size)) { it.uri.toString() }
             val failedVideos = matchedVideos.filter { it.uri.toString() !in succeededUriSet }
+
+            // Let the active glide-up settle undisturbed when IO succeeds instantaneously (< 340ms);
+            // roll back immediately without waiting if any video failed.
+            if (failedVideos.isEmpty()) {
+                val elapsedMs = SystemClock.elapsedRealtime() - actionStartMs
+                val remainingGlideMs = 340L - elapsedMs
+                if (remainingGlideMs > 0L) {
+                    delay(remainingGlideMs)
+                }
+            }
 
             withContext(Dispatchers.Main) {
                 if (succeededVideos.isNotEmpty()) {
@@ -4573,11 +4584,24 @@ class NocturneViewModel @JvmOverloads constructor(
                 emptyList()
             }
 
+            // Let the active Vault glide-up settle undisturbed when restore IO succeeds quickly;
+            // roll back immediately without waiting if any restore failed.
+            if (failedVaultVideos.isEmpty()) {
+                val elapsedMs = SystemClock.elapsedRealtime() - actionStartMs
+                val remainingGlideMs = 340L - elapsedMs
+                if (remainingGlideMs > 0L) {
+                    delay(remainingGlideMs)
+                }
+            }
+
             withContext(Dispatchers.Main) {
                 if (restoredVaultTargetKeys.isNotEmpty()) {
-                    _vaultVideos.value = _vaultVideos.value.filterNot { video ->
+                    val remainingVault = _vaultVideos.value.filterNot { video ->
                         video.uri.toString() in restoredVaultTargetKeys ||
                             (video.path.isNotBlank() && video.path in restoredVaultTargetKeys)
+                    }
+                    if (remainingVault.size != _vaultVideos.value.size) {
+                        _vaultVideos.value = remainingVault
                     }
                 }
                 if (failedVaultVideos.isNotEmpty()) {
@@ -5021,7 +5045,20 @@ class NocturneViewModel @JvmOverloads constructor(
             prev.newTagPeriod != updated.newTagPeriod ||
             prev.highlightLastMediaInFolder != updated.highlightLastMediaInFolder
         ) {
-            refreshLibrary()
+            val sinceSwipeMs = SystemClock.elapsedRealtime() - lastSwipeRemovalElapsedMs
+            if (
+                sinceSwipeMs in 0L..420L &&
+                prev.enabledFileExtensions == updated.enabledFileExtensions &&
+                prev.newTagPeriod == updated.newTagPeriod &&
+                prev.highlightLastMediaInFolder == updated.highlightLastMediaInFolder
+            ) {
+                viewModelScope.launch {
+                    delay((400L - sinceSwipeMs).coerceAtLeast(1L))
+                    refreshLibrary()
+                }
+            } else {
+                refreshLibrary()
+            }
         }
     }
 
@@ -5070,6 +5107,18 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun hideFolder(folder: VideoFolder) {
         val normalizedPath = folder.path.trim().trimEnd('/').takeIf { it.isNotEmpty() }
+        lastSwipeRemovalElapsedMs = SystemClock.elapsedRealtime()
+        // Instant optimistic removal on Main so Home Folders LazyColumn starts gliding up on frame 0
+        val remainingFolders = _folders.value.filterNot { candidate ->
+            (folder.bucketId.isNotBlank() && candidate.bucketId == folder.bucketId) ||
+                (normalizedPath != null && candidate.path.trim().trimEnd('/').equals(normalizedPath, ignoreCase = true))
+        }
+        if (remainingFolders.size != _folders.value.size) {
+            _folders.value = remainingFolders
+        }
+        if (_selectedFolder.value?.bucketId == folder.bucketId) {
+            _selectedFolder.value = null
+        }
         updateGlobalSettings { current ->
             val nextBuckets = current.hiddenFolderBucketIds.toMutableSet().apply {
                 if (folder.bucketId.isNotBlank()) add(folder.bucketId)

@@ -102,6 +102,9 @@ import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
+import com.example.ui.components.OnyxSwipeFadeInSpec
+import com.example.ui.components.OnyxSwipeFadeOutSpec
+import com.example.ui.components.OnyxSwipePlacementSpec
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
@@ -111,6 +114,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -715,6 +719,30 @@ private fun OnyxLibraryFavoritesTab(
         return
     }
 
+    var optimisticallyRemovedFavKeys by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(favoriteVideos) {
+        if (optimisticallyRemovedFavKeys.isNotEmpty()) {
+            val liveKeys = favoriteVideos.mapTo(HashSet(favoriteVideos.size)) { "${it.uri}|${it.path}" }
+            val stillPresent = optimisticallyRemovedFavKeys.filterTo(LinkedHashSet()) { it in liveKeys }
+            if (stillPresent.size != optimisticallyRemovedFavKeys.size) {
+                optimisticallyRemovedFavKeys = stillPresent
+            }
+        }
+    }
+    LaunchedEffect(optimisticallyRemovedFavKeys) {
+        if (optimisticallyRemovedFavKeys.isNotEmpty()) {
+            delay(1500L)
+            optimisticallyRemovedFavKeys = emptySet()
+        }
+    }
+    val visibleFavoriteVideos = remember(favoriteVideos, optimisticallyRemovedFavKeys) {
+        if (optimisticallyRemovedFavKeys.isEmpty()) {
+            favoriteVideos
+        } else {
+            favoriteVideos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedFavKeys }
+        }
+    }
+
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(bottom = bottomClearance),
@@ -752,29 +780,30 @@ private fun OnyxLibraryFavoritesTab(
         }
 
         itemsIndexed(
-            items = favoriteVideos,
+            items = visibleFavoriteVideos,
             key = { _, video -> "fav_${video.uri}|${video.path}" },
             contentType = { _, _ -> "favorite_video_row" }
         ) { index, video ->
             val uriStr = remember(video.uri) { video.uri.toString() }
-            val removeFavSwipe = remember(video, index) {
+            val favKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+            val removeFavSwipe = remember(video, index, favKey) {
                 OnyxSwipeAction(
                     label = "Unfavorite",
                     icon = Icons.Rounded.FavoriteBorder,
                     tone = OnyxSwipeActionTone.DESTRUCTIVE,
                     dismissOnTrigger = true,
-                    onTrigger = { onRemoveFavorite(video, index) }
+                    onTrigger = {
+                        optimisticallyRemovedFavKeys = optimisticallyRemovedFavKeys + favKey
+                        onRemoveFavorite(video, index)
+                    }
                 )
             }
 
             Column(
                 modifier = Modifier.animateItem(
-                    fadeInSpec = null,
-                    fadeOutSpec = null,
-                    placementSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
+                    fadeInSpec = OnyxSwipeFadeInSpec,
+                    fadeOutSpec = OnyxSwipeFadeOutSpec,
+                    placementSpec = OnyxSwipePlacementSpec
                 )
             ) {
                 OnyxSwipeActionRow(
@@ -865,12 +894,9 @@ private fun OnyxLibraryPlaylistsTab(
                 onRename = { onRenamePlaylist(resolved.playlist) },
                 onDelete = { onDeletePlaylist(resolved.playlist) },
                 modifier = Modifier.animateItem(
-                    fadeInSpec = null,
-                    fadeOutSpec = null,
-                    placementSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
+                    fadeInSpec = OnyxSwipeFadeInSpec,
+                    fadeOutSpec = OnyxSwipeFadeOutSpec,
+                    placementSpec = OnyxSwipePlacementSpec
                 )
             )
         }
@@ -1240,6 +1266,33 @@ private fun OnyxPlaylistDetailOverlay(
                     .padding(bottom = bottomClearance)
             )
         } else {
+            var optimisticallyRemovedItemKeys by remember(resolvedPlaylist.playlist.id) {
+                mutableStateOf(emptySet<String>())
+            }
+            LaunchedEffect(resolvedPlaylist.videos) {
+                if (optimisticallyRemovedItemKeys.isNotEmpty()) {
+                    val liveKeys = resolvedPlaylist.videos.mapTo(HashSet(resolvedPlaylist.videos.size)) {
+                        "${it.uri}|${it.path}"
+                    }
+                    val stillPresent = optimisticallyRemovedItemKeys.filterTo(LinkedHashSet()) { it in liveKeys }
+                    if (stillPresent.size != optimisticallyRemovedItemKeys.size) {
+                        optimisticallyRemovedItemKeys = stillPresent
+                    }
+                }
+            }
+            LaunchedEffect(optimisticallyRemovedItemKeys) {
+                if (optimisticallyRemovedItemKeys.isNotEmpty()) {
+                    delay(1500L)
+                    optimisticallyRemovedItemKeys = emptySet()
+                }
+            }
+            val visiblePlaylistVideos = remember(resolvedPlaylist.videos, optimisticallyRemovedItemKeys) {
+                if (optimisticallyRemovedItemKeys.isEmpty()) {
+                    resolvedPlaylist.videos
+                } else {
+                    resolvedPlaylist.videos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedItemKeys }
+                }
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = bottomClearance),
@@ -1248,29 +1301,30 @@ private fun OnyxPlaylistDetailOverlay(
                     .testTag("playlist_detail_video_list")
             ) {
                 itemsIndexed(
-                    items = resolvedPlaylist.videos,
+                    items = visiblePlaylistVideos,
                     key = { _, video -> "pl_${resolvedPlaylist.playlist.id}_${video.uri}|${video.path}" },
                     contentType = { _, _ -> "playlist_video_row" }
                 ) { index, video ->
                     val uriStr = remember(video.uri) { video.uri.toString() }
-                    val removeSwipe = remember(video, index, resolvedPlaylist.playlist.id) {
+                    val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                    val removeSwipe = remember(video, index, resolvedPlaylist.playlist.id, itemKey) {
                         OnyxSwipeAction(
                             label = "Remove",
                             icon = Icons.Rounded.RemoveCircleOutline,
                             tone = OnyxSwipeActionTone.DESTRUCTIVE,
                             dismissOnTrigger = true,
-                            onTrigger = { onRemoveVideoFromThisPlaylist(video, index) }
+                            onTrigger = {
+                                optimisticallyRemovedItemKeys = optimisticallyRemovedItemKeys + itemKey
+                                onRemoveVideoFromThisPlaylist(video, index)
+                            }
                         )
                     }
 
                     Column(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            fadeOutSpec = null,
-                            placementSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
+                            fadeInSpec = OnyxSwipeFadeInSpec,
+                            fadeOutSpec = OnyxSwipeFadeOutSpec,
+                            placementSpec = OnyxSwipePlacementSpec
                         )
                     ) {
                         OnyxSwipeActionRow(

@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -51,6 +53,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalOnyxThemeState
@@ -66,6 +69,27 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
+
+/**
+ * Shared LazyColumn item removal / placement animation specs used across Home Folders,
+ * Folder Videos, Search, History, Private Vault, and Library so every swipeable list
+ * glides up at the exact same smooth, non-bouncy speed.
+ */
+val OnyxSwipePlacementSpec = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 260f,
+    visibilityThreshold = IntOffset.VisibilityThreshold
+)
+
+val OnyxSwipeFadeOutSpec = tween<Float>(
+    durationMillis = 110,
+    easing = FastOutSlowInEasing
+)
+
+val OnyxSwipeFadeInSpec = tween<Float>(
+    durationMillis = 180,
+    easing = FastOutSlowInEasing
+)
 
 enum class OnyxSwipeActionTone {
     DESTRUCTIVE,
@@ -304,19 +328,20 @@ fun OnyxSwipeActionRow(
                                 initialValue = startVal,
                                 targetValue = targetOffscreen,
                                 animationSpec = tween(
-                                    durationMillis = 90,
+                                    durationMillis = 110,
                                     easing = FastOutLinearInEasing
                                 )
                             ) { value, _ ->
                                 offsetPx.floatValue = value
                             }
                             if (isActive) {
-                                swipeDirection = 0
-                                isSwiping = false
-                                // Keep foreground parked off-screen while exiting; safety reset only if still mounted
+                                // Keep foreground and backdrop parked off-screen while fading out;
+                                // safety reset only if still mounted (e.g., IO rollback).
                                 delay(300L)
                                 if (isActive) {
                                     offsetPx.floatValue = 0f
+                                    swipeDirection = 0
+                                    isSwiping = false
                                     springJobHolder.job = null
                                 }
                             }

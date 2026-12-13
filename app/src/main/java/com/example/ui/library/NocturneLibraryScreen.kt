@@ -251,6 +251,9 @@ import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
+import com.example.ui.components.OnyxSwipeFadeInSpec
+import com.example.ui.components.OnyxSwipeFadeOutSpec
+import com.example.ui.components.OnyxSwipePlacementSpec
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.playlists.AddVideosToPlaylistDialog
 import com.example.ui.playlists.VideoPlaylistsScreen
@@ -3368,6 +3371,33 @@ private fun OnyxHomeTabContent(
             // Home Device Folders: match Settings' measured bottom dock clearance (+ action bar clearance in multi-select)
             val isFolderSelectMode = selectedFolderBucketIds.isNotEmpty()
             val folderBottomPadding = homeMeasuredBottomContentPadding(isSelectionBarActive = isFolderSelectMode)
+            var optimisticallyHiddenBucketIds by remember { mutableStateOf(emptySet<String>()) }
+            LaunchedEffect(folders) {
+                if (optimisticallyHiddenBucketIds.isNotEmpty()) {
+                    val liveBuckets = folders.mapTo(HashSet(folders.size)) { it.bucketId }
+                    val stillPresent = optimisticallyHiddenBucketIds.filterTo(LinkedHashSet()) { it in liveBuckets }
+                    if (stillPresent.size != optimisticallyHiddenBucketIds.size) {
+                        optimisticallyHiddenBucketIds = stillPresent
+                    }
+                }
+            }
+            LaunchedEffect(optimisticallyHiddenBucketIds) {
+                if (optimisticallyHiddenBucketIds.isNotEmpty()) {
+                    delay(1500L)
+                    optimisticallyHiddenBucketIds = emptySet()
+                }
+            }
+            val visibleFolders = remember(folders, optimisticallyHiddenBucketIds) {
+                if (optimisticallyHiddenBucketIds.isEmpty()) {
+                    folders
+                } else {
+                    folders.filterNot { it.bucketId in optimisticallyHiddenBucketIds }
+                }
+            }
+            val handleSwipeHideFolder: (VideoFolder) -> Unit = { folder ->
+                optimisticallyHiddenBucketIds = optimisticallyHiddenBucketIds + folder.bucketId
+                onHideFolder(folder)
+            }
 
             when (folderViewMode) {
                 FolderViewMode.GLASS_POCKETS -> {
@@ -3402,7 +3432,7 @@ private fun OnyxHomeTabContent(
                                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                             )
                         }
-                        items(folders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
+                        items(visibleFolders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                             OnyxGlassPocketFolderCard(
                                 folder = folder,
@@ -3454,13 +3484,13 @@ private fun OnyxHomeTabContent(
                                 modifier = Modifier.padding(top = 4.dp, bottom = 0.dp)
                             )
                         }
-                        items(folders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
+                        items(visibleFolders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                             val rightFolderAction = buildFolderSwipeAction(
                                 action = globalSettings.folderSwipeRightAction,
                                 folder = folder,
                                 onPlayFolder = onPlayFolder,
-                                onHideFolder = onHideFolder,
+                                onHideFolder = handleSwipeHideFolder,
                                 onMarkFolderWatched = onMarkFolderWatched,
                                 onInspectFolder = onInspectFolder
                             )
@@ -3468,7 +3498,7 @@ private fun OnyxHomeTabContent(
                                 action = globalSettings.folderSwipeLeftAction,
                                 folder = folder,
                                 onPlayFolder = onPlayFolder,
-                                onHideFolder = onHideFolder,
+                                onHideFolder = handleSwipeHideFolder,
                                 onMarkFolderWatched = onMarkFolderWatched,
                                 onInspectFolder = onInspectFolder
                             )
@@ -3481,7 +3511,11 @@ private fun OnyxHomeTabContent(
                                 endAction = leftFolderAction,
                                 pillCornerRadius = 18.dp,
                                 pillHorizontalMargin = 6.dp,
-                                modifier = Modifier.animateItem()
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = OnyxSwipeFadeInSpec,
+                                    fadeOutSpec = OnyxSwipeFadeOutSpec,
+                                    placementSpec = OnyxSwipePlacementSpec
+                                )
                             ) {
                                 OnyxCinemaBannerFolderCard(
                                     folder = folder,
@@ -3526,13 +3560,13 @@ private fun OnyxHomeTabContent(
                         item(contentType = "section_header") {
                             OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
                         }
-                        items(folders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
+                        items(visibleFolders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                             val rightFolderAction = buildFolderSwipeAction(
                                 action = globalSettings.folderSwipeRightAction,
                                 folder = folder,
                                 onPlayFolder = onPlayFolder,
-                                onHideFolder = onHideFolder,
+                                onHideFolder = handleSwipeHideFolder,
                                 onMarkFolderWatched = onMarkFolderWatched,
                                 onInspectFolder = onInspectFolder
                             )
@@ -3540,11 +3574,17 @@ private fun OnyxHomeTabContent(
                                 action = globalSettings.folderSwipeLeftAction,
                                 folder = folder,
                                 onPlayFolder = onPlayFolder,
-                                onHideFolder = onHideFolder,
+                                onHideFolder = handleSwipeHideFolder,
                                 onMarkFolderWatched = onMarkFolderWatched,
                                 onInspectFolder = onInspectFolder
                             )
-                            Column(modifier = Modifier.animateItem()) {
+                            Column(
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = OnyxSwipeFadeInSpec,
+                                    fadeOutSpec = OnyxSwipeFadeOutSpec,
+                                    placementSpec = OnyxSwipePlacementSpec
+                                )
+                            ) {
                                 OnyxSwipeActionRow(
                                     enabled = globalSettings.listSwipeGesturesEnabled &&
                                         globalSettings.swipeHomeFoldersEnabled &&
@@ -4639,6 +4679,12 @@ private fun OnyxVideosCollectionContent(
                 }
             }
         }
+        LaunchedEffect(optimisticallyRemovedKeys) {
+            if (optimisticallyRemovedKeys.isNotEmpty()) {
+                delay(1500L)
+                optimisticallyRemovedKeys = emptySet()
+            }
+        }
         val visibleVideos = remember(videos, optimisticallyRemovedKeys) {
             if (optimisticallyRemovedKeys.isEmpty()) {
                 videos
@@ -4693,11 +4739,20 @@ private fun OnyxVideosCollectionContent(
             }
             items(visibleVideos, key = { "${it.uri}|${it.path}" }, contentType = { "video_list_row" }) { video ->
                 val uriStr = remember(video.uri) { video.uri.toString() }
+                val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                val handleSwipeLockInVault: (String) -> Unit = remember(itemKey, canInstantVaultMove, onLockInVault) {
+                    { targetUri ->
+                        if (canInstantVaultMove) {
+                            optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                        }
+                        onLockInVault(targetUri)
+                    }
+                }
                 val startSwipeAction = remember(
                     globalSettings.videoSwipeRightAction,
                     video,
                     canInstantVaultMove,
-                    onLockInVault,
+                    handleSwipeLockInVault,
                     onDeleteVideo,
                     onRenameVideo,
                     onInspectVideo
@@ -4706,7 +4761,7 @@ private fun OnyxVideosCollectionContent(
                         action = globalSettings.videoSwipeRightAction,
                         video = video,
                         canInstantVaultMove = canInstantVaultMove,
-                        onLockInVault = onLockInVault,
+                        onLockInVault = handleSwipeLockInVault,
                         onDeleteVideo = onDeleteVideo,
                         onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
                         onRenameVideo = onRenameVideo,
@@ -4717,7 +4772,7 @@ private fun OnyxVideosCollectionContent(
                     globalSettings.videoSwipeLeftAction,
                     video,
                     canInstantVaultMove,
-                    onLockInVault,
+                    handleSwipeLockInVault,
                     onDeleteVideo,
                     onRenameVideo,
                     onInspectVideo
@@ -4726,7 +4781,7 @@ private fun OnyxVideosCollectionContent(
                         action = globalSettings.videoSwipeLeftAction,
                         video = video,
                         canInstantVaultMove = canInstantVaultMove,
-                        onLockInVault = onLockInVault,
+                        onLockInVault = handleSwipeLockInVault,
                         onDeleteVideo = onDeleteVideo,
                         onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
                         onRenameVideo = onRenameVideo,
@@ -4735,12 +4790,9 @@ private fun OnyxVideosCollectionContent(
                 }
                 Column(
                     modifier = Modifier.animateItem(
-                        fadeInSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                        fadeOutSpec = null,
-                        placementSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = 300f
-                        )
+                        fadeInSpec = OnyxSwipeFadeInSpec,
+                        fadeOutSpec = OnyxSwipeFadeOutSpec,
+                        placementSpec = OnyxSwipePlacementSpec
                     )
                 ) {
                     OnyxSwipeActionRow(
@@ -5667,9 +5719,9 @@ private fun OnyxHistoryTabContent(
                     }
                     Column(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            fadeOutSpec = null,
-                            placementSpec = OnyxRowPlacementSpec
+                            fadeInSpec = OnyxSwipeFadeInSpec,
+                            fadeOutSpec = OnyxSwipeFadeOutSpec,
+                            placementSpec = OnyxSwipePlacementSpec
                         )
                     ) {
                         OnyxSwipeActionRow(
@@ -5722,9 +5774,9 @@ private fun OnyxHistoryTabContent(
                     }
                     Column(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            fadeOutSpec = null,
-                            placementSpec = OnyxRowPlacementSpec
+                            fadeInSpec = OnyxSwipeFadeInSpec,
+                            fadeOutSpec = OnyxSwipeFadeOutSpec,
+                            placementSpec = OnyxSwipePlacementSpec
                         )
                     ) {
                         OnyxSwipeActionRow(
@@ -5777,9 +5829,9 @@ private fun OnyxHistoryTabContent(
                     }
                     Column(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            fadeOutSpec = null,
-                            placementSpec = OnyxRowPlacementSpec
+                            fadeInSpec = OnyxSwipeFadeInSpec,
+                            fadeOutSpec = OnyxSwipeFadeOutSpec,
+                            placementSpec = OnyxSwipePlacementSpec
                         )
                     ) {
                         OnyxSwipeActionRow(
@@ -6153,6 +6205,30 @@ private fun OnyxSearchTabContent(
         val dockBottomClearance = LocalOnyxDockBottomClearance.current
         val searchRowContext = LocalContext.current
         val searchSwipeEnabled = globalSettings.listSwipeGesturesEnabled && selectedVideoUris.isEmpty()
+        val canInstantSearchVaultMove = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+        var optimisticallyRemovedSearchKeys by remember { mutableStateOf(emptySet<String>()) }
+        LaunchedEffect(filteredVideos) {
+            if (optimisticallyRemovedSearchKeys.isNotEmpty()) {
+                val liveKeys = filteredVideos.mapTo(HashSet(filteredVideos.size)) { "${it.uri}|${it.path}" }
+                val stillPresent = optimisticallyRemovedSearchKeys.filterTo(LinkedHashSet()) { it in liveKeys }
+                if (stillPresent.size != optimisticallyRemovedSearchKeys.size) {
+                    optimisticallyRemovedSearchKeys = stillPresent
+                }
+            }
+        }
+        LaunchedEffect(optimisticallyRemovedSearchKeys) {
+            if (optimisticallyRemovedSearchKeys.isNotEmpty()) {
+                delay(1500L)
+                optimisticallyRemovedSearchKeys = emptySet()
+            }
+        }
+        val visibleSearchVideos = remember(filteredVideos, optimisticallyRemovedSearchKeys) {
+            if (optimisticallyRemovedSearchKeys.isEmpty()) {
+                filteredVideos
+            } else {
+                filteredVideos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedSearchKeys }
+            }
+        }
         LazyColumn(
             state = searchListState,
             contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
@@ -6177,22 +6253,28 @@ private fun OnyxSearchTabContent(
                 }
             }
 
-            if (filteredVideos.isNotEmpty()) {
+            if (visibleSearchVideos.isNotEmpty()) {
                 item(contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "MATCHING LOCAL VIDEOS")
                 }
             }
 
-            items(filteredVideos, key = { "search_video_${it.uri}|${it.path}" }, contentType = { "search_video_row" }) { video ->
+            items(visibleSearchVideos, key = { "search_video_${it.uri}|${it.path}" }, contentType = { "search_video_row" }) { video ->
                 val uriStr = video.uri.toString()
+                val searchItemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                val handleSearchSwipeLockInVault: (String) -> Unit = remember(searchItemKey, canInstantSearchVaultMove, onLockInVault) {
+                    { targetUri ->
+                        if (canInstantSearchVaultMove) {
+                            optimisticallyRemovedSearchKeys = optimisticallyRemovedSearchKeys + searchItemKey
+                        }
+                        onLockInVault(targetUri)
+                    }
+                }
                 Column(
                     modifier = Modifier.animateItem(
-                        fadeInSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                        fadeOutSpec = null,
-                        placementSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = 300f
-                        )
+                        fadeInSpec = OnyxSwipeFadeInSpec,
+                        fadeOutSpec = OnyxSwipeFadeOutSpec,
+                        placementSpec = OnyxSwipePlacementSpec
                     )
                 ) {
                     OnyxSwipeActionRow(
@@ -6200,7 +6282,8 @@ private fun OnyxSearchTabContent(
                         startAction = buildVideoListSwipeAction(
                             action = globalSettings.videoSwipeRightAction,
                             video = video,
-                            onLockInVault = onLockInVault,
+                            canInstantVaultMove = canInstantSearchVaultMove,
+                            onLockInVault = handleSearchSwipeLockInVault,
                             onDeleteVideo = onDeleteVideo,
                             onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
                             onRenameVideo = onRenameVideo,
@@ -6209,7 +6292,8 @@ private fun OnyxSearchTabContent(
                         endAction = buildVideoListSwipeAction(
                             action = globalSettings.videoSwipeLeftAction,
                             video = video,
-                            onLockInVault = onLockInVault,
+                            canInstantVaultMove = canInstantSearchVaultMove,
+                            onLockInVault = handleSearchSwipeLockInVault,
                             onDeleteVideo = onDeleteVideo,
                             onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
                             onRenameVideo = onRenameVideo,
@@ -6661,12 +6745,6 @@ private fun BatchActionButton(
         )
     }
 }
-
-private val OnyxRowPlacementSpec = spring(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 520f,
-    visibilityThreshold = IntOffset.VisibilityThreshold
-)
 
 @Composable
 private fun OnyxGlassToastHost(
