@@ -4196,8 +4196,8 @@ class NocturneViewModel @JvmOverloads constructor(
 
     /**
      * Point 3A & Spec 4 — Vault Part B: Restore Videos ONLY to Their Original Folder & Restore Original File Timestamp.
-     * Supports both v2 header-locked `.OnyxVault/*.oxv` files (instant 0-byte unscramble + renameTo)
-     * and legacy v1.2.0 `context.filesDir/.onyx_vault/*.bin` files with 100% backward compatibility.
+     * Supports both v2 header-locked `.OnyxVault/<uuid>.oxv` files (instant 0-byte unscramble + renameTo)
+     * and legacy v1.2.0 `context.filesDir/.onyx_vault/<uuid>.bin` files with 100% backward compatibility.
      */
     fun restoreVideosFromPrivateVault(uris: Collection<String>) {
         if (uris.isEmpty()) return
