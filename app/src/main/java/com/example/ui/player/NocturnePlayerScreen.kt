@@ -4593,7 +4593,7 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.PRO_EQUALIZER -> {
-                    ProEqualizerRightDrawer(
+                    OnyxEqualizerDrawer(
                         enabled = eqEnabled,
                         activePreset = eqPreset,
                         bands = eqBands,
@@ -4603,13 +4603,12 @@ fun NocturnePlayerScreen(
                         onSelectPreset = { playerEngine.applyEqPreset(it) },
                         onBandChange = { idx, mb -> playerEngine.setEqBandLevel(idx, mb) },
                         onBassBoostChange = { playerEngine.setBassBoost(it) },
-                        onLoudnessBoostChange = { vol ->
+                        onVolumeBoostChange = { vol ->
                             if (vol > 1.0f && !isBoostEnabled) {
                                 playerEngine.toggleVolumeBoostEnabled(true)
                             }
                             playerEngine.setVirtualVolume(vol)
                         },
-                        onReset = { playerEngine.resetEqualizer() },
                         onClose = {
                             activeRightDrawer = ActiveRightDrawer.NONE
                             lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()

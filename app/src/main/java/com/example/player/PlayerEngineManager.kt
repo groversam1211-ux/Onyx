@@ -5537,14 +5537,16 @@ class PlayerEngineManager(
         if (saveEq) {
             prefs.eqPreset = preset
         }
-        val updatedBands = _eqBands.value.mapIndexed { idx, band ->
-            val level = preset.bandLevelsMb.getOrElse(idx) { 0 }
-            if (saveEq) {
-                prefs.setSavedEqBandLevel(idx, level)
+        if (preset != EqPreset.CUSTOM) {
+            val updatedBands = _eqBands.value.mapIndexed { idx, band ->
+                val level = preset.bandLevelsMb.getOrElse(idx) { 0 }
+                if (saveEq) {
+                    prefs.setSavedEqBandLevel(idx, level)
+                }
+                band.copy(currentLevelMb = level)
             }
-            band.copy(currentLevelMb = level)
+            _eqBands.value = updatedBands
         }
-        _eqBands.value = updatedBands
         syncEqualizerProcessorState()
     }
 
@@ -5561,6 +5563,7 @@ class PlayerEngineManager(
         }
         _eqBands.value = updated
         equalizerProcessor.setBandGainDb(bandIndex, clamped / 100f)
+        equalizerProcessor.nightModeEnabled = _dialogueDrcEnabled.value
     }
 
     fun setBassBoost(strength: Int) {
@@ -6268,13 +6271,13 @@ class PlayerEngineManager(
             bandGainsDb = gainsDb,
             bassBoostPercent = (_bassBoostStrength.value.coerceIn(0, 1000) / 10).coerceIn(0, 100),
             volumeBoostPercent = computeEffectiveVolumeBoostPercent(),
-            nightModeEnabled = _dialogueDrcEnabled.value
+            nightModeEnabled = _eqPreset.value.enablesNightModeDrc || _dialogueDrcEnabled.value
         )
     }
 
     private fun applyAudioEffectsGain() {
         equalizerProcessor.volumeBoostPercent = computeEffectiveVolumeBoostPercent()
-        equalizerProcessor.nightModeEnabled = _dialogueDrcEnabled.value
+        equalizerProcessor.nightModeEnabled = _eqPreset.value.enablesNightModeDrc || _dialogueDrcEnabled.value
     }
 
     private var isOverlayMenuOpen: Boolean = false
