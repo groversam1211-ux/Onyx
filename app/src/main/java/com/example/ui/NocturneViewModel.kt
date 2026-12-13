@@ -3290,12 +3290,19 @@ class NocturneViewModel @JvmOverloads constructor(
             emptyFolderExitJob?.cancel()
             emptyFolderExitJob = null
             val remainingInFolder = activeFolder.videos.filterNot(::isRemoved)
+            val removedFromActiveFolder = remainingInFolder.size != activeFolder.videos.size
             if (remainingInFolder.isNotEmpty()) {
-                if (remainingInFolder.size != activeFolder.videos.size) {
+                if (removedFromActiveFolder) {
                     _selectedFolder.value = activeFolder.copy(videos = remainingInFolder)
                 }
             } else if (closeIfSelectedFolderEmpty) {
                 _selectedFolder.value = null
+            }
+            if (!removedFromActiveFolder) {
+                val remainingPublic = _allVideos.value.filterNot(::isRemoved)
+                if (remainingPublic.size != _allVideos.value.size) {
+                    _allVideos.value = remainingPublic
+                }
             }
         } else {
             val remainingPublic = _allVideos.value.filterNot(::isRemoved)
@@ -3887,9 +3894,25 @@ class NocturneViewModel @JvmOverloads constructor(
         }
 
         val uriSet = uris.toSet()
-        val matchedVideos = _rawScannedVideos.value.filter { it.uri.toString() in uriSet }
+        val matchedVideos = _rawScannedVideos.value.filter { it.uri.toString() in uriSet }.ifEmpty {
+            _allVideos.value.filter { it.uri.toString() in uriSet }
+        }
         if (matchedVideos.isEmpty()) return
         clearMultiSelection()
+
+        val optimisticIds = buildSet(matchedVideos.size * 2) {
+            matchedVideos.forEach { video ->
+                add(video.uri.toString())
+                if (video.path.isNotBlank()) add(video.path)
+            }
+        }
+        val activeUriNow = playerEngine.currentVideo.value?.uri?.toString()
+        if (activeUriNow != null && activeUriNow in optimisticIds && !_isVaultUnlocked.value) {
+            playerEngine.stopAndClearCurrentVideo()
+        }
+        val selectedFolderBucketBeforeLock = _selectedFolder.value?.bucketId
+        // Instant optimistic removal on Main so LazyColumn's animateItem() glides smoothly with zero bounce
+        optimisticallyRemoveFromPublicLists(optimisticIds, closeIfSelectedFolderEmpty = true)
 
         val thresholdSecSnapshot = _globalSettings.value.newTagPeriod.durationSeconds
         val sortFieldSnapshot = _sortField.value
@@ -4142,27 +4165,37 @@ class NocturneViewModel @JvmOverloads constructor(
                 _lockedVaultUris.value
             }
 
+            val succeededUriSet = succeededVideos.mapTo(HashSet(succeededVideos.size)) { it.uri.toString() }
+            val failedVideos = matchedVideos.filter { it.uri.toString() !in succeededUriSet }
+
             withContext(Dispatchers.Main) {
                 if (succeededVideos.isNotEmpty()) {
-                    val activeUri = playerEngine.currentVideo.value?.uri?.toString()
-                    if (activeUri != null && activeUri in succeededSet && !_isVaultUnlocked.value) {
-                        playerEngine.stopAndClearCurrentVideo()
-                    }
                     _rawScannedVideos.value = _rawScannedVideos.value.filterNot { video ->
                         video.uri.toString() in succeededSet ||
                             (video.path.isNotBlank() && video.path in succeededSet)
                     }
-                    optimisticallyRemoveFromPublicLists(succeededSet, closeIfSelectedFolderEmpty = true)
                     _lockedVaultUris.value = updatedLocked
                     if (newVaultItems.isNotEmpty()) {
                         val combinedVault = (_vaultVideos.value + newVaultItems).distinctBy { it.uri.toString() }
                         _vaultVideos.value = scanner.sortVideos(combinedVault, sortFieldSnapshot, sortOrderSnapshot)
                     }
-                    if (failureMessage == null) {
-                        playerEngine.showGlassToast(
-                            if (succeededVideos.size == 1) "Locked \"${succeededVideos.first().title}\" in Vault"
-                            else "Locked ${succeededVideos.size} videos in Vault"
-                        )
+                }
+                if (failedVideos.isNotEmpty()) {
+                    failedVideos.forEach { failed ->
+                        pendingSecondaryRemovalIdentifiers.remove(failed.uri.toString())
+                        if (failed.path.isNotBlank()) {
+                            pendingSecondaryRemovalIdentifiers.remove(failed.path)
+                        }
+                    }
+                    val restoredRaw = (_rawScannedVideos.value + failedVideos)
+                        .distinctBy { it.uri.toString() }
+                    _rawScannedVideos.value = restoredRaw
+                    applySortingAndGrouping(restoredRaw)
+                    if (selectedFolderBucketBeforeLock != null && _selectedFolder.value == null) {
+                        val restoredFolder = _folders.value.firstOrNull { it.bucketId == selectedFolderBucketBeforeLock }
+                        if (restoredFolder != null) {
+                            _selectedFolder.value = restoredFolder
+                        }
                     }
                 }
                 if (failureMessage != null) {
@@ -4205,10 +4238,25 @@ class NocturneViewModel @JvmOverloads constructor(
         val actionStartMs = SystemClock.elapsedRealtime()
         lastSwipeRemovalElapsedMs = actionStartMs
 
+        val targetKeySet = uris.toSet()
+        val matchedVaultVideos = _vaultVideos.value.filter { video ->
+            video.uri.toString() in targetKeySet ||
+                (video.path.isNotBlank() && video.path in targetKeySet)
+        }
+        val sortFieldSnapshot = _sortField.value
+        val sortOrderSnapshot = _sortOrder.value
+
+        // Instant optimistic removal on Main so Vault LazyColumn's animateItem() glides smoothly with zero delay
+        if (matchedVaultVideos.isNotEmpty()) {
+            val matchedUris = matchedVaultVideos.mapTo(HashSet(matchedVaultVideos.size)) { it.uri.toString() }
+            _vaultVideos.value = _vaultVideos.value.filterNot { it.uri.toString() in matchedUris }
+        }
+
         viewModelScope.launch(Dispatchers.IO) {
             val allVaultEntries = prefs.getVaultMediaEntries()
             val urisToUnlock = mutableListOf<String>()
             val restoredVaultTargetKeys = mutableSetOf<String>()
+            val failedVaultTargetKeys = mutableSetOf<String>()
             val restoredEntriesByPath = mutableMapOf<String, VaultMediaEntry>()
             val restoredPathsToScan = mutableListOf<String>()
             val restoredMimesToScan = mutableListOf<String>()
@@ -4351,6 +4399,11 @@ class NocturneViewModel @JvmOverloads constructor(
 
                 if (!itemRestoredOk) {
                     failedCount++
+                    failedVaultTargetKeys.add(targetUriStr)
+                    if (matchedEntry.vaultFilePath.isNotBlank()) {
+                        failedVaultTargetKeys.add(matchedEntry.vaultFilePath)
+                        failedVaultTargetKeys.add(Uri.fromFile(File(matchedEntry.vaultFilePath)).toString())
+                    }
                     return@forEach
                 }
 
@@ -4451,12 +4504,25 @@ class NocturneViewModel @JvmOverloads constructor(
                 }
             }
 
+            val failedVaultVideos = if (failedVaultTargetKeys.isNotEmpty()) {
+                matchedVaultVideos.filter { video ->
+                    video.uri.toString() in failedVaultTargetKeys ||
+                        (video.path.isNotBlank() && video.path in failedVaultTargetKeys)
+                }
+            } else {
+                emptyList()
+            }
+
             withContext(Dispatchers.Main) {
                 if (restoredVaultTargetKeys.isNotEmpty()) {
                     _vaultVideos.value = _vaultVideos.value.filterNot { video ->
                         video.uri.toString() in restoredVaultTargetKeys ||
                             (video.path.isNotBlank() && video.path in restoredVaultTargetKeys)
                     }
+                }
+                if (failedVaultVideos.isNotEmpty()) {
+                    val rolledBack = (_vaultVideos.value + failedVaultVideos).distinctBy { it.uri.toString() }
+                    _vaultVideos.value = scanner.sortVideos(rolledBack, sortFieldSnapshot, sortOrderSnapshot)
                 }
                 _lockedVaultUris.value = updated
                 if (restoredCount > 0) {
@@ -4477,12 +4543,6 @@ class NocturneViewModel @JvmOverloads constructor(
                         playerEngine.showGlassToast(
                             "Restored $restoredCount video(s); $failedCount failed",
                             isCritical = true
-                        )
-                    }
-                    restoredCount > 0 -> {
-                        playerEngine.showGlassToast(
-                            if (restoredCount == 1) "Restored 1 video from Vault"
-                            else "Restored $restoredCount videos from Vault"
                         )
                     }
                 }

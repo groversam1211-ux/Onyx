@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.activity.compose.BackHandler
@@ -351,19 +352,8 @@ fun NocturneLibraryScreen(
     var inspectedVideo by remember { mutableStateOf<VideoItem?>(null) }
     var videoToRename by remember { mutableStateOf<VideoItem?>(null) }
     var videosToDelete by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-    var videosPendingVaultLock by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     val requestLockInVault: (Collection<String>) -> Unit = { uris ->
-        val uriSet = uris.toSet()
-        val matched = allVideos.filter { it.uri.toString() in uriSet }.ifEmpty {
-            folders.asSequence()
-                .flatMap { it.videos.asSequence() }
-                .filter { it.uri.toString() in uriSet }
-                .distinctBy { it.uri.toString() }
-                .toList()
-        }
-        if (matched.isNotEmpty()) {
-            videosPendingVaultLock = matched
-        } else if (uris.isNotEmpty()) {
+        if (uris.isNotEmpty()) {
             viewModel.moveVideosToPrivateVault(uris)
         }
     }
@@ -804,7 +794,7 @@ fun NocturneLibraryScreen(
                                         }
                                     },
                                     onMoveToVault = { video ->
-                                        videosPendingVaultLock = listOf(video)
+                                        viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
                                     },
                                     onInspectVideo = { inspectedVideo = it },
                                     onClearAllHistory = { viewModel.clearWatchHistory() }
@@ -1199,7 +1189,7 @@ fun NocturneLibraryScreen(
                                     onPlayVideo = { video -> viewModel.openVideoInPlayer(video, allVideos) },
                                     onToggleWatched = { video -> viewModel.toggleVideoWatchedStatus(video) },
                                     onMoveToVault = { video ->
-                                        videosPendingVaultLock = listOf(video)
+                                        viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
                                     },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
                                 )
@@ -1502,7 +1492,7 @@ fun NocturneLibraryScreen(
                     },
                     onMoveToVault = {
                         if (selectedItems.isNotEmpty()) {
-                            videosPendingVaultLock = selectedItems
+                            viewModel.moveVideosToPrivateVault(selectedItems.map { it.uri.toString() })
                         }
                     },
                     onDeleteSelected = {
@@ -1986,17 +1976,6 @@ fun NocturneLibraryScreen(
                     )
                 },
                 onDismiss = { videosToDelete = emptyList() }
-            )
-        }
-
-        if (videosPendingVaultLock.isNotEmpty()) {
-            val targets = videosPendingVaultLock
-            LockInVaultConfirmDialog(
-                videos = targets,
-                onConfirmLock = {
-                    viewModel.moveVideosToPrivateVault(targets.map { it.uri.toString() })
-                },
-                onDismiss = { videosPendingVaultLock = emptyList() }
             )
         }
 
@@ -4633,6 +4612,7 @@ private fun OnyxVideosCollectionContent(
                     }
                 }
         }
+        val canInstantVaultMove = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = videosBottomPadding),
@@ -4648,6 +4628,7 @@ private fun OnyxVideosCollectionContent(
                 val startSwipeAction = remember(
                     globalSettings.videoSwipeRightAction,
                     video,
+                    canInstantVaultMove,
                     onLockInVault,
                     onDeleteVideo,
                     onRenameVideo,
@@ -4656,6 +4637,7 @@ private fun OnyxVideosCollectionContent(
                     buildVideoListSwipeAction(
                         action = globalSettings.videoSwipeRightAction,
                         video = video,
+                        canInstantVaultMove = canInstantVaultMove,
                         onLockInVault = onLockInVault,
                         onDeleteVideo = onDeleteVideo,
                         onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
@@ -4666,6 +4648,7 @@ private fun OnyxVideosCollectionContent(
                 val endSwipeAction = remember(
                     globalSettings.videoSwipeLeftAction,
                     video,
+                    canInstantVaultMove,
                     onLockInVault,
                     onDeleteVideo,
                     onRenameVideo,
@@ -4674,6 +4657,7 @@ private fun OnyxVideosCollectionContent(
                     buildVideoListSwipeAction(
                         action = globalSettings.videoSwipeLeftAction,
                         video = video,
+                        canInstantVaultMove = canInstantVaultMove,
                         onLockInVault = onLockInVault,
                         onDeleteVideo = onDeleteVideo,
                         onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
@@ -4766,6 +4750,7 @@ private fun shareVideoWithSystemSheet(context: android.content.Context, video: V
 private fun buildVideoListSwipeAction(
     action: ListSwipeAction,
     video: VideoItem,
+    canInstantVaultMove: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager(),
     onLockInVault: (String) -> Unit,
     onDeleteVideo: (VideoItem) -> Unit,
     onShareVideo: (VideoItem) -> Unit,
@@ -4777,7 +4762,7 @@ private fun buildVideoListSwipeAction(
             label = action.shortLabel,
             icon = Icons.Default.Lock,
             tone = OnyxSwipeActionTone.ACCENT,
-            dismissOnTrigger = false,
+            dismissOnTrigger = canInstantVaultMove,
             onTrigger = { onLockInVault(video.uri.toString()) }
         )
         ListSwipeAction.DELETE -> OnyxSwipeAction(
@@ -6111,65 +6096,72 @@ private fun OnyxSearchTabContent(
 
             items(filteredVideos, key = { "search_video_${it.uri}|${it.path}" }, contentType = { "search_video_row" }) { video ->
                 val uriStr = video.uri.toString()
-                OnyxSwipeActionRow(
-                    enabled = searchSwipeEnabled,
-                    startAction = buildVideoListSwipeAction(
-                        action = globalSettings.videoSwipeRightAction,
-                        video = video,
-                        onLockInVault = onLockInVault,
-                        onDeleteVideo = onDeleteVideo,
-                        onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
-                        onRenameVideo = onRenameVideo,
-                        onInspectVideo = onInspectVideo
-                    ),
-                    endAction = buildVideoListSwipeAction(
-                        action = globalSettings.videoSwipeLeftAction,
-                        video = video,
-                        onLockInVault = onLockInVault,
-                        onDeleteVideo = onDeleteVideo,
-                        onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
-                        onRenameVideo = onRenameVideo,
-                        onInspectVideo = onInspectVideo
-                    ),
-                    modifier = Modifier.animateItem()
+                Column(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        fadeOutSpec = null,
+                        placementSpec = OnyxRowPlacementSpec
+                    )
                 ) {
-                    OnyxBorderlessVideoRow(
-                        video = video,
-                        compact = false,
-                        globalSettings = globalSettings,
-                        isSelected = uriStr in selectedVideoUris,
-                        isFavorite = uriStr in favoriteVideoUris,
-                        isMultiSelectMode = selectedVideoUris.isNotEmpty(),
-                        onClick = {
-                            if (selectedVideoUris.isNotEmpty()) {
-                                onToggleSelectVideo(uriStr)
-                            } else {
-                                onPlayVideo(video, filteredVideos)
-                            }
-                        },
-                        onLongClick = { onToggleSelectVideo(uriStr) },
-                        onThumbnailClick = {
-                            if (globalSettings.selectThumbnailToMultiSelect || selectedVideoUris.isNotEmpty()) {
-                                onToggleSelectVideo(uriStr)
-                            } else {
-                                onPlayVideo(video, filteredVideos)
-                            }
-                        },
-                        onPlay = { onPlayVideo(video, filteredVideos) },
-                        onToggleFavorite = { onToggleFavorite(uriStr) },
-                        onAddToPlaylist = { onAddToPlaylist(uriStr) },
-                        onLockInVault = { onLockInVault(uriStr) },
-                        onToggleWatched = { onToggleWatched(video) },
-                        onRenameVideo = { onRenameVideo(video) },
-                        onDeleteVideo = { onDeleteVideo(video) },
-                        onInspectVideo = { onInspectVideo(video) }
+                    OnyxSwipeActionRow(
+                        enabled = searchSwipeEnabled,
+                        startAction = buildVideoListSwipeAction(
+                            action = globalSettings.videoSwipeRightAction,
+                            video = video,
+                            onLockInVault = onLockInVault,
+                            onDeleteVideo = onDeleteVideo,
+                            onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
+                            onRenameVideo = onRenameVideo,
+                            onInspectVideo = onInspectVideo
+                        ),
+                        endAction = buildVideoListSwipeAction(
+                            action = globalSettings.videoSwipeLeftAction,
+                            video = video,
+                            onLockInVault = onLockInVault,
+                            onDeleteVideo = onDeleteVideo,
+                            onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
+                            onRenameVideo = onRenameVideo,
+                            onInspectVideo = onInspectVideo
+                        )
+                    ) {
+                        OnyxBorderlessVideoRow(
+                            video = video,
+                            compact = false,
+                            globalSettings = globalSettings,
+                            isSelected = uriStr in selectedVideoUris,
+                            isFavorite = uriStr in favoriteVideoUris,
+                            isMultiSelectMode = selectedVideoUris.isNotEmpty(),
+                            onClick = {
+                                if (selectedVideoUris.isNotEmpty()) {
+                                    onToggleSelectVideo(uriStr)
+                                } else {
+                                    onPlayVideo(video, filteredVideos)
+                                }
+                            },
+                            onLongClick = { onToggleSelectVideo(uriStr) },
+                            onThumbnailClick = {
+                                if (globalSettings.selectThumbnailToMultiSelect || selectedVideoUris.isNotEmpty()) {
+                                    onToggleSelectVideo(uriStr)
+                                } else {
+                                    onPlayVideo(video, filteredVideos)
+                                }
+                            },
+                            onPlay = { onPlayVideo(video, filteredVideos) },
+                            onToggleFavorite = { onToggleFavorite(uriStr) },
+                            onAddToPlaylist = { onAddToPlaylist(uriStr) },
+                            onLockInVault = { onLockInVault(uriStr) },
+                            onToggleWatched = { onToggleWatched(video) },
+                            onRenameVideo = { onRenameVideo(video) },
+                            onDeleteVideo = { onDeleteVideo(video) },
+                            onInspectVideo = { onInspectVideo(video) }
+                        )
+                    }
+                    HorizontalDivider(
+                        color = OnyxHairlineDivider,
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 124.dp, end = 16.dp)
                     )
                 }
-                HorizontalDivider(
-                    color = OnyxHairlineDivider,
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                )
             }
         }
     }

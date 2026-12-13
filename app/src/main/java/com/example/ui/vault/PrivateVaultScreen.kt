@@ -463,7 +463,7 @@ fun PrivateVaultScreen(
                                     label = "Restore",
                                     icon = Icons.Default.LockOpen,
                                     tone = OnyxSwipeActionTone.ACCENT,
-                                    dismissOnTrigger = false,
+                                    dismissOnTrigger = true,
                                     onTrigger = {
                                         onRestoreVideoToPublic(video)
                                     }
@@ -477,138 +477,141 @@ fun PrivateVaultScreen(
                                     onTrigger = { vaultVideosToDelete = listOf(video) }
                                 )
                             }
-                            OnyxSwipeActionRow(
-                                enabled = listSwipeGesturesEnabled && !isVaultSelectionActive,
-                                startAction = restoreSwipeAction,
-                                endAction = deleteSwipeAction,
+                            Column(
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = null,
                                     fadeOutSpec = null,
                                     placementSpec = vaultRowPlacementSpec
                                 )
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (isVaultSelectionActive) {
-                                                    toggleSelection()
-                                                } else {
-                                                    onPlayVaultVideo(video, vaultVideos)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                toggleSelection()
-                                            }
-                                        )
-                                        .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
-                                        .testTag("vault_video_item_${video.id}")
+                                OnyxSwipeActionRow(
+                                    enabled = listSwipeGesturesEnabled && !isVaultSelectionActive,
+                                    startAction = restoreSwipeAction,
+                                    endAction = deleteSwipeAction
                                 ) {
-                                    if (isVaultSelectionActive) {
-                                        Icon(
-                                            imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                                            contentDescription = "Select Vault Video",
-                                            tint = if (isSelected) TextPrimary else TextSecondary,
-                                            modifier = Modifier
-                                                .padding(end = 10.dp)
-                                                .size(20.dp)
-                                        )
-                                    }
-
-                                    Box(
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
-                                            .width(thumbW)
-                                            .height(thumbH)
-                                            .clip(thumbShape)
-                                            .background(Color(0xFF141416))
-                                            .border(
-                                                width = if (isSelected) 1.4.dp else 0.6.dp,
-                                                color = if (isSelected) accent else Color.White.copy(alpha = 0.10f),
-                                                shape = thumbShape
+                                            .fillMaxWidth()
+                                            .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (isVaultSelectionActive) {
+                                                        toggleSelection()
+                                                    } else {
+                                                        onPlayVaultVideo(video, vaultVideos)
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    toggleSelection()
+                                                }
                                             )
+                                            .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
+                                            .testTag("vault_video_item_${video.id}")
                                     ) {
-                                        thumbnailContent(video, Modifier.fillMaxSize())
-                                        if (durationLabel.isNotEmpty()) {
-                                            Box(
+                                        if (isVaultSelectionActive) {
+                                            Icon(
+                                                imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                                contentDescription = "Select Vault Video",
+                                                tint = if (isSelected) TextPrimary else TextSecondary,
                                                 modifier = Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .padding(4.dp)
-                                                    .clip(badgeShape4Dp)
-                                                    .background(OledBlack.copy(alpha = 0.82f))
-                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                                            ) {
-                                                Text(
-                                                    text = durationLabel,
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontSize = 9.sp,
-                                                    color = Color.White
-                                                )
-                                            }
+                                                    .padding(end = 10.dp)
+                                                    .size(20.dp)
+                                            )
                                         }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(14.dp))
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = video.title,
-                                            fontFamily = SpaceGroteskFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp,
-                                            color = TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = metaLabel,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 11.sp,
-                                            color = TextSecondary
-                                        )
-                                    }
-
-                                    if (!isVaultSelectionActive) {
-                                        Spacer(modifier = Modifier.width(8.dp))
 
                                         Box(
                                             modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(onyxTheme.glassSurfaceColor)
-                                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                                                .clickable { onRestoreVideoToPublic(video) }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                                .testTag("vault_restore_video_${video.id}")
+                                                .width(thumbW)
+                                                .height(thumbH)
+                                                .clip(thumbShape)
+                                                .background(Color(0xFF141416))
+                                                .border(
+                                                    width = if (isSelected) 1.4.dp else 0.6.dp,
+                                                    color = if (isSelected) accent else Color.White.copy(alpha = 0.10f),
+                                                    shape = thumbShape
+                                                )
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(
-                                                    imageVector = Icons.Default.LockOpen,
-                                                    contentDescription = "Restore",
-                                                    tint = TextPrimary,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "Restore",
-                                                    fontFamily = SpaceGroteskFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 11.sp,
-                                                    color = TextPrimary
-                                                )
+                                            thumbnailContent(video, Modifier.fillMaxSize())
+                                            if (durationLabel.isNotEmpty()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(4.dp)
+                                                        .clip(badgeShape4Dp)
+                                                        .background(OledBlack.copy(alpha = 0.82f))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = durationLabel,
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        fontSize = 9.sp,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.width(14.dp))
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = video.title,
+                                                fontFamily = SpaceGroteskFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 15.sp,
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text(
+                                                text = metaLabel,
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 11.sp,
+                                                color = TextSecondary
+                                            )
+                                        }
+
+                                        if (!isVaultSelectionActive) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(onyxTheme.glassSurfaceColor)
+                                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                                                    .clickable { onRestoreVideoToPublic(video) }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    .testTag("vault_restore_video_${video.id}")
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.LockOpen,
+                                                        contentDescription = "Restore",
+                                                        tint = TextPrimary,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "Restore",
+                                                        fontFamily = SpaceGroteskFontFamily,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 11.sp,
+                                                        color = TextPrimary
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
+                                HorizontalDivider(
+                                    color = onyxTheme.hairlineDividerColor,
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(start = 16.dp + thumbW + 14.dp, end = 16.dp)
+                                )
                             }
-                            HorizontalDivider(
-                                color = onyxTheme.hairlineDividerColor,
-                                thickness = 0.5.dp,
-                                modifier = Modifier.padding(start = 16.dp + thumbW + 14.dp, end = 16.dp)
-                            )
                         }
                     }
 
