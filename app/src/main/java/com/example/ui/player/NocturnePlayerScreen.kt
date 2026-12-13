@@ -4636,6 +4636,7 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.NONE -> {}
+                else -> Unit
             }
             }
         }
