@@ -454,7 +454,7 @@ private fun OnyxLibraryHubTopBar(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(38.dp)
         ) {
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = showCreateAction,
                 enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
                 exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f, animationSpec = tween(140))
