@@ -6603,7 +6603,7 @@ fun VideoAsyncThumbnail(
             bitmap = currentBmp,
             contentDescription = video.title,
             contentScale = ContentScale.Crop,
-            filterQuality = FilterQuality.Low,
+            filterQuality = FilterQuality.Medium,
             modifier = modifier
         )
     } else {

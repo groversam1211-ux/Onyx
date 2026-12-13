@@ -573,24 +573,25 @@ class NocturnePrefs(context: Context) {
     var eqPreset: EqPreset
         get() {
             val raw = prefs.getString("stage2_eq_preset", EqPreset.FLAT.name)
-            return EqPreset.fromStorageName(raw)
+            return when (raw) {
+                "VOICE_DOC" -> EqPreset.DIALOGUE
+                "BASS_HEAVY" -> EqPreset.BASS_BOOST
+                "TREBLE_CRISP" -> EqPreset.CINEMA
+                else -> EqPreset.entries.find { it.name == raw } ?: EqPreset.FLAT
+            }
         }
         set(value) = prefs.edit().putString("stage2_eq_preset", value.name).apply()
 
     var bassBoostStrength: Int
-        get() = prefs.getInt("stage2_bass_boost", 0).coerceIn(0, 1000)
-        set(value) = prefs.edit().putInt("stage2_bass_boost", value.coerceIn(0, 1000)).apply()
-
-    var eqVolumeBoostFactor: Float
-        get() = prefs.getFloat("stage2_eq_volume_boost", 1.0f).coerceIn(1.0f, 2.0f)
-        set(value) = prefs.edit().putFloat("stage2_eq_volume_boost", value.coerceIn(1.0f, 2.0f)).apply()
+        get() = prefs.getInt("stage2_bass_boost", 0)
+        set(value) = prefs.edit().putInt("stage2_bass_boost", value).apply()
 
     fun getSavedEqBandLevel(bandIndex: Int, defaultMb: Int = 0): Int {
-        return prefs.getInt("stage2_eq_band_$bandIndex", defaultMb).coerceIn(-1200, 1200)
+        return prefs.getInt("stage2_eq_band_$bandIndex", defaultMb)
     }
 
     fun setSavedEqBandLevel(bandIndex: Int, levelMb: Int) {
-        prefs.edit().putInt("stage2_eq_band_$bandIndex", levelMb.coerceIn(-1200, 1200)).apply()
+        prefs.edit().putInt("stage2_eq_band_$bandIndex", levelMb).apply()
     }
 
     var subtitleSyncOffsetMs: Long
@@ -1030,40 +1031,10 @@ class NocturnePrefs(context: Context) {
     // STAGE 3: VIDEO PLAYLISTS & SMART AUTO-PLAYLISTS
     // ========================================================================
 
-    var favoriteVideoUrisOrdered: List<String>
-        get() {
-            val raw = prefs.getString("stage3_favorite_video_uris_ordered_json", null)
-            if (raw != null) {
-                return try {
-                    val arr = JSONArray(raw)
-                    buildList(arr.length()) {
-                        for (i in 0 until arr.length()) {
-                            val uri = arr.optString(i, "")
-                            if (uri.isNotBlank()) add(uri)
-                        }
-                    }.distinct()
-                } catch (_: Exception) {
-                    prefs.getStringSet("stage3_favorite_video_uris", emptySet())?.toList().orEmpty()
-                }
-            }
-            return prefs.getStringSet("stage3_favorite_video_uris", emptySet())?.toList().orEmpty()
-        }
-        set(value) {
-            val clean = value.filter { it.isNotBlank() }.distinct()
-            val arr = JSONArray()
-            clean.forEach { arr.put(it) }
-            prefs.edit()
-                .putString("stage3_favorite_video_uris_ordered_json", arr.toString())
-                .putStringSet("stage3_favorite_video_uris", clean.toSet())
-                .apply()
-        }
-
     var favoriteVideoUris: Set<String>
-        get() = favoriteVideoUrisOrdered.toSet()
+        get() = prefs.getStringSet("stage3_favorite_video_uris", emptySet())?.toSet() ?: emptySet()
         set(value) {
-            val existingOrdered = favoriteVideoUrisOrdered.filter { it in value }
-            val newlyAdded = value.filterNot { it in existingOrdered }
-            favoriteVideoUrisOrdered = newlyAdded + existingOrdered
+            prefs.edit().putStringSet("stage3_favorite_video_uris", value.toSet()).apply()
         }
 
     var watchLaterVideoUris: Set<String>
@@ -1072,36 +1043,10 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putStringSet("stage3_watch_later_video_uris", value.toSet()).apply()
         }
 
-    fun toggleFavoriteVideo(uriString: String): List<String> {
-        val cur = favoriteVideoUrisOrdered.toMutableList()
-        if (!cur.remove(uriString)) {
-            cur.add(0, uriString)
-        }
-        favoriteVideoUrisOrdered = cur
-        return cur
-    }
-
-    fun setFavoriteVideo(uriString: String, isFavorite: Boolean, insertIndex: Int = 0): List<String> {
-        val cur = favoriteVideoUrisOrdered.toMutableList()
-        cur.remove(uriString)
-        if (isFavorite) {
-            val clampedIdx = insertIndex.coerceIn(0, cur.size)
-            cur.add(clampedIdx, uriString)
-        }
-        favoriteVideoUrisOrdered = cur
-        return cur
-    }
-
-    fun setFavoriteVideosBatch(uris: Collection<String>, markFavorite: Boolean): List<String> {
-        val cur = favoriteVideoUrisOrdered.toMutableList()
-        if (markFavorite) {
-            val toPrepend = uris.filterNot { it in cur }.distinct()
-            cur.addAll(0, toPrepend)
-        } else {
-            val removalSet = uris.toSet()
-            cur.removeAll { it in removalSet }
-        }
-        favoriteVideoUrisOrdered = cur
+    fun toggleFavoriteVideo(uriString: String): Set<String> {
+        val cur = favoriteVideoUris.toMutableSet()
+        if (!cur.add(uriString)) cur.remove(uriString)
+        favoriteVideoUris = cur
         return cur
     }
 
@@ -1193,51 +1138,10 @@ class NocturnePrefs(context: Context) {
         return updated
     }
 
-    fun toggleVideosInPlaylist(
-        playlistId: String,
-        uris: Collection<String>
-    ): Pair<List<VideoPlaylist>, Boolean> {
-        val targetList = uris.distinct()
-        var added = true
-        val updated = getCustomPlaylists().map { pl ->
-            if (pl.id == playlistId) {
-                val existingSet = pl.videoUris.toSet()
-                val allAlreadyPresent = targetList.isNotEmpty() && targetList.all { it in existingSet }
-                if (allAlreadyPresent) {
-                    added = false
-                    val removeSet = targetList.toSet()
-                    pl.copy(videoUris = pl.videoUris.filterNot { it in removeSet })
-                } else {
-                    added = true
-                    pl.copy(videoUris = (pl.videoUris + targetList).distinct())
-                }
-            } else pl
-        }
-        saveCustomPlaylists(updated)
-        return updated to added
-    }
-
     fun removeVideoFromPlaylist(playlistId: String, uriString: String): List<VideoPlaylist> {
         val updated = getCustomPlaylists().map { pl ->
             if (pl.id == playlistId) {
                 pl.copy(videoUris = pl.videoUris.filterNot { it == uriString })
-            } else pl
-        }
-        saveCustomPlaylists(updated)
-        return updated
-    }
-
-    fun restoreVideoToPlaylist(
-        playlistId: String,
-        uriString: String,
-        index: Int
-    ): List<VideoPlaylist> {
-        val updated = getCustomPlaylists().map { pl ->
-            if (pl.id == playlistId) {
-                val mutable = pl.videoUris.filterNot { it == uriString }.toMutableList()
-                val clampedIndex = index.coerceIn(0, mutable.size)
-                mutable.add(clampedIndex, uriString)
-                pl.copy(videoUris = mutable)
             } else pl
         }
         saveCustomPlaylists(updated)
@@ -1592,7 +1496,6 @@ class NocturnePrefs(context: Context) {
         eqEnabled = false
         eqPreset = EqPreset.FLAT
         bassBoostStrength = 0
-        eqVolumeBoostFactor = 1.0f
         for (bandIdx in 0..4) {
             setSavedEqBandLevel(bandIdx, 0)
         }

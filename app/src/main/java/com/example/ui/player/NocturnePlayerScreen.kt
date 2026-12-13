@@ -108,8 +108,6 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -133,7 +131,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -601,7 +598,6 @@ fun NocturnePlayerScreen(
     val playbackState by playerEngine.playbackState.collectAsState()
     val playWhenReady by playerEngine.playWhenReady.collectAsState()
     val playbackErrorMessage by playerEngine.playbackErrorMessage.collectAsState()
-    val playbackErrorTechnicalDetails by playerEngine.playbackErrorTechnicalDetails.collectAsState()
     val deviceRefreshRateHz by viewModel.deviceRefreshRateHz.collectAsState()
     val latestRefreshRateHz by rememberUpdatedState(deviceRefreshRateHz)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -662,20 +658,6 @@ fun NocturnePlayerScreen(
 
     LaunchedEffect(isAnyOverlayMenuOpen) {
         playerEngine.setOverlayMenuOpen(isAnyOverlayMenuOpen)
-    }
-    LaunchedEffect(activeRightDrawer) {
-        if (activeRightDrawer != ActiveRightDrawer.NONE) {
-            isHudCustomizeMode = false
-            activeModal = ActivePlayerModal.NONE
-            showNetworkStreamDialog = false
-        }
-    }
-    LaunchedEffect(isHudCustomizeMode) {
-        if (isHudCustomizeMode) {
-            activeRightDrawer = ActiveRightDrawer.NONE
-            activeModal = ActivePlayerModal.NONE
-            showNetworkStreamDialog = false
-        }
     }
 
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
@@ -786,77 +768,6 @@ fun NocturnePlayerScreen(
             videoHeight > 0
         if (hasRenderedFirstFrame || readyWithVideo) {
             pv.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)?.visibility = View.INVISIBLE
-        }
-    }
-
-    // Auto-capture one downscaled (~320x180) frame directly from active remote stream playback via PixelCopy
-    // (zero extra network bandwidth) once ~1.5s is reached, or immediately on pause/exit if shorter.
-    val currentStreamUrl = currentVideo?.uri?.toString()
-    val isCurrentRemoteStream = remember(currentStreamUrl) {
-        com.example.data.NetworkStreamThumbnailCache.isRemoteHttpUrl(currentStreamUrl)
-    }
-    var capturedStreamThumbUrl by remember(currentStreamUrl) { mutableStateOf<String?>(null) }
-    val latestHasRenderedFirstFrame by rememberUpdatedState(hasRenderedFirstFrame)
-    val latestCapturedStreamThumbUrl by rememberUpdatedState(capturedStreamThumbUrl)
-
-    val triggerStreamThumbnailCaptureOnce: (String) -> Unit = { url ->
-        val pv = playerViewRefState
-        if (latestHasRenderedFirstFrame &&
-            pv != null &&
-            latestCapturedStreamThumbUrl != url
-        ) {
-            capturedStreamThumbUrl = url
-            com.example.data.NetworkStreamThumbnailCache.captureFromPlayerView(
-                context = context,
-                playerView = pv,
-                url = url
-            )
-        }
-    }
-
-    LaunchedEffect(currentStreamUrl, isCurrentRemoteStream, hasRenderedFirstFrame, playerViewRef) {
-        if (!isCurrentRemoteStream || currentStreamUrl.isNullOrBlank() || !hasRenderedFirstFrame) {
-            return@LaunchedEffect
-        }
-        if (capturedStreamThumbUrl == currentStreamUrl) return@LaunchedEffect
-        if (com.example.data.NetworkStreamThumbnailCache.hasCachedThumbnail(context, currentStreamUrl)) {
-            capturedStreamThumbUrl = currentStreamUrl
-            return@LaunchedEffect
-        }
-        val startedAtMs = android.os.SystemClock.elapsedRealtime()
-        while (capturedStreamThumbUrl != currentStreamUrl) {
-            val posMs = playerEngine.exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L) ?: 0L
-            val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAtMs
-            if (posMs >= 1_500L || elapsedMs >= 1_500L) {
-                triggerStreamThumbnailCaptureOnce(currentStreamUrl)
-                break
-            }
-            delay(250L)
-        }
-    }
-
-    LaunchedEffect(isPlaying, currentStreamUrl, isCurrentRemoteStream, hasRenderedFirstFrame) {
-        if (!isPlaying &&
-            isCurrentRemoteStream &&
-            !currentStreamUrl.isNullOrBlank() &&
-            hasRenderedFirstFrame &&
-            capturedStreamThumbUrl != currentStreamUrl &&
-            !com.example.data.NetworkStreamThumbnailCache.hasCachedThumbnail(context, currentStreamUrl)
-        ) {
-            triggerStreamThumbnailCaptureOnce(currentStreamUrl)
-        }
-    }
-
-    DisposableEffect(currentStreamUrl, isCurrentRemoteStream) {
-        onDispose {
-            if (isCurrentRemoteStream &&
-                !currentStreamUrl.isNullOrBlank() &&
-                latestHasRenderedFirstFrame &&
-                latestCapturedStreamThumbUrl != currentStreamUrl &&
-                !com.example.data.NetworkStreamThumbnailCache.hasCachedThumbnail(context, currentStreamUrl)
-            ) {
-                triggerStreamThumbnailCaptureOnce(currentStreamUrl)
-            }
         }
     }
 
@@ -1039,8 +950,7 @@ fun NocturnePlayerScreen(
     }
 
     val isAspectRatioSheetOpen = false
-    val isSpeedSheetOpen = activeRightDrawer == ActiveRightDrawer.PLAYBACK_SPEED ||
-        activeModal == ActivePlayerModal.PLAYBACK_SPEED
+    val isSpeedSheetOpen = activeModal == ActivePlayerModal.PLAYBACK_SPEED
     val shouldPollTimeline = isPlaying &&
         isHudVisible &&
         !isLocked &&
@@ -1766,16 +1676,7 @@ fun NocturnePlayerScreen(
     val executeQuickOrHudAction: (QuickActionItem) -> Unit = { action ->
         controlsInteractionNonce++
         when (action) {
-            QuickActionItem.SPEED -> {
-                isHudCustomizeMode = false
-                activeModal = ActivePlayerModal.NONE
-                showNetworkStreamDialog = false
-                activeRightDrawer = if (activeRightDrawer == ActiveRightDrawer.PLAYBACK_SPEED) {
-                    ActiveRightDrawer.NONE
-                } else {
-                    ActiveRightDrawer.PLAYBACK_SPEED
-                }
-            }
+            QuickActionItem.SPEED -> activeModal = ActivePlayerModal.PLAYBACK_SPEED
             QuickActionItem.SCREENSHOT -> {
                 // Spec 6 & Point 4.1: Capture True Video Aspect Ratio via PixelCopy (on SurfaceView) or MediaMetadataRetriever
                 val positionUs = ((exoPlayer?.currentPosition ?: playerEngine.currentPositionMs.value).coerceAtLeast(0L)) * 1000L
@@ -1948,24 +1849,12 @@ fun NocturnePlayerScreen(
             }
             QuickActionItem.SHUFFLE -> playerEngine.toggleShuffle()
             QuickActionItem.MUTE -> playerEngine.toggleMute()
-            QuickActionItem.SLEEP_TIMER -> {
-                isHudCustomizeMode = false
-                activeModal = ActivePlayerModal.NONE
-                showNetworkStreamDialog = false
-                activeRightDrawer = if (activeRightDrawer == ActiveRightDrawer.SLEEP_TIMER) {
-                    ActiveRightDrawer.NONE
-                } else {
-                    ActiveRightDrawer.SLEEP_TIMER
-                }
-            }
+            QuickActionItem.SLEEP_TIMER -> activeModal = ActivePlayerModal.SLEEP_TIMER
             QuickActionItem.AB_REPEAT -> {
                 val active = playerEngine.cycleAbRepeatQuickAction()
                 showAbControls = active
             }
             QuickActionItem.EQUALIZER -> {
-                isHudCustomizeMode = false
-                activeModal = ActivePlayerModal.NONE
-                showNetworkStreamDialog = false
                 activeRightDrawer = ActiveRightDrawer.PRO_EQUALIZER
             }
             QuickActionItem.AUDIO_TRACK -> {
@@ -2069,7 +1958,6 @@ fun NocturnePlayerScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
             .clipToBounds()
             .onSizeChanged { size ->
                 if (size.width > 0) {
@@ -2402,59 +2290,6 @@ fun NocturnePlayerScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         color = TextPrimary
-                    )
-                }
-            }
-        }
-
-        // 1A. FIRST-FRAME BLACK SHUTTER OVERLAY: keeps PlayerView covered in solid #000000 until
-        // ExoPlayer renders its first video frame, then fades out cleanly in 120ms (zero surface/theme flash).
-        val shouldShowFirstFrameShutter = displaySettings.videoDisplayEnabled &&
-            playbackErrorMessage == null &&
-            !hasRenderedFirstFrame
-        val firstFrameShutterAlpha by animateFloatAsState(
-            targetValue = if (shouldShowFirstFrameShutter) 1f else 0f,
-            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-            label = "firstFrameShutterAlpha"
-        )
-        if (firstFrameShutterAlpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(1f)
-                    .graphicsLayer { alpha = firstFrameShutterAlpha }
-                    .background(Color.Black)
-                    .testTag("player_first_frame_shutter")
-            )
-        }
-
-        // 1A-2. BUFFERING SPINNER ABOVE THE BLACK SHUTTER (smooth stream/video loading indicator)
-        val showBufferingSpinner = !isSystemPipMode &&
-            playbackErrorMessage == null &&
-            displaySettings.videoDisplayEnabled &&
-            (playbackState == Player.STATE_BUFFERING ||
-                (isCurrentRemoteStream && !hasRenderedFirstFrame && playbackState != Player.STATE_ENDED))
-        if (showBufferingSpinner) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(4f)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.56f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                        .testTag("player_buffering_spinner")
-                ) {
-                    CircularProgressIndicator(
-                        color = onyxTheme.cinemaSafeAccent,
-                        trackColor = Color.White.copy(alpha = 0.16f),
-                        strokeWidth = 2.6.dp,
-                        modifier = Modifier.size(28.dp)
                     )
                 }
             }
@@ -4603,9 +4438,8 @@ fun NocturnePlayerScreen(
                             onUserSwitchedAspectRatio(nextMode)
                         },
                         onOpenPlaybackSpeed = {
-                            activeModal = ActivePlayerModal.NONE
-                            showNetworkStreamDialog = false
-                            activeRightDrawer = ActiveRightDrawer.PLAYBACK_SPEED
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            activeModal = ActivePlayerModal.PLAYBACK_SPEED
                         },
                         onCycleLongPressSpeed = {
                             val speeds = listOf(1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
@@ -4621,9 +4455,8 @@ fun NocturnePlayerScreen(
                             playerEngine.setStatsForNerdsEnabled(enabled)
                         },
                         onOpenSleepTimer = {
-                            activeModal = ActivePlayerModal.NONE
-                            showNetworkStreamDialog = false
-                            activeRightDrawer = ActiveRightDrawer.SLEEP_TIMER
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            activeModal = ActivePlayerModal.SLEEP_TIMER
                         },
                         onOpenCustomizeRibbon = {
                             activeRightDrawer = ActiveRightDrawer.NONE
@@ -4643,9 +4476,8 @@ fun NocturnePlayerScreen(
                             }
                         },
                         onOpenNetworkStream = {
-                            activeModal = ActivePlayerModal.NONE
-                            showNetworkStreamDialog = false
-                            activeRightDrawer = ActiveRightDrawer.NETWORK_STREAM
+                            activeRightDrawer = ActiveRightDrawer.NONE
+                            showNetworkStreamDialog = true
                         },
                         onOpenMediaInfo = { activeRightDrawer = ActiveRightDrawer.MEDIA_INFO },
                         onShareCurrentVideo = {
@@ -4761,7 +4593,7 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.PRO_EQUALIZER -> {
-                    ProEqualizerRightDrawer(
+                    OnyxEqualizerRightDrawer(
                         enabled = eqEnabled,
                         activePreset = eqPreset,
                         bands = eqBands,
@@ -4797,54 +4629,6 @@ fun NocturnePlayerScreen(
                             lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
                         },
                         onClose = {
-                            activeRightDrawer = ActiveRightDrawer.NONE
-                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                        }
-                    )
-                }
-
-                ActiveRightDrawer.PLAYBACK_SPEED -> {
-                    PlaybackSpeedRightDrawer(
-                        currentSpeed = playbackSpeed,
-                        onSpeedChange = { playerEngine.setPlaybackSpeed(it) },
-                        onDismiss = {
-                            activeRightDrawer = ActiveRightDrawer.NONE
-                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                        }
-                    )
-                }
-
-                ActiveRightDrawer.SLEEP_TIMER -> {
-                    SleepTimerRightDrawer(
-                        remainingSec = sleepTimerRemainingSec?.toLong(),
-                        sleepAtEnd = sleepAtEndOfVideo,
-                        onSelectMinutes = { mins, end -> playerEngine.startSleepTimer(mins, end) },
-                        onExtendFiveMinutes = { playerEngine.extendSleepTimer(300) },
-                        onDismiss = {
-                            activeRightDrawer = ActiveRightDrawer.NONE
-                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                        }
-                    )
-                }
-
-                ActiveRightDrawer.CUSTOMIZE_RIBBON -> {
-                    CustomizeRibbonRightDrawer(
-                        pinnedItems = pinnedRibbonItems,
-                        onToggleItem = { viewModel.togglePinnedRibbonItem(it) },
-                        onMoveItem = { item, dir -> viewModel.movePinnedRibbonItem(item, dir) },
-                        onDismiss = {
-                            activeRightDrawer = ActiveRightDrawer.NONE
-                            lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                        }
-                    )
-                }
-
-                ActiveRightDrawer.NETWORK_STREAM -> {
-                    InPlayerNetworkStreamDrawer(
-                        onPlayStream = { url, title ->
-                            viewModel.addAndPlayStreamUrl(url, title.orEmpty())
-                        },
-                        onDismiss = {
                             activeRightDrawer = ActiveRightDrawer.NONE
                             lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
                         }
@@ -5249,23 +5033,21 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // Visible Playback Error Diagnostic Card (clean human-readable message + collapsible technical details)
+        // Visible Playback Error Diagnostic Card (zero mystery black screens)
         val errorDiagMsg = playbackErrorMessage
-        val errorTechDetails = playbackErrorTechnicalDetails
         if (errorDiagMsg != null && !isSystemPipMode) {
-            var showTechnicalDetails by remember(errorDiagMsg, errorTechDetails) { mutableStateOf(false) }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.78f))
+                    .background(Color.Black.copy(alpha = 0.72f))
                     .zIndex(95f)
                     .padding(24.dp)
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .widthIn(max = 390.dp)
+                        .widthIn(max = 380.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xF5141418))
                         .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
@@ -5283,76 +5065,19 @@ fun NocturnePlayerScreen(
                         text = "Unable to Play Video",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
+                        fontSize = 16.sp,
                         color = Color.White,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = errorDiagMsg,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 13.5.sp,
-                        lineHeight = 19.sp,
-                        color = Color.White.copy(alpha = 0.84f),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = Color.White.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center
                     )
-
-                    if (!errorTechDetails.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showTechnicalDetails = !showTechnicalDetails }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("playback_error_technical_toggle")
-                        ) {
-                            Text(
-                                text = "Technical details",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.62f)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = if (showTechnicalDetails) {
-                                    Icons.Default.ExpandLess
-                                } else {
-                                    Icons.Default.ExpandMore
-                                },
-                                contentDescription = if (showTechnicalDetails) {
-                                    "Hide technical details"
-                                } else {
-                                    "Show technical details"
-                                },
-                                tint = Color.White.copy(alpha = 0.62f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        AnimatedVisibility(visible = showTechnicalDetails) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    .testTag("playback_error_technical_box")
-                            ) {
-                                Text(
-                                    text = errorTechDetails,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.5.sp,
-                                    color = Color.White.copy(alpha = 0.68f)
-                                )
-                            }
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(18.dp))
                     Button(
                         onClick = { onBackToLibrary() },

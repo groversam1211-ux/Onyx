@@ -5,15 +5,18 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
+import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import com.example.model.EqBand
 import com.example.model.EqPreset
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
- * Snapshot of all audio DSP parameters applied to the active ExoPlayer [audioSessionId].
+ * Snapshot of all audio DSP parameters applied atomically to the active Media3 audioSessionId.
  */
 data class OnyxAudioEffectState(
     val eqEnabled: Boolean,
@@ -21,26 +24,26 @@ data class OnyxAudioEffectState(
     val bands: List<EqBand>,
     val bassBoostStrength: Int,
     val virtualVolume: Float,
-    val isVolumeBoostEnabled: Boolean,
+    val volumeBoostEnabled: Boolean,
     val dialogueDrcEnabled: Boolean,
     val isMuted: Boolean,
     val playbackSpeed: Float
 )
 
 /**
- * Rock-solid native Android audio DSP engine attached directly to Media3 ExoPlayer's live
- * [audioSessionId].
+ * Dedicated Android audiofx DSP engine bound directly to ExoPlayer's live audioSessionId.
  *
- * Manages:
- * - [Equalizer] (5-band UI dynamically mapped onto the device's hardware band count & millibel range)
- * - [BassBoost] (0..1000 strength)
- * - [LoudnessEnhancer] (100%–200% volume boost synced with swipe gesture + optional Dialogue DRC)
- * - [DynamicsProcessing] on API 28+ (true Night Mode dynamic range compression + peak limiter,
- *   with automatic safe EQ + gentle make-up gain fallback on API 24–27 or unsupported OEM HALs)
- *
- * Every native Audio HAL interaction is wrapped in [runCatching] so OEM driver quirks can never
- * interrupt or crash playback.
+ * Guarantees:
+ * - Strictly ONE single LoudnessEnhancer, Equalizer, BassBoost, and optional API 28+
+ *   DynamicsProcessing instance per audioSessionId (never competing instances).
+ * - Frequency-matched mapping from Onyx's 5 UI bands (60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz)
+ *   to every hardware band on 5-, 7-, or 10-band OEM DSPs using logarithmic frequency distance.
+ * - Live real-time application whenever Enable, preset, band levels, Bass Boost, or Volume Boost
+ *   change, with zero seek or restart required.
+ * - Night Mode acoustic curve + API 28+ Multi-Band Compressor (MBC) & Limiter safely guarded
+ *   in runCatching so OEM HAL rejections gracefully keep the Night Mode EQ curve active.
  */
+@OptIn(UnstableApi::class)
 class OnyxAudioEffectManager {
 
     private var attachedSessionId: Int = C.AUDIO_SESSION_ID_UNSET
@@ -48,257 +51,264 @@ class OnyxAudioEffectManager {
     private var bassBoost: BassBoost? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
-    private var dynamicsProcessingAvailable: Boolean = false
+    private var dynamicsProcessingUnsupportedForSession: Boolean = false
 
-    val isAttached: Boolean
-        get() = attachedSessionId != C.AUDIO_SESSION_ID_UNSET &&
-            attachedSessionId > 0 &&
-            (equalizer != null || loudnessEnhancer != null || bassBoost != null)
+    val currentAttachedSessionId: Int
+        get() = attachedSessionId
 
     /**
-     * Attaches (or re-attaches) native DSP effects to [audioSessionId] and applies [state].
-     * Never instantiates effects when [audioSessionId] is unset or <= 0.
-     * Avoids tearing down live HAL handles when already bound to the same [audioSessionId].
+     * Attaches (or re-attaches when audioSessionId changes) all native audiofx engines
+     * and immediately applies [state]. Safe to call on onAudioSessionIdChanged,
+     * onPlaybackStateChanged(STATE_READY), onIsPlayingChanged(true), and live UI drags.
      */
-    fun attachOrUpdate(audioSessionId: Int, state: OnyxAudioEffectState) {
+    fun attachOrSync(audioSessionId: Int, state: OnyxAudioEffectState) {
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId <= 0) return
 
-        val needsRebind = audioSessionId != attachedSessionId ||
-            (equalizer == null && bassBoost == null && loudnessEnhancer == null)
-
-        if (!needsRebind) {
-            applyState(state)
-            return
+        if (audioSessionId != attachedSessionId) {
+            releaseInternal()
+            attachedSessionId = audioSessionId
+            dynamicsProcessingUnsupportedForSession = false
         }
 
-        releaseAll()
-        attachedSessionId = audioSessionId
-
-        runCatching {
-            loudnessEnhancer = LoudnessEnhancer(audioSessionId)
+        if (loudnessEnhancer == null) {
+            loudnessEnhancer = runCatching { LoudnessEnhancer(audioSessionId) }.getOrNull()
         }
-
-        runCatching {
-            equalizer = Equalizer(0, audioSessionId)
+        if (equalizer == null) {
+            equalizer = runCatching { Equalizer(0, audioSessionId) }.getOrNull()
         }
-
-        runCatching {
-            bassBoost = BassBoost(0, audioSessionId)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            attachNightModeDynamicsProcessingApi28(audioSessionId)
-        } else {
-            dynamicsProcessingAvailable = false
+        if (bassBoost == null) {
+            bassBoost = runCatching { BassBoost(0, audioSessionId) }.getOrNull()
         }
 
         applyState(state)
     }
 
     /**
-     * Applies all DSP parameters to the currently attached native effects without re-creating them.
+     * Immediately pushes [state] to all currently attached native audiofx handles.
      */
     fun applyState(state: OnyxAudioEffectState) {
-        applyEqualizer(state)
-        applyBassBoost(state)
-        applyNightModeCompression(state)
-        applyLoudnessEnhancer(state)
+        if (attachedSessionId == C.AUDIO_SESSION_ID_UNSET || attachedSessionId <= 0) return
+
+        applyEqualizerState(state)
+        applyBassBoostState(state)
+        applyLoudnessEnhancerState(state)
+        applyNightModeDynamicsState(state)
     }
 
-    fun applyLoudnessOnly(state: OnyxAudioEffectState) {
-        applyLoudnessEnhancer(state)
-    }
-
-    fun applyEqualizerOnly(state: OnyxAudioEffectState) {
-        applyEqualizer(state)
-        applyNightModeCompression(state)
-        applyLoudnessEnhancer(state)
-    }
-
-    fun applyBassBoostOnly(state: OnyxAudioEffectState) {
-        applyBassBoost(state)
-    }
-
-    fun releaseAll() {
-        runCatching { loudnessEnhancer?.release() }
-        loudnessEnhancer = null
-
-        runCatching { equalizer?.release() }
-        equalizer = null
-
-        runCatching { bassBoost?.release() }
-        bassBoost = null
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching { dynamicsProcessing?.release() }
-        }
-        dynamicsProcessing = null
-        dynamicsProcessingAvailable = false
-        attachedSessionId = C.AUDIO_SESSION_ID_UNSET
-    }
-
-    private fun applyEqualizer(state: OnyxAudioEffectState) {
+    private fun applyEqualizerState(state: OnyxAudioEffectState) {
         val eq = equalizer ?: return
         runCatching {
-            val deviceBandCount = eq.numberOfBands.toInt().coerceAtLeast(0)
-            if (deviceBandCount > 0 && state.bands.isNotEmpty()) {
-                val range = eq.bandLevelRange
-                val minMb = range.getOrNull(0)?.toInt() ?: -1500
-                val maxMb = range.getOrNull(1)?.toInt() ?: 1500
+            val hwBandCount = eq.numberOfBands.toInt().coerceAtLeast(0)
+            val range = eq.bandLevelRange
+            val minMb = range.getOrElse(0) { (-1500).toShort() }.toInt()
+            val maxMb = range.getOrElse(1) { (1500).toShort() }.toInt()
 
-                if (deviceBandCount == state.bands.size) {
-                    for (i in 0 until deviceBandCount) {
-                        val targetMb = state.bands[i].currentLevelMb
-                            .coerceIn(-1200, 1200)
-                            .coerceIn(minMb, maxMb)
-                        eq.setBandLevel(i.toShort(), targetMb.toShort())
-                    }
-                } else {
-                    // Dynamically map the 5 UI bands onto non-5-band OEM hardware EQs via log-frequency interpolation
-                    val uiBandsSorted = state.bands.sortedBy { it.centerFreqHz }
-                    for (hwIdx in 0 until deviceBandCount) {
-                        val hwFreqHz = (eq.getCenterFreq(hwIdx.toShort()) / 1000).coerceAtLeast(20)
-                        val interpolatedMb = interpolateGainMbForFreq(hwFreqHz, uiBandsSorted)
-                            .coerceIn(-1200, 1200)
-                            .coerceIn(minMb, maxMb)
-                        eq.setBandLevel(hwIdx.toShort(), interpolatedMb.toShort())
-                    }
+            if (state.eqEnabled && !eq.enabled) {
+                eq.enabled = true
+            }
+
+            if (hwBandCount > 0 && state.bands.isNotEmpty()) {
+                for (hwIdx in 0 until hwBandCount) {
+                    val bandShort = hwIdx.toShort()
+                    val hwCenterHz = runCatching {
+                        (eq.getCenterFreq(bandShort) / 1000).coerceAtLeast(1)
+                    }.getOrDefault(
+                        state.bands.getOrElse(hwIdx.coerceAtMost(state.bands.lastIndex)) { state.bands.first() }.centerFreqHz
+                    )
+                    val matchedUiBand = findClosestUiBand(hwCenterHz, state.bands)
+                    val targetMb = matchedUiBand.currentLevelMb.coerceIn(minMb, maxMb).toShort()
+                    eq.setBandLevel(bandShort, targetMb)
                 }
             }
+
             eq.enabled = state.eqEnabled
         }
     }
 
-    private fun applyBassBoost(state: OnyxAudioEffectState) {
+    private fun findClosestUiBand(hwCenterHz: Int, uiBands: List<EqBand>): EqBand {
+        val hwLog = ln(hwCenterHz.coerceAtLeast(1).toDouble())
+        var best = uiBands.first()
+        var bestDist = Double.MAX_VALUE
+        for (band in uiBands) {
+            val uiLog = ln(band.centerFreqHz.coerceAtLeast(1).toDouble())
+            val dist = abs(hwLog - uiLog)
+            if (dist < bestDist) {
+                bestDist = dist
+                best = band
+            }
+        }
+        return best
+    }
+
+    private fun applyBassBoostState(state: OnyxAudioEffectState) {
         val bb = bassBoost ?: return
         runCatching {
             val clampedStrength = state.bassBoostStrength.coerceIn(0, 1000)
             val shouldEnable = state.eqEnabled && clampedStrength > 0
+            if (shouldEnable && !bb.enabled) {
+                bb.enabled = true
+            }
             if (bb.strengthSupported) {
+                bb.setStrength(clampedStrength.toShort())
+            } else if (clampedStrength > 0) {
                 bb.setStrength(clampedStrength.toShort())
             }
             bb.enabled = shouldEnable
         }
     }
 
-    private fun applyLoudnessEnhancer(state: OnyxAudioEffectState) {
+    private fun applyLoudnessEnhancerState(state: OnyxAudioEffectState) {
         val enhancer = loudnessEnhancer ?: return
         runCatching {
-            val boostFraction = (state.virtualVolume - 1.0f).coerceIn(0f, 1.0f)
-            val boostGainMb = if (state.isVolumeBoostEnabled) {
+            val boostFraction = (state.virtualVolume - 1.0f).coerceAtLeast(0f)
+            val boostGainMb = if (state.volumeBoostEnabled) {
                 (boostFraction * 1400f).roundToInt()
             } else {
                 0
             }
             val drcGainMb = if (state.dialogueDrcEnabled) 500 else 0
-            // Safe Night Mode fallback make-up gain when DynamicsProcessing is unavailable (API 24–27 or OEM HAL)
-            val nightFallbackGainMb = if (
-                state.eqEnabled &&
-                state.activePreset.enablesNightCompression &&
-                !dynamicsProcessingAvailable
-            ) {
-                350
-            } else {
-                0
-            }
-            val totalGainMb = (boostGainMb + drcGainMb + nightFallbackGainMb).coerceIn(0, 2200)
+            val totalGainMb = boostGainMb + drcGainMb
+            val shouldEnable = totalGainMb > 0 && !state.isMuted && state.playbackSpeed >= 0.25f
             enhancer.setTargetGain(totalGainMb)
-            enhancer.enabled = totalGainMb > 0 && !state.isMuted && state.playbackSpeed >= 0.25f
+            enhancer.enabled = shouldEnable
         }
     }
 
-    private fun applyNightModeCompression(state: OnyxAudioEffectState) {
+    private fun applyNightModeDynamicsState(state: OnyxAudioEffectState) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        val dp = dynamicsProcessing ?: return
-        val shouldCompress = state.eqEnabled &&
-            state.activePreset.enablesNightCompression &&
+
+        val wantNightCompression = state.eqEnabled &&
+            state.activePreset == EqPreset.NIGHT_MODE &&
             !state.isMuted &&
             state.playbackSpeed >= 0.25f
+
+        if (!wantNightCompression) {
+            runCatching { dynamicsProcessing?.enabled = false }
+            return
+        }
+
+        if (dynamicsProcessingUnsupportedForSession) return
+
+        if (dynamicsProcessing == null) {
+            val created = createNightModeDynamicsProcessing(attachedSessionId)
+            if (created == null) {
+                dynamicsProcessingUnsupportedForSession = true
+                return
+            }
+            dynamicsProcessing = created
+        }
+
         runCatching {
-            dp.enabled = shouldCompress
+            dynamicsProcessing?.enabled = true
+        }.onFailure {
+            dynamicsProcessingUnsupportedForSession = true
+            runCatching { dynamicsProcessing?.release() }
+            dynamicsProcessing = null
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
-    private fun attachNightModeDynamicsProcessingApi28(audioSessionId: Int) {
-        dynamicsProcessingAvailable = false
-        runCatching {
-            // Broadband gentle dynamic range compressor: brings up quiet dialogue, tames sudden loud peaks
-            val mbcBand = DynamicsProcessing.MbcBand(
-                /* enabled = */ true,
-                /* cutoffFrequency = */ 20_000f,
-                /* attackTime = */ 8f,
-                /* releaseTime = */ 180f,
-                /* ratio = */ 4.0f,
-                /* threshold = */ -22f,
-                /* kneeWidth = */ 8f,
-                /* noiseGateThreshold = */ -72f,
-                /* expanderRatio = */ 1.0f,
-                /* preGain = */ 5.5f,
-                /* postGain = */ 1.5f
-            )
-            val mbcStage = DynamicsProcessing.Mbc(
-                /* inUse = */ true,
-                /* enabled = */ true,
-                /* bandCount = */ 1
-            ).apply {
-                setBand(0, mbcBand)
-            }
-
-            // Peak safety limiter: keeps sudden explosions & transients completely free of distortion
-            val limiter = DynamicsProcessing.Limiter(
-                /* inUse = */ true,
-                /* enabled = */ true,
-                /* linkGroup = */ 0,
-                /* attackTime = */ 2f,
-                /* releaseTime = */ 60f,
-                /* ratio = */ 10.0f,
-                /* threshold = */ -2.0f,
-                /* postGain = */ 0f
-            )
-
+    private fun createNightModeDynamicsProcessing(audioSessionId: Int): DynamicsProcessing? {
+        var created: DynamicsProcessing? = null
+        return runCatching {
             val config = DynamicsProcessing.Config.Builder(
                 DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                /* channelCount = */ 2,
-                /* preEqInUse = */ false,
-                /* preEqBandCount = */ 0,
-                /* mbcInUse = */ true,
-                /* mbcBandCount = */ 1,
-                /* postEqInUse = */ false,
-                /* postEqBandCount = */ 0,
-                /* limiterInUse = */ true
-            )
-                .setMbcAllChannelsTo(mbcStage)
-                .setLimiterAllChannelsTo(limiter)
-                .build()
+                1,
+                false,
+                0,
+                true,
+                3,
+                false,
+                0,
+                true
+            ).build()
 
             val dp = DynamicsProcessing(0, audioSessionId, config)
-            dp.setMbcAllChannelsTo(mbcStage)
-            dp.setLimiterAllChannelsTo(limiter)
-            dp.enabled = false
+            created = dp
 
-            dynamicsProcessing = dp
-            dynamicsProcessingAvailable = true
-        }
+            // 3-band Multi-Band Compressor (MBC) tuned for Night Mode:
+            // - Band 0 (<= 250 Hz): heavy compression + attenuation to tame explosions/rumble
+            // - Band 1 (250 Hz – 3.5 kHz): lifts quiet dialogue while keeping shouts controlled
+            // - Band 2 (> 3.5 kHz): smooths sharp transients without losing vocal clarity
+            val mbc = DynamicsProcessing.Mbc(true, true, 3)
+
+            mbc.getBand(0).apply {
+                setEnabled(true)
+                cutoffFrequency = 250f
+                attackTime = 6f
+                releaseTime = 140f
+                ratio = 4.5f
+                threshold = -24f
+                kneeWidth = 6f
+                noiseGateThreshold = -90f
+                expanderRatio = 1f
+                preGain = 0f
+                postGain = -3.5f
+            }
+
+            mbc.getBand(1).apply {
+                setEnabled(true)
+                cutoffFrequency = 3500f
+                attackTime = 8f
+                releaseTime = 120f
+                ratio = 3.0f
+                threshold = -28f
+                kneeWidth = 6f
+                noiseGateThreshold = -90f
+                expanderRatio = 1f
+                preGain = 3.0f
+                postGain = 2.5f
+            }
+
+            mbc.getBand(2).apply {
+                setEnabled(true)
+                cutoffFrequency = 20000f
+                attackTime = 5f
+                releaseTime = 100f
+                ratio = 3.5f
+                threshold = -22f
+                kneeWidth = 6f
+                noiseGateThreshold = -90f
+                expanderRatio = 1f
+                preGain = 0f
+                postGain = -0.5f
+            }
+
+            dp.setMbcAllChannelsTo(mbc)
+
+            // Gentle output limiter to prevent sudden loud peaks at night
+            val limiter = DynamicsProcessing.Limiter(
+                true,
+                true,
+                0,
+                2.0f,
+                60.0f,
+                6.0f,
+                -3.0f,
+                0.0f
+            )
+            dp.setLimiterAllChannelsTo(limiter)
+            dp.enabled = true
+            dp
+        }.onFailure {
+            runCatching { created?.release() }
+        }.getOrNull()
     }
 
-    private fun interpolateGainMbForFreq(freqHz: Int, sortedUiBands: List<EqBand>): Int {
-        if (sortedUiBands.isEmpty()) return 0
-        if (freqHz <= sortedUiBands.first().centerFreqHz) return sortedUiBands.first().currentLevelMb
-        if (freqHz >= sortedUiBands.last().centerFreqHz) return sortedUiBands.last().currentLevelMb
+    fun release() {
+        releaseInternal()
+    }
 
-        val targetLog = ln(freqHz.toDouble())
-        for (i in 0 until sortedUiBands.lastIndex) {
-            val low = sortedUiBands[i]
-            val high = sortedUiBands[i + 1]
-            if (freqHz in low.centerFreqHz..high.centerFreqHz) {
-                val lowLog = ln(low.centerFreqHz.toDouble())
-                val highLog = ln(high.centerFreqHz.toDouble())
-                val span = (highLog - lowLog).coerceAtLeast(1e-6)
-                val fraction = ((targetLog - lowLog) / span).coerceIn(0.0, 1.0)
-                return (low.currentLevelMb + (high.currentLevelMb - low.currentLevelMb) * fraction).roundToInt()
-            }
-        }
-        return 0
+    private fun releaseInternal() {
+        runCatching { equalizer?.release() }
+        equalizer = null
+        runCatching { bassBoost?.release() }
+        bassBoost = null
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        runCatching { dynamicsProcessing?.release() }
+        dynamicsProcessing = null
+        attachedSessionId = C.AUDIO_SESSION_ID_UNSET
+        dynamicsProcessingUnsupportedForSession = false
     }
 }

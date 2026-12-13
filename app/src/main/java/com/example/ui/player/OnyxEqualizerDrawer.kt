@@ -1,17 +1,12 @@
 package com.example.ui.player
 
 import android.content.res.Configuration
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,50 +14,37 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -76,29 +58,19 @@ import com.example.model.EqPreset
 import com.example.ui.components.OnyxSwitch
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
-import com.example.ui.theme.NocturneAmber
-import com.example.ui.theme.NocturneCoral
 import com.example.ui.theme.SpaceGroteskFontFamily
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-private const val EQ_MIN_MB = -1200
-private const val EQ_MAX_MB = 1200
-private const val EQ_STEP_MB = 50
-private const val EQ_ZERO_SNAP_THRESHOLD_MB = 38
+import kotlin.math.sign
 
 /**
- * Sleek zero-scroll translucent right-side Equalizer drawer matching Onyx's Audio and Subtitles
- * side drawers, featuring:
- * - Compact header (`Equalizer` title + Night DRC indicator, Reset, Master Enable switch, Close)
- * - Horizontally scrollable preset chips (`Flat`, `Cinema`, `Dialogue`, `Night Mode`, `Bass Boost`, `Custom`)
- * - 5 side-by-side custom Canvas vertical graphic EQ faders (`60Hz`, `230Hz`, `910Hz`, `3.6kHz`, `14kHz`)
- *   with shared `0 dB` reference hairline and tactile `0 dB` crossing haptics
- * - Custom Canvas horizontal sliders for `Bass Boost` (`0%`–`100%`) and `Volume Boost` (`100%`–`200%`)
+ * Translucent right-side Equalizer drawer matching the exact scrim, typography, padding,
+ * and close affordance of Onyx's existing Tools, Audio, and Subtitles drawers
+ * (PlayerFloatingSideTile), with zero-scroll vertical 5-band Canvas sliders in landscape.
  */
 @Composable
-fun ProEqualizerRightDrawer(
+fun OnyxEqualizerRightDrawer(
     enabled: Boolean,
     activePreset: EqPreset,
     bands: List<EqBand>,
@@ -114,105 +86,127 @@ fun ProEqualizerRightDrawer(
 ) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val widthFraction = if (isPortrait) 0.78f else 0.46f
+    val noRippleSource = remember { MutableInteractionSource() }
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.cinemaSafeAccent
 
-    val eqDimAlpha by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.44f,
-        animationSpec = tween(durationMillis = 180),
-        label = "EqMasterDimAlpha"
-    )
-
-    val safeBands = remember(bands) {
-        if (bands.size == 5) {
-            bands
-        } else {
-            val defaultFreqs = listOf(60, 230, 910, 3600, 14000)
-            defaultFreqs.mapIndexed { idx, freq ->
-                bands.getOrNull(idx) ?: EqBand(
-                    index = idx,
-                    centerFreqHz = freq,
-                    minLevelMb = EQ_MIN_MB,
-                    maxLevelMb = EQ_MAX_MB,
-                    currentLevelMb = 0
-                )
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth(widthFraction)
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
             }
-        }
-    }
-
-    OnyxPlayerSideDrawer(
-        title = "Equalizer",
-        onDismiss = onClose,
-        useLazyContainer = true,
-        headerActions = {
-            if (enabled && activePreset.enablesNightCompression) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.20f))
-                        .border(0.75.dp, accentColor.copy(alpha = 0.65f), CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+            .background(
+                Brush.horizontalGradient(
+                    0.00f to Color.Transparent,
+                    0.28f to Color(0x80000000),
+                    0.65f to Color(0xD9050608),
+                    1.00f to Color(0xF2050608)
+                )
+            )
+            .clickable(
+                interactionSource = noRippleSource,
+                indication = null,
+                onClick = {}
+            )
+            .testTag("pro_equalizer_drawer")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isPortrait) {
+                        Modifier
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(start = 32.dp, end = 22.dp, top = 20.dp, bottom = 18.dp)
+                    } else {
+                        Modifier.padding(start = 38.dp, end = 26.dp, top = 18.dp, bottom = 14.dp)
+                    }
+                )
+        ) {
+            // Header row matching Tools / Audio / Subtitles (no extra divider line)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+            ) {
+                Text(
+                    text = "Equalizer",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "DRC",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp,
-                        color = accentColor
+                    IconButton(
+                        onClick = onReset,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("eq_reset_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Reset Equalizer",
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    OnyxSwitch(
+                        checked = enabled,
+                        onCheckedChange = onToggleEnabled,
+                        modifier = Modifier.testTag("eq_enable_switch")
                     )
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("close_right_drawer_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Overlay",
+                            tint = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
-            IconButton(
-                onClick = onReset,
+            // Single horizontally scrollable row of clean translucent preset chips
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier
-                    .size(32.dp)
-                    .testTag("eq_reset_button")
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
             ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Reset Equalizer",
-                    tint = Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            OnyxSwitch(
-                checked = enabled,
-                onCheckedChange = onToggleEnabled,
-                modifier = Modifier.testTag("eq_master_toggle")
-            )
-        },
-        modifier = Modifier.testTag("pro_equalizer_drawer")
-    ) {
-        // 2. PRESET CHIPS ROW (Horizontally scrollable single row)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-        ) {
                 EqPreset.entries.forEach { preset ->
-                    val isSelected = activePreset == preset
-                    val chipBg by animateColorAsState(
-                        targetValue = when {
-                            isSelected && enabled -> accentColor.copy(alpha = 0.24f)
-                            isSelected -> Color.White.copy(alpha = 0.14f)
-                            else -> Color.White.copy(alpha = 0.06f)
-                        },
-                        animationSpec = tween(160),
-                        label = "EqChipBg_${preset.name}"
-                    )
-                    val chipBorder by animateColorAsState(
-                        targetValue = when {
-                            isSelected && enabled -> accentColor.copy(alpha = 0.90f)
-                            isSelected -> Color.White.copy(alpha = 0.36f)
-                            else -> Color.White.copy(alpha = 0.13f)
-                        },
-                        animationSpec = tween(160),
-                        label = "EqChipBorder_${preset.name}"
-                    )
+                    val selected = activePreset == preset
+                    val chipBg = if (selected) {
+                        accentColor.copy(alpha = if (enabled) 0.24f else 0.12f)
+                    } else {
+                        Color.White.copy(alpha = 0.08f)
+                    }
+                    val chipBorder = if (selected) {
+                        accentColor.copy(alpha = if (enabled) 0.85f else 0.40f)
+                    } else {
+                        Color.White.copy(alpha = 0.14f)
+                    }
+                    val chipTextColor = if (selected) {
+                        Color.White.copy(alpha = if (enabled) 1f else 0.72f)
+                    } else {
+                        Color.White.copy(alpha = if (enabled) 0.78f else 0.50f)
+                    }
 
                     Box(
                         contentAlignment = Alignment.Center,
@@ -220,409 +214,295 @@ fun ProEqualizerRightDrawer(
                             .clip(CircleShape)
                             .background(chipBg)
                             .border(
-                                width = if (isSelected) 1.dp else 0.75.dp,
+                                width = if (selected) 1.dp else 0.75.dp,
                                 color = chipBorder,
                                 shape = CircleShape
                             )
                             .clickable { onSelectPreset(preset) }
-                            .padding(horizontal = 12.dp, vertical = 5.5.dp)
-                            .testTag("eq_preset_${preset.name.lowercase()}")
+                            .padding(horizontal = 11.dp, vertical = 5.5.dp)
+                            .testTag("eq_preset_${preset.name.lowercase(Locale.US)}")
                     ) {
                         Text(
                             text = preset.label,
                             fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             fontSize = 11.5.sp,
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.76f),
+                            color = chipTextColor,
                             maxLines = 1
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 18.dp else 10.dp))
 
-            // 3. TRUE 5-BAND VERTICAL GRAPHIC EQ (All 5 bands side-by-side, zero scrolling)
-            Box(
+            // 5 side-by-side vertical band sliders (60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .graphicsLayer { alpha = eqDimAlpha }
+                    .then(if (isPortrait) Modifier.height(224.dp) else Modifier.weight(1f))
             ) {
-                // Shared horizontal 0 dB center reference hairline across all 5 bands
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 20.dp, bottom = 20.dp)
-                ) {
-                    val centerY = size.height / 2f
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.14f),
-                        start = Offset(4.dp.toPx(), centerY),
-                        end = Offset(size.width - 4.dp.toPx(), centerY),
-                        strokeWidth = 0.9.dp.toPx()
+                bands.forEach { band ->
+                    OnyxVerticalEqBandSlider(
+                        band = band,
+                        enabled = enabled,
+                        accentColor = accentColor,
+                        onLevelChangeMb = { newMb -> onBandChange(band.index, newMb) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    safeBands.forEach { band ->
-                        OnyxVerticalEqBandFader(
-                            band = band,
-                            enabled = enabled,
-                            accentColor = accentColor,
-                            onLevelChange = { levelMb -> onBandChange(band.index, levelMb) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                        )
-                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(
-                thickness = 0.75.dp,
-                color = Color.White.copy(alpha = 0.10f)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 18.dp else 10.dp))
 
-            // 4. COMPACT BOTTOM ENHANCEMENTS ROW (Side-by-side in landscape, stacked in portrait)
-            val bassPercent = (bassBoostStrength.coerceIn(0, 1000) / 10f).roundToInt().coerceIn(0, 100)
-            val boostFraction = virtualVolume.coerceIn(1.0f, 2.0f)
-            val boostPercent = (boostFraction * 100f).roundToInt().coerceIn(100, 200)
-            val volumeAccent = if (boostPercent > 100) NocturneCoral else accentColor
+            // Bottom enhancements: Bass Boost (0%–100%) & Volume Boost (100%–200%)
+            val bassPercent = (bassBoostStrength / 10f).roundToInt().coerceIn(0, 100)
+            val bassFraction = (bassBoostStrength.coerceIn(0, 1000) / 1000f)
+            val volBoostFraction = (virtualVolume.coerceIn(1.0f, 2.0f) - 1.0f).coerceIn(0f, 1f)
+            val volBoostPercent = (100f + volBoostFraction * 100f).roundToInt().coerceIn(100, 200)
 
             if (isPortrait) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    OnyxHorizontalEffectSlider(
+                    OnyxHorizontalEqSlider(
                         label = "Bass Boost",
                         valueText = "$bassPercent%",
-                        fraction = bassBoostStrength.coerceIn(0, 1000) / 1000f,
+                        fraction = bassFraction,
                         enabled = enabled,
-                        accentColor = NocturneAmber,
-                        onFractionChange = { frac ->
-                            onBassBoostChange((frac.coerceIn(0f, 1f) * 1000f).roundToInt())
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { alpha = eqDimAlpha }
-                            .testTag("eq_bass_boost_slider")
+                        accentColor = accentColor,
+                        isHighlighted = enabled && bassPercent > 0,
+                        testTag = "eq_bass_boost_slider",
+                        onFractionChange = { f -> onBassBoostChange((f * 1000f).roundToInt().coerceIn(0, 1000)) },
+                        modifier = Modifier.fillMaxWidth()
                     )
-
-                    OnyxHorizontalEffectSlider(
+                    OnyxHorizontalEqSlider(
                         label = "Volume Boost",
-                        valueText = "$boostPercent%",
-                        fraction = (boostFraction - 1.0f).coerceIn(0f, 1f),
+                        valueText = "$volBoostPercent%",
+                        fraction = volBoostFraction,
                         enabled = true,
-                        accentColor = volumeAccent,
-                        onFractionChange = { frac ->
-                            val nextVol = 1.0f + frac.coerceIn(0f, 1f)
-                            onLoudnessBoostChange(nextVol)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("eq_volume_boost_slider")
+                        accentColor = accentColor,
+                        isHighlighted = volBoostPercent > 100,
+                        testTag = "eq_volume_boost_slider",
+                        onFractionChange = { f -> onLoudnessBoostChange((1.0f + f).coerceIn(1.0f, 2.0f)) },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             } else {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    OnyxHorizontalEffectSlider(
+                    OnyxHorizontalEqSlider(
                         label = "Bass Boost",
                         valueText = "$bassPercent%",
-                        fraction = bassBoostStrength.coerceIn(0, 1000) / 1000f,
+                        fraction = bassFraction,
                         enabled = enabled,
-                        accentColor = NocturneAmber,
-                        onFractionChange = { frac ->
-                            onBassBoostChange((frac.coerceIn(0f, 1f) * 1000f).roundToInt())
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .graphicsLayer { alpha = eqDimAlpha }
-                            .testTag("eq_bass_boost_slider")
+                        accentColor = accentColor,
+                        isHighlighted = enabled && bassPercent > 0,
+                        testTag = "eq_bass_boost_slider",
+                        onFractionChange = { f -> onBassBoostChange((f * 1000f).roundToInt().coerceIn(0, 1000)) },
+                        modifier = Modifier.weight(1f)
                     )
-
-                    OnyxHorizontalEffectSlider(
+                    OnyxHorizontalEqSlider(
                         label = "Volume Boost",
-                        valueText = "$boostPercent%",
-                        fraction = (boostFraction - 1.0f).coerceIn(0f, 1f),
+                        valueText = "$volBoostPercent%",
+                        fraction = volBoostFraction,
                         enabled = true,
-                        accentColor = volumeAccent,
-                        onFractionChange = { frac ->
-                            val nextVol = 1.0f + frac.coerceIn(0f, 1f)
-                            onLoudnessBoostChange(nextVol)
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("eq_volume_boost_slider")
+                        accentColor = accentColor,
+                        isHighlighted = volBoostPercent > 100,
+                        testTag = "eq_volume_boost_slider",
+                        onFractionChange = { f -> onLoudnessBoostChange((1.0f + f).coerceIn(1.0f, 2.0f)) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
+        }
     }
 }
 
-/**
- * Custom-drawn Compose Canvas vertical graphic EQ band fader (`-12 dB` to `+12 dB`) with:
- * - Signed live dB readout on top (`+4.0`, `-2.0`, `0.0`)
- * - Translucent vertical track + accent bar growing up/down from the `0 dB` center line
- * - Crisp circular thumb with subtle glow
- * - Subtle haptic detent whenever the band crosses `0 dB`
- * - Frequency label at the bottom
- */
 @Composable
-private fun OnyxVerticalEqBandFader(
+private fun OnyxVerticalEqBandSlider(
     band: EqBand,
     enabled: Boolean,
     accentColor: Color,
-    onLevelChange: (Int) -> Unit,
+    onLevelChangeMb: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    val latestOnLevelChange by rememberUpdatedState(onLevelChange)
-    val latestEnabled by rememberUpdatedState(enabled)
-    val latestBandLevelMb by rememberUpdatedState(band.currentLevelMb.coerceIn(EQ_MIN_MB, EQ_MAX_MB))
+    val latestOnLevelChange by rememberUpdatedState(onLevelChangeMb)
+    val latestLevelMb by rememberUpdatedState(band.currentLevelMb)
 
-    var isDragging by remember { mutableStateOf(false) }
-    var dragLevelMb by remember { mutableIntStateOf(band.currentLevelMb.coerceIn(EQ_MIN_MB, EQ_MAX_MB)) }
-    var trackHeightPx by remember { mutableFloatStateOf(1f) }
-
-    val targetLevelMb = if (isDragging) dragLevelMb else band.currentLevelMb.coerceIn(EQ_MIN_MB, EQ_MAX_MB)
-    val animatedLevelMb by animateFloatAsState(
-        targetValue = targetLevelMb.toFloat(),
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
-        label = "EqBandSmooth_${band.index}"
-    )
-    val displayedLevelMb = if (isDragging) targetLevelMb.toFloat() else animatedLevelMb
-    val dbValue = targetLevelMb / 100f
-    val formattedDb = remember(targetLevelMb) {
-        when {
-            targetLevelMb > 0 -> String.format(Locale.US, "+%.1f", dbValue)
-            targetLevelMb < 0 -> String.format(Locale.US, "%.1f", dbValue)
-            else -> "0.0"
-        }
+    val dbVal = band.currentLevelMb / 100f
+    val signedDbLabel = when {
+        dbVal > 0.05f -> String.format(Locale.US, "+%.1f", dbVal)
+        dbVal < -0.05f -> String.format(Locale.US, "%.1f", dbVal)
+        else -> "0.0"
     }
-
-    fun yToMillibels(yPx: Float, heightPx: Float, insetPx: Float): Int {
-        val usable = (heightPx - insetPx * 2f).coerceAtLeast(1f)
-        val normalizedTopToBottom = ((yPx - insetPx) / usable).coerceIn(0f, 1f)
-        // Top = +1200 mB, Center = 0 mB, Bottom = -1200 mB
-        val rawMb = (EQ_MAX_MB - normalizedTopToBottom * (EQ_MAX_MB - EQ_MIN_MB)).roundToInt()
-        if (abs(rawMb) <= EQ_ZERO_SNAP_THRESHOLD_MB) return 0
-        return ((rawMb.toFloat() / EQ_STEP_MB).roundToInt() * EQ_STEP_MB).coerceIn(EQ_MIN_MB, EQ_MAX_MB)
+    val readoutColor = when {
+        !enabled -> Color.White.copy(alpha = 0.34f)
+        abs(band.currentLevelMb) >= 50 -> accentColor
+        else -> Color.White.copy(alpha = 0.74f)
     }
+    val freqColor = Color.White.copy(alpha = if (enabled) 0.72f else 0.34f)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .padding(horizontal = 2.dp)
-            .testTag("eq_band_${band.index}")
+        modifier = modifier.testTag("eq_band_slider_${band.index}")
     ) {
-        // Live signed dB readout
         Text(
-            text = formattedDb,
+            text = signedDbLabel,
             fontFamily = JetBrainsMonoFontFamily,
-            fontWeight = if (targetLevelMb != 0 && enabled) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             fontSize = 10.5.sp,
-            color = when {
-                !enabled -> Color.White.copy(alpha = 0.55f)
-                targetLevelMb != 0 -> accentColor
-                else -> Color.White.copy(alpha = 0.72f)
-            },
+            color = readoutColor,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.height(18.dp)
+            maxLines = 1
         )
 
-        // Vertical Canvas Fader Track
+        Spacer(modifier = Modifier.height(4.dp))
+
         Canvas(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .onSizeChanged { size ->
-                    trackHeightPx = size.height.toFloat().coerceAtLeast(1f)
-                }
-                .pointerInput(band.index) {
-                    detectTapGestures { offset ->
-                        if (!latestEnabled) return@detectTapGestures
-                        val insetPx = 10.dp.toPx()
-                        val prevMb = latestBandLevelMb
-                        val nextMb = yToMillibels(offset.y, trackHeightPx, insetPx)
-                        if (nextMb == 0 && prevMb != 0) {
+                .pointerInput(enabled, band.index, band.minLevelMb, band.maxLevelMb) {
+                    if (!enabled) return@pointerInput
+                    val minMb = band.minLevelMb
+                    val maxMb = band.maxLevelMb
+                    val span = (maxMb - minMb).coerceAtLeast(1)
+
+                    fun yToMillibels(yPx: Float): Int {
+                        val thumbPad = 9.dp.toPx()
+                        val usableHeight = (size.height - thumbPad * 2f).coerceAtLeast(1f)
+                        val normalized = (1f - ((yPx - thumbPad) / usableHeight)).coerceIn(0f, 1f)
+                        val rawMb = (minMb + normalized * span).roundToInt()
+                        // Subtle magnetic center detent around 0 dB
+                        return if (abs(rawMb) <= 35) 0 else ((rawMb / 10f).roundToInt() * 10).coerceIn(minMb, maxMb)
+                    }
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var prevSign = latestLevelMb.sign
+                        val initialMb = yToMillibels(down.position.y)
+                        val initialSign = initialMb.sign
+                        if ((prevSign < 0 && initialSign >= 0) || (prevSign > 0 && initialSign <= 0)) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        dragLevelMb = nextMb
-                        latestOnLevelChange(nextMb)
-                    }
-                }
-                .pointerInput(band.index) {
-                    detectVerticalDragGestures(
-                        onDragStart = { offset ->
-                            if (!latestEnabled) return@detectVerticalDragGestures
-                            isDragging = true
-                            val insetPx = 10.dp.toPx()
-                            val prevMb = latestBandLevelMb
-                            val nextMb = yToMillibels(offset.y, trackHeightPx, insetPx)
-                            dragLevelMb = nextMb
-                            if (nextMb != prevMb) {
-                                if ((prevMb < 0 && nextMb >= 0) || (prevMb > 0 && nextMb <= 0)) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                latestOnLevelChange(nextMb)
-                            }
-                        },
-                        onDragEnd = { isDragging = false },
-                        onDragCancel = { isDragging = false },
-                        onVerticalDrag = { change, _ ->
-                            if (!latestEnabled) return@detectVerticalDragGestures
+                        prevSign = initialSign
+                        latestOnLevelChange(initialMb)
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
                             change.consume()
-                            val insetPx = 10.dp.toPx()
-                            val prevMb = dragLevelMb
-                            val nextMb = yToMillibels(change.position.y, trackHeightPx, insetPx)
-                            if (nextMb != prevMb) {
-                                val crossedZero = (prevMb < 0 && nextMb >= 0) ||
-                                    (prevMb > 0 && nextMb <= 0) ||
-                                    (prevMb != 0 && nextMb == 0)
-                                if (crossedZero) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                dragLevelMb = nextMb
-                                latestOnLevelChange(nextMb)
+                            val nextMb = yToMillibels(change.position.y)
+                            val nextSign = nextMb.sign
+                            if ((prevSign < 0 && nextSign >= 0) || (prevSign > 0 && nextSign <= 0)) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
+                            prevSign = nextSign
+                            latestOnLevelChange(nextMb)
                         }
-                    )
+                    }
                 }
         ) {
             val centerX = size.width / 2f
-            val insetPx = 10.dp.toPx()
-            val topY = insetPx
-            val bottomY = (size.height - insetPx).coerceAtLeast(topY + 1f)
-            val usableHeight = bottomY - topY
-            val centerY = topY + usableHeight / 2f
+            val thumbRadius = 7.dp.toPx()
+            val trackTop = thumbRadius + 2.dp.toPx()
+            val trackBottom = (size.height - thumbRadius - 2.dp.toPx()).coerceAtLeast(trackTop + 1f)
+            val trackHeight = (trackBottom - trackTop).coerceAtLeast(1f)
+            val span = (band.maxLevelMb - band.minLevelMb).coerceAtLeast(1).toFloat()
 
-            val trackWidth = 4.5.dp.toPx()
-            val fractionFromTop = ((EQ_MAX_MB - displayedLevelMb) / (EQ_MAX_MB - EQ_MIN_MB).toFloat())
-                .coerceIn(0f, 1f)
-            val thumbY = topY + fractionFromTop * usableHeight
+            val zeroFraction = ((0f - band.minLevelMb) / span).coerceIn(0f, 1f)
+            val zeroY = trackBottom - zeroFraction * trackHeight
 
-            // 1. Translucent vertical track background
+            val valueFraction = ((band.currentLevelMb - band.minLevelMb) / span).coerceIn(0f, 1f)
+            val thumbY = trackBottom - valueFraction * trackHeight
+
+            // Shared continuous 0 dB horizontal reference hairline across all 5 bands
             drawLine(
-                color = Color.White.copy(alpha = 0.17f),
-                start = Offset(centerX, topY),
-                end = Offset(centerX, bottomY),
-                strokeWidth = trackWidth,
+                color = Color.White.copy(alpha = if (enabled) 0.16f else 0.07f),
+                start = Offset(0f, zeroY),
+                end = Offset(size.width, zeroY),
+                strokeWidth = 1.dp.toPx()
+            )
+
+            // Translucent vertical track
+            drawLine(
+                color = Color.White.copy(alpha = if (enabled) 0.22f else 0.09f),
+                start = Offset(centerX, trackTop),
+                end = Offset(centerX, trackBottom),
+                strokeWidth = 4.dp.toPx(),
                 cap = StrokeCap.Round
             )
 
-            // 2. Subtle center 0 dB notch tick on the track
-            drawLine(
-                color = Color.White.copy(alpha = 0.34f),
-                start = Offset(centerX - 5.dp.toPx(), centerY),
-                end = Offset(centerX + 5.dp.toPx(), centerY),
-                strokeWidth = 1.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-
-            // 3. Active accent fill growing upward (boost) or downward (cut) from 0 dB center line
-            if (abs(thumbY - centerY) > 0.75f) {
-                if (enabled) {
-                    drawLine(
-                        color = accentColor.copy(alpha = 0.24f),
-                        start = Offset(centerX, centerY),
-                        end = Offset(centerX, thumbY),
-                        strokeWidth = trackWidth + 4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
+            // Accent fill growing upward (boost) or downward (cut) from the 0 dB center line
+            if (abs(thumbY - zeroY) > 0.5f) {
                 drawLine(
-                    color = if (enabled) accentColor else Color.White.copy(alpha = 0.45f),
-                    start = Offset(centerX, centerY),
+                    color = accentColor.copy(alpha = if (enabled) 0.94f else 0.24f),
+                    start = Offset(centerX, zeroY),
                     end = Offset(centerX, thumbY),
-                    strokeWidth = trackWidth,
+                    strokeWidth = 4.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
 
-            // 4. Crisp circular thumb
-            val thumbRadius = if (isDragging) 8.dp.toPx() else 6.8.dp.toPx()
-            if (isDragging && enabled) {
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.26f),
-                    radius = thumbRadius + 4.dp.toPx(),
-                    center = Offset(centerX, thumbY)
-                )
-            }
+            // Crisp circular thumb with subtle dark halo for legibility over bright scenes
             drawCircle(
-                color = Color(0xFF0A0C12),
+                color = Color.Black.copy(alpha = if (enabled) 0.45f else 0.20f),
+                radius = thumbRadius + 1.5.dp.toPx(),
+                center = Offset(centerX, thumbY)
+            )
+            drawCircle(
+                color = if (enabled) Color.White else Color.White.copy(alpha = 0.36f),
                 radius = thumbRadius,
                 center = Offset(centerX, thumbY)
             )
             drawCircle(
-                color = Color.White,
-                radius = thumbRadius - 1.5.dp.toPx(),
+                color = if (enabled) accentColor else Color.White.copy(alpha = 0.22f),
+                radius = thumbRadius * 0.54f,
                 center = Offset(centerX, thumbY)
-            )
-            drawCircle(
-                color = if (enabled) accentColor else Color.White.copy(alpha = 0.50f),
-                radius = thumbRadius - 0.6.dp.toPx(),
-                center = Offset(centerX, thumbY),
-                style = Stroke(width = 1.8.dp.toPx())
             )
         }
 
-        // Frequency label at bottom
+        Spacer(modifier = Modifier.height(4.dp))
+
         Text(
             text = band.freqLabel,
             fontFamily = JetBrainsMonoFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 10.sp,
-            color = Color.White.copy(alpha = 0.74f),
+            color = freqColor,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.height(18.dp)
+            maxLines = 1
         )
     }
 }
 
-/**
- * Custom-drawn Compose Canvas horizontal slider for Bass Boost (0%–100%) and Volume Boost (100%–200%).
- * Renders a crisp dark-translucent track, smooth accent fill, and compact circular thumb while
- * consuming horizontal drag events so dragging never triggers right-drawer swipe-to-dismiss.
- */
 @Composable
-private fun OnyxHorizontalEffectSlider(
+private fun OnyxHorizontalEqSlider(
     label: String,
     valueText: String,
     fraction: Float,
     enabled: Boolean,
     accentColor: Color,
+    isHighlighted: Boolean,
+    testTag: String,
     onFractionChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val latestOnFractionChange by rememberUpdatedState(onFractionChange)
-    val latestEnabled by rememberUpdatedState(enabled)
+    val clampedFraction = fraction.coerceIn(0f, 1f)
 
-    var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(fraction.coerceIn(0f, 1f)) }
-    var sliderWidthPx by remember { mutableFloatStateOf(1f) }
-
-    val activeFraction = if (isDragging) dragFraction else fraction.coerceIn(0f, 1f)
-
-    fun xToFraction(xPx: Float, widthPx: Float, insetPx: Float): Float {
-        val usable = (widthPx - insetPx * 2f).coerceAtLeast(1f)
-        return ((xPx - insetPx) / usable).coerceIn(0f, 1f)
-    }
-
-    Column(modifier = modifier) {
+    Column(modifier = modifier.testTag(testTag)) {
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -632,8 +512,8 @@ private fun OnyxHorizontalEffectSlider(
                 text = label,
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.90f),
+                fontSize = 11.5.sp,
+                color = Color.White.copy(alpha = if (enabled) 0.88f else 0.40f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -641,112 +521,84 @@ private fun OnyxHorizontalEffectSlider(
                 text = valueText,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                color = if (enabled) accentColor else Color.White.copy(alpha = 0.55f),
+                fontSize = 11.sp,
+                color = when {
+                    !enabled -> Color.White.copy(alpha = 0.34f)
+                    isHighlighted -> accentColor
+                    else -> Color.White.copy(alpha = 0.72f)
+                },
                 maxLines = 1
             )
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
-
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp)
-                .onSizeChanged { size ->
-                    sliderWidthPx = size.width.toFloat().coerceAtLeast(1f)
-                }
-                .pointerInput(label) {
-                    detectTapGestures { offset ->
-                        if (!latestEnabled) return@detectTapGestures
-                        val insetPx = 8.dp.toPx()
-                        val next = xToFraction(offset.x, sliderWidthPx, insetPx)
-                        dragFraction = next
-                        latestOnFractionChange(next)
+                .height(26.dp)
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+
+                    fun xToFraction(xPx: Float): Float {
+                        val thumbPad = 7.dp.toPx()
+                        val usableWidth = (size.width - thumbPad * 2f).coerceAtLeast(1f)
+                        return ((xPx - thumbPad) / usableWidth).coerceIn(0f, 1f)
                     }
-                }
-                .pointerInput(label) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            if (!latestEnabled) return@detectHorizontalDragGestures
-                            isDragging = true
-                            val insetPx = 8.dp.toPx()
-                            val next = xToFraction(offset.x, sliderWidthPx, insetPx)
-                            dragFraction = next
-                            latestOnFractionChange(next)
-                        },
-                        onDragEnd = { isDragging = false },
-                        onDragCancel = { isDragging = false },
-                        onHorizontalDrag = { change, _ ->
-                            if (!latestEnabled) return@detectHorizontalDragGestures
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        latestOnFractionChange(xToFraction(down.position.x))
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
                             change.consume()
-                            val insetPx = 8.dp.toPx()
-                            val next = xToFraction(change.position.x, sliderWidthPx, insetPx)
-                            dragFraction = next
-                            latestOnFractionChange(next)
+                            latestOnFractionChange(xToFraction(change.position.x))
                         }
-                    )
+                    }
                 }
         ) {
             val centerY = size.height / 2f
-            val insetPx = 8.dp.toPx()
-            val startX = insetPx
-            val endX = (size.width - insetPx).coerceAtLeast(startX + 1f)
-            val usableWidth = endX - startX
-            val trackHeight = 5.dp.toPx()
-            val trackRadius = trackHeight / 2f
-            val thumbX = startX + activeFraction * usableWidth
+            val thumbRadius = 6.dp.toPx()
+            val trackStart = thumbRadius + 1.dp.toPx()
+            val trackEnd = (size.width - thumbRadius - 1.dp.toPx()).coerceAtLeast(trackStart + 1f)
+            val thumbX = trackStart + clampedFraction * (trackEnd - trackStart)
 
-            // 1. Crisp dark-translucent visible track with subtle rim
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.17f),
-                topLeft = Offset(startX, centerY - trackRadius),
-                size = Size(usableWidth, trackHeight),
-                cornerRadius = CornerRadius(trackRadius, trackRadius)
-            )
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.12f),
-                topLeft = Offset(startX, centerY - trackRadius),
-                size = Size(usableWidth, trackHeight),
-                cornerRadius = CornerRadius(trackRadius, trackRadius),
-                style = Stroke(width = 0.6.dp.toPx())
+            // Clearly visible translucent track
+            drawLine(
+                color = Color.White.copy(alpha = if (enabled) 0.22f else 0.09f),
+                start = Offset(trackStart, centerY),
+                end = Offset(trackEnd, centerY),
+                strokeWidth = 4.dp.toPx(),
+                cap = StrokeCap.Round
             )
 
-            // 2. Smooth accent active fill
-            val fillWidth = (thumbX - startX).coerceAtLeast(0f)
-            if (fillWidth > 0.5f) {
-                drawRoundRect(
-                    color = if (enabled) accentColor else Color.White.copy(alpha = 0.45f),
-                    topLeft = Offset(startX, centerY - trackRadius),
-                    size = Size(fillWidth, trackHeight),
-                    cornerRadius = CornerRadius(trackRadius, trackRadius)
+            // Accent fill
+            if (thumbX > trackStart + 0.5f) {
+                drawLine(
+                    color = accentColor.copy(alpha = if (enabled) 0.92f else 0.24f),
+                    start = Offset(trackStart, centerY),
+                    end = Offset(thumbX, centerY),
+                    strokeWidth = 4.dp.toPx(),
+                    cap = StrokeCap.Round
                 )
             }
 
-            // 3. Compact crisp circular thumb
-            val thumbRadius = if (isDragging) 7.5.dp.toPx() else 6.2.dp.toPx()
-            if (isDragging && enabled) {
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.28f),
-                    radius = thumbRadius + 3.5.dp.toPx(),
-                    center = Offset(thumbX, centerY)
-                )
-            }
+            // Compact crisp circular thumb
             drawCircle(
-                color = Color(0xFF0A0C12),
+                color = Color.Black.copy(alpha = if (enabled) 0.45f else 0.20f),
+                radius = thumbRadius + 1.5.dp.toPx(),
+                center = Offset(thumbX, centerY)
+            )
+            drawCircle(
+                color = if (enabled) Color.White else Color.White.copy(alpha = 0.36f),
                 radius = thumbRadius,
                 center = Offset(thumbX, centerY)
             )
             drawCircle(
-                color = Color.White,
-                radius = thumbRadius - 1.4.dp.toPx(),
+                color = if (enabled) accentColor else Color.White.copy(alpha = 0.22f),
+                radius = thumbRadius * 0.52f,
                 center = Offset(thumbX, centerY)
-            )
-            drawCircle(
-                color = if (enabled) accentColor else Color.White.copy(alpha = 0.50f),
-                radius = thumbRadius - 0.5.dp.toPx(),
-                center = Offset(thumbX, centerY),
-                style = Stroke(width = 1.6.dp.toPx())
             )
         }
     }

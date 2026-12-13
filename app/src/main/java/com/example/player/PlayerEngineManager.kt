@@ -37,7 +37,6 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -57,7 +56,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.video.VideoRendererEventListener
@@ -796,14 +794,6 @@ class PlayerEngineManager(
     private val _playbackErrorMessage = MutableStateFlow<String?>(null)
     val playbackErrorMessage: StateFlow<String?> = _playbackErrorMessage.asStateFlow()
 
-    private val _playbackErrorTechnicalDetails = MutableStateFlow<String?>(null)
-    val playbackErrorTechnicalDetails: StateFlow<String?> = _playbackErrorTechnicalDetails.asStateFlow()
-
-    private fun clearPlaybackError() {
-        _playbackErrorMessage.value = null
-        _playbackErrorTechnicalDetails.value = null
-    }
-
     private val _currentPositionMs = MutableStateFlow(0L)
     val currentPositionMs: StateFlow<Long> = _currentPositionMs.asStateFlow()
 
@@ -855,14 +845,6 @@ class PlayerEngineManager(
     @Volatile
     private var transitionVolumeScale: Float = 1.0f
     private var smoothSwitchFadeJob: Job? = null
-
-    @Volatile
-    private var sleepFadeVolumeScale: Float = 1.0f
-    private var savedPreSleepFadeVolume: Float? = null
-    private var sleepTimerDeadlineRealtimeMs: Long? = null
-    private val sleepFadeDurationMs: Long = 5_000L
-    private val sleepFadeTickMs: Long = 50L
-    private val maxSleepTimerDurationMs: Long = 12L * 3600L * 1_000L
 
     private val _isMusicOnlyMode = MutableStateFlow(false)
     val isMusicOnlyMode: StateFlow<Boolean> = _isMusicOnlyMode.asStateFlow()
@@ -929,17 +911,11 @@ class PlayerEngineManager(
     private var abLoopPollerJob: Job? = null
     private var lastAbLoopJumpRealtimeMs: Long = 0L
 
-    private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
-    val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
-
     private val _sleepTimerRemainingSec = MutableStateFlow<Int?>(null)
     val sleepTimerRemainingSec: StateFlow<Int?> = _sleepTimerRemainingSec.asStateFlow()
 
     private val _sleepAtEndOfVideo = MutableStateFlow(false)
     val sleepAtEndOfVideo: StateFlow<Boolean> = _sleepAtEndOfVideo.asStateFlow()
-
-    private val _isSleepTimerActive = MutableStateFlow(false)
-    val isSleepTimerActive: StateFlow<Boolean> = _isSleepTimerActive.asStateFlow()
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -957,16 +933,7 @@ class PlayerEngineManager(
     val bassBoostStrength: StateFlow<Int> = _bassBoostStrength.asStateFlow()
 
     // Virtual volume 0.0f .. 2.0f (where 1.0f = 100%, 2.0f = 200% boost)
-    private val _virtualVolume = MutableStateFlow(
-        run {
-            val savedBoost = prefs.eqVolumeBoostFactor.coerceIn(1.0f, 2.0f)
-            if (prefs.volumeBoostEnabled && savedBoost > 1.0f) {
-                savedBoost
-            } else {
-                readHardwareMusicVolumeFraction()
-            }
-        }
-    )
+    private val _virtualVolume = MutableStateFlow(readHardwareMusicVolumeFraction())
     val virtualVolume: StateFlow<Float> = _virtualVolume.asStateFlow()
 
     private val _isVolumeBoostEnabled = MutableStateFlow(prefs.volumeBoostEnabled)
@@ -1256,8 +1223,8 @@ class PlayerEngineManager(
             _isPlaying.value = isPlaying
             updateEffectivePlayingState(_exoPlayerFlow.value)
             if (isPlaying) {
-                if (!_isSleepTimerActive.value && (sleepFadeVolumeScale < 1.0f || savedPreSleepFadeVolume != null)) {
-                    restoreVolumeAfterSleepFade()
+                _exoPlayerFlow.value?.audioSessionId?.let { sessionId ->
+                    attachAudioEffectsIfReady(sessionId)
                 }
                 startPositionPolling()
                 syncExternalAudioPlayState(play = true)
@@ -1348,10 +1315,6 @@ class PlayerEngineManager(
             newPosition: Player.PositionInfo,
             reason: Int
         ) {
-            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && _sleepAtEndOfVideo.value) {
-                completeEndOfVideoSleepTimerAndPause()
-                return
-            }
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION ||
                 reason == Player.DISCONTINUITY_REASON_SEEK
             ) {
@@ -1386,16 +1349,6 @@ class PlayerEngineManager(
             }
         }
 
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && _sleepAtEndOfVideo.value) {
-                completeEndOfVideoSleepTimerAndPause()
-                return
-            }
-            if (mediaItem != null) {
-                _hasRenderedFirstFrame.value = false
-            }
-        }
-
         override fun onRenderedFirstFrame() {
             cancelFirstFrameSurfaceWatchdog()
             if (isUserScrubbing) {
@@ -1406,7 +1359,7 @@ class PlayerEngineManager(
             updateCurrentVideoHdrState(_exoPlayerFlow.value)
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
-            clearPlaybackError()
+            _playbackErrorMessage.value = null
             _hasRenderedFirstFrame.value = true
             _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
         }
@@ -1448,14 +1401,11 @@ class PlayerEngineManager(
             // Immediately release any warm preview MediaCodec on ExoPlayer error so full HW decoder
             // capacity is available for recovery.
             seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
+            val formattedError =
+                "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: "Unable to play video"}"
             val current = _currentVideo.value
-            val (friendlyError, technicalError) = buildUserFriendlyPlaybackError(
-                error = error,
-                sourceUrl = activeStreamQuality?.streamUrl ?: current?.uri?.toString()
-            )
             if (current == null) {
-                _playbackErrorMessage.value = friendlyError
-                _playbackErrorTechnicalDetails.value = technicalError
+                _playbackErrorMessage.value = formattedError
                 return
             }
             val livePos = _exoPlayerFlow.value?.currentPosition?.takeIf { it > 0L } ?: 0L
@@ -1491,7 +1441,7 @@ class PlayerEngineManager(
             ) {
                 hasAutoFallenBackToSoftwareVideo = true
                 sessionAutoSwFallbackActive = true
-                clearPlaybackError()
+                _playbackErrorMessage.value = null
                 _activeDecoder.value = DecoderMode.SW
                 rebuildPlayerAndResume(
                     video = current,
@@ -1508,7 +1458,7 @@ class PlayerEngineManager(
             // preserving current hardware decoder mode before attempting decoder-mode fallback or surfacing error.
             if (isHardwareCodecReclamationError(error) && !hasAttemptedCodecReclamationRecovery) {
                 hasAttemptedCodecReclamationRecovery = true
-                clearPlaybackError()
+                _playbackErrorMessage.value = null
                 rebuildPlayerAndResume(current, currentPos, _playWhenReady.value || _isPlaying.value)
                 return
             }
@@ -1528,97 +1478,13 @@ class PlayerEngineManager(
                     forceFreshSurfaceView = true
                 )
             } else {
-                _playbackErrorMessage.value = friendlyError
-                _playbackErrorTechnicalDetails.value = technicalError
-                showGlassToast(friendlyError, isCritical = true)
+                _playbackErrorMessage.value = formattedError
+                showGlassToast(
+                    "Stream Error [ExoPlayer.onPlayerError]: ${error.javaClass.simpleName}: ${error.message?.take(140)}",
+                    isCritical = true
+                )
             }
         }
-    }
-
-    private fun buildUserFriendlyPlaybackError(
-        error: PlaybackException,
-        sourceUrl: String?
-    ): Pair<String, String> {
-        val causes = buildList {
-            var cursor: Throwable? = error
-            var depth = 0
-            while (cursor != null && depth < 8) {
-                add(cursor)
-                cursor = cursor.cause
-                depth++
-            }
-        }
-
-        val invalidResponse = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-        val invalidContentType = causes.filterIsInstance<HttpDataSource.InvalidContentTypeException>().firstOrNull()
-        val unrecognizedFormat = causes.filterIsInstance<UnrecognizedInputFormatException>().firstOrNull()
-        val isTimeout = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-            causes.any { it is java.net.SocketTimeoutException }
-        val isNetworkUnreachable = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-            causes.any { it is java.net.UnknownHostException || it is java.net.ConnectException }
-        val isHttpUrl = sourceUrl?.let {
-            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
-        } == true
-
-        val friendlyMessage = when {
-            invalidResponse != null -> when (invalidResponse.responseCode) {
-                401, 403 ->
-                    "Access denied (HTTP ${invalidResponse.responseCode}). This stream may require authorization, a valid token, or a different link."
-                404, 410 ->
-                    "Stream not found (HTTP ${invalidResponse.responseCode}). The video link may have expired or been removed."
-                in 500..599 ->
-                    "The media server is temporarily unavailable (HTTP ${invalidResponse.responseCode}). Please try again shortly."
-                else ->
-                    "The server rejected this stream (HTTP ${invalidResponse.responseCode}). Check that the URL is valid and accessible."
-            }
-            invalidContentType != null && invalidContentType.contentType.contains("text/html", ignoreCase = true) ->
-                "This link returned a webpage (HTML) instead of a playable video. Paste a direct video (.mp4, .mkv, .webm) or HLS (.m3u8) stream URL."
-            unrecognizedFormat != null ||
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ||
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> {
-                if (isHttpUrl) {
-                    "Unsupported stream or webpage URL. Paste a direct video (.mp4, .mkv, .webm) or HLS (.m3u8) stream link."
-                } else {
-                    "Unsupported or corrupted media format. Onyx could not read this video container."
-                }
-            }
-            isTimeout ->
-                "Connection timed out after 15 seconds. Check your internet connection or verify that the stream server is online."
-            isNetworkUnreachable ->
-                "Could not connect to the stream server. Check your internet connection and verify the URL."
-            error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
-                "This video file could not be opened. It may have been moved, deleted, or require storage access."
-            isVideoDecoderFailure(error) ||
-                error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
-                "Your device couldn't decode this media format. Try switching to the SW decoder in player settings."
-            else ->
-                if (isHttpUrl) {
-                    "Unable to play this network stream. Verify the link is a direct video (.mp4, .mkv, .webm) or HLS (.m3u8) stream."
-                } else {
-                    "Unable to play this video. The file may be unsupported or damaged."
-                }
-        }
-
-        val technicalSummary = buildString {
-            append("Code: ").append(error.errorCodeName).append(" (").append(error.errorCode).append(')')
-            if (invalidResponse != null) {
-                append("\nHTTP Status: ").append(invalidResponse.responseCode)
-            }
-            if (invalidContentType != null) {
-                append("\nContent-Type: ").append(invalidContentType.contentType)
-            }
-            val rootCause = causes.lastOrNull()
-            val causeMessage = rootCause?.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: error.localizedMessage?.takeIf { it.isNotBlank() }
-            if (causeMessage != null) {
-                append("\nDetail: ").append(causeMessage.take(260))
-            }
-        }
-        return friendlyMessage to technicalSummary
     }
 
     private fun isVideoDecoderFailure(error: PlaybackException): Boolean {
@@ -1675,15 +1541,15 @@ class PlayerEngineManager(
         val presetLevels = if (loadSaved) prefs.eqPreset.bandLevelsMb else EqPreset.FLAT.bandLevelsMb
         return defaultFreqs.mapIndexed { idx, freq ->
             val savedMb = if (loadSaved) {
-                prefs.getSavedEqBandLevel(idx, presetLevels.getOrElse(idx) { 0 }).coerceIn(-1200, 1200)
+                prefs.getSavedEqBandLevel(idx, presetLevels.getOrElse(idx) { 0 })
             } else {
                 0
             }
             EqBand(
                 index = idx,
                 centerFreqHz = freq,
-                minLevelMb = -1200,
-                maxLevelMb = 1200,
+                minLevelMb = -1500,
+                maxLevelMb = 1500,
                 currentLevelMb = savedMb
             )
         }
@@ -1966,8 +1832,13 @@ class PlayerEngineManager(
 
         player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
 
-        // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode) — respects active Sleep Timer End-of-Video
-        syncRepeatModeForPlayer(player)
+        // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode)
+        player.pauseAtEndOfMediaItems = false
+        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
 
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
@@ -2045,8 +1916,7 @@ class PlayerEngineManager(
             onSkipNext = { playNext() },
             onSkipPrevious = { playPrevious() },
             hasNext = { hasQueueNext() },
-            hasPrevious = { hasQueuePrevious() },
-            onSessionForceStopped = { cancelSleepTimer(restoreVolume = true) }
+            hasPrevious = { hasQueuePrevious() }
         )
         _exoPlayerFlow.value?.let { player ->
             OnyxMediaSessionBridge.updateActivePlayer(owner = this, player = player)
@@ -2141,19 +2011,12 @@ class PlayerEngineManager(
             }
         }
 
-        // 10. Equalizer, Bass Boost & Volume Boost (always persisted & re-applied across videos)
+        // 10. Equalizer (always restore persisted EQ state & re-apply cleanly on the active session)
         _eqEnabled.value = prefs.eqEnabled
         _eqPreset.value = prefs.eqPreset
         _bassBoostStrength.value = prefs.bassBoostStrength.coerceIn(0, 1000)
         _eqBands.value = buildDefaultEqBands(loadSaved = true)
-        val savedBoostFactor = prefs.eqVolumeBoostFactor.coerceIn(1.0f, 2.0f)
-        if (_isVolumeBoostEnabled.value && savedBoostFactor > 1.0f) {
-            _virtualVolume.value = savedBoostFactor
-        }
-        val sessionId = _exoPlayerFlow.value?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
-        if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
-            attachAudioEffectsIfReady(sessionId)
-        }
+        syncAudioEffectsForCurrentPlayer()
     }
 
     fun applyRememberStateConfig(config: RememberStateConfig) {
@@ -2226,7 +2089,7 @@ class PlayerEngineManager(
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
-        clearPlaybackError()
+        _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
@@ -2292,7 +2155,6 @@ class PlayerEngineManager(
      */
     fun stopAndReleaseExternalPlayback() {
         stagedVideoLaunch = null
-        cancelSleepTimer(restoreVolume = true)
         saveCurrentProgressSnapshot()
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
@@ -2306,7 +2168,7 @@ class PlayerEngineManager(
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
-        clearPlaybackError()
+        _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
@@ -2451,7 +2313,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
-        clearPlaybackError()
+        _playbackErrorMessage.value = null
         cancelFirstFrameSurfaceWatchdog()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
@@ -2698,8 +2560,13 @@ class PlayerEngineManager(
         }
         lastAppliedPreferredSubtitleLang = currentGlobalSettings.preferredSubtitleLanguage
 
-        // Spec 4: Bind repeatMode and pauseAtEndOfMediaItems = false (respecting Sleep Timer End-of-Video)
-        syncRepeatModeForPlayer(player)
+        // Spec 4: Bind repeatMode and pauseAtEndOfMediaItems = false
+        player.pauseAtEndOfMediaItems = false
+        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
 
         _currentPositionMs.value = startPosMs
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
@@ -2775,7 +2642,6 @@ class PlayerEngineManager(
         }
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
-        cancelSleepTimer(restoreVolume = true)
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         seekPreviewExtractor.clearAndRelease()
@@ -2855,7 +2721,12 @@ class PlayerEngineManager(
                 }
             }
         }
-        syncRepeatModeForPlayer(player)
+        player.pauseAtEndOfMediaItems = false
+        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
@@ -2924,7 +2795,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
-        clearPlaybackError()
+        _playbackErrorMessage.value = null
         _hasRenderedFirstFrame.value = false
 
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = true)
@@ -3074,7 +2945,12 @@ class PlayerEngineManager(
         } else {
             player.setSeekParameters(preferredNonScrubSeekParameters())
         }
-        syncRepeatModeForPlayer(player)
+        player.pauseAtEndOfMediaItems = false
+        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
 
@@ -3284,7 +3160,6 @@ class PlayerEngineManager(
     fun stopAndClearCurrentVideo() {
         stagedVideoLaunch = null
         stopPositionPolling()
-        cancelSleepTimer(restoreVolume = true)
         stopExternalAudioFallback()
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
@@ -3365,8 +3240,6 @@ class PlayerEngineManager(
             .setUserAgent(ua)
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
 
         val videoExt = streamQuality?.ext?.lowercase() ?: ""
         val protocol = streamQuality?.protocol?.lowercase() ?: ""
@@ -3589,9 +3462,6 @@ class PlayerEngineManager(
     }
 
     fun play() {
-        if (!_isSleepTimerActive.value && (sleepFadeVolumeScale < 1.0f || savedPreSleepFadeVolume != null)) {
-            restoreVolumeAfterSleepFade()
-        }
         _exoPlayerFlow.value?.let { player ->
             seekPreviewExtractor.onScrubStop()
             resetScrubTrackingFields()
@@ -3633,7 +3503,6 @@ class PlayerEngineManager(
         }
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
-        cancelSleepTimer(restoreVolume = true)
         clearAbRepeat(showToast = false)
         stopExternalAudioFallback()
         resetScrubTrackingFields()
@@ -3660,7 +3529,7 @@ class PlayerEngineManager(
         warmLoadedVideoUri = null
         OnyxPlayerCoordinator.unregisterActivePlayer(this)
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
-        clearPlaybackError()
+        _playbackErrorMessage.value = null
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
     }
@@ -4250,7 +4119,7 @@ class PlayerEngineManager(
     private fun applyVolumeAndUltraSlowAudioGuard() {
         val player = _exoPlayerFlow.value
         val isUltraSlow = _playbackSpeed.value < 0.25f
-        val fadeScale = transitionVolumeScale.coerceIn(0f, 1.0f) * sleepFadeVolumeScale.coerceIn(0f, 1.0f)
+        val fadeScale = transitionVolumeScale.coerceIn(0f, 1.0f)
         val effectivePlayerVol = when {
             externalAudioActive -> 0f
             _isAudioTrackDisabled.value -> 0f
@@ -4333,18 +4202,15 @@ class PlayerEngineManager(
         if (prefs.globalSettings.rememberState.loopMode) {
             prefs.savedLoopMode = next
         }
-        syncRepeatModeForPlayer(_exoPlayerFlow.value)
-        return next
-    }
-
-    private fun syncRepeatModeForPlayer(player: ExoPlayer? = _exoPlayerFlow.value) {
-        player ?: return
-        player.pauseAtEndOfMediaItems = false
-        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE && !_sleepAtEndOfVideo.value) {
-            Player.REPEAT_MODE_ONE
-        } else {
-            Player.REPEAT_MODE_OFF
+        _exoPlayerFlow.value?.let { player ->
+            player.pauseAtEndOfMediaItems = false
+            player.repeatMode = if (next == LoopMode.LOOP_ONE) {
+                Player.REPEAT_MODE_ONE
+            } else {
+                Player.REPEAT_MODE_OFF
+            }
         }
+        return next
     }
 
     fun toggleShuffle(): Boolean {
@@ -4363,6 +4229,7 @@ class PlayerEngineManager(
             prefs.savedMuteEnabled = next
         }
         applyVolumeAndUltraSlowAudioGuard()
+        applyAudioEffectsGain()
         return next
     }
 
@@ -4376,7 +4243,6 @@ class PlayerEngineManager(
             prefs.savedMuteEnabled = nowMuted
         }
         prefs.virtualVolume = clamped
-        prefs.eqVolumeBoostFactor = clamped.coerceAtLeast(1.0f)
 
         // Point 6: Throttle synchronous Binder IPC `audioManager.setStreamVolume` so it ONLY fires
         // when the integer hardware volume step actually changes — eliminating 144Hz drag stutter.
@@ -4414,9 +4280,6 @@ class PlayerEngineManager(
         if (!enabled && _virtualVolume.value > 1.0f) {
             setVirtualVolume(1.0f)
         } else {
-            if (!enabled) {
-                prefs.eqVolumeBoostFactor = 1.0f
-            }
             applyAudioEffectsGain()
         }
     }
@@ -5515,173 +5378,29 @@ class PlayerEngineManager(
         }
     }
 
-    private fun restoreVolumeAfterSleepFade() {
-        val savedVol = savedPreSleepFadeVolume
-        val hadFade = sleepFadeVolumeScale < 1.0f || savedVol != null
-        sleepFadeVolumeScale = 1.0f
-        savedPreSleepFadeVolume = null
-        if (hadFade) {
-            applyVolumeAndUltraSlowAudioGuard()
-            val player = _exoPlayerFlow.value
-            if (player != null &&
-                savedVol != null &&
-                savedVol > 0f &&
-                player.volume <= 0.001f &&
-                !externalAudioActive &&
-                !_isAudioTrackDisabled.value &&
-                !_isMuted.value &&
-                _playbackSpeed.value >= 0.25f &&
-                transitionVolumeScale >= 0.99f
-            ) {
-                player.volume = savedVol.coerceIn(0f, 1.0f)
-            }
-        }
-    }
-
-    fun cancelSleepTimer(restoreVolume: Boolean = true) {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        sleepTimerDeadlineRealtimeMs = null
-        val wasEndOfVideo = _sleepAtEndOfVideo.value
-        _sleepAtEndOfVideo.value = false
-        _sleepTimerRemainingMs.value = null
-        _sleepTimerRemainingSec.value = null
-        _isSleepTimerActive.value = false
-        if (wasEndOfVideo) {
-            syncRepeatModeForPlayer()
-        }
-        if (restoreVolume) {
-            restoreVolumeAfterSleepFade()
-        } else {
-            sleepFadeVolumeScale = 1.0f
-            savedPreSleepFadeVolume = null
-        }
-    }
-
-    private fun completeEndOfVideoSleepTimerAndPause() {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        sleepTimerDeadlineRealtimeMs = null
-        _sleepAtEndOfVideo.value = false
-        _sleepTimerRemainingMs.value = null
-        _sleepTimerRemainingSec.value = null
-        _isSleepTimerActive.value = false
-        syncRepeatModeForPlayer()
-        restoreVolumeAfterSleepFade()
-        pause()
-    }
-
-    private fun publishSleepTimerRemaining(remainingMs: Long) {
-        val clamped = remainingMs.coerceAtLeast(0L)
-        _sleepTimerRemainingMs.value = clamped
-        val ceilingSec = if (clamped > 0L) {
-            ((clamped + 999L) / 1_000L).toInt().coerceAtLeast(1)
-        } else {
-            0
-        }
-        if (_sleepTimerRemainingSec.value != ceilingSec) {
-            _sleepTimerRemainingSec.value = ceilingSec
-        }
-    }
-
-    private fun launchSleepTimerCountdownLoop() {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = scope.launch {
-            while (true) {
-                val deadline = sleepTimerDeadlineRealtimeMs ?: return@launch
-                val remainingMs = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                if (remainingMs <= 0L) {
-                    val hadFade = savedPreSleepFadeVolume != null || sleepFadeVolumeScale < 1.0f
-                    if (hadFade) {
-                        sleepFadeVolumeScale = 0f
-                        applyVolumeAndUltraSlowAudioGuard()
-                    }
-                    pause()
-                    sleepTimerDeadlineRealtimeMs = null
-                    sleepTimerJob = null
-                    _sleepAtEndOfVideo.value = false
-                    _sleepTimerRemainingMs.value = null
-                    _sleepTimerRemainingSec.value = null
-                    _isSleepTimerActive.value = false
-                    restoreVolumeAfterSleepFade()
-                    return@launch
-                }
-
-                publishSleepTimerRemaining(remainingMs)
-
-                if (remainingMs <= sleepFadeDurationMs) {
-                    val player = _exoPlayerFlow.value
-                    val playbackActive = player?.isPlaying == true ||
-                        _isPlaying.value ||
-                        _isEffectivelyPlaying.value
-                    if (savedPreSleepFadeVolume == null && playbackActive) {
-                        savedPreSleepFadeVolume = (player?.volume ?: _virtualVolume.value.coerceIn(0f, 1.0f))
-                            .coerceIn(0f, 1.0f)
-                    }
-                    if (savedPreSleepFadeVolume != null) {
-                        val linearFraction = (remainingMs.toFloat() / sleepFadeDurationMs.toFloat())
-                            .coerceIn(0f, 1f)
-                        sleepFadeVolumeScale = (linearFraction * (0.35f + 0.65f * linearFraction))
-                            .coerceIn(0f, 1f)
-                        applyVolumeAndUltraSlowAudioGuard()
-                    }
-                    delay(minOf(sleepFadeTickMs, remainingMs).coerceAtLeast(16L))
-                } else {
-                    if (sleepFadeVolumeScale < 1.0f || savedPreSleepFadeVolume != null) {
-                        restoreVolumeAfterSleepFade()
-                    }
-                    val msUntilFadeWindow = remainingMs - sleepFadeDurationMs
-                    val msUntilNextSecondTick = ((remainingMs - 1L) % 1_000L) + 1L
-                    val nextDelayMs = minOf(msUntilFadeWindow, msUntilNextSecondTick)
-                        .coerceIn(16L, 1_000L)
-                    delay(nextDelayMs)
-                }
-            }
-        }
-    }
-
     fun startSleepTimer(minutes: Int?, endOfVideo: Boolean = false) {
-        cancelSleepTimer(restoreVolume = true)
+        sleepTimerJob?.cancel()
+        _sleepAtEndOfVideo.value = endOfVideo
         if (endOfVideo) {
-            _sleepAtEndOfVideo.value = true
-            _isSleepTimerActive.value = true
-            syncRepeatModeForPlayer()
+            _sleepTimerRemainingSec.value = null
             return
         }
         if (minutes == null || minutes <= 0) {
+            _sleepTimerRemainingSec.value = null
             return
         }
-        val durationMs = (minutes.toLong() * 60_000L).coerceAtMost(maxSleepTimerDurationMs)
-        sleepTimerDeadlineRealtimeMs = SystemClock.elapsedRealtime() + durationMs
-        _sleepAtEndOfVideo.value = false
-        _isSleepTimerActive.value = true
-        publishSleepTimerRemaining(durationMs)
-        launchSleepTimerCountdownLoop()
-    }
-
-    fun extendSleepTimer(extraSeconds: Int) {
-        if (extraSeconds <= 0) return
-        val now = SystemClock.elapsedRealtime()
-        val currentRemMs = sleepTimerDeadlineRealtimeMs?.let { (it - now).coerceAtLeast(0L) }
-            ?: _sleepTimerRemainingMs.value
-            ?: return
-        if (currentRemMs <= 0L) return
-        val newRemainingMs = (currentRemMs + extraSeconds.toLong() * 1_000L)
-            .coerceAtMost(maxSleepTimerDurationMs)
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        val wasEndOfVideo = _sleepAtEndOfVideo.value
-        _sleepAtEndOfVideo.value = false
-        if (wasEndOfVideo) {
-            syncRepeatModeForPlayer()
+        val totalSec = minutes * 60
+        _sleepTimerRemainingSec.value = totalSec
+        sleepTimerJob = scope.launch {
+            var rem = totalSec
+            while (rem > 0) {
+                delay(1_000L)
+                rem -= 1
+                _sleepTimerRemainingSec.value = rem
+            }
+            _sleepTimerRemainingSec.value = null
+            pause()
         }
-        sleepTimerDeadlineRealtimeMs = now + newRemainingMs
-        _isSleepTimerActive.value = true
-        if (newRemainingMs > sleepFadeDurationMs) {
-            restoreVolumeAfterSleepFade()
-        }
-        publishSleepTimerRemaining(newRemainingMs)
-        launchSleepTimerCountdownLoop()
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -5766,7 +5485,8 @@ class PlayerEngineManager(
         }
 
         if (_sleepAtEndOfVideo.value) {
-            completeEndOfVideoSleepTimerAndPause()
+            _sleepAtEndOfVideo.value = false
+            pause()
             return
         }
 
@@ -5797,46 +5517,48 @@ class PlayerEngineManager(
         bands = _eqBands.value,
         bassBoostStrength = _bassBoostStrength.value,
         virtualVolume = _virtualVolume.value,
-        isVolumeBoostEnabled = _isVolumeBoostEnabled.value,
+        volumeBoostEnabled = _isVolumeBoostEnabled.value,
         dialogueDrcEnabled = _dialogueDrcEnabled.value,
         isMuted = _isMuted.value,
         playbackSpeed = _playbackSpeed.value
     )
 
-    private fun ensureAudioEffectsAttachedForCurrentPlayer() {
+    private fun syncAudioEffectsForCurrentPlayer() {
+        val state = currentAudioEffectState()
         val sessionId = _exoPlayerFlow.value?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
         if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
-            audioEffectManager.attachOrUpdate(sessionId, currentAudioEffectState())
+            audioEffectManager.attachOrSync(sessionId, state)
+        } else {
+            audioEffectManager.applyState(state)
         }
     }
 
     fun setEqualizerEnabled(enabled: Boolean) {
         _eqEnabled.value = enabled
         prefs.eqEnabled = enabled
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        audioEffectManager.applyState(currentAudioEffectState())
+        syncAudioEffectsForCurrentPlayer()
     }
 
     fun applyEqPreset(preset: EqPreset) {
         _eqPreset.value = preset
         prefs.eqPreset = preset
-        val updatedBands = _eqBands.value.mapIndexed { idx, band ->
-            val level = preset.bandLevelsMb.getOrElse(idx) { 0 }.coerceIn(-1200, 1200)
-            prefs.setSavedEqBandLevel(idx, level)
-            band.copy(currentLevelMb = level)
+        if (preset != EqPreset.CUSTOM) {
+            val updatedBands = _eqBands.value.mapIndexed { idx, band ->
+                val level = preset.bandLevelsMb.getOrElse(idx) { 0 }.coerceIn(-1500, 1500)
+                prefs.setSavedEqBandLevel(idx, level)
+                band.copy(currentLevelMb = level)
+            }
+            _eqBands.value = updatedBands
         }
-        _eqBands.value = updatedBands
-        // Automatically enable DSP when choosing an active sound profile (including Night Mode)
         if (preset != EqPreset.FLAT && preset != EqPreset.CUSTOM && !_eqEnabled.value) {
             _eqEnabled.value = true
             prefs.eqEnabled = true
         }
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        audioEffectManager.applyState(currentAudioEffectState())
+        syncAudioEffectsForCurrentPlayer()
     }
 
     fun setEqBandLevel(bandIndex: Int, levelMb: Int) {
-        val clamped = levelMb.coerceIn(-1200, 1200)
+        val clamped = levelMb.coerceIn(-1500, 1500)
         prefs.setSavedEqBandLevel(bandIndex, clamped)
         prefs.eqPreset = EqPreset.CUSTOM
         _eqPreset.value = EqPreset.CUSTOM
@@ -5844,40 +5566,34 @@ class PlayerEngineManager(
             if (band.index == bandIndex) band.copy(currentLevelMb = clamped) else band
         }
         _eqBands.value = updated
-        if (!_eqEnabled.value) {
-            _eqEnabled.value = true
-            prefs.eqEnabled = true
-        }
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        audioEffectManager.applyEqualizerOnly(currentAudioEffectState())
+        syncAudioEffectsForCurrentPlayer()
     }
 
     fun setBassBoost(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
         _bassBoostStrength.value = clamped
         prefs.bassBoostStrength = clamped
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        audioEffectManager.applyBassBoostOnly(currentAudioEffectState())
+        syncAudioEffectsForCurrentPlayer()
     }
 
     fun resetEqualizer() {
         _eqPreset.value = EqPreset.FLAT
         prefs.eqPreset = EqPreset.FLAT
-        val flatBands = _eqBands.value.map { band ->
-            prefs.setSavedEqBandLevel(band.index, 0)
+        val flatBands = _eqBands.value.mapIndexed { idx, band ->
+            prefs.setSavedEqBandLevel(idx, 0)
             band.copy(currentLevelMb = 0)
         }
         _eqBands.value = flatBands
         _bassBoostStrength.value = 0
         prefs.bassBoostStrength = 0
-        _eqEnabled.value = false
-        prefs.eqEnabled = false
-        prefs.eqVolumeBoostFactor = 1.0f
+        if (!prefs.eqEnabled) {
+            _eqEnabled.value = false
+        }
         if (_virtualVolume.value > 1.0f) {
             setVirtualVolume(1.0f)
+        } else {
+            syncAudioEffectsForCurrentPlayer()
         }
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        audioEffectManager.applyState(currentAudioEffectState())
     }
 
     fun applyMaxVideoResolutionHeight(maxHeight: Int?) {
@@ -6549,11 +6265,11 @@ class PlayerEngineManager(
 
     private fun attachAudioEffectsIfReady(audioSessionId: Int) {
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId <= 0) return
-        audioEffectManager.attachOrUpdate(audioSessionId, currentAudioEffectState())
+        audioEffectManager.attachOrSync(audioSessionId, currentAudioEffectState())
     }
 
     private fun applyAudioEffectsGain() {
-        audioEffectManager.applyLoudnessOnly(currentAudioEffectState())
+        syncAudioEffectsForCurrentPlayer()
     }
 
     private var isOverlayMenuOpen: Boolean = false
@@ -6719,7 +6435,7 @@ class PlayerEngineManager(
         pendingRestorePostScrubSeekParams = false
         stopPositionPolling()
         stopExternalAudioFallback()
-        audioEffectManager.releaseAll()
+        audioEffectManager.release()
         lastAppliedPauseOnAudioFocusLoss = null
         lastAppliedPreferredAudioLang = null
         lastAppliedPreferredSubtitleLang = null
@@ -6774,7 +6490,7 @@ class PlayerEngineManager(
         saveCurrentProgressSnapshot()
         cancelSmoothSwitchAudioFadeImmediate()
         clearAbRepeat(showToast = false)
-        cancelSleepTimer(restoreVolume = true)
+        sleepTimerJob?.cancel()
         toastDismissJob?.cancel()
         statsPollerJob?.cancel()
         statsPollerJob = null

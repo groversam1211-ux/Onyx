@@ -3,6 +3,9 @@ package com.example.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
 import android.os.Build
@@ -27,7 +30,9 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 internal fun computeOnyxThumbMemoryCacheKb(maxMemoryBytes: Long, percent: Int, minKb: Int, maxKb: Int): Int {
     val maxMemoryKb = (maxMemoryBytes / 1024L).toInt().coerceAtLeast(1)
@@ -49,14 +54,20 @@ internal fun computeOnyxThumbMemoryCacheKb(maxMemoryBytes: Long, percent: Int, m
  * - Never caches null / failed decodes or placeholder bitmaps.
  */
 object OnyxThumbnailLoader {
-    const val DEFAULT_WIDTH_PX: Int = 320
-    const val DEFAULT_HEIGHT_PX: Int = 180
+    const val DEFAULT_WIDTH_PX: Int = 560
+    const val DEFAULT_HEIGHT_PX: Int = 315
 
-    private const val DISK_CACHE_DIR_NAME = "onyx_thumb_cache"
-    private const val MAX_DISK_CACHE_BYTES = 40L * 1024L * 1024L
-    private const val TARGET_DISK_TRIM_BYTES = 30L * 1024L * 1024L
+    private const val LOAD_THUMBNAIL_REQUEST_PX = 1080
+    private const val MIN_ACCEPTABLE_DECODE_WIDTH = 420
+    private const val MIN_ACCEPTABLE_DECODE_HEIGHT = 240
+
+    private const val CACHE_VERSION_TAG = "v2"
+    private const val LEGACY_DISK_CACHE_DIR_NAME = "onyx_thumb_cache"
+    private const val DISK_CACHE_DIR_NAME = "onyx_thumb_cache_v2"
+    private const val MAX_DISK_CACHE_BYTES = 64L * 1024L * 1024L
+    private const val TARGET_DISK_TRIM_BYTES = 48L * 1024L * 1024L
     private const val DISK_PRUNE_INTERVAL = 24
-    private const val DISK_JPEG_QUALITY = 85
+    private const val DISK_ENCODE_QUALITY = 90
 
     private class CachedThumb(
         val bitmap: Bitmap,
@@ -125,6 +136,7 @@ object OnyxThumbnailLoader {
 
     private val inFlightLoads = ConcurrentHashMap<String, CompletableDeferred<CachedThumb?>>()
     private val diskWriteCounter = AtomicInteger(0)
+    private val legacyCacheCleanupDone = AtomicBoolean(false)
 
     @Volatile
     private var diskCacheDir: File? = null
@@ -134,21 +146,28 @@ object OnyxThumbnailLoader {
             video.uri.toString().contains("/.onyx_vault/")
     }
 
+    private fun resolveTargetDimensions(widthPx: Int, heightPx: Int): Pair<Int, Int> {
+        val safeW = widthPx.coerceAtLeast(DEFAULT_WIDTH_PX).coerceAtMost(720)
+        val safeH = heightPx.coerceAtLeast(DEFAULT_HEIGHT_PX).coerceAtMost(720)
+        return safeW to safeH
+    }
+
     /**
-     * Strictly unique cache key per file + size + lastModified + target decode dimensions.
+     * Strictly unique cache key per file + size + lastModified + canonical target decode dimensions.
      */
     fun thumbKeyFor(
         video: VideoItem,
         widthPx: Int = DEFAULT_WIDTH_PX,
         heightPx: Int = DEFAULT_HEIGHT_PX
     ): String {
+        val (safeW, safeH) = resolveTargetDimensions(widthPx, heightPx)
         val uriStr = video.uri.toString()
         val uriOrPath = if (video.path.isNotBlank() && video.path != uriStr) {
             "${video.path}|$uriStr"
         } else {
             uriStr
         }
-        return "${uriOrPath}_${video.sizeBytes}_${video.dateModifiedSec}_${widthPx}x${heightPx}"
+        return "${uriOrPath}_${video.sizeBytes}_${video.dateModifiedSec}_${CACHE_VERSION_TAG}_${safeW}x${safeH}"
     }
 
     /**
@@ -226,17 +245,13 @@ object OnyxThumbnailLoader {
         isVaultParam: Boolean
     ): CachedThumb? {
         val isVault = isVaultParam || isVaultVideo(video)
-        val safeW = widthPx.coerceIn(64, 720)
-        val safeH = heightPx.coerceIn(64, 720)
+        val (safeW, safeH) = resolveTargetDimensions(widthPx, heightPx)
         val thumbKey = thumbKeyFor(video, safeW, safeH)
         val memCache = if (isVault) vaultMemoryCache else publicMemoryCache
 
         memCache.get(thumbKey)?.let { return it }
 
         val appContext = context.applicationContext
-        if (!isVault && diskCacheDir == null) {
-            diskCacheDir = ensureDiskCacheDir(appContext)
-        }
 
         // Deduplicate concurrent requests for the exact same thumbKey while respecting caller cancellation
         while (true) {
@@ -263,6 +278,10 @@ object OnyxThumbnailLoader {
 
                     // Layer 2 (Disk): public library videos ONLY (Vault NEVER reads or writes disk cache)
                     if (!isVault) {
+                        if (diskCacheDir == null) {
+                            diskCacheDir = ensureDiskCacheDir(appContext)
+                        }
+                        cleanupLegacyDiskCacheOnce(appContext)
                         readFromDiskCache(appContext, thumbKey)?.let { diskBmp ->
                             val cached = CachedThumb(diskBmp, diskBmp.asImageBitmap())
                             activePublicKeys.add(thumbKey)
@@ -343,32 +362,33 @@ object OnyxThumbnailLoader {
 
         var extracted: Bitmap? = null
 
-        // Step 1: API 29+ ContentResolver.loadThumbnail (local content:// URIs only, never Vault)
+        // Step 1: API 29+ ContentResolver.loadThumbnail (local content:// URIs only, never Vault).
+        // Request a generous 1080x1080 box so tall portrait videos are never crushed into a tiny 180px height,
+        // and reject/recycle any low-res OEM MediaStore micro-thumbnail (< 420x240) so MediaMetadataRetriever takes over.
         if (!isVault && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLocalContentUri) {
-            extracted = acceptNonBlank(
-                try {
-                    context.contentResolver.loadThumbnail(
-                        video.uri,
-                        Size(widthPx, heightPx),
-                        null
-                    )
-                } catch (_: Throwable) {
+            val osThumb = try {
+                context.contentResolver.loadThumbnail(
+                    video.uri,
+                    Size(LOAD_THUMBNAIL_REQUEST_PX, LOAD_THUMBNAIL_REQUEST_PX),
                     null
-                }
-            )
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            extracted = acceptSharpNonBlank(osThumb, enforceMinResolution = true)
         }
 
-        // Step 2: MediaMetadataRetriever with safe FileDescriptor / URI / path + 4K WEBM / MKV blank-frame fallback chain
+        // Step 2: MediaMetadataRetriever with cover-scale portrait-safe decode + 4K WEBM / MKV blank-frame fallback chain
         if (extracted == null) {
             extracted = extractViaMediaMetadataRetriever(context, video, widthPx, heightPx, isVault)
         }
 
         // Step 3: ThumbnailUtils.createVideoThumbnail fallback for direct readable local files
         if (extracted == null) {
-            extracted = acceptNonBlank(extractViaThumbnailUtils(video, widthPx, heightPx))
+            extracted = acceptNonBlank(extractViaThumbnailUtils(video))
         }
 
-        return extracted?.let { downscaleIfNeeded(it, widthPx, heightPx) }
+        return extracted?.let { centerCropAndScaleToTarget(it, widthPx, heightPx) }
     }
 
     /**
@@ -410,38 +430,100 @@ object OnyxThumbnailLoader {
         }
     }
 
+    private fun ensureSoftwareBitmap(bitmap: Bitmap): Bitmap {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+            val copy = try {
+                bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            } catch (_: Throwable) {
+                null
+            }
+            if (copy != null) {
+                try {
+                    bitmap.recycle()
+                } catch (_: Throwable) {
+                }
+                return copy
+            }
+        }
+        return bitmap
+    }
+
     private fun acceptNonBlank(candidate: Bitmap?): Bitmap? {
+        return acceptSharpNonBlank(candidate, enforceMinResolution = false)
+    }
+
+    private fun acceptSharpNonBlank(candidate: Bitmap?, enforceMinResolution: Boolean): Bitmap? {
         if (candidate == null || candidate.isRecycled || candidate.width <= 0 || candidate.height <= 0) {
             return null
         }
-        if (isBitmapBlankOrBlack(candidate)) {
+        val softwareBmp = ensureSoftwareBitmap(candidate)
+        if (enforceMinResolution &&
+            (softwareBmp.width < MIN_ACCEPTABLE_DECODE_WIDTH || softwareBmp.height < MIN_ACCEPTABLE_DECODE_HEIGHT)
+        ) {
             try {
-                candidate.recycle()
+                if (!softwareBmp.isRecycled) softwareBmp.recycle()
             } catch (_: Throwable) {
             }
             return null
         }
-        return candidate
+        if (isBitmapBlankOrBlack(softwareBmp)) {
+            try {
+                if (!softwareBmp.isRecycled) softwareBmp.recycle()
+            } catch (_: Throwable) {
+            }
+            return null
+        }
+        return softwareBmp
+    }
+
+    private fun computeCoverDecodeSize(
+        srcW: Int,
+        srcH: Int,
+        targetW: Int,
+        targetH: Int
+    ): Pair<Int, Int> {
+        if (srcW <= 0 || srcH <= 0) {
+            val fallbackSide = maxOf(targetW, targetH, LOAD_THUMBNAIL_REQUEST_PX)
+            return fallbackSide to fallbackSide
+        }
+        val scale = maxOf(
+            targetW.toFloat() / srcW.toFloat(),
+            targetH.toFloat() / srcH.toFloat()
+        ).coerceAtMost(1f)
+        val reqW = (srcW * scale).roundToInt().coerceAtLeast(1)
+        val reqH = (srcH * scale).roundToInt().coerceAtLeast(1)
+        return reqW to reqH
     }
 
     private fun decodeRetrieverFrame(
         retriever: MediaMetadataRetriever,
         timeUs: Long,
         option: Int,
-        widthPx: Int,
-        heightPx: Int,
-        scaled: Boolean
+        reqWidthPx: Int,
+        reqHeightPx: Int,
+        scaled: Boolean,
+        expectSharpFrame: Boolean
     ): Bitmap? {
         val raw = try {
-            if (scaled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(timeUs, option, widthPx, heightPx)
+            if (scaled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val params = MediaMetadataRetriever.BitmapParams().apply {
+                    preferredConfig = Bitmap.Config.ARGB_8888
+                }
+                retriever.getScaledFrameAtTime(timeUs, option, reqWidthPx, reqHeightPx, params)
+            } else if (scaled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(timeUs, option, reqWidthPx, reqHeightPx)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val params = MediaMetadataRetriever.BitmapParams().apply {
+                    preferredConfig = Bitmap.Config.ARGB_8888
+                }
+                retriever.getFrameAtTime(timeUs, option, params)
             } else {
                 retriever.getFrameAtTime(timeUs, option)
             }
         } catch (_: Throwable) {
             null
         }
-        return acceptNonBlank(raw)
+        return acceptSharpNonBlank(raw, enforceMinResolution = scaled && expectSharpFrame)
     }
 
     private fun extractViaMediaMetadataRetriever(
@@ -548,6 +630,28 @@ object OnyxThumbnailLoader {
 
             if (!dataSourceReady) return null
 
+            val rawW = try {
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            } catch (_: Throwable) {
+                null
+            } ?: 0
+            val rawH = try {
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            } catch (_: Throwable) {
+                null
+            } ?: 0
+            val rotation = try {
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()
+            } catch (_: Throwable) {
+                null
+            } ?: 0
+            val normalizedRotation = ((rotation % 360) + 360) % 360
+            val isQuarterTurn = normalizedRotation == 90 || normalizedRotation == 270
+            val srcW = if (isQuarterTurn) rawH else rawW
+            val srcH = if (isQuarterTurn) rawW else rawH
+            val (reqW, reqH) = computeCoverDecodeSize(srcW, srcH, widthPx, heightPx)
+            val expectSharpFrame = srcW >= MIN_ACCEPTABLE_DECODE_WIDTH && srcH >= MIN_ACCEPTABLE_DECODE_HEIGHT
+
             val durationMs = try {
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                     ?: video.durationMs
@@ -567,52 +671,52 @@ object OnyxThumbnailLoader {
                 else -> oneSecUs
             }
 
-            // 1. Primary fast keyframe decode at 0L (4K WEBM / VP9 / AV1 / MKV / Vault)
+            // 1. Primary fast keyframe decode at 0L using cover-scaled dimensions (sharp for portrait & 4K)
             var bmp: Bitmap? = decodeRetrieverFrame(
-                retriever, 0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, widthPx, heightPx, scaled = true
+                retriever, 0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, reqW, reqH, scaled = true, expectSharpFrame = expectSharpFrame
             )
 
             // 2. If null or all-black/blank, probe 1s with OPTION_NEXT_SYNC, OPTION_PREVIOUS_SYNC, and OPTION_CLOSEST_SYNC
             if (bmp == null) {
                 bmp = decodeRetrieverFrame(
-                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, widthPx, heightPx, scaled = true
+                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, reqW, reqH, scaled = true, expectSharpFrame = expectSharpFrame
                 )
             }
             if (bmp == null) {
                 bmp = decodeRetrieverFrame(
-                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC, widthPx, heightPx, scaled = true
+                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC, reqW, reqH, scaled = true, expectSharpFrame = expectSharpFrame
                 )
             }
             if (bmp == null) {
                 bmp = decodeRetrieverFrame(
-                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, widthPx, heightPx, scaled = true
+                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, reqW, reqH, scaled = true, expectSharpFrame = expectSharpFrame
                 )
             }
 
-            // 3. Deeper timestamp + unscaled frame fallback (bypasses OEM hardware-scaler black frames on 4K WEBM/VP9/AV1)
+            // 3. Deeper timestamp + unscaled frame fallback (bypasses OEM hardware-scaler black frames or rotated scaling quirks)
             if (bmp == null && deepProbeUs != oneSecUs) {
                 bmp = decodeRetrieverFrame(
-                    retriever, deepProbeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, widthPx, heightPx, scaled = true
+                    retriever, deepProbeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, reqW, reqH, scaled = true, expectSharpFrame = expectSharpFrame
                 )
             }
             if (bmp == null) {
                 bmp = decodeRetrieverFrame(
-                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, widthPx, heightPx, scaled = false
+                    retriever, oneSecUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, reqW, reqH, scaled = false, expectSharpFrame = false
                 )
             }
             if (bmp == null) {
                 bmp = decodeRetrieverFrame(
-                    retriever, deepProbeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, widthPx, heightPx, scaled = false
+                    retriever, deepProbeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, reqW, reqH, scaled = false, expectSharpFrame = false
                 )
             }
             if (bmp == null) {
                 bmp = decodeRetrieverFrame(
-                    retriever, -1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, widthPx, heightPx, scaled = false
+                    retriever, -1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, reqW, reqH, scaled = false, expectSharpFrame = false
                 )
             }
             if (bmp == null) {
                 bmp = decodeRetrieverFrame(
-                    retriever, 0L, MediaMetadataRetriever.OPTION_CLOSEST, widthPx, heightPx, scaled = false
+                    retriever, 0L, MediaMetadataRetriever.OPTION_CLOSEST, reqW, reqH, scaled = false, expectSharpFrame = false
                 )
             }
 
@@ -635,15 +739,15 @@ object OnyxThumbnailLoader {
         }
     }
 
-    private fun extractViaThumbnailUtils(
-        video: VideoItem,
-        widthPx: Int,
-        heightPx: Int
-    ): Bitmap? {
+    private fun extractViaThumbnailUtils(video: VideoItem): Bitmap? {
         val localFile = resolveReadableLocalFile(video) ?: return null
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ThumbnailUtils.createVideoThumbnail(localFile, Size(widthPx, heightPx), null)
+                ThumbnailUtils.createVideoThumbnail(
+                    localFile,
+                    Size(LOAD_THUMBNAIL_REQUEST_PX, LOAD_THUMBNAIL_REQUEST_PX),
+                    null
+                )
             } else {
                 @Suppress("DEPRECATION")
                 ThumbnailUtils.createVideoThumbnail(
@@ -670,21 +774,50 @@ object OnyxThumbnailLoader {
         return null
     }
 
-    private fun downscaleIfNeeded(source: Bitmap, maxWidthPx: Int, maxHeightPx: Int): Bitmap {
-        val w = source.width
-        val h = source.height
-        if (w <= 0 || h <= 0 || (w <= maxWidthPx && h <= maxHeightPx)) return source
-        val scale = minOf(maxWidthPx.toFloat() / w.toFloat(), maxHeightPx.toFloat() / h.toFloat())
-        val targetW = (w * scale).toInt().coerceAtLeast(1)
-        val targetH = (h * scale).toInt().coerceAtLeast(1)
+    /**
+     * Center-crops and smoothly scales (filtered) any decoded frame into an exact target-sized
+     * ARGB_8888 bitmap (default 560x315 16:9) on Dispatchers.IO, immediately recycling the larger
+     * intermediate frame so RAM stays bounded and portrait screen recordings render razor-sharp.
+     */
+    private fun centerCropAndScaleToTarget(
+        source: Bitmap,
+        targetWidthPx: Int,
+        targetHeightPx: Int
+    ): Bitmap {
+        val srcSoftware = ensureSoftwareBitmap(source)
+        val srcW = srcSoftware.width
+        val srcH = srcSoftware.height
+        if (srcW <= 0 || srcH <= 0 || targetWidthPx <= 0 || targetHeightPx <= 0) {
+            return srcSoftware
+        }
+        if (srcW == targetWidthPx && srcH == targetHeightPx && srcSoftware.config == Bitmap.Config.ARGB_8888) {
+            return srcSoftware
+        }
+
+        val targetAspect = targetWidthPx.toFloat() / targetHeightPx.toFloat()
+        val srcAspect = srcW.toFloat() / srcH.toFloat()
+        val cropRect = if (srcAspect > targetAspect) {
+            val cropW = (srcH * targetAspect).roundToInt().coerceIn(1, srcW)
+            val left = ((srcW - cropW) / 2).coerceAtLeast(0)
+            Rect(left, 0, (left + cropW).coerceAtMost(srcW), srcH)
+        } else {
+            val cropH = (srcW / targetAspect).roundToInt().coerceIn(1, srcH)
+            val top = ((srcH - cropH) / 2).coerceAtLeast(0)
+            Rect(0, top, srcW, (top + cropH).coerceAtMost(srcH))
+        }
+
         return try {
-            val scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true)
-            if (scaled !== source) {
-                source.recycle()
+            val output = Bitmap.createBitmap(targetWidthPx, targetHeightPx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+            val dstRect = Rect(0, 0, targetWidthPx, targetHeightPx)
+            canvas.drawBitmap(srcSoftware, cropRect, dstRect, paint)
+            if (!srcSoftware.isRecycled) {
+                srcSoftware.recycle()
             }
-            scaled
+            output
         } catch (_: Throwable) {
-            source
+            srcSoftware
         }
     }
 
@@ -700,8 +833,19 @@ object OnyxThumbnailLoader {
         }
     }
 
+    private fun cleanupLegacyDiskCacheOnce(context: Context) {
+        if (!legacyCacheCleanupDone.compareAndSet(false, true)) return
+        try {
+            val legacyDir = File(context.cacheDir, LEGACY_DISK_CACHE_DIR_NAME)
+            if (legacyDir.exists()) {
+                legacyDir.deleteRecursively()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun diskFileForKey(dir: File, thumbKey: String): File {
-        return File(dir, "${sha256Hex(thumbKey)}.jpg")
+        return File(dir, "${sha256Hex(thumbKey)}.webp")
     }
 
     private fun sha256Hex(input: String): String {
@@ -722,7 +866,10 @@ object OnyxThumbnailLoader {
         val file = diskFileForKey(dir, thumbKey)
         if (!file.exists() || !file.isFile || file.length() <= 0L) return null
         return try {
-            val decoded = BitmapFactory.decodeFile(file.absolutePath)
+            val decodeOptions = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
             if (decoded != null && decoded.width > 0 && decoded.height > 0 && !isBitmapBlankOrBlack(decoded)) {
                 decoded.prepareToDraw()
                 // Touch lastModified to maintain LRU recency without blocking
@@ -751,8 +898,14 @@ object OnyxThumbnailLoader {
         val targetFile = diskFileForKey(dir, thumbKey)
         val tmpFile = File(dir, "${targetFile.name}.${Thread.currentThread().id}.tmp")
         try {
+            val compressFormat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
             FileOutputStream(tmpFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, DISK_JPEG_QUALITY, fos)
+                bitmap.compress(compressFormat, DISK_ENCODE_QUALITY, fos)
                 fos.flush()
             }
             if (tmpFile.length() > 0L) {

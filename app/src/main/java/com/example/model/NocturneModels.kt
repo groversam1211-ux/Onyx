@@ -429,26 +429,13 @@ data class GestureCustomizationConfig(
     val doubleTapBackToExit: Boolean = true
 )
 
-enum class EqPreset(
-    val label: String,
-    val bandLevelsMb: List<Int>,
-    val enablesNightCompression: Boolean = false
-) {
+enum class EqPreset(val label: String, val bandLevelsMb: List<Int>) {
     FLAT("Flat", listOf(0, 0, 0, 0, 0)),
-    CINEMA("Cinema", listOf(450, 250, -100, 350, 500)),
-    DIALOGUE("Dialogue", listOf(-300, 100, 550, 450, 100)),
-    NIGHT_MODE("Night Mode", listOf(-450, -100, 450, 350, -150), enablesNightCompression = true),
-    BASS_BOOST("Bass Boost", listOf(750, 500, 100, 0, 150)),
-    CUSTOM("Custom", listOf(0, 0, 0, 0, 0));
-
-    companion object {
-        fun fromStorageName(raw: String?): EqPreset = when (raw) {
-            "VOICE_DOC" -> DIALOGUE
-            "BASS_HEAVY" -> BASS_BOOST
-            "TREBLE_CRISP" -> CINEMA
-            else -> entries.find { it.name == raw } ?: FLAT
-        }
-    }
+    CINEMA("Cinema", listOf(350, 150, 0, 200, 300)),
+    DIALOGUE("Dialogue", listOf(-300, 100, 450, 400, 100)),
+    NIGHT_MODE("Night Mode", listOf(-500, -150, 350, 450, 100)),
+    BASS_BOOST("Bass Boost", listOf(600, 350, 0, 50, 150)),
+    CUSTOM("Custom", listOf(0, 0, 0, 0, 0))
 }
 
 // ============================================================================
@@ -964,7 +951,6 @@ data class VaultMediaEntry(
     val mimeType: String = "video/mp4"
 )
 
-@Immutable
 data class VideoPlaylist(
     val id: String,
     val name: String,
@@ -998,7 +984,6 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
 
 enum class LibrarySubScreen {
     NONE,
-    LIBRARY_HUB,
     PRIVATE_VAULT,
     VIDEO_PLAYLISTS,
     MEDIA_MANAGER,
