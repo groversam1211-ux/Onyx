@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
@@ -479,11 +480,11 @@ fun PrivateVaultScreen(
                             }
                             Column(
                                 modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(120),
-                                    fadeOutSpec = tween(90),
+                                    fadeInSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                    fadeOutSpec = null,
                                     placementSpec = spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium
+                                        stiffness = 300f
                                     )
                                 )
                             ) {

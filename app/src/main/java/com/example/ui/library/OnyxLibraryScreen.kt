@@ -1,19 +1,26 @@
 package com.example.ui.library
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +34,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,6 +74,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -148,7 +160,11 @@ fun OnyxLibraryScreen(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val dockBottomClearance = LocalOnyxDockBottomClearance.current
-    var activeTab by rememberSaveable { mutableStateOf(OnyxLibraryTab.FAVORITES) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { OnyxLibraryTab.entries.size })
+    val pagerScope = rememberCoroutineScope()
+    val targetPage by remember(pagerState) {
+        derivedStateOf { pagerState.targetPage }
+    }
     var selectedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
 
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -208,16 +224,27 @@ fun OnyxLibraryScreen(
                     .background(onyxTheme.canvasBackgroundBrush)
             ) {
                 OnyxLibraryHubTopBar(
-                    showCreateAction = activeTab == OnyxLibraryTab.PLAYLISTS,
+                    showCreateAction = targetPage == 1,
                     onBackClick = onBackClick,
                     onCreatePlaylistClick = { showCreatePlaylistDialog = true }
                 )
 
                 OnyxLibrarySegmentedSwitcher(
-                    activeTab = activeTab,
+                    pagerState = pagerState,
+                    targetPage = targetPage,
                     favoritesCount = favoriteVideos.size,
                     playlistsCount = resolvedPlaylists.size,
-                    onSelectTab = { activeTab = it },
+                    onSelectPage = { pageIndex ->
+                        pagerScope.launch {
+                            pagerState.animateScrollToPage(
+                                page = pageIndex,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = 420f
+                                )
+                            )
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -225,55 +252,63 @@ fun OnyxLibraryScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                when (activeTab) {
-                    OnyxLibraryTab.FAVORITES -> {
-                        OnyxLibraryFavoritesTab(
-                            favoriteVideos = favoriteVideos,
-                            favoriteVideoUris = favoriteVideoUris,
-                            globalSettings = globalSettings,
-                            bottomClearance = dockBottomClearance + 24.dp,
-                            onPlayVideo = { video -> onPlayVideo(video, favoriteVideos) },
-                            onPlayAll = { onPlayQueue(favoriteVideos, false) },
-                            onShuffle = { onPlayQueue(favoriteVideos, true) },
-                            onRemoveFavorite = { video, index ->
-                                val uriStr = video.uri.toString()
-                                onSetFavorite(uriStr, false, null)
-                                onShowUndoSnackbar("Removed from Favorites") {
-                                    onSetFavorite(uriStr, true, index)
-                                }
-                            },
-                            onAddToPlaylist = onAddToPlaylist,
-                            onLockInVault = onLockInVault,
-                            onToggleWatched = onToggleWatched,
-                            onRenameVideo = onRenameVideo,
-                            onDeleteVideo = onDeleteVideo,
-                            onInspectVideo = onInspectVideo
-                        )
-                    }
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("onyx_library_pager")
+                ) { page ->
+                    when (page) {
+                        0 -> {
+                            OnyxLibraryFavoritesTab(
+                                favoriteVideos = favoriteVideos,
+                                favoriteVideoUris = favoriteVideoUris,
+                                globalSettings = globalSettings,
+                                bottomClearance = dockBottomClearance + 24.dp,
+                                onPlayVideo = { video -> onPlayVideo(video, favoriteVideos) },
+                                onPlayAll = { onPlayQueue(favoriteVideos, false) },
+                                onShuffle = { onPlayQueue(favoriteVideos, true) },
+                                onRemoveFavorite = { video, index ->
+                                    val uriStr = video.uri.toString()
+                                    onSetFavorite(uriStr, false, null)
+                                    onShowUndoSnackbar("Removed from Favorites") {
+                                        onSetFavorite(uriStr, true, index)
+                                    }
+                                },
+                                onAddToPlaylist = onAddToPlaylist,
+                                onLockInVault = onLockInVault,
+                                onToggleWatched = onToggleWatched,
+                                onRenameVideo = onRenameVideo,
+                                onDeleteVideo = onDeleteVideo,
+                                onInspectVideo = onInspectVideo
+                            )
+                        }
 
-                    OnyxLibraryTab.PLAYLISTS -> {
-                        OnyxLibraryPlaylistsTab(
-                            playlists = resolvedPlaylists,
-                            bottomClearance = dockBottomClearance + 24.dp,
-                            onOpenPlaylist = { resolved -> selectedPlaylistId = resolved.playlist.id },
-                            onCreatePlaylistClick = { showCreatePlaylistDialog = true },
-                            onPlayAll = { resolved ->
-                                if (resolved.videos.isNotEmpty()) {
-                                    onPlayQueue(resolved.videos, false)
-                                } else {
-                                    onShowInfoSnackbar("Playlist is empty")
-                                }
-                            },
-                            onShuffle = { resolved ->
-                                if (resolved.videos.isNotEmpty()) {
-                                    onPlayQueue(resolved.videos, true)
-                                } else {
-                                    onShowInfoSnackbar("Playlist is empty")
-                                }
-                            },
-                            onRenamePlaylist = { playlistToRename = it },
-                            onDeletePlaylist = { playlistToDelete = it }
-                        )
+                        else -> {
+                            OnyxLibraryPlaylistsTab(
+                                playlists = resolvedPlaylists,
+                                bottomClearance = dockBottomClearance + 24.dp,
+                                onOpenPlaylist = { resolved -> selectedPlaylistId = resolved.playlist.id },
+                                onCreatePlaylistClick = { showCreatePlaylistDialog = true },
+                                onPlayAll = { resolved ->
+                                    if (resolved.videos.isNotEmpty()) {
+                                        onPlayQueue(resolved.videos, false)
+                                    } else {
+                                        onShowInfoSnackbar("Playlist is empty")
+                                    }
+                                },
+                                onShuffle = { resolved ->
+                                    if (resolved.videos.isNotEmpty()) {
+                                        onPlayQueue(resolved.videos, true)
+                                    } else {
+                                        onShowInfoSnackbar("Playlist is empty")
+                                    }
+                                },
+                                onRenamePlaylist = { playlistToRename = it },
+                                onDeletePlaylist = { playlistToDelete = it }
+                            )
+                        }
                     }
                 }
             }
@@ -415,22 +450,31 @@ private fun OnyxLibraryHubTopBar(
             )
         }
 
-        if (showCreateAction) {
-            IconButton(
-                onClick = onCreatePlaylistClick,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(onyxTheme.glassElevatedColor)
-                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
-                    .testTag("onyx_library_create_playlist_button")
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(38.dp)
+        ) {
+            AnimatedVisibility(
+                visible = showCreateAction,
+                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f, animationSpec = tween(140))
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "New Playlist",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
+                IconButton(
+                    onClick = onCreatePlaylistClick,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                        .testTag("onyx_library_create_playlist_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "New Playlist",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -438,128 +482,156 @@ private fun OnyxLibraryHubTopBar(
 
 @Composable
 private fun OnyxLibrarySegmentedSwitcher(
-    activeTab: OnyxLibraryTab,
+    pagerState: PagerState,
+    targetPage: Int,
     favoritesCount: Int,
     playlistsCount: Int,
-    onSelectTab: (OnyxLibraryTab) -> Unit,
+    onSelectPage: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val outerShape = RoundedCornerShape(999.dp)
+    val activePillFill = if (onyxTheme.appThemePalette.isWireframe) {
+        onyxTheme.accentColor
+    } else {
+        onyxTheme.activeTabPillColor
+    }
+    val activePillBorder = if (onyxTheme.activeTabPillBorderColor != Color.Transparent) {
+        onyxTheme.activeTabPillBorderColor
+    } else {
+        onyxTheme.glassBorderColor
+    }
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
         modifier = modifier
             .clip(outerShape)
             .background(onyxTheme.glassSurfaceColor)
             .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, outerShape)
             .padding(4.dp)
     ) {
-        OnyxLibraryTab.entries.forEach { tab ->
-            val selected = activeTab == tab
-            val count = if (tab == OnyxLibraryTab.FAVORITES) favoritesCount else playlistsCount
-            val pillFill by animateColorAsState(
-                targetValue = if (selected) {
-                    if (onyxTheme.appThemePalette.isWireframe) {
-                        onyxTheme.accentColor
-                    } else {
-                        onyxTheme.activeTabPillColor
-                    }
-                } else {
-                    Color.Transparent
-                },
-                animationSpec = tween(durationMillis = 160),
-                label = "LibrarySegmentFill"
-            )
-            val pillBorder by animateColorAsState(
-                targetValue = if (selected) {
-                    if (onyxTheme.activeTabPillBorderColor != Color.Transparent) {
-                        onyxTheme.activeTabPillBorderColor
-                    } else {
-                        onyxTheme.glassBorderColor
-                    }
-                } else {
-                    Color.Transparent
-                },
-                animationSpec = tween(durationMillis = 160),
-                label = "LibrarySegmentBorder"
-            )
-            val labelColor = if (selected) {
-                if (onyxTheme.appThemePalette.isWireframe) {
-                    contrastContentColor(onyxTheme.accentColor)
-                } else {
-                    TextPrimary
-                }
-            } else {
-                TextSecondary
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            // Single GPU-driven gliding active pill indicator (0 layout recompositions during scroll/animation)
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 42.dp)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.5f)
+                    .graphicsLayer {
+                        val scrollProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, 1f)
+                        translationX = size.width * scrollProgress
+                    }
                     .clip(CircleShape)
-                    .background(pillFill)
+                    .background(activePillFill)
                     .border(
-                        width = if (selected) 0.9.dp else 0.dp,
-                        color = pillBorder,
+                        width = 0.9.dp,
+                        color = activePillBorder,
                         shape = CircleShape
                     )
-                    .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                    .testTag(
-                        if (tab == OnyxLibraryTab.FAVORITES) "library_tab_favorites"
-                        else "library_tab_playlists"
-                    )
+            )
+
+            // Foreground 2-tab labels with smooth 200ms tint transitions
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxSize()
             ) {
-                Icon(
-                    imageVector = if (tab == OnyxLibraryTab.FAVORITES) {
-                        if (selected) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
+                OnyxLibraryTab.entries.forEachIndexed { index, tab ->
+                    val selected = targetPage == index
+                    val count = if (tab == OnyxLibraryTab.FAVORITES) favoritesCount else playlistsCount
+                    val targetLabelColor = if (selected) {
+                        if (onyxTheme.appThemePalette.isWireframe) {
+                            contrastContentColor(onyxTheme.accentColor)
+                        } else {
+                            TextPrimary
+                        }
                     } else {
-                        Icons.AutoMirrored.Rounded.PlaylistPlay
-                    },
-                    contentDescription = null,
-                    tint = if (tab == OnyxLibraryTab.FAVORITES && selected && !onyxTheme.appThemePalette.isWireframe) {
+                        TextSecondary
+                    }
+                    val targetIconTint = if (tab == OnyxLibraryTab.FAVORITES && selected && !onyxTheme.appThemePalette.isWireframe) {
                         NocturneCoral
                     } else {
-                        labelColor
-                    },
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = tab.label,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 13.5.sp,
-                    color = labelColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) {
-                                labelColor.copy(alpha = 0.14f)
-                            } else {
-                                onyxTheme.badgeFillColor
-                            }
-                        )
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = count.toString(),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                        color = labelColor
+                        targetLabelColor
+                    }
+                    val targetBadgeFill = if (selected) {
+                        targetLabelColor.copy(alpha = 0.14f)
+                    } else {
+                        onyxTheme.badgeFillColor
+                    }
+
+                    val labelColor by animateColorAsState(
+                        targetValue = targetLabelColor,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "LibraryTabLabelColor_$index"
                     )
+                    val iconTint by animateColorAsState(
+                        targetValue = targetIconTint,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "LibraryTabIconTint_$index"
+                    )
+                    val badgeFill by animateColorAsState(
+                        targetValue = targetBadgeFill,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "LibraryTabBadgeFill_$index"
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelectPage(index) }
+                            )
+                            .padding(horizontal = 12.dp)
+                            .testTag(
+                                if (tab == OnyxLibraryTab.FAVORITES) "library_tab_favorites"
+                                else "library_tab_playlists"
+                            )
+                    ) {
+                        Icon(
+                            imageVector = if (tab == OnyxLibraryTab.FAVORITES) {
+                                if (selected) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
+                            } else {
+                                Icons.AutoMirrored.Rounded.PlaylistPlay
+                            },
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = tab.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 13.5.sp,
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(badgeFill)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = count.toString(),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                                color = labelColor
+                            )
+                        }
+                    }
                 }
             }
         }
