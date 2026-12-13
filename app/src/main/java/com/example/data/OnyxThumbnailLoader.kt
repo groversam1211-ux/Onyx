@@ -17,9 +17,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileDescriptor
@@ -40,26 +42,26 @@ internal fun computeOnyxThumbMemoryCacheKb(maxMemoryBytes: Long, percent: Int, m
 /**
  * Dedicated multi-tier video thumbnail engine for Onyx.
  *
- * - Strictly unique cache keys per file + size + lastModified + target resolution (zero mix-ups).
- * - Hard concurrency cap via Dispatchers.IO.limitedParallelism(3) + per-key in-flight deduplication.
- * - Layer 1 (RAM): ~12% heap LruCache for public videos; completely separate RAM-only LruCache for Private Vault.
+ * - Strictly unique cache keys per file + size + lastModified + normalized target resolution (zero mix-ups).
+ * - Hard concurrency cap via Dispatchers.IO.limitedParallelism(4) + per-key in-flight deduplication.
+ * - Layer 1 (RAM): 25% heap (32–96 MB) LruCache for public videos; completely separate RAM-only LruCache for Private Vault.
  * - Layer 2 (Disk): bounded 40 MB LRU WebP cache in context.cacheDir/onyx_thumb_cache_v3 for public videos ONLY.
  *   Private Vault thumbnails NEVER touch disk storage and are wiped immediately when Vault closes/locks.
- * - 4-step fallback extraction chain (Disk -> ContentResolver.loadThumbnail with >= 480x260 check ->
- *   640x1440 MediaMetadataRetriever with URI/PFD/path + safeTimeUs + -1L keyframe retry ->
+ * - 4-step fallback extraction chain (Disk -> ContentResolver.loadThumbnail with >= 400 px width check ->
+ *   480x1080 MediaMetadataRetriever with URI/PFD/path + safeTimeUs + -1L keyframe retry ->
  *   ThumbnailUtils.createVideoThumbnail) + ARGB_8888 + portrait 4:3 center-crop + 1 transient retry.
  * - Never caches null / failed decodes or placeholder bitmaps.
  */
 object OnyxThumbnailLoader {
-    const val DEFAULT_WIDTH_PX: Int = 640
-    const val DEFAULT_HEIGHT_PX: Int = 360
+    const val DEFAULT_WIDTH_PX: Int = 480
+    const val DEFAULT_HEIGHT_PX: Int = 270
 
-    private const val SHARP_DECODE_WIDTH_PX = 640
-    private const val PORTRAIT_DECODE_MAX_HEIGHT_PX = 1440
-    private const val MEDIASTORE_PORTRAIT_REQ_WIDTH_PX = 640
-    private const val MEDIASTORE_PORTRAIT_REQ_HEIGHT_PX = 1280
-    private const val MEDIASTORE_MIN_VALID_WIDTH_PX = 480
-    private const val MEDIASTORE_MIN_VALID_HEIGHT_PX = 260
+    private const val SHARP_DECODE_WIDTH_PX = 480
+    private const val PORTRAIT_DECODE_MAX_HEIGHT_PX = 1080
+    private const val MEDIASTORE_PORTRAIT_REQ_WIDTH_PX = 480
+    private const val MEDIASTORE_PORTRAIT_REQ_HEIGHT_PX = 1080
+    private const val MEDIASTORE_MIN_VALID_WIDTH_PX = 400
+    private const val MEDIASTORE_MIN_VALID_HEIGHT_PX = 220
 
     private const val DISK_CACHE_DIR_NAME = "onyx_thumb_cache_v3"
     private const val LEGACY_DISK_CACHE_DIR_NAME = "onyx_thumb_cache"
@@ -67,7 +69,7 @@ object OnyxThumbnailLoader {
     private const val MAX_DISK_CACHE_BYTES = 40L * 1024L * 1024L
     private const val TARGET_DISK_TRIM_BYTES = 30L * 1024L * 1024L
     private const val DISK_PRUNE_INTERVAL = 24
-    private const val DISK_WEBP_QUALITY = 88
+    private const val DISK_WEBP_QUALITY = 85
 
     private class CachedThumb(
         val bitmap: Bitmap,
@@ -75,19 +77,19 @@ object OnyxThumbnailLoader {
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(3)
+    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(4)
 
     private val publicCacheSizeKb: Int = computeOnyxThumbMemoryCacheKb(
         maxMemoryBytes = Runtime.getRuntime().maxMemory(),
-        percent = 12,
-        minKb = 12 * 1024,
-        maxKb = 64 * 1024
+        percent = 25,
+        minKb = 32 * 1024,
+        maxKb = 96 * 1024
     )
 
     private val vaultCacheSizeKb: Int = computeOnyxThumbMemoryCacheKb(
         maxMemoryBytes = Runtime.getRuntime().maxMemory(),
-        percent = 4,
-        minKb = 4 * 1024,
+        percent = 6,
+        minKb = 8 * 1024,
         maxKb = 24 * 1024
     )
 
@@ -147,39 +149,48 @@ object OnyxThumbnailLoader {
     }
 
     /**
-     * Strictly unique cache key per file + size + lastModified + target decode dimensions.
+     * Strictly unique cache key per file + size + lastModified + normalized target dimensions
+     * so folder preview decks and inside-folder lists share the exact same RAM/disk entry.
      */
     fun thumbKeyFor(
         video: VideoItem,
         widthPx: Int = DEFAULT_WIDTH_PX,
         heightPx: Int = DEFAULT_HEIGHT_PX
     ): String {
+        val normW = maxOf(widthPx.coerceIn(64, 1440), DEFAULT_WIDTH_PX)
+        val normH = maxOf(heightPx.coerceIn(64, 1440), DEFAULT_HEIGHT_PX)
         val uriStr = video.uri.toString()
         val uriOrPath = if (video.path.isNotBlank() && video.path != uriStr) {
             "${video.path}|$uriStr"
         } else {
             uriStr
         }
-        return "${uriOrPath}_${video.sizeBytes}_${video.dateModifiedSec}_${widthPx}x${heightPx}"
+        return "${uriOrPath}_${video.sizeBytes}_${video.dateModifiedSec}_${normW}x${normH}"
+    }
+
+    /**
+     * Fast, thread-safe O(1) synchronous RAM cache lookup for Frame-0 composition.
+     */
+    fun getFromRamCache(cacheKey: String, isVault: Boolean = false): ImageBitmap? {
+        return if (isVault) {
+            vaultMemoryCache.get(cacheKey)?.imageBitmap
+        } else {
+            publicMemoryCache.get(cacheKey)?.imageBitmap ?: vaultMemoryCache.get(cacheKey)?.imageBitmap
+        }
     }
 
     /**
      * Synchronous O(1) RAM lookup for Composables (`remember(thumbKey)`).
      */
-    fun getFromMemory(thumbKey: String, isVault: Boolean = false): ImageBitmap? {
-        return if (isVault) {
-            vaultMemoryCache.get(thumbKey)?.imageBitmap
-        } else {
-            publicMemoryCache.get(thumbKey)?.imageBitmap
-        }
-    }
+    fun getFromMemory(thumbKey: String, isVault: Boolean = false): ImageBitmap? =
+        getFromRamCache(thumbKey, isVault)
 
     fun getFromMemory(
         video: VideoItem,
         widthPx: Int = DEFAULT_WIDTH_PX,
         heightPx: Int = DEFAULT_HEIGHT_PX,
         isVault: Boolean = isVaultVideo(video)
-    ): ImageBitmap? = getFromMemory(thumbKeyFor(video, widthPx, heightPx), isVault)
+    ): ImageBitmap? = getFromRamCache(thumbKeyFor(video, widthPx, heightPx), isVault)
 
     fun getBitmapFromMemory(
         video: VideoItem,
@@ -230,6 +241,57 @@ object OnyxThumbnailLoader {
         return loadCachedThumb(context, video, widthPx, heightPx, isVault)?.bitmap
     }
 
+    /**
+     * Pre-warms up to 12 non-Vault folder thumbnails from disk cache into RAM in parallel on IO
+     * the moment a folder is opened so evicted folder items are already in RAM on Frame 0.
+     */
+    suspend fun prewarmFromDiskToRam(
+        context: Context,
+        videos: List<VideoItem>,
+        widthPx: Int = DEFAULT_WIDTH_PX,
+        heightPx: Int = DEFAULT_HEIGHT_PX
+    ) {
+        if (videos.isEmpty()) return
+        val appContext = context.applicationContext
+        val safeW = widthPx.coerceIn(64, 1440)
+        val safeH = heightPx.coerceIn(64, 1440)
+        val targets = videos.take(12)
+        withContext(decodeDispatcher) {
+            val dir = diskCacheDir ?: ensureDiskCacheDir(appContext)?.also { diskCacheDir = it }
+                ?: return@withContext
+            coroutineScope {
+                for (video in targets) {
+                    if (isVaultVideo(video)) continue
+                    val uriStr = video.uri.toString()
+                    if (uriStr.startsWith("http://", ignoreCase = true) ||
+                        uriStr.startsWith("https://", ignoreCase = true) ||
+                        uriStr.startsWith("rtsp://", ignoreCase = true)
+                    ) {
+                        continue
+                    }
+                    val thumbKey = thumbKeyFor(video, safeW, safeH)
+                    if (publicMemoryCache.get(thumbKey) != null) continue
+                    launch {
+                        if (publicMemoryCache.get(thumbKey) != null) return@launch
+                        val diskBmp = readFromDiskCache(appContext, thumbKey, dir) ?: return@launch
+                        if (publicMemoryCache.get(thumbKey) != null) {
+                            if (!diskBmp.isRecycled) {
+                                try {
+                                    diskBmp.recycle()
+                                } catch (_: Throwable) {
+                                }
+                            }
+                            return@launch
+                        }
+                        val cached = CachedThumb(diskBmp, diskBmp.asImageBitmap())
+                        activePublicKeys.add(thumbKey)
+                        publicMemoryCache.put(thumbKey, cached)
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun loadCachedThumb(
         context: Context,
         video: VideoItem,
@@ -267,7 +329,7 @@ object OnyxThumbnailLoader {
 
             return try {
                 val decoded: CachedThumb? = withContext(decodeDispatcher) {
-                    // Re-check RAM after acquiring a limitedParallelism(3) slot
+                    // Re-check RAM after acquiring a limitedParallelism(4) slot
                     memCache.get(thumbKey)?.let { return@withContext it }
 
                     // Layer 2 (Disk): public library videos ONLY (Vault NEVER reads or writes disk cache)
@@ -360,7 +422,7 @@ object OnyxThumbnailLoader {
         var extracted: Bitmap? = null
 
         // Step 1: API 29+ ContentResolver.loadThumbnail (local content:// URIs only, never Vault).
-        // Reject tiny blurry MediaStore micro-thumbnails (< 480x260) common on tall portrait videos.
+        // Reject tiny blurry MediaStore micro-thumbnails (< 400 px wide) common on tall portrait videos.
         if (!isVault && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLocalContentUri) {
             val mediaStoreBmp = try {
                 context.contentResolver.loadThumbnail(
@@ -385,7 +447,7 @@ object OnyxThumbnailLoader {
             }
         }
 
-        // Step 2: MediaMetadataRetriever with safe FileDescriptor / URI / path + 640x1440 high-width decode
+        // Step 2: MediaMetadataRetriever with safe FileDescriptor / URI / path + 480x1080 crisp 1:1 decode
         if (extracted == null) {
             extracted = extractViaMediaMetadataRetriever(
                 context = context,
@@ -775,8 +837,8 @@ object OnyxThumbnailLoader {
         bmp = ensureArgb8888SoftwareBitmap(bmp)
 
         // Smart center-crop tall portrait frames (e.g. 9:20 Reels / screen recordings) to a crisp 4:3
-        // landscape crop (~640x480 or ~576x432) so both 4:3 folder stacks and 16:9 grids stay sharp
-        // with ~65% less RAM per thumbnail. Landscape bitmaps (width >= height) stay uncropped.
+        // landscape crop (480x360) so 2-column grids and list rows stay 1:1 sharp with ~44% less RAM
+        // per thumbnail. Landscape bitmaps (width >= height) stay uncropped.
         if (!bmp.isRecycled && bmp.width > 0 && bmp.height > bmp.width * 0.9f) {
             val w = bmp.width
             val h = bmp.height
@@ -870,8 +932,8 @@ object OnyxThumbnailLoader {
 
     private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
-    private fun readFromDiskCache(context: Context, thumbKey: String): Bitmap? {
-        val dir = diskCacheDir ?: ensureDiskCacheDir(context)?.also { diskCacheDir = it } ?: return null
+    private fun readFromDiskCache(context: Context, thumbKey: String, resolvedDir: File? = null): Bitmap? {
+        val dir = resolvedDir ?: diskCacheDir ?: ensureDiskCacheDir(context)?.also { diskCacheDir = it } ?: return null
         val file = diskFileForKey(dir, thumbKey)
         if (!file.exists() || !file.isFile || file.length() <= 0L) return null
         return try {

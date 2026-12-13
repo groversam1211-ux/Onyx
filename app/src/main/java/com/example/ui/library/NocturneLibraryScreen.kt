@@ -6794,6 +6794,7 @@ fun VideoAsyncThumbnail(
     isVault: Boolean = false
 ) {
     val context = LocalContext.current
+    val onyxTheme = LocalOnyxThemeState.current
     val isVaultItem = isVault || OnyxThumbnailLoader.isVaultVideo(video)
     val thumbKey = remember(
         video.uri,
@@ -6805,24 +6806,28 @@ fun VideoAsyncThumbnail(
     ) {
         OnyxThumbnailLoader.thumbKeyFor(video, targetWidthPx, targetHeightPx)
     }
-    var imageBitmap by remember(thumbKey, isVaultItem) {
-        mutableStateOf<ImageBitmap?>(OnyxThumbnailLoader.getFromMemory(thumbKey, isVaultItem))
+    var thumb by remember(thumbKey, isVaultItem) {
+        mutableStateOf<ImageBitmap?>(OnyxThumbnailLoader.getFromRamCache(thumbKey, isVaultItem))
     }
+    val startedCold = remember(thumbKey, isVaultItem) { thumb == null }
 
-    LaunchedEffect(thumbKey, isVaultItem) {
-        if (imageBitmap == null) {
-            imageBitmap = OnyxThumbnailLoader.loadThumbnail(
+    if (thumb == null) {
+        LaunchedEffect(thumbKey, isVaultItem) {
+            val loaded = OnyxThumbnailLoader.loadThumbnail(
                 context = context,
                 video = video,
                 widthPx = targetWidthPx,
                 heightPx = targetHeightPx,
                 isVault = isVaultItem
             )
+            if (loaded != null) {
+                thumb = loaded
+            }
         }
     }
 
-    val currentBmp = imageBitmap
-    if (currentBmp != null) {
+    val currentBmp = thumb
+    if (!startedCold && currentBmp != null) {
         Image(
             bitmap = currentBmp,
             contentDescription = video.title,
@@ -6831,16 +6836,44 @@ fun VideoAsyncThumbnail(
             modifier = modifier
         )
     } else {
+        val fadeAlpha by animateFloatAsState(
+            targetValue = if (currentBmp != null) 1f else 0f,
+            animationSpec = tween(durationMillis = 120),
+            label = "onyx_thumb_fade"
+        )
+        val placeholderSurface = onyxTheme.glassElevatedColor
+        val placeholderIconTint = onyxTheme.secondaryTextColor.copy(alpha = 0.45f)
         Box(
             contentAlignment = Alignment.Center,
-            modifier = modifier.background(Color(0xFF141416))
+            modifier = modifier
         ) {
-            Icon(
-                imageVector = Icons.Default.Movie,
-                contentDescription = null,
-                tint = TextSecondary.copy(alpha = 0.5f),
-                modifier = Modifier.size(20.dp)
-            )
+            if (fadeAlpha < 0.99f) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(placeholderSurface)
+                ) {
+                    if (currentBmp == null) {
+                        Icon(
+                            imageVector = Icons.Default.Movie,
+                            contentDescription = null,
+                            tint = placeholderIconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            if (currentBmp != null) {
+                Image(
+                    bitmap = currentBmp,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    alpha = fadeAlpha,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }

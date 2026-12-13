@@ -495,6 +495,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     private var mediaStoreDebounceJob: Job? = null
     private var emptyFolderExitJob: Job? = null
+    private var folderPrewarmJob: Job? = null
     private var lastSwipeRemovalElapsedMs: Long = 0L
     private val pendingSecondaryRemovalIdentifiers = linkedSetOf<String>()
     private var deferredSecondaryPublicSyncJob: Job? = null
@@ -2011,6 +2012,18 @@ class NocturneViewModel @JvmOverloads constructor(
     fun openFolder(folder: VideoFolder?) {
         emptyFolderExitJob?.cancel()
         emptyFolderExitJob = null
+        folderPrewarmJob?.cancel()
+        if (folder != null && folder.videos.isNotEmpty() && !isVaultContextOpen()) {
+            val snapshot = folder.videos.take(12)
+            folderPrewarmJob = viewModelScope.launch(Dispatchers.IO) {
+                com.example.data.OnyxThumbnailLoader.prewarmFromDiskToRam(
+                    context = getApplication(),
+                    videos = snapshot
+                )
+            }
+        } else {
+            folderPrewarmJob = null
+        }
         _selectedFolder.value = folder
     }
 
