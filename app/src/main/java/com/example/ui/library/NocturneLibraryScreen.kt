@@ -1271,7 +1271,8 @@ fun NocturneLibraryScreen(
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     onSortAndViewClick = { showSortAndViewSheet = true },
-                                    onMoreClick = { topOverflowMenuState.toggle() }
+                                    onMoreClick = { topOverflowMenuState.toggle() },
+                                    showSortAndViewAction = false
                                 )
                                 NetworkStreamHubScreen(
                                     recentStreams = customStreamEntries,
@@ -1289,7 +1290,8 @@ fun NocturneLibraryScreen(
                                         )
                                     },
                                     onToggleFavoriteStream = { uriStr -> viewModel.toggleFavoriteStream(uriStr) },
-                                    onRemoveStream = { uriStr -> viewModel.removeStreamFromHistory(uriStr) }
+                                    onRemoveStream = { uriStr -> viewModel.removeStreamFromHistory(uriStr) },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
 
