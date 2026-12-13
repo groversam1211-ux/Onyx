@@ -573,7 +573,12 @@ class NocturnePrefs(context: Context) {
     var eqPreset: EqPreset
         get() {
             val raw = prefs.getString("stage2_eq_preset", EqPreset.FLAT.name)
-            return EqPreset.entries.find { it.name == raw } ?: EqPreset.FLAT
+            return EqPreset.entries.find { it.name == raw } ?: when (raw) {
+                "VOICE_DOC" -> EqPreset.DIALOGUE
+                "BASS_HEAVY" -> EqPreset.BASS_BOOST
+                "TREBLE_CRISP" -> EqPreset.CUSTOM
+                else -> EqPreset.FLAT
+            }
         }
         set(value) = prefs.edit().putString("stage2_eq_preset", value.name).apply()
 

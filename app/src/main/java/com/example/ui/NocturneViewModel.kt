@@ -4546,11 +4546,8 @@ class NocturneViewModel @JvmOverloads constructor(
     fun batchToggleFavoriteSelected(markFavorite: Boolean) {
         val selected = _selectedVideoUris.value
         if (selected.isEmpty()) return
-        val updated = prefs.favoriteVideoUris.toMutableSet()
-        if (markFavorite) {
-            updated.addAll(selected)
-        } else {
-            updated.removeAll(selected)
+        val updated = prefs.favoriteVideoUris.toMutableSet().apply {
+            if (markFavorite) addAll(selected) else removeAll(selected)
         }
         prefs.favoriteVideoUris = updated
         _favoriteVideoUris.value = updated
@@ -4569,7 +4566,7 @@ class NocturneViewModel @JvmOverloads constructor(
         val updated = prefs.toggleFavoriteVideo(uriString)
         _favoriteVideoUris.value = updated
         val isFav = uriString in updated
-        playerEngine.showGlassToast(if (isFav) "Added to Favorites ⭐" else "Removed from Favorites")
+        playerEngine.showGlassToast(if (isFav) "Added to Favorites" else "Removed from Favorites")
     }
 
     fun toggleWatchLaterVideo(uriString: String) {
@@ -4579,23 +4576,27 @@ class NocturneViewModel @JvmOverloads constructor(
         playerEngine.showGlassToast(if (isAdded) "Added to Watch Later 🕒" else "Removed from Watch Later")
     }
 
-    fun createPlaylist(name: String, description: String, initialUris: List<String> = emptyList()) {
+    fun createPlaylist(name: String, description: String = "", initialUris: List<String> = emptyList()) {
         val updated = prefs.createCustomPlaylist(name, description, initialUris)
         _customPlaylists.value = updated
         clearMultiSelection()
-        playerEngine.showGlassToast("Playlist Created: $name")
+        val createdName = updated.firstOrNull()?.name ?: name.trim().ifBlank { "Playlist" }
+        playerEngine.showGlassToast(
+            if (initialUris.isNotEmpty()) "Created \"$createdName\" (${initialUris.size})"
+            else "Playlist created: $createdName"
+        )
     }
 
-    fun renamePlaylist(playlistId: String, newName: String, newDescription: String) {
+    fun renamePlaylist(playlistId: String, newName: String, newDescription: String = "") {
         val updated = prefs.renameCustomPlaylist(playlistId, newName, newDescription)
         _customPlaylists.value = updated
-        playerEngine.showGlassToast("Playlist Updated")
+        playerEngine.showGlassToast("Playlist renamed")
     }
 
     fun deletePlaylist(playlistId: String) {
         val updated = prefs.deleteCustomPlaylist(playlistId)
         _customPlaylists.value = updated
-        playerEngine.showGlassToast("Playlist Deleted")
+        playerEngine.showGlassToast("Playlist deleted")
     }
 
     fun addVideosToPlaylist(playlistId: String, uris: Collection<String>) {
@@ -4604,7 +4605,9 @@ class NocturneViewModel @JvmOverloads constructor(
         _customPlaylists.value = updated
         clearMultiSelection()
         val plName = updated.find { it.id == playlistId }?.name ?: "Playlist"
-        playerEngine.showGlassToast("Added ${uris.size} video(s) to $plName")
+        playerEngine.showGlassToast(
+            if (uris.size == 1) "Added to $plName" else "Added ${uris.size} videos to $plName"
+        )
     }
 
     fun removeVideoFromPlaylist(playlistId: String, uriString: String) {

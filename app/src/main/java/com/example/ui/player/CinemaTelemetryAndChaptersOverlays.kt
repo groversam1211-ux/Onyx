@@ -499,12 +499,11 @@ fun ChaptersRightDrawer(
         }
     }
 
-    PlayerFloatingSideTile(
+    OnyxPlayerSideDrawer(
         title = "Chapters",
-        icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-        onClose = onClose,
+        onDismiss = onClose,
         useLazyContainer = true,
-        headerTrailingContent = {
+        headerActions = {
             if (chapters.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -542,7 +541,7 @@ fun ChaptersRightDrawer(
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 12.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
