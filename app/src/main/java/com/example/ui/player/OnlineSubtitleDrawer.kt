@@ -165,11 +165,12 @@ fun OnlineSubtitleSearchRightDrawer(
         OnlineSubtitleManager.languageOptionForCode(selectedLangCode)
     }
 
-    OnyxPlayerSideDrawer(
+    PlayerFloatingSideTile(
         title = "Online Subtitles",
-        onDismiss = onClose,
+        icon = Icons.Default.CloudDownload,
+        onClose = onClose,
         useLazyContainer = true,
-        headerActions = {
+        headerTrailingContent = {
             if (remainingDownloads >= 0) {
                 Box(
                     modifier = Modifier
@@ -465,7 +466,7 @@ fun OnlineSubtitleSearchRightDrawer(
                 }
             }
             Spacer(modifier = Modifier.weight(1f))
-            return@OnyxPlayerSideDrawer
+            return@PlayerFloatingSideTile
         }
 
         // 3. Error Banner

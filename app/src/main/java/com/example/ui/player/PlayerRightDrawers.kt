@@ -12,11 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,10 +94,6 @@ enum class ActiveRightDrawer {
     SUBTITLE,
     ONLINE_SUBTITLE_SEARCH,
     MORE_POWER_GRID,
-    PLAYBACK_SPEED,
-    SLEEP_TIMER,
-    CUSTOMIZE_RIBBON,
-    NETWORK_STREAM,
     DISPLAY_SETTINGS,
     PLAYLISTS,
     BOOKMARKS,
@@ -111,27 +104,26 @@ enum class ActiveRightDrawer {
 }
 
 /**
- * Shared flagship right-side cinema drawer container used by every in-player menu and sub-menu.
- *
- * - Smooth horizontal dark-fade gradient scrim anchored to the right edge (`Transparent -> 0.72f -> 0.92f`)
- *   with zero hard rectangular edges or heavy opaque boxes in both landscape and portrait.
- * - Uniform width (~45% in landscape, ~82% in portrait) safely respecting display cutouts,
- *   status bars, and navigation gesture bars.
- * - Identical header row (`title` on left, optional `headerActions`, crisp `×` close button on right)
- *   with a subtle translucent hairline divider below.
+ * Section 2.2: Frameless Right-Side Scrim Geometry (No Boxed Card or Borders):
+ * - Full-height right-aligned overlay covering the right 48% of the screen in Landscape (78% in Portrait)
+ * - Backed by a smooth horizontal gradient:
+ *   Brush.horizontalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f), Color.Black.copy(alpha = 0.92f)))
+ * - Uses Modifier.statusBarsPadding().navigationBarsPadding().padding(start = 32.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
+ * - Vertically scrollable content (verticalScroll)
  */
 @Composable
-fun OnyxPlayerSideDrawer(
+fun PlayerFloatingSideTile(
     title: String,
-    onDismiss: () -> Unit,
-    headerActions: @Composable RowScope.() -> Unit = {},
+    icon: ImageVector? = null,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
     useLazyContainer: Boolean = false,
+    headerTrailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-    val widthFraction = if (isPortrait) 0.82f else 0.45f
+    val widthFraction = if (isPortrait) 0.78f else 0.46f
     val noRippleSource = remember { MutableInteractionSource() }
 
     Box(
@@ -144,115 +136,68 @@ fun OnyxPlayerSideDrawer(
             .background(
                 Brush.horizontalGradient(
                     0.00f to Color.Transparent,
-                    0.24f to Color.Black.copy(alpha = 0.72f),
-                    0.66f to Color.Black.copy(alpha = 0.88f),
-                    1.00f to Color.Black.copy(alpha = 0.92f)
+                    0.28f to Color(0x80000000),
+                    0.65f to Color(0xD9050608),
+                    1.00f to Color(0xF2050608)
                 )
             )
             .clickable(
                 interactionSource = noRippleSource,
                 indication = null,
-                onClick = {} // Prevent taps inside the drawer from bubbling to the video canvas
+                onClick = {} // Prevent taps inside the right overlay from bubbling to the video canvas
             )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .displayCutoutPadding()
-                .padding(
-                    start = if (isPortrait) 32.dp else 36.dp,
-                    end = 22.dp,
-                    top = 14.dp,
-                    bottom = 14.dp
+                .padding(start = 38.dp, end = 26.dp, top = 20.dp, bottom = 16.dp)
+                .then(
+                    if (useLazyContainer) Modifier else Modifier.verticalScroll(rememberScrollState())
                 )
         ) {
-            if (title.isNotEmpty()) {
+        if (title.isNotEmpty() || headerTrailingContent != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = title,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    headerTrailingContent?.invoke()
+                    IconButton(
+                        onClick = onClose,
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .size(28.dp)
+                            .testTag("close_right_drawer_button")
                     ) {
-                        headerActions()
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("close_right_drawer_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close $title",
-                                tint = Color.White.copy(alpha = 0.80f),
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Overlay",
+                            tint = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                }
-                HorizontalDivider(
-                    color = Color.White.copy(alpha = 0.10f),
-                    thickness = 0.6.dp
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            if (useLazyContainer) {
-                content()
-            } else {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    content()
-                    Spacer(modifier = Modifier.height(18.dp))
                 }
             }
         }
-    }
-}
 
-@Composable
-fun PlayerFloatingSideTile(
-    title: String,
-    icon: ImageVector? = null,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-    useLazyContainer: Boolean = false,
-    headerTrailingContent: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    OnyxPlayerSideDrawer(
-        title = title,
-        onDismiss = onClose,
-        headerActions = {
-            headerTrailingContent?.invoke()
-        },
-        modifier = modifier,
-        useLazyContainer = useLazyContainer,
-        content = content
-    )
+        content()
+        }
+    }
 }
 
 @Composable
@@ -263,11 +208,11 @@ fun RightFrostedGlassDrawerContainer(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    OnyxPlayerSideDrawer(
+    PlayerFloatingSideTile(
         title = title,
-        onDismiss = onClose,
+        icon = icon,
+        onClose = onClose,
         modifier = modifier,
-        useLazyContainer = false,
         content = content
     )
 }
@@ -334,14 +279,14 @@ fun AudioTrackRightDrawer(
         }
     }
 
-    OnyxPlayerSideDrawer(
+    PlayerFloatingSideTile(
         title = "Audio",
-        onDismiss = onClose,
+        icon = Icons.Default.MusicNote,
+        onClose = onClose,
         useLazyContainer = true,
         modifier = Modifier.testTag("audio_right_drawer")
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(bottom = 24.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -670,14 +615,14 @@ fun SubtitleRightDrawer(
         }
     }
 
-    OnyxPlayerSideDrawer(
+    PlayerFloatingSideTile(
         title = "Subtitle",
-        onDismiss = onClose,
+        icon = Icons.Default.Subtitles,
+        onClose = onClose,
         useLazyContainer = true,
         modifier = Modifier.testTag("subtitle_right_drawer")
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(bottom = 24.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)

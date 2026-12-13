@@ -1193,9 +1193,7 @@ fun NocturneLibraryScreen(
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     onSortAndViewClick = { showSortAndViewSheet = true },
-                                    onMoreClick = { topOverflowMenuState.toggle() },
-                                    showSortAndViewAction = false,
-                                    titleFontSize = 24.sp
+                                    onMoreClick = { topOverflowMenuState.toggle() }
                                 )
                                 NetworkStreamHubScreen(
                                     recentStreams = customStreamEntries,
@@ -1923,26 +1921,16 @@ fun NocturneLibraryScreen(
                     pendingPlaylistAddUris = null
                 },
                 onAddToFavorites = {
-                    targetUris.forEach { uri ->
-                        if (uri !in favoriteVideoUris) {
-                            viewModel.toggleFavoriteVideo(uri)
-                        }
-                    }
+                    targetUris.forEach { viewModel.toggleFavoriteVideo(it) }
                     viewModel.clearMultiSelection()
                     pendingPlaylistAddUris = null
                 },
                 onAddToWatchLater = {
-                    targetUris.forEach { uri ->
-                        if (uri !in watchLaterVideoUris) {
-                            viewModel.toggleWatchLaterVideo(uri)
-                        }
-                    }
+                    targetUris.forEach { viewModel.toggleWatchLaterVideo(it) }
                     viewModel.clearMultiSelection()
                     pendingPlaylistAddUris = null
                 },
-                onDismiss = {
-                    pendingPlaylistAddUris = null
-                }
+                onDismiss = { pendingPlaylistAddUris = null }
             )
         }
 
@@ -1959,7 +1947,7 @@ fun NocturneLibraryScreen(
             state = topOverflowMenuState,
             showSettingsOverflowItem = !isSettingsInBottomBar,
             onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-            onOpenAppThemeClick = { showAppThemeModal = true },
+            onOpenAppThemeClick = { viewModel.openSettingsCategory(SettingsCategory.UI_THEMES) },
             onOpenNetworkStreamClick = { viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) },
             onOpenSettingsClick = { viewModel.openSettingsCategory(SettingsCategory.ROOT) }
         )
@@ -2188,8 +2176,7 @@ private fun OnyxCleanHeaderBar(
     onMoreClick: () -> Unit,
     showSortAndViewAction: Boolean = true,
     showSearchAction: Boolean = false,
-    onSearchClick: () -> Unit = {},
-    titleFontSize: androidx.compose.ui.unit.TextUnit = 28.sp
+    onSearchClick: () -> Unit = {}
 ) {
     val onyxTheme = LocalOnyxThemeState.current
 
@@ -2237,7 +2224,7 @@ private fun OnyxCleanHeaderBar(
                     text = title,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = titleFontSize,
+                    fontSize = 28.sp,
                     color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -3445,7 +3432,7 @@ private fun OnyxHomeTabContent(
 }
 
 @Composable
-internal fun homeMeasuredBottomContentPadding(isSelectionBarActive: Boolean): Dp {
+private fun homeMeasuredBottomContentPadding(isSelectionBarActive: Boolean): Dp {
     val dockBottomClearance = LocalOnyxDockBottomClearance.current
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val measuredDockPadding = if (dockBottomClearance > 0.dp) {
@@ -4751,7 +4738,7 @@ private fun buildFolderSwipeAction(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun OnyxBorderlessVideoRow(
+private fun OnyxBorderlessVideoRow(
     video: VideoItem,
     compact: Boolean,
     globalSettings: NocturneGlobalSettings,
@@ -6481,7 +6468,7 @@ private fun BatchActionButton(
     }
 }
 
-internal val OnyxRowPlacementSpec = spring(
+private val OnyxRowPlacementSpec = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = 520f,
     visibilityThreshold = IntOffset.VisibilityThreshold
@@ -6566,7 +6553,7 @@ fun VideoAsyncThumbnail(
             bitmap = currentBmp,
             contentDescription = video.title,
             contentScale = ContentScale.Crop,
-            filterQuality = FilterQuality.Medium,
+            filterQuality = FilterQuality.Low,
             modifier = modifier
         )
     } else {

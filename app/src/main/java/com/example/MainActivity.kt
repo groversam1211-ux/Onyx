@@ -649,12 +649,7 @@ class MainActivity : ComponentActivity() {
             // Release peak refresh-rate lock while VideoPlayerScreen is open; restore orientation & system bars on Homepage
             LaunchedEffect(isPlayerOpen) {
                 applyAdaptivePeakRefreshRate(isPlayerOpen = isPlayerOpen)
-                if (isPlayerOpen) {
-                    window.setBackgroundDrawableResource(android.R.color.black)
-                    window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
-                    WindowInsetsControllerCompat(window, window.decorView)
-                        .hide(WindowInsetsCompat.Type.ime())
-                } else {
+                if (!isPlayerOpen) {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     WindowInsetsControllerCompat(window, window.decorView)
                         .show(WindowInsetsCompat.Type.systemBars())
@@ -777,9 +772,18 @@ class MainActivity : ComponentActivity() {
                         AnimatedContent(
                             targetState = isPlayerOpen,
                             transitionSpec = {
-                                // Instant 0ms Frame-0 handoff both entering and exiting the player so Light themes
-                                // never flash behind SurfaceView initialization or landscape rotation.
-                                EnterTransition.None togetherWith ExitTransition.None
+                                if (!targetState) {
+                                    // Point 2.2: 0ms instant Frame-0 transition back from Video Player to Folder / Home
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    (fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                                        scaleIn(
+                                            initialScale = 0.96f,
+                                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                                        )).togetherWith(
+                                        fadeOut(tween(durationMillis = 180, easing = FastOutLinearInEasing))
+                                    )
+                                }
                             },
                             label = "NocturneRootTransition"
                         ) { showPlayer ->
