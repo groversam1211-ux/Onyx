@@ -116,21 +116,18 @@ fun NetworkStreamThumbnail(
     entry: CustomStreamEntry,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val onyxTheme = LocalOnyxThemeState.current
-    val cacheVersion by NetworkStreamThumbnailCache.cacheVersion.collectAsState()
     val formatLabel = remember(entry.uriString) {
-        NetworkStreamThumbnailCache.detectStreamFormatLabel(entry.uriString)
-    }
-
-    // Strict local-only cache read (zero extra network bandwidth on the list screen)
-    val bmp by produceState<Bitmap?>(
-        initialValue = null,
-        key1 = entry.uriString,
-        key2 = cacheVersion
-    ) {
-        value = withContext(Dispatchers.IO) {
-            NetworkStreamThumbnailCache.loadCachedBitmap(context, entry.uriString)
+        val lower = entry.uriString.lowercase()
+        when {
+            lower.contains(".m3u8") || lower.contains("hls") -> "HLS"
+            lower.contains(".mpd") || lower.contains("dash") -> "DASH"
+            lower.startsWith("rtsp://") -> "RTSP"
+            lower.startsWith("rtmp://") -> "RTMP"
+            lower.contains(".mkv") -> "MKV"
+            lower.contains(".mp4") -> "MP4"
+            lower.contains(".webm") -> "WEBM"
+            else -> "STREAM"
         }
     }
 
@@ -167,61 +164,30 @@ fun NetworkStreamThumbnail(
             .background(fallbackBrush)
             .border(0.85.dp, fallbackBorder, shape)
     ) {
-        val loaded = bmp
-        if (loaded != null) {
-            val imageBmp = remember(loaded) { loaded.asImageBitmap() }
-            Image(
-                bitmap = imageBmp,
-                contentDescription = entry.title,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
-                modifier = Modifier.fillMaxSize()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Language,
+                contentDescription = null,
+                tint = onyxTheme.accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.90f else 0.88f),
+                modifier = Modifier.size(16.dp)
             )
-            // Subtle corner format badge over captured video frame
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .padding(horizontal = 4.dp, vertical = 1.5.dp)
-            ) {
-                Text(
-                    text = formatLabel,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 8.sp,
-                    letterSpacing = 0.3.sp,
-                    color = Color.White.copy(alpha = 0.94f)
-                )
-            }
-        } else {
-            // Sleek theme-matched fallback card for Light, Dark, and AMOLED themes
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Language,
-                    contentDescription = null,
-                    tint = onyxTheme.accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.90f else 0.88f),
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = formatLabel,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 8.5.sp,
-                    letterSpacing = 0.5.sp,
-                    color = if (onyxTheme.isLightTheme) {
-                        onyxTheme.primaryTextColor.copy(alpha = 0.78f)
-                    } else {
-                        Color.White.copy(alpha = 0.82f)
-                    }
-                )
-            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = formatLabel,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 8.5.sp,
+                letterSpacing = 0.5.sp,
+                color = if (onyxTheme.isLightTheme) {
+                    onyxTheme.primaryTextColor.copy(alpha = 0.78f)
+                } else {
+                    Color.White.copy(alpha = 0.82f)
+                }
+            )
         }
     }
 }

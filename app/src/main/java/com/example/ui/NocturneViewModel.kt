@@ -722,10 +722,7 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _customPlaylists = MutableStateFlow(prefs.getCustomPlaylists())
     val customPlaylists: StateFlow<List<VideoPlaylist>> = _customPlaylists.asStateFlow()
 
-    private val _favoriteVideoUrisOrdered = MutableStateFlow(prefs.favoriteVideoUrisOrdered)
-    val favoriteVideoUrisOrdered: StateFlow<List<String>> = _favoriteVideoUrisOrdered.asStateFlow()
-
-    private val _favoriteVideoUris = MutableStateFlow(_favoriteVideoUrisOrdered.value.toSet())
+    private val _favoriteVideoUris = MutableStateFlow(prefs.favoriteVideoUris)
     val favoriteVideoUris: StateFlow<Set<String>> = _favoriteVideoUris.asStateFlow()
 
     private val _watchLaterVideoUris = MutableStateFlow(prefs.watchLaterVideoUris)
@@ -3201,7 +3198,6 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun removeStreamFromHistory(uriString: String) {
         prefs.removeCustomStream(uriString)
-        com.example.data.NetworkStreamThumbnailCache.deleteCachedThumbnail(getApplication(), uriString)
         _customStreamEntries.value = prefs.getCustomStreams()
     }
 
@@ -4550,9 +4546,11 @@ class NocturneViewModel @JvmOverloads constructor(
     fun batchToggleFavoriteSelected(markFavorite: Boolean) {
         val selected = _selectedVideoUris.value
         if (selected.isEmpty()) return
-        val updatedOrdered = prefs.setFavoriteVideosBatch(selected, markFavorite)
-        _favoriteVideoUrisOrdered.value = updatedOrdered
-        _favoriteVideoUris.value = updatedOrdered.toSet()
+        val updated = prefs.favoriteVideoUris.toMutableSet().apply {
+            if (markFavorite) addAll(selected) else removeAll(selected)
+        }
+        prefs.favoriteVideoUris = updated
+        _favoriteVideoUris.value = updated
         clearMultiSelection()
         playerEngine.showGlassToast(
             if (markFavorite) "Added ${selected.size} video(s) to Favorites"
@@ -4565,20 +4563,10 @@ class NocturneViewModel @JvmOverloads constructor(
     // ========================================================================
 
     fun toggleFavoriteVideo(uriString: String) {
-        val updatedOrdered = prefs.toggleFavoriteVideo(uriString)
-        _favoriteVideoUrisOrdered.value = updatedOrdered
-        _favoriteVideoUris.value = updatedOrdered.toSet()
-        val isFav = uriString in _favoriteVideoUris.value
+        val updated = prefs.toggleFavoriteVideo(uriString)
+        _favoriteVideoUris.value = updated
+        val isFav = uriString in updated
         playerEngine.showGlassToast(if (isFav) "Added to Favorites" else "Removed from Favorites")
-    }
-
-    fun setFavoriteVideo(uriString: String, isFavorite: Boolean, insertIndex: Int = 0, showToast: Boolean = false) {
-        val updatedOrdered = prefs.setFavoriteVideo(uriString, isFavorite, insertIndex)
-        _favoriteVideoUrisOrdered.value = updatedOrdered
-        _favoriteVideoUris.value = updatedOrdered.toSet()
-        if (showToast) {
-            playerEngine.showGlassToast(if (isFavorite) "Added to Favorites" else "Removed from Favorites")
-        }
     }
 
     fun toggleWatchLaterVideo(uriString: String) {
@@ -4622,28 +4610,8 @@ class NocturneViewModel @JvmOverloads constructor(
         )
     }
 
-    fun toggleVideosInPlaylist(playlistId: String, uris: Collection<String>): Boolean {
-        if (uris.isEmpty()) return false
-        val (updated, added) = prefs.toggleVideosInPlaylist(playlistId, uris)
-        _customPlaylists.value = updated
-        val plName = updated.find { it.id == playlistId }?.name ?: "Playlist"
-        playerEngine.showGlassToast(
-            if (added) {
-                if (uris.size == 1) "Added to $plName" else "Added ${uris.size} videos to $plName"
-            } else {
-                if (uris.size == 1) "Removed from $plName" else "Removed ${uris.size} videos from $plName"
-            }
-        )
-        return added
-    }
-
     fun removeVideoFromPlaylist(playlistId: String, uriString: String) {
         val updated = prefs.removeVideoFromPlaylist(playlistId, uriString)
-        _customPlaylists.value = updated
-    }
-
-    fun restoreVideoToPlaylist(playlistId: String, uriString: String, index: Int) {
-        val updated = prefs.restoreVideoToPlaylist(playlistId, uriString, index)
         _customPlaylists.value = updated
     }
 
@@ -4980,9 +4948,7 @@ class NocturneViewModel @JvmOverloads constructor(
             _totalWatchedMinutes.value = (prefs.totalWatchedMs / 60_000L).toInt()
             _totalPlaysCount.value = prefs.totalPlaysCount
             _customPlaylists.value = prefs.getCustomPlaylists()
-            val restoredOrderedFavorites = prefs.favoriteVideoUrisOrdered
-            _favoriteVideoUrisOrdered.value = restoredOrderedFavorites
-            _favoriteVideoUris.value = restoredOrderedFavorites.toSet()
+            _favoriteVideoUris.value = prefs.favoriteVideoUris
             _watchLaterVideoUris.value = prefs.watchLaterVideoUris
             _favoriteStreamUris.value = prefs.favoriteStreamUris
             _customStreamEntries.value = prefs.getCustomStreams()
