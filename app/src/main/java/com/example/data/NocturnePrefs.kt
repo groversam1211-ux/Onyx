@@ -1030,10 +1030,40 @@ class NocturnePrefs(context: Context) {
     // STAGE 3: VIDEO PLAYLISTS & SMART AUTO-PLAYLISTS
     // ========================================================================
 
-    var favoriteVideoUris: Set<String>
-        get() = prefs.getStringSet("stage3_favorite_video_uris", emptySet())?.toSet() ?: emptySet()
+    var favoriteVideoUrisOrdered: List<String>
+        get() {
+            val raw = prefs.getString("stage3_favorite_video_uris_ordered_json", null)
+            if (raw != null) {
+                return try {
+                    val arr = JSONArray(raw)
+                    buildList(arr.length()) {
+                        for (i in 0 until arr.length()) {
+                            val uri = arr.optString(i, "")
+                            if (uri.isNotBlank()) add(uri)
+                        }
+                    }.distinct()
+                } catch (_: Exception) {
+                    prefs.getStringSet("stage3_favorite_video_uris", emptySet())?.toList().orEmpty()
+                }
+            }
+            return prefs.getStringSet("stage3_favorite_video_uris", emptySet())?.toList().orEmpty()
+        }
         set(value) {
-            prefs.edit().putStringSet("stage3_favorite_video_uris", value.toSet()).apply()
+            val clean = value.filter { it.isNotBlank() }.distinct()
+            val arr = JSONArray()
+            clean.forEach { arr.put(it) }
+            prefs.edit()
+                .putString("stage3_favorite_video_uris_ordered_json", arr.toString())
+                .putStringSet("stage3_favorite_video_uris", clean.toSet())
+                .apply()
+        }
+
+    var favoriteVideoUris: Set<String>
+        get() = favoriteVideoUrisOrdered.toSet()
+        set(value) {
+            val existingOrdered = favoriteVideoUrisOrdered.filter { it in value }
+            val newlyAdded = value.filterNot { it in existingOrdered }
+            favoriteVideoUrisOrdered = newlyAdded + existingOrdered
         }
 
     var watchLaterVideoUris: Set<String>
@@ -1042,10 +1072,36 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putStringSet("stage3_watch_later_video_uris", value.toSet()).apply()
         }
 
-    fun toggleFavoriteVideo(uriString: String): Set<String> {
-        val cur = favoriteVideoUris.toMutableSet()
-        if (!cur.add(uriString)) cur.remove(uriString)
-        favoriteVideoUris = cur
+    fun toggleFavoriteVideo(uriString: String): List<String> {
+        val cur = favoriteVideoUrisOrdered.toMutableList()
+        if (!cur.remove(uriString)) {
+            cur.add(0, uriString)
+        }
+        favoriteVideoUrisOrdered = cur
+        return cur
+    }
+
+    fun setFavoriteVideo(uriString: String, isFavorite: Boolean, insertIndex: Int = 0): List<String> {
+        val cur = favoriteVideoUrisOrdered.toMutableList()
+        cur.remove(uriString)
+        if (isFavorite) {
+            val clampedIdx = insertIndex.coerceIn(0, cur.size)
+            cur.add(clampedIdx, uriString)
+        }
+        favoriteVideoUrisOrdered = cur
+        return cur
+    }
+
+    fun setFavoriteVideosBatch(uris: Collection<String>, markFavorite: Boolean): List<String> {
+        val cur = favoriteVideoUrisOrdered.toMutableList()
+        if (markFavorite) {
+            val toPrepend = uris.filterNot { it in cur }.distinct()
+            cur.addAll(0, toPrepend)
+        } else {
+            val removalSet = uris.toSet()
+            cur.removeAll { it in removalSet }
+        }
+        favoriteVideoUrisOrdered = cur
         return cur
     }
 
@@ -1137,10 +1193,51 @@ class NocturnePrefs(context: Context) {
         return updated
     }
 
+    fun toggleVideosInPlaylist(
+        playlistId: String,
+        uris: Collection<String>
+    ): Pair<List<VideoPlaylist>, Boolean> {
+        val targetList = uris.distinct()
+        var added = true
+        val updated = getCustomPlaylists().map { pl ->
+            if (pl.id == playlistId) {
+                val existingSet = pl.videoUris.toSet()
+                val allAlreadyPresent = targetList.isNotEmpty() && targetList.all { it in existingSet }
+                if (allAlreadyPresent) {
+                    added = false
+                    val removeSet = targetList.toSet()
+                    pl.copy(videoUris = pl.videoUris.filterNot { it in removeSet })
+                } else {
+                    added = true
+                    pl.copy(videoUris = (pl.videoUris + targetList).distinct())
+                }
+            } else pl
+        }
+        saveCustomPlaylists(updated)
+        return updated to added
+    }
+
     fun removeVideoFromPlaylist(playlistId: String, uriString: String): List<VideoPlaylist> {
         val updated = getCustomPlaylists().map { pl ->
             if (pl.id == playlistId) {
                 pl.copy(videoUris = pl.videoUris.filterNot { it == uriString })
+            } else pl
+        }
+        saveCustomPlaylists(updated)
+        return updated
+    }
+
+    fun restoreVideoToPlaylist(
+        playlistId: String,
+        uriString: String,
+        index: Int
+    ): List<VideoPlaylist> {
+        val updated = getCustomPlaylists().map { pl ->
+            if (pl.id == playlistId) {
+                val mutable = pl.videoUris.filterNot { it == uriString }.toMutableList()
+                val clampedIndex = index.coerceIn(0, mutable.size)
+                mutable.add(clampedIndex, uriString)
+                pl.copy(videoUris = mutable)
             } else pl
         }
         saveCustomPlaylists(updated)

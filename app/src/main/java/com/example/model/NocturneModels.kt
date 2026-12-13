@@ -964,6 +964,7 @@ data class VaultMediaEntry(
     val mimeType: String = "video/mp4"
 )
 
+@Immutable
 data class VideoPlaylist(
     val id: String,
     val name: String,
@@ -997,6 +998,7 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
 
 enum class LibrarySubScreen {
     NONE,
+    LIBRARY_HUB,
     PRIVATE_VAULT,
     VIDEO_PLAYLISTS,
     MEDIA_MANAGER,

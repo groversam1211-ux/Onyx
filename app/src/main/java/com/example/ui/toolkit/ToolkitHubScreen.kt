@@ -272,7 +272,7 @@ fun NetworkStreamHubScreen(
                         .padding(20.dp)
                 ) {
                     Text(
-                        text = "No custom network streams saved yet. Launch any YouTube, HLS, or direct video URL above to save it to your history.",
+                        text = "Launch any direct video (.mp4, .mkv, .webm) or HLS (.m3u8) stream URL above to save it to your history.",
                         fontSize = 13.sp,
                         color = TextSecondary
                     )
