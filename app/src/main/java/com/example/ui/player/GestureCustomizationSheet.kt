@@ -70,17 +70,11 @@ fun ControlsAndGesturesRightDrawer(
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit,
     onClose: () -> Unit
 ) {
-    RightFrostedGlassDrawerContainer(
-        title = "Controls & Gestures",
-        icon = Icons.Default.TouchApp,
-        onClose = onClose,
-        modifier = Modifier.testTag("controls_gestures_drawer")
-    ) {
-        GestureCustomizationContent(
-            config = config,
-            onUpdateConfig = onUpdateConfig
-        )
-    }
+    OnyxControlsGesturesContent(
+        config = config,
+        onUpdateConfig = onUpdateConfig,
+        onClose = onClose
+    )
 }
 
 @Composable
@@ -161,16 +155,20 @@ fun GestureCustomizationContent(
     val lightUnselectedBorder = Color(0x1A111318)
     val lightUnselectedFg = Color(0xFF14171F)
 
-    val darkUnselectedBg = NocturneCardElevated
-    val darkSelectedBorder = NocturneCyan
-    val darkUnselectedBorder = NocturneBorder
-    val darkPillText = TextPrimary
+    val darkSelectedBg = Color.White
+    val darkSelectedFg = Color.Black
+    val darkUnselectedBg = Color.White.copy(alpha = 0.08f)
+    val darkSelectedBorder = Color.White
+    val darkUnselectedBorder = Color.White.copy(alpha = 0.22f)
+    val darkPillText = Color.White
+    val sectionHairlineColor = if (isLight) Color(0x1F111318) else Color.White.copy(alpha = 0.12f)
+    val subLabelColor = if (isLight) TextSecondary else Color.White.copy(alpha = 0.72f)
 
     val pillBg: (Boolean) -> Color = { active ->
         if (isLight) {
             if (active) lightSelectedBg else lightUnselectedBg
         } else {
-            if (active) NocturneViolet else darkUnselectedBg
+            if (active) darkSelectedBg else darkUnselectedBg
         }
     }
     val pillBorder: (Boolean) -> Color = { active ->
@@ -184,20 +182,14 @@ fun GestureCustomizationContent(
         if (isLight) {
             if (active) lightSelectedFg else lightUnselectedFg
         } else {
-            darkPillText
+            if (active) darkSelectedFg else darkPillText
         }
     }
 
-    // 1. QUICK-TAP CUSTOMIZATION
-    SectionTitle("1. QUICK-TAP CUSTOMIZATION")
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(NocturneCard)
-            .padding(12.dp)
-    ) {
-        Text("Double-Tap Skip Interval", fontSize = 12.sp, color = TextSecondary)
+    // 1. QUICK-TAP CUSTOMIZATION (Borderless, zero opaque section cards)
+    SectionTitle("1. QUICK-TAP CUSTOMIZATION", isLight = isLight)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Double-Tap Skip Interval", fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -228,7 +220,7 @@ fun GestureCustomizationContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Double-Tap Center Action", fontSize = 12.sp, color = TextSecondary)
+        Text("Double-Tap Center Action", fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -257,7 +249,7 @@ fun GestureCustomizationContent(
         )
 
         Spacer(modifier = Modifier.height(6.dp))
-        Text("Single-Tap Screen Action", fontSize = 12.sp, color = TextSecondary)
+        Text("Single-Tap Screen Action", fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -281,16 +273,12 @@ fun GestureCustomizationContent(
         }
     }
 
+    HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
+
     // 2. LONG-PRESS CUSTOMIZATION
-    SectionTitle("2. LONG-PRESS CUSTOMIZATION")
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(NocturneCard)
-            .padding(12.dp)
-    ) {
-        Text("Long-Press Action", fontSize = 12.sp, color = TextSecondary)
+    SectionTitle("2. LONG-PRESS CUSTOMIZATION", isLight = isLight)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Long-Press Action", fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -312,7 +300,7 @@ fun GestureCustomizationContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Long-Press Speed Multiplier", fontSize = 12.sp, color = TextSecondary)
+        Text("Long-Press Speed Multiplier", fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -325,16 +313,8 @@ fun GestureCustomizationContent(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (isLight) pillBg(active)
-                            else if (active) NocturneAmber.copy(alpha = 0.25f) else NocturneCardElevated
-                        )
-                        .border(
-                            1.dp,
-                            if (isLight) pillBorder(active)
-                            else if (active) NocturneAmber else NocturneBorder,
-                            RoundedCornerShape(10.dp)
-                        )
+                        .background(pillBg(active))
+                        .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                         .clickable { onUpdateConfig { it.copy(longPressSpeedMultiplier = mult) } }
                         .padding(vertical = 8.dp)
                 ) {
@@ -343,23 +323,19 @@ fun GestureCustomizationContent(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        color = if (isLight) pillText(active) else if (active) NocturneAmber else TextPrimary
+                        color = pillText(active)
                     )
                 }
             }
         }
     }
 
+    HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
+
     // 3. SWIPE GESTURE TUNING
-    SectionTitle("3. SWIPE GESTURE TUNING")
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(NocturneCard)
-            .padding(12.dp)
-    ) {
-        Text("Indicator Side Layout", fontSize = 12.sp, color = TextSecondary)
+    SectionTitle("3. SWIPE GESTURE TUNING", isLight = isLight)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Indicator Side Layout", fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         IndicatorSideLayout.entries.forEach { layout ->
             val active = config.indicatorSideLayout == layout
@@ -368,10 +344,7 @@ fun GestureCustomizationContent(
                     .fillMaxWidth()
                     .padding(vertical = 3.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (isLight) pillBg(active)
-                        else if (active) NocturneViolet.copy(alpha = 0.22f) else NocturneCardElevated
-                    )
+                    .background(pillBg(active))
                     .border(1.dp, pillBorder(active), RoundedCornerShape(10.dp))
                     .clickable { onUpdateConfig { it.copy(indicatorSideLayout = layout) } }
                     .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -385,7 +358,11 @@ fun GestureCustomizationContent(
                 Text(
                     text = layout.subtitle,
                     fontSize = 10.sp,
-                    color = if (isLight && active) lightSelectedFg.copy(alpha = 0.80f) else TextSecondary
+                    color = if (active) {
+                        if (isLight) lightSelectedFg.copy(alpha = 0.80f) else Color.Black.copy(alpha = 0.72f)
+                    } else {
+                        if (isLight) TextSecondary else Color.White.copy(alpha = 0.60f)
+                    }
                 )
             }
         }
@@ -395,12 +372,12 @@ fun GestureCustomizationContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Swipe Sensitivity", fontSize = 12.sp, color = TextSecondary)
+            Text("Swipe Sensitivity", fontSize = 12.sp, color = subLabelColor)
             Text(
                 text = "${config.swipeSensitivityPercent}%",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 12.sp,
-                color = NocturneCyan
+                color = if (isLight) lightSelectedBg else Color.White
             )
         }
         Slider(
@@ -414,11 +391,15 @@ fun GestureCustomizationContent(
                     inactiveTrackColor = Color(0xFFC2C9D6)
                 )
             } else {
-                SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = NocturneViolet)
+                SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                )
             }
         )
 
-        Text("Horizontal Scrubbing Sensitivity", fontSize = 12.sp, color = TextSecondary)
+        Text("Horizontal Scrubbing Sensitivity", fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -493,16 +474,12 @@ fun GestureCustomizationContent(
         )
     }
 
+    HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
+
     // 4. HUD & LOCK PREFERENCES
-    SectionTitle("4. HUD & LOCK PREFERENCES")
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(NocturneCard)
-            .padding(12.dp)
-    ) {
-        Text("HUD Auto-Hide Delay", fontSize = 12.sp, color = TextSecondary)
+    SectionTitle("4. HUD & LOCK PREFERENCES", isLight = isLight)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("HUD Auto-Hide Delay", fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -541,13 +518,14 @@ fun GestureCustomizationContent(
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+private fun SectionTitle(text: String, isLight: Boolean = false) {
     Text(
         text = text,
         fontFamily = JetBrainsMonoFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
-        color = NocturneCyan
+        letterSpacing = 1.0.sp,
+        color = if (isLight) TextSecondary else Color.White.copy(alpha = 0.55f)
     )
 }
 

@@ -193,8 +193,8 @@ fun OnyxControlsGesturesContent(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (active) Color.White.copy(alpha = 0.16f)
-                                else Color.White.copy(alpha = 0.07f)
+                                if (active) Color.White
+                                else Color.White.copy(alpha = 0.08f)
                             )
                             .border(
                                 width = 1.dp,
@@ -209,13 +209,13 @@ fun OnyxControlsGesturesContent(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            color = Color.White
+                            color = if (active) Color(0xFF0A0B0E) else Color.White
                         )
                         Text(
                             text = layout.subtitle,
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = if (active) 0.78f else 0.55f)
+                            color = if (active) Color(0xFF0A0B0E).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.58f)
                         )
                     }
                 }

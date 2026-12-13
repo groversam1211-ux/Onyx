@@ -3605,17 +3605,16 @@ fun NocturnePlayerScreen(
 
                 // Floating A-B Repeat Controller Pill
                 AnimatedVisibility(visible = showAbControls || abPointAMs != null) {
+                    val isPointASet = abPointAMs != null
+                    val isPointBSet = abPointBMs != null
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .padding(top = 8.dp, start = 6.dp)
-                            .onyxPlayerGlassSurface(
-                                shape = CircleShape,
-                                fallbackFill = NocturneGlassStrong,
-                                fallbackBorderWidth = 1.dp,
-                                fallbackBorderColor = NocturneViolet
-                            )
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -3623,17 +3622,18 @@ fun NocturnePlayerScreen(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = NocturneCyan
+                            color = Color.White.copy(alpha = 0.85f)
                         )
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(
-                                    when (abLoopVisualState) {
-                                        1 -> NocturneAmber.copy(alpha = 0.85f)
-                                        2 -> NocturneViolet
-                                        else -> Color.White.copy(alpha = 0.12f)
-                                    }
+                                    if (isPointASet) Color.White else Color.White.copy(alpha = 0.10f)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isPointASet) Color.White else Color.White.copy(alpha = 0.22f),
+                                    shape = CircleShape
                                 )
                                 .clickable { playerEngine.setAbPointA() }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -3641,35 +3641,54 @@ fun NocturnePlayerScreen(
                             Text(
                                 text = abPointAMs?.let { "A: ${formatDuration(it)}" } ?: "Set A",
                                 fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = if (isPointASet) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.sp,
-                                color = if (abLoopVisualState == 1) Color(0xFF0A0C10) else TextPrimary
+                                color = if (isPointASet) Color.Black else Color.White
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (abPointBMs != null) NocturneViolet else Color.White.copy(alpha = 0.12f))
+                                .background(
+                                    if (isPointBSet) Color.White else Color.White.copy(alpha = 0.10f)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isPointBSet) Color.White else Color.White.copy(alpha = 0.22f),
+                                    shape = CircleShape
+                                )
                                 .clickable { playerEngine.setAbPointB() }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = abPointBMs?.let { "B: ${formatDuration(it)}" } ?: "Set B",
                                 fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = if (isPointBSet) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.sp,
-                                color = TextPrimary
+                                color = if (isPointBSet) Color.Black else Color.White
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.22f),
+                                    shape = CircleShape
+                                )
                                 .clickable {
                                     playerEngine.clearAbRepeat(showToast = true)
                                     showAbControls = false
                                 }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Text("Clear", fontSize = 11.sp, color = TextSecondary)
+                            Text(
+                                text = "Clear",
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                color = Color.White
+                            )
                         }
                     }
                 }
@@ -6853,8 +6872,9 @@ private fun resolveRibbonButtonSpec(
     val width = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 44.dp else 40.dp
     val height = if (controlsTheme == PlayerControlsTheme.SEGMENTED_PILL) 34.dp else 40.dp
 
-    val coreFill = if (isAbPendingA) {
-        NocturneAmber.copy(alpha = 0.24f)
+    val isAbActiveVisual = isAbPendingA || isAbLoopActiveItem
+    val coreFill = if (isAbActiveVisual) {
+        Color.White
     } else when (controlsTheme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
             if (isLit) Color(0xFFF5F7FA) else Color(0xD912141A)
@@ -6873,8 +6893,7 @@ private fun resolveRibbonButtonSpec(
     }
 
     val rimColor = when {
-        isAbPendingA -> NocturneAmber
-        isAbLoopActiveItem -> NocturneCyan
+        isAbActiveVisual -> Color.White.copy(alpha = 0.55f)
         else -> when (controlsTheme) {
             PlayerControlsTheme.DEFAULT_ONYX_CLASSIC ->
                 if (isLit) Color(0x52FFFFFF) else Color(0x2EFFFFFF)
@@ -6893,8 +6912,8 @@ private fun resolveRibbonButtonSpec(
         }
     }
 
-    val iconTint = if (isAbPendingA) {
-        NocturneAmber
+    val iconTint = if (isAbActiveVisual) {
+        Color.Black
     } else when (controlsTheme) {
         PlayerControlsTheme.MINIMAL_WIREFRAME ->
             if (isLit) Color(0xFF0A0C10) else Color.White
@@ -6904,8 +6923,8 @@ private fun resolveRibbonButtonSpec(
             if (isLit) Color(0xFF0A0C10) else Color(0xFFF2F5FA)
     }
 
-    val rimWidth = if (isAbPendingA || isAbLoopActiveItem) {
-        1.6.dp
+    val rimWidth = if (isAbActiveVisual) {
+        1.5.dp
     } else when (controlsTheme) {
         PlayerControlsTheme.DEFAULT_ONYX_CLASSIC -> if (isLit) 1.5.dp else 1.dp
         PlayerControlsTheme.FROSTED_SQUIRCLE -> if (isLit) 1.4.dp else 1.1.dp
@@ -6916,7 +6935,7 @@ private fun resolveRibbonButtonSpec(
         PlayerControlsTheme.DYNAMIC_ACCENT_GLOW -> if (isLit) 1.8.dp else 1.3.dp
     }
 
-    val coreInset = if (isLit || isAbPendingA) rimWidth else 0.5.dp
+    val coreInset = if (isLit || isAbActiveVisual) rimWidth else 0.5.dp
 
     return RibbonButtonSpec(
         width = width,
@@ -7061,7 +7080,7 @@ private fun ContinuousRibbonToolItem(
 ) {
     val isAbPendingA = item == QuickActionItem.AB_REPEAT && abLoopState == 1
     val isAbLoopActiveItem = item == QuickActionItem.AB_REPEAT && abLoopState == 2
-    val isLit = isActive || isAccentHighlighted || isAbLoopActiveItem
+    val isLit = isActive || isAccentHighlighted || isAbPendingA || isAbLoopActiveItem
 
     val spec = resolveRibbonButtonSpec(
         controlsTheme = controlsTheme,
@@ -7072,9 +7091,7 @@ private fun ContinuousRibbonToolItem(
     )
 
     val targetLabelColor = when {
-        isAbPendingA -> NocturneAmber
-        isAbLoopActiveItem -> NocturneCyan
-        isLit -> Color.White
+        isAbPendingA || isAbLoopActiveItem || isLit -> Color.White
         else -> Color(0xFFD8DCE6)
     }
 
@@ -7471,8 +7488,7 @@ private fun CustomizableHudSlotView(
                     isMuted = isMuted,
                     abLoopState = abLoopState,
                     tint = when {
-                        assignedItem == QuickActionItem.AB_REPEAT && abLoopState == 1 -> NocturneAmber
-                        assignedItem == QuickActionItem.AB_REPEAT && abLoopState == 2 -> NocturneCyan
+                        assignedItem == QuickActionItem.AB_REPEAT && (abLoopState == 1 || abLoopState == 2) -> Color.White
                         isHighlighted -> Color.White
                         else -> Color(0xFFE0E0E6)
                     },
@@ -7759,9 +7775,9 @@ private fun CenteredCustomizeHudModalCard(
             .onGloballyPositioned { coords ->
                 modalBoundsInRoot = coords.boundsInRoot()
             }
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xF5202026)) // Static #202026 at 96% alpha (never glows or shifts on press)
-            .border(1.dp, Color(0xFF34343E), RoundedCornerShape(18.dp)) // Static #34343E border
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.Black.copy(alpha = 0.78f))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
             .clickable(
                 interactionSource = staticInteractionSource,
                 indication = null,
@@ -8075,11 +8091,11 @@ private fun CustomizeHudGridCell(
                     .size(46.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isPlacedOnHud) Color(0xFF2E2E38)
-                        else Color(0xFF16161C)
+                        if (isPlacedOnHud) Color.White.copy(alpha = 0.16f)
+                        else Color.White.copy(alpha = 0.08f)
                     )
                     .border(
-                        width = if (isPlacedOnHud) 1.2.dp else 0.8.dp,
+                        width = if (isPlacedOnHud) 1.2.dp else 1.dp,
                         color = if (isPlacedOnHud) Color(0xFF22C55E).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.16f),
                         shape = CircleShape
                     )
@@ -8212,7 +8228,7 @@ private fun AbRepeatGlyphIcon(
     modifier: Modifier = Modifier.size(22.dp)
 ) {
     val isPendingA = abLoopState == 1
-    val letterBTint = if (isPendingA) Color.White.copy(alpha = 0.35f) else tint
+    val letterBTint = if (isPendingA) tint.copy(alpha = 0.35f) else tint
     Canvas(
         modifier = modifier.semantics {
             contentDescription = when (abLoopState) {
