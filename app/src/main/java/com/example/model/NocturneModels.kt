@@ -429,13 +429,26 @@ data class GestureCustomizationConfig(
     val doubleTapBackToExit: Boolean = true
 )
 
-enum class EqPreset(val label: String, val bandLevelsMb: List<Int>) {
+enum class EqPreset(
+    val label: String,
+    val bandLevelsMb: List<Int>,
+    val enablesNightCompression: Boolean = false
+) {
     FLAT("Flat", listOf(0, 0, 0, 0, 0)),
-    CINEMA("Cinema", listOf(500, 300, -100, 350, 550)),
-    VOICE_DOC("Voice / Documentary", listOf(-300, 150, 650, 500, 100)),
-    BASS_HEAVY("Bass Heavy", listOf(850, 600, 100, 0, 200)),
-    TREBLE_CRISP("Treble Crisp", listOf(-100, 0, 250, 600, 850)),
-    CUSTOM("Custom", listOf(0, 0, 0, 0, 0))
+    CINEMA("Cinema", listOf(450, 250, -100, 350, 500)),
+    DIALOGUE("Dialogue", listOf(-300, 100, 550, 450, 100)),
+    NIGHT_MODE("Night Mode", listOf(-450, -100, 450, 350, -150), enablesNightCompression = true),
+    BASS_BOOST("Bass Boost", listOf(750, 500, 100, 0, 150)),
+    CUSTOM("Custom", listOf(0, 0, 0, 0, 0));
+
+    companion object {
+        fun fromStorageName(raw: String?): EqPreset = when (raw) {
+            "VOICE_DOC" -> DIALOGUE
+            "BASS_HEAVY" -> BASS_BOOST
+            "TREBLE_CRISP" -> CINEMA
+            else -> entries.find { it.name == raw } ?: FLAT
+        }
+    }
 }
 
 // ============================================================================

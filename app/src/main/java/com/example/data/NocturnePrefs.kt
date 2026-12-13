@@ -573,20 +573,24 @@ class NocturnePrefs(context: Context) {
     var eqPreset: EqPreset
         get() {
             val raw = prefs.getString("stage2_eq_preset", EqPreset.FLAT.name)
-            return EqPreset.entries.find { it.name == raw } ?: EqPreset.FLAT
+            return EqPreset.fromStorageName(raw)
         }
         set(value) = prefs.edit().putString("stage2_eq_preset", value.name).apply()
 
     var bassBoostStrength: Int
-        get() = prefs.getInt("stage2_bass_boost", 0)
-        set(value) = prefs.edit().putInt("stage2_bass_boost", value).apply()
+        get() = prefs.getInt("stage2_bass_boost", 0).coerceIn(0, 1000)
+        set(value) = prefs.edit().putInt("stage2_bass_boost", value.coerceIn(0, 1000)).apply()
+
+    var eqVolumeBoostFactor: Float
+        get() = prefs.getFloat("stage2_eq_volume_boost", 1.0f).coerceIn(1.0f, 2.0f)
+        set(value) = prefs.edit().putFloat("stage2_eq_volume_boost", value.coerceIn(1.0f, 2.0f)).apply()
 
     fun getSavedEqBandLevel(bandIndex: Int, defaultMb: Int = 0): Int {
-        return prefs.getInt("stage2_eq_band_$bandIndex", defaultMb)
+        return prefs.getInt("stage2_eq_band_$bandIndex", defaultMb).coerceIn(-1200, 1200)
     }
 
     fun setSavedEqBandLevel(bandIndex: Int, levelMb: Int) {
-        prefs.edit().putInt("stage2_eq_band_$bandIndex", levelMb).apply()
+        prefs.edit().putInt("stage2_eq_band_$bandIndex", levelMb.coerceIn(-1200, 1200)).apply()
     }
 
     var subtitleSyncOffsetMs: Long
@@ -1491,6 +1495,7 @@ class NocturnePrefs(context: Context) {
         eqEnabled = false
         eqPreset = EqPreset.FLAT
         bassBoostStrength = 0
+        eqVolumeBoostFactor = 1.0f
         for (bandIdx in 0..4) {
             setSavedEqBandLevel(bandIdx, 0)
         }
