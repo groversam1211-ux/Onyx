@@ -465,7 +465,7 @@ fun OnlineSubtitleSearchRightDrawer(
                 }
             }
             Spacer(modifier = Modifier.weight(1f))
-            return@PlayerFloatingSideTile
+            return@OnyxPlayerSideDrawer
         }
 
         // 3. Error Banner

@@ -4842,7 +4842,7 @@ fun NocturnePlayerScreen(
                 ActiveRightDrawer.NETWORK_STREAM -> {
                     InPlayerNetworkStreamDrawer(
                         onPlayStream = { url, title ->
-                            viewModel.addAndPlayStreamUrl(url, title)
+                            viewModel.addAndPlayStreamUrl(url, title.orEmpty())
                         },
                         onDismiss = {
                             activeRightDrawer = ActiveRightDrawer.NONE
