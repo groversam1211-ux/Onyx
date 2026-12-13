@@ -363,6 +363,7 @@ fun NocturneLibraryScreen(
     var selectedFolderBucketIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var foldersToDelete by remember { mutableStateOf<List<VideoFolder>>(emptyList()) }
     var hasAutoPromptedPermission by remember { mutableStateOf(false) }
+    var isLibraryPlaylistDetailOpen by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val showUndoSnackbar: (String, () -> Unit) -> Unit = remember(coroutineScope, snackbarHostState) {
@@ -380,6 +381,30 @@ fun NocturneLibraryScreen(
             }
         }
     }
+    val showInfoSnackbar: (String) -> Unit = remember(coroutineScope, snackbarHostState) {
+        { message ->
+            coroutineScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        }
+    }
+    val toggleFavoriteWithSnackbar: (String) -> Unit = { uriStr ->
+        val currentOrder = favoriteVideoUris.toList()
+        val prevIndex = currentOrder.indexOf(uriStr)
+        if (prevIndex >= 0) {
+            viewModel.setFavoriteVideo(uriStr, isFavorite = false, showToast = false)
+            showUndoSnackbar("Removed from Favorites") {
+                viewModel.setFavoriteVideo(uriStr, isFavorite = true, insertIndex = prevIndex, showToast = false)
+            }
+        } else {
+            viewModel.setFavoriteVideo(uriStr, isFavorite = true, insertIndex = 0, showToast = false)
+            showInfoSnackbar("Added to Favorites")
+        }
+    }
 
     val isMultiSelectActive = selectedVideoUris.isNotEmpty()
     val isFolderMultiSelectActive = activeTab == BottomTab.HOME &&
@@ -391,6 +416,9 @@ fun NocturneLibraryScreen(
 
     LaunchedEffect(activeSubScreen, activeTab, selectedFolder, activeSettingsCategory) {
         topOverflowMenuState.close()
+        if (activeSubScreen != LibrarySubScreen.LIBRARY_HUB) {
+            isLibraryPlaylistDetailOpen = false
+        }
     }
 
     LaunchedEffect(activeTab, selectedFolder, viewMode) {
@@ -743,7 +771,7 @@ fun NocturneLibraryScreen(
                                         viewModel.openLibraryVideoSafely(video, queue)
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
-                                    onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
+                                    onToggleFavorite = toggleFavoriteWithSnackbar,
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -822,7 +850,7 @@ fun NocturneLibraryScreen(
                                         viewModel.openLibraryVideoSafely(video, queue)
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
-                                    onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
+                                    onToggleFavorite = toggleFavoriteWithSnackbar,
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -954,7 +982,7 @@ fun NocturneLibraryScreen(
                                     onOpenAppSettings = openAppPermissionSettings,
                                     onPlayVideo = { video -> viewModel.openLibraryVideoSafely(video, allVideos) },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
-                                    onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
+                                    onToggleFavorite = toggleFavoriteWithSnackbar,
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -975,7 +1003,8 @@ fun NocturneLibraryScreen(
 
                             BottomTab.FAVORITES -> {
                                 val favoriteVideos = remember(allVideos, favoriteVideoUris) {
-                                    allVideos.filter { it.uri.toString() in favoriteVideoUris }
+                                    val byUri = allVideos.associateBy { it.uri.toString() }
+                                    favoriteVideoUris.mapNotNull { byUri[it] }
                                 }
                                 OnyxFavoritesTabContent(
                                     favoriteVideos = favoriteVideos,
@@ -989,7 +1018,7 @@ fun NocturneLibraryScreen(
                                         viewModel.openLibraryVideoSafely(video, favoriteVideos)
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
-                                    onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
+                                    onToggleFavorite = toggleFavoriteWithSnackbar,
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -1030,7 +1059,8 @@ fun NocturneLibraryScreen(
         val isSubScreenBackEnabled = !isMultiSelectActive &&
             !isFolderMultiSelectActive &&
             !isSettingsSearchOpen &&
-            !(activeSubScreen == LibrarySubScreen.SETTINGS_SUITE && activeSettingsCategory != SettingsCategory.ROOT)
+            !(activeSubScreen == LibrarySubScreen.SETTINGS_SUITE && activeSettingsCategory != SettingsCategory.ROOT) &&
+            !(activeSubScreen == LibrarySubScreen.LIBRARY_HUB && isLibraryPlaylistDetailOpen)
 
         val isSecondaryTabBackEnabled = activeSubScreen == LibrarySubScreen.NONE &&
             !isMultiSelectActive &&
@@ -1137,6 +1167,43 @@ fun NocturneLibraryScreen(
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) }
+                                )
+                            }
+
+                            LibrarySubScreen.LIBRARY_HUB -> {
+                                OnyxLibraryScreen(
+                                    allVideos = allVideos,
+                                    favoriteVideoUris = favoriteVideoUris,
+                                    customPlaylists = customPlaylists,
+                                    globalSettings = globalSettings,
+                                    onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
+                                    onPlaylistDetailOpenChanged = { open -> isLibraryPlaylistDetailOpen = open },
+                                    onPlayVideo = { video, queue ->
+                                        viewModel.openLibraryVideoSafely(video, queue)
+                                    },
+                                    onPlayQueue = { queue, shuffle ->
+                                        viewModel.playPlaylistQueue(queue, shuffle = shuffle, musicOnly = false)
+                                    },
+                                    onSetFavorite = { uriStr, isFav, insertIdx ->
+                                        viewModel.setFavoriteVideo(uriStr, isFavorite = isFav, insertIndex = insertIdx, showToast = false)
+                                    },
+                                    onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
+                                    onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
+                                    onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
+                                    onRenameVideo = { videoToRename = it },
+                                    onDeleteVideo = { videosToDelete = listOf(it) },
+                                    onInspectVideo = { inspectedVideo = it },
+                                    onCreatePlaylist = { name -> viewModel.createPlaylist(name, "", emptyList()) },
+                                    onRenamePlaylist = { id, newName -> viewModel.renamePlaylist(id, newName, "") },
+                                    onDeletePlaylist = { id -> viewModel.deletePlaylist(id) },
+                                    onAddVideosToPlaylist = { id, uris -> viewModel.addVideosToPlaylist(id, uris) },
+                                    onRemoveVideoFromPlaylist = { id, uriStr -> viewModel.removeVideoFromPlaylist(id, uriStr) },
+                                    onRestoreVideoToPlaylist = { id, uriStr, index ->
+                                        viewModel.restoreVideoToPlaylist(id, uriStr, index)
+                                    },
+                                    onShowUndoSnackbar = showUndoSnackbar,
+                                    onShowInfoSnackbar = showInfoSnackbar,
+                                    isBlockedByOverlay = { topOverflowMenuState.expanded }
                                 )
                             }
 
@@ -1281,7 +1348,7 @@ fun NocturneLibraryScreen(
                                         viewModel.openLibraryVideoSafely(video, queue)
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
-                                    onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
+                                    onToggleFavorite = toggleFavoriteWithSnackbar,
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -2006,26 +2073,22 @@ fun NocturneLibraryScreen(
 
         if (pendingPlaylistAddUris != null) {
             val targetUris = pendingPlaylistAddUris!!
-            AddVideosToPlaylistDialog(
+            OnyxAddToPlaylistBottomSheet(
                 videoUrisToAdd = targetUris,
                 customPlaylists = customPlaylists,
-                onAddToExistingPlaylist = { playlistId ->
-                    viewModel.addVideosToPlaylist(playlistId, targetUris)
-                    pendingPlaylistAddUris = null
-                },
-                onCreateNewPlaylistWithVideos = { name, desc ->
-                    viewModel.createPlaylist(name, desc, targetUris)
-                    pendingPlaylistAddUris = null
-                },
-                onAddToFavorites = {
-                    targetUris.forEach { viewModel.toggleFavoriteVideo(it) }
+                onTogglePlaylist = { playlist ->
+                    val added = viewModel.toggleVideosInPlaylist(playlist.id, targetUris)
                     viewModel.clearMultiSelection()
-                    pendingPlaylistAddUris = null
+                    val countLabel = if (targetUris.size == 1) "video" else "${targetUris.size} videos"
+                    showInfoSnackbar(
+                        if (added) "Added $countLabel to \"${playlist.name}\""
+                        else "Removed $countLabel from \"${playlist.name}\""
+                    )
                 },
-                onAddToWatchLater = {
-                    targetUris.forEach { viewModel.toggleWatchLaterVideo(it) }
-                    viewModel.clearMultiSelection()
+                onCreatePlaylistWithVideos = { name ->
+                    viewModel.createPlaylist(name, "", targetUris)
                     pendingPlaylistAddUris = null
+                    showInfoSnackbar("Added to \"$name\"")
                 },
                 onDismiss = { pendingPlaylistAddUris = null }
             )
@@ -2044,7 +2107,7 @@ fun NocturneLibraryScreen(
             state = topOverflowMenuState,
             showSettingsOverflowItem = !isSettingsInBottomBar,
             onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
-            onOpenAppThemeClick = { viewModel.openSettingsCategory(SettingsCategory.UI_THEMES) },
+            onOpenLibraryClick = { viewModel.openSubScreen(LibrarySubScreen.LIBRARY_HUB) },
             onOpenNetworkStreamClick = { viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) },
             onOpenSettingsClick = { viewModel.openSettingsCategory(SettingsCategory.ROOT) }
         )
@@ -2108,7 +2171,7 @@ private fun OnyxTopOverflowMenuOverlay(
     state: OnyxTopOverflowMenuState,
     showSettingsOverflowItem: Boolean,
     onOpenVaultClick: () -> Unit,
-    onOpenAppThemeClick: () -> Unit,
+    onOpenLibraryClick: () -> Unit,
     onOpenNetworkStreamClick: () -> Unit,
     onOpenSettingsClick: () -> Unit
 ) {
@@ -2198,13 +2261,13 @@ private fun OnyxTopOverflowMenuOverlay(
                 modifier = Modifier.testTag("capsule_menu_vault")
             )
             OnyxOverflowMenuRow(
-                label = "App Theme",
-                icon = Icons.Default.Palette,
+                label = "Library",
+                icon = Icons.Default.VideoLibrary,
                 onClick = {
                     state.close()
-                    onOpenAppThemeClick()
+                    onOpenLibraryClick()
                 },
-                modifier = Modifier.testTag("capsule_menu_app_theme")
+                modifier = Modifier.testTag("capsule_menu_library")
             )
             OnyxOverflowMenuRow(
                 label = "Network Stream",
@@ -4836,7 +4899,7 @@ private fun buildFolderSwipeAction(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OnyxBorderlessVideoRow(
+internal fun OnyxBorderlessVideoRow(
     video: VideoItem,
     compact: Boolean,
     globalSettings: NocturneGlobalSettings,
@@ -4853,7 +4916,9 @@ private fun OnyxBorderlessVideoRow(
     onToggleWatched: () -> Unit,
     onRenameVideo: () -> Unit,
     onDeleteVideo: () -> Unit,
-    onInspectVideo: () -> Unit
+    onInspectVideo: () -> Unit,
+    removeFromPlaylistLabel: String? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
@@ -5052,7 +5117,9 @@ private fun OnyxBorderlessVideoRow(
                 onToggleWatched = onToggleWatched,
                 onRename = onRenameVideo,
                 onDelete = onDeleteVideo,
-                onFileDetails = onInspectVideo
+                onFileDetails = onInspectVideo,
+                removeFromPlaylistLabel = removeFromPlaylistLabel,
+                onRemoveFromPlaylist = onRemoveFromPlaylist
             )
         }
     }
@@ -5247,7 +5314,9 @@ private fun VideoRowActionsDropdown(
     onToggleWatched: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
-    onFileDetails: () -> Unit
+    onFileDetails: () -> Unit,
+    removeFromPlaylistLabel: String? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     DropdownMenu(
@@ -5300,6 +5369,18 @@ private fun VideoRowActionsDropdown(
                 onAddToPlaylist()
             }
         )
+        if (removeFromPlaylistLabel != null && onRemoveFromPlaylist != null) {
+            DropdownMenuItem(
+                text = { Text(removeFromPlaylistLabel, color = NocturneCoral, fontSize = 13.sp) },
+                leadingIcon = {
+                    Icon(Icons.Rounded.RemoveCircleOutline, contentDescription = null, tint = NocturneCoral, modifier = Modifier.size(17.dp))
+                },
+                onClick = {
+                    onDismiss()
+                    onRemoveFromPlaylist()
+                }
+            )
+        }
         DropdownMenuItem(
             text = { Text("Rename", color = TextPrimary, fontSize = 13.sp) },
             leadingIcon = {

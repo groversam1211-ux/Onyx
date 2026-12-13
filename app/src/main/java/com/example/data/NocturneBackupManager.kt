@@ -103,6 +103,7 @@ object NocturneBackupManager {
         "onyx_deleted_video_uris",
         "custom_streams_json",
         "stage3_favorite_video_uris",
+        "onyx_favorite_video_uris_ordered_v1",
         "stage3_watch_later_video_uris",
         "stage3_favorite_stream_uris",
         "stage3_custom_playlists_json",
@@ -279,6 +280,11 @@ object NocturneBackupManager {
         }
 
         if (includeHistory) {
+            if ("stage3_favorite_video_uris" in backup.historyEntries &&
+                "onyx_favorite_video_uris_ordered_v1" !in backup.historyEntries
+            ) {
+                editor.remove("onyx_favorite_video_uris_ordered_v1")
+            }
             backup.historyEntries.forEach { (key, typedVal) ->
                 if (!isDenylistedBackupKey(key)) {
                     writeTypedValue(editor, key, typedVal)

@@ -4845,6 +4845,31 @@ class NocturneViewModel @JvmOverloads constructor(
         _customPlaylists.value = updated
     }
 
+    fun setFavoriteVideo(
+        uriString: String,
+        isFavorite: Boolean,
+        insertIndex: Int? = null,
+        showToast: Boolean = false
+    ) {
+        val updated = prefs.setFavoriteVideo(uriString, isFavorite, insertIndex)
+        _favoriteVideoUris.value = updated
+        if (showToast) {
+            playerEngine.showGlassToast(if (isFavorite) "Added to Favorites" else "Removed from Favorites")
+        }
+    }
+
+    fun toggleVideosInPlaylist(playlistId: String, uris: Collection<String>): Boolean {
+        if (uris.isEmpty()) return false
+        val (updated, added) = prefs.toggleVideosInPlaylist(playlistId, uris)
+        _customPlaylists.value = updated
+        return added
+    }
+
+    fun restoreVideoToPlaylist(playlistId: String, uriString: String, index: Int) {
+        val updated = prefs.insertVideoInPlaylistAt(playlistId, uriString, index)
+        _customPlaylists.value = updated
+    }
+
     fun playPlaylistQueue(videos: List<VideoItem>, shuffle: Boolean = false, musicOnly: Boolean = false) {
         if (videos.isEmpty()) return
         val finalQueue = if (shuffle) videos.shuffled() else videos

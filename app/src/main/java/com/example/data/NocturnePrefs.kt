@@ -1033,10 +1033,48 @@ class NocturnePrefs(context: Context) {
     // STAGE 3: VIDEO PLAYLISTS & SMART AUTO-PLAYLISTS
     // ========================================================================
 
+    private val orderedFavoritesPrefKey = "onyx_favorite_video_uris_ordered_v1"
+
+    fun getOrderedFavoriteVideoUris(): List<String> {
+        val raw = prefs.getString(orderedFavoritesPrefKey, null)
+        val legacySet = prefs.getStringSet("stage3_favorite_video_uris", emptySet()) ?: emptySet()
+        val ordered = LinkedHashSet<String>()
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val uri = arr.optString(i, "")
+                    if (uri.isNotBlank()) ordered.add(uri)
+                }
+            } catch (_: Exception) {
+                // Fall back to legacy string set safely
+            }
+        }
+        // Merge any entries from legacy backups that only stored stage3_favorite_video_uris
+        for (uri in legacySet) {
+            if (uri.isNotBlank()) ordered.add(uri)
+        }
+        return ordered.toList()
+    }
+
+    private fun saveOrderedFavoriteVideoUris(uris: Collection<String>): Set<String> {
+        val deduped = LinkedHashSet<String>()
+        for (uri in uris) {
+            if (uri.isNotBlank()) deduped.add(uri)
+        }
+        val arr = JSONArray()
+        deduped.forEach { arr.put(it) }
+        prefs.edit()
+            .putString(orderedFavoritesPrefKey, arr.toString())
+            .putStringSet("stage3_favorite_video_uris", HashSet(deduped))
+            .apply()
+        return deduped
+    }
+
     var favoriteVideoUris: Set<String>
-        get() = prefs.getStringSet("stage3_favorite_video_uris", emptySet())?.toSet() ?: emptySet()
+        get() = LinkedHashSet(getOrderedFavoriteVideoUris())
         set(value) {
-            prefs.edit().putStringSet("stage3_favorite_video_uris", value.toSet()).apply()
+            saveOrderedFavoriteVideoUris(value)
         }
 
     var watchLaterVideoUris: Set<String>
@@ -1046,10 +1084,29 @@ class NocturnePrefs(context: Context) {
         }
 
     fun toggleFavoriteVideo(uriString: String): Set<String> {
-        val cur = favoriteVideoUris.toMutableSet()
-        if (!cur.add(uriString)) cur.remove(uriString)
-        favoriteVideoUris = cur
-        return cur
+        if (uriString.isBlank()) return favoriteVideoUris
+        val cur = getOrderedFavoriteVideoUris().toMutableList()
+        if (cur.contains(uriString)) {
+            cur.remove(uriString)
+        } else {
+            cur.add(0, uriString)
+        }
+        return saveOrderedFavoriteVideoUris(cur)
+    }
+
+    fun setFavoriteVideo(
+        uriString: String,
+        isFavorite: Boolean,
+        insertIndex: Int? = null
+    ): Set<String> {
+        if (uriString.isBlank()) return favoriteVideoUris
+        val cur = getOrderedFavoriteVideoUris().toMutableList()
+        cur.remove(uriString)
+        if (isFavorite) {
+            val safeIdx = (insertIndex ?: 0).coerceIn(0, cur.size)
+            cur.add(safeIdx, uriString)
+        }
+        return saveOrderedFavoriteVideoUris(cur)
     }
 
     fun toggleWatchLaterVideo(uriString: String): Set<String> {
@@ -1065,20 +1122,28 @@ class NocturnePrefs(context: Context) {
             val arr = JSONArray(raw)
             buildList {
                 for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "").ifBlank { continue }
+                    val name = obj.optString("name", "").ifBlank { "Playlist ${i + 1}" }
                     val urisArr = obj.optJSONArray("videoUris") ?: JSONArray()
                     val uris = buildList {
                         for (j in 0 until urisArr.length()) {
-                            add(urisArr.getString(j))
+                            val u = urisArr.optString(j, "")
+                            if (u.isNotBlank()) add(u)
                         }
+                    }.distinct()
+                    val created = when {
+                        obj.has("createdAtMs") -> obj.optLong("createdAtMs", 0L)
+                        obj.has("createdAt") -> obj.optLong("createdAt", 0L)
+                        else -> 0L
                     }
                     add(
                         VideoPlaylist(
-                            id = obj.getString("id"),
-                            name = obj.getString("name"),
+                            id = id,
+                            name = name,
                             description = obj.optString("description", ""),
                             videoUris = uris,
-                            createdAtMs = obj.optLong("createdAtMs", 0L),
+                            createdAtMs = created,
                             isSmartPlaylist = false
                         )
                     )
@@ -1095,11 +1160,12 @@ class NocturnePrefs(context: Context) {
         initialUris: List<String> = emptyList()
     ): List<VideoPlaylist> {
         val current = getCustomPlaylists().toMutableList()
+        val uniqueSuffix = java.util.UUID.randomUUID().toString().take(6)
         val newPl = VideoPlaylist(
-            id = "pl_${System.currentTimeMillis()}",
+            id = "pl_${System.currentTimeMillis()}_$uniqueSuffix",
             name = name.trim().ifBlank { "New Playlist ${current.size + 1}" },
             description = description.trim(),
-            videoUris = initialUris.distinct(),
+            videoUris = initialUris.filter { it.isNotBlank() }.distinct(),
             createdAtMs = System.currentTimeMillis()
         )
         current.add(0, newPl)
@@ -1131,19 +1197,54 @@ class NocturnePrefs(context: Context) {
     }
 
     fun addVideosToPlaylist(playlistId: String, uris: Collection<String>): List<VideoPlaylist> {
+        val cleaned = uris.filter { it.isNotBlank() }
         val updated = getCustomPlaylists().map { pl ->
             if (pl.id == playlistId) {
-                pl.copy(videoUris = (pl.videoUris + uris).distinct())
+                pl.copy(videoUris = (pl.videoUris + cleaned).distinct())
             } else pl
         }
         saveCustomPlaylists(updated)
         return updated
     }
 
+    fun toggleVideosInPlaylist(playlistId: String, uris: Collection<String>): Pair<List<VideoPlaylist>, Boolean> {
+        val cleaned = uris.filter { it.isNotBlank() }.distinct()
+        if (cleaned.isEmpty()) return getCustomPlaylists() to false
+        var added = true
+        val updated = getCustomPlaylists().map { pl ->
+            if (pl.id == playlistId) {
+                val allPresent = cleaned.all { it in pl.videoUris }
+                if (allPresent) {
+                    added = false
+                    pl.copy(videoUris = pl.videoUris.filterNot { it in cleaned })
+                } else {
+                    added = true
+                    pl.copy(videoUris = (pl.videoUris + cleaned).distinct())
+                }
+            } else pl
+        }
+        saveCustomPlaylists(updated)
+        return updated to added
+    }
+
     fun removeVideoFromPlaylist(playlistId: String, uriString: String): List<VideoPlaylist> {
         val updated = getCustomPlaylists().map { pl ->
             if (pl.id == playlistId) {
                 pl.copy(videoUris = pl.videoUris.filterNot { it == uriString })
+            } else pl
+        }
+        saveCustomPlaylists(updated)
+        return updated
+    }
+
+    fun insertVideoInPlaylistAt(playlistId: String, uriString: String, index: Int): List<VideoPlaylist> {
+        if (uriString.isBlank()) return getCustomPlaylists()
+        val updated = getCustomPlaylists().map { pl ->
+            if (pl.id == playlistId) {
+                val mutable = pl.videoUris.filterNot { it == uriString }.toMutableList()
+                val safeIdx = index.coerceIn(0, mutable.size)
+                mutable.add(safeIdx, uriString)
+                pl.copy(videoUris = mutable)
             } else pl
         }
         saveCustomPlaylists(updated)
