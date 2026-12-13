@@ -856,6 +856,14 @@ class PlayerEngineManager(
     private var transitionVolumeScale: Float = 1.0f
     private var smoothSwitchFadeJob: Job? = null
 
+    @Volatile
+    private var sleepFadeVolumeScale: Float = 1.0f
+    private var savedPreSleepFadeVolume: Float? = null
+    private var sleepTimerDeadlineRealtimeMs: Long? = null
+    private val sleepFadeDurationMs: Long = 5_000L
+    private val sleepFadeTickMs: Long = 50L
+    private val maxSleepTimerDurationMs: Long = 12L * 3600L * 1_000L
+
     private val _isMusicOnlyMode = MutableStateFlow(false)
     val isMusicOnlyMode: StateFlow<Boolean> = _isMusicOnlyMode.asStateFlow()
 
@@ -921,11 +929,17 @@ class PlayerEngineManager(
     private var abLoopPollerJob: Job? = null
     private var lastAbLoopJumpRealtimeMs: Long = 0L
 
+    private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
+    val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
+
     private val _sleepTimerRemainingSec = MutableStateFlow<Int?>(null)
     val sleepTimerRemainingSec: StateFlow<Int?> = _sleepTimerRemainingSec.asStateFlow()
 
     private val _sleepAtEndOfVideo = MutableStateFlow(false)
     val sleepAtEndOfVideo: StateFlow<Boolean> = _sleepAtEndOfVideo.asStateFlow()
+
+    private val _isSleepTimerActive = MutableStateFlow(false)
+    val isSleepTimerActive: StateFlow<Boolean> = _isSleepTimerActive.asStateFlow()
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -1242,6 +1256,9 @@ class PlayerEngineManager(
             _isPlaying.value = isPlaying
             updateEffectivePlayingState(_exoPlayerFlow.value)
             if (isPlaying) {
+                if (!_isSleepTimerActive.value && (sleepFadeVolumeScale < 1.0f || savedPreSleepFadeVolume != null)) {
+                    restoreVolumeAfterSleepFade()
+                }
                 startPositionPolling()
                 syncExternalAudioPlayState(play = true)
             } else {
@@ -1331,6 +1348,10 @@ class PlayerEngineManager(
             newPosition: Player.PositionInfo,
             reason: Int
         ) {
+            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION && _sleepAtEndOfVideo.value) {
+                completeEndOfVideoSleepTimerAndPause()
+                return
+            }
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION ||
                 reason == Player.DISCONTINUITY_REASON_SEEK
             ) {
@@ -1366,6 +1387,10 @@ class PlayerEngineManager(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && _sleepAtEndOfVideo.value) {
+                completeEndOfVideoSleepTimerAndPause()
+                return
+            }
             if (mediaItem != null) {
                 _hasRenderedFirstFrame.value = false
             }
@@ -1941,13 +1966,8 @@ class PlayerEngineManager(
 
         player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
 
-        // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode)
-        player.pauseAtEndOfMediaItems = false
-        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
-            Player.REPEAT_MODE_ONE
-        } else {
-            Player.REPEAT_MODE_OFF
-        }
+        // Spec 4: Gapless, Zero-Jitter Video Looping (Repeat Mode) — respects active Sleep Timer End-of-Video
+        syncRepeatModeForPlayer(player)
 
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
@@ -2025,7 +2045,8 @@ class PlayerEngineManager(
             onSkipNext = { playNext() },
             onSkipPrevious = { playPrevious() },
             hasNext = { hasQueueNext() },
-            hasPrevious = { hasQueuePrevious() }
+            hasPrevious = { hasQueuePrevious() },
+            onSessionForceStopped = { cancelSleepTimer(restoreVolume = true) }
         )
         _exoPlayerFlow.value?.let { player ->
             OnyxMediaSessionBridge.updateActivePlayer(owner = this, player = player)
@@ -2271,6 +2292,7 @@ class PlayerEngineManager(
      */
     fun stopAndReleaseExternalPlayback() {
         stagedVideoLaunch = null
+        cancelSleepTimer(restoreVolume = true)
         saveCurrentProgressSnapshot()
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
@@ -2676,13 +2698,8 @@ class PlayerEngineManager(
         }
         lastAppliedPreferredSubtitleLang = currentGlobalSettings.preferredSubtitleLanguage
 
-        // Spec 4: Bind repeatMode and pauseAtEndOfMediaItems = false
-        player.pauseAtEndOfMediaItems = false
-        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
-            Player.REPEAT_MODE_ONE
-        } else {
-            Player.REPEAT_MODE_OFF
-        }
+        // Spec 4: Bind repeatMode and pauseAtEndOfMediaItems = false (respecting Sleep Timer End-of-Video)
+        syncRepeatModeForPlayer(player)
 
         _currentPositionMs.value = startPosMs
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
@@ -2758,6 +2775,7 @@ class PlayerEngineManager(
         }
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
+        cancelSleepTimer(restoreVolume = true)
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
         seekPreviewExtractor.clearAndRelease()
@@ -2837,12 +2855,7 @@ class PlayerEngineManager(
                 }
             }
         }
-        player.pauseAtEndOfMediaItems = false
-        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
-            Player.REPEAT_MODE_ONE
-        } else {
-            Player.REPEAT_MODE_OFF
-        }
+        syncRepeatModeForPlayer(player)
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
@@ -3061,12 +3074,7 @@ class PlayerEngineManager(
         } else {
             player.setSeekParameters(preferredNonScrubSeekParameters())
         }
-        player.pauseAtEndOfMediaItems = false
-        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE) {
-            Player.REPEAT_MODE_ONE
-        } else {
-            Player.REPEAT_MODE_OFF
-        }
+        syncRepeatModeForPlayer(player)
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
 
@@ -3276,6 +3284,7 @@ class PlayerEngineManager(
     fun stopAndClearCurrentVideo() {
         stagedVideoLaunch = null
         stopPositionPolling()
+        cancelSleepTimer(restoreVolume = true)
         stopExternalAudioFallback()
         resetScrubTrackingFields()
         pendingRestorePostScrubSeekParams = false
@@ -3580,6 +3589,9 @@ class PlayerEngineManager(
     }
 
     fun play() {
+        if (!_isSleepTimerActive.value && (sleepFadeVolumeScale < 1.0f || savedPreSleepFadeVolume != null)) {
+            restoreVolumeAfterSleepFade()
+        }
         _exoPlayerFlow.value?.let { player ->
             seekPreviewExtractor.onScrubStop()
             resetScrubTrackingFields()
@@ -3621,6 +3633,7 @@ class PlayerEngineManager(
         }
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
+        cancelSleepTimer(restoreVolume = true)
         clearAbRepeat(showToast = false)
         stopExternalAudioFallback()
         resetScrubTrackingFields()
@@ -4237,7 +4250,7 @@ class PlayerEngineManager(
     private fun applyVolumeAndUltraSlowAudioGuard() {
         val player = _exoPlayerFlow.value
         val isUltraSlow = _playbackSpeed.value < 0.25f
-        val fadeScale = transitionVolumeScale.coerceIn(0f, 1.0f)
+        val fadeScale = transitionVolumeScale.coerceIn(0f, 1.0f) * sleepFadeVolumeScale.coerceIn(0f, 1.0f)
         val effectivePlayerVol = when {
             externalAudioActive -> 0f
             _isAudioTrackDisabled.value -> 0f
@@ -4320,15 +4333,18 @@ class PlayerEngineManager(
         if (prefs.globalSettings.rememberState.loopMode) {
             prefs.savedLoopMode = next
         }
-        _exoPlayerFlow.value?.let { player ->
-            player.pauseAtEndOfMediaItems = false
-            player.repeatMode = if (next == LoopMode.LOOP_ONE) {
-                Player.REPEAT_MODE_ONE
-            } else {
-                Player.REPEAT_MODE_OFF
-            }
-        }
+        syncRepeatModeForPlayer(_exoPlayerFlow.value)
         return next
+    }
+
+    private fun syncRepeatModeForPlayer(player: ExoPlayer? = _exoPlayerFlow.value) {
+        player ?: return
+        player.pauseAtEndOfMediaItems = false
+        player.repeatMode = if (_loopMode.value == LoopMode.LOOP_ONE && !_sleepAtEndOfVideo.value) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
     }
 
     fun toggleShuffle(): Boolean {
@@ -5499,49 +5515,173 @@ class PlayerEngineManager(
         }
     }
 
-    fun startSleepTimer(minutes: Int?, endOfVideo: Boolean = false) {
+    private fun restoreVolumeAfterSleepFade() {
+        val savedVol = savedPreSleepFadeVolume
+        val hadFade = sleepFadeVolumeScale < 1.0f || savedVol != null
+        sleepFadeVolumeScale = 1.0f
+        savedPreSleepFadeVolume = null
+        if (hadFade) {
+            applyVolumeAndUltraSlowAudioGuard()
+            val player = _exoPlayerFlow.value
+            if (player != null &&
+                savedVol != null &&
+                savedVol > 0f &&
+                player.volume <= 0.001f &&
+                !externalAudioActive &&
+                !_isAudioTrackDisabled.value &&
+                !_isMuted.value &&
+                _playbackSpeed.value >= 0.25f &&
+                transitionVolumeScale >= 0.99f
+            ) {
+                player.volume = savedVol.coerceIn(0f, 1.0f)
+            }
+        }
+    }
+
+    fun cancelSleepTimer(restoreVolume: Boolean = true) {
         sleepTimerJob?.cancel()
-        _sleepAtEndOfVideo.value = endOfVideo
+        sleepTimerJob = null
+        sleepTimerDeadlineRealtimeMs = null
+        val wasEndOfVideo = _sleepAtEndOfVideo.value
+        _sleepAtEndOfVideo.value = false
+        _sleepTimerRemainingMs.value = null
+        _sleepTimerRemainingSec.value = null
+        _isSleepTimerActive.value = false
+        if (wasEndOfVideo) {
+            syncRepeatModeForPlayer()
+        }
+        if (restoreVolume) {
+            restoreVolumeAfterSleepFade()
+        } else {
+            sleepFadeVolumeScale = 1.0f
+            savedPreSleepFadeVolume = null
+        }
+    }
+
+    private fun completeEndOfVideoSleepTimerAndPause() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerDeadlineRealtimeMs = null
+        _sleepAtEndOfVideo.value = false
+        _sleepTimerRemainingMs.value = null
+        _sleepTimerRemainingSec.value = null
+        _isSleepTimerActive.value = false
+        syncRepeatModeForPlayer()
+        restoreVolumeAfterSleepFade()
+        pause()
+    }
+
+    private fun publishSleepTimerRemaining(remainingMs: Long) {
+        val clamped = remainingMs.coerceAtLeast(0L)
+        _sleepTimerRemainingMs.value = clamped
+        val ceilingSec = if (clamped > 0L) {
+            ((clamped + 999L) / 1_000L).toInt().coerceAtLeast(1)
+        } else {
+            0
+        }
+        if (_sleepTimerRemainingSec.value != ceilingSec) {
+            _sleepTimerRemainingSec.value = ceilingSec
+        }
+    }
+
+    private fun launchSleepTimerCountdownLoop() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = scope.launch {
+            while (true) {
+                val deadline = sleepTimerDeadlineRealtimeMs ?: return@launch
+                val remainingMs = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                if (remainingMs <= 0L) {
+                    val hadFade = savedPreSleepFadeVolume != null || sleepFadeVolumeScale < 1.0f
+                    if (hadFade) {
+                        sleepFadeVolumeScale = 0f
+                        applyVolumeAndUltraSlowAudioGuard()
+                    }
+                    pause()
+                    sleepTimerDeadlineRealtimeMs = null
+                    sleepTimerJob = null
+                    _sleepAtEndOfVideo.value = false
+                    _sleepTimerRemainingMs.value = null
+                    _sleepTimerRemainingSec.value = null
+                    _isSleepTimerActive.value = false
+                    restoreVolumeAfterSleepFade()
+                    return@launch
+                }
+
+                publishSleepTimerRemaining(remainingMs)
+
+                if (remainingMs <= sleepFadeDurationMs) {
+                    val player = _exoPlayerFlow.value
+                    val playbackActive = player?.isPlaying == true ||
+                        _isPlaying.value ||
+                        _isEffectivelyPlaying.value
+                    if (savedPreSleepFadeVolume == null && playbackActive) {
+                        savedPreSleepFadeVolume = (player?.volume ?: _virtualVolume.value.coerceIn(0f, 1.0f))
+                            .coerceIn(0f, 1.0f)
+                    }
+                    if (savedPreSleepFadeVolume != null) {
+                        val linearFraction = (remainingMs.toFloat() / sleepFadeDurationMs.toFloat())
+                            .coerceIn(0f, 1f)
+                        sleepFadeVolumeScale = (linearFraction * (0.35f + 0.65f * linearFraction))
+                            .coerceIn(0f, 1f)
+                        applyVolumeAndUltraSlowAudioGuard()
+                    }
+                    delay(minOf(sleepFadeTickMs, remainingMs).coerceAtLeast(16L))
+                } else {
+                    if (sleepFadeVolumeScale < 1.0f || savedPreSleepFadeVolume != null) {
+                        restoreVolumeAfterSleepFade()
+                    }
+                    val msUntilFadeWindow = remainingMs - sleepFadeDurationMs
+                    val msUntilNextSecondTick = ((remainingMs - 1L) % 1_000L) + 1L
+                    val nextDelayMs = minOf(msUntilFadeWindow, msUntilNextSecondTick)
+                        .coerceIn(16L, 1_000L)
+                    delay(nextDelayMs)
+                }
+            }
+        }
+    }
+
+    fun startSleepTimer(minutes: Int?, endOfVideo: Boolean = false) {
+        cancelSleepTimer(restoreVolume = true)
         if (endOfVideo) {
-            _sleepTimerRemainingSec.value = null
+            _sleepAtEndOfVideo.value = true
+            _isSleepTimerActive.value = true
+            syncRepeatModeForPlayer()
             return
         }
         if (minutes == null || minutes <= 0) {
-            _sleepTimerRemainingSec.value = null
             return
         }
-        val totalSec = minutes * 60
-        _sleepTimerRemainingSec.value = totalSec
-        sleepTimerJob = scope.launch {
-            var rem = totalSec
-            while (rem > 0) {
-                delay(1_000L)
-                rem -= 1
-                _sleepTimerRemainingSec.value = rem
-            }
-            _sleepTimerRemainingSec.value = null
-            pause()
-        }
+        val durationMs = (minutes.toLong() * 60_000L).coerceAtMost(maxSleepTimerDurationMs)
+        sleepTimerDeadlineRealtimeMs = SystemClock.elapsedRealtime() + durationMs
+        _sleepAtEndOfVideo.value = false
+        _isSleepTimerActive.value = true
+        publishSleepTimerRemaining(durationMs)
+        launchSleepTimerCountdownLoop()
     }
 
     fun extendSleepTimer(extraSeconds: Int) {
         if (extraSeconds <= 0) return
-        val currentRem = _sleepTimerRemainingSec.value ?: return
-        if (currentRem <= 0) return
+        val now = SystemClock.elapsedRealtime()
+        val currentRemMs = sleepTimerDeadlineRealtimeMs?.let { (it - now).coerceAtLeast(0L) }
+            ?: _sleepTimerRemainingMs.value
+            ?: return
+        if (currentRemMs <= 0L) return
+        val newRemainingMs = (currentRemMs + extraSeconds.toLong() * 1_000L)
+            .coerceAtMost(maxSleepTimerDurationMs)
         sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        val wasEndOfVideo = _sleepAtEndOfVideo.value
         _sleepAtEndOfVideo.value = false
-        val newTotalSec = (currentRem + extraSeconds).coerceAtMost(12 * 3600)
-        _sleepTimerRemainingSec.value = newTotalSec
-        sleepTimerJob = scope.launch {
-            var rem = newTotalSec
-            while (rem > 0) {
-                delay(1_000L)
-                rem -= 1
-                _sleepTimerRemainingSec.value = rem
-            }
-            _sleepTimerRemainingSec.value = null
-            pause()
+        if (wasEndOfVideo) {
+            syncRepeatModeForPlayer()
         }
+        sleepTimerDeadlineRealtimeMs = now + newRemainingMs
+        _isSleepTimerActive.value = true
+        if (newRemainingMs > sleepFadeDurationMs) {
+            restoreVolumeAfterSleepFade()
+        }
+        publishSleepTimerRemaining(newRemainingMs)
+        launchSleepTimerCountdownLoop()
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -5626,8 +5766,7 @@ class PlayerEngineManager(
         }
 
         if (_sleepAtEndOfVideo.value) {
-            _sleepAtEndOfVideo.value = false
-            pause()
+            completeEndOfVideoSleepTimerAndPause()
             return
         }
 
@@ -6635,7 +6774,7 @@ class PlayerEngineManager(
         saveCurrentProgressSnapshot()
         cancelSmoothSwitchAudioFadeImmediate()
         clearAbRepeat(showToast = false)
-        sleepTimerJob?.cancel()
+        cancelSleepTimer(restoreVolume = true)
         toastDismissJob?.cancel()
         statsPollerJob?.cancel()
         statsPollerJob = null

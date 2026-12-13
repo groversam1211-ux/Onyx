@@ -142,6 +142,7 @@ class OnyxMediaPlaybackService : MediaSessionService() {
         val allowContinue = OnyxMediaSessionBridge.isSessionAllowedNow() &&
             player?.playWhenReady == true
         if (!allowContinue) {
+            OnyxMediaSessionBridge.notifySessionForceStopped()
             try {
                 player?.playWhenReady = false
                 player?.stop()
