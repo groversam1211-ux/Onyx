@@ -131,6 +131,8 @@ class SeekPreviewExtractor(context: Context) {
 
     // Single-threaded worker state — accessed strictly on previewDispatcher
     private var mediaExtractor: MediaExtractor? = null
+    private var extractorVaultDataSource: com.example.data.OnyxVaultMediaDataSource? = null
+    private var retrieverVaultDataSource: com.example.data.OnyxVaultMediaDataSource? = null
     private var extractorGen: Long = -1L
     private var extractorFailedGen: Long = -1L
     private var videoTrackIndex: Int = -1
@@ -537,9 +539,21 @@ class SeekPreviewExtractor(context: Context) {
         if (generation.get() != gen) return null
 
         val extractor = MediaExtractor()
+        var openedVaultDs: com.example.data.OnyxVaultMediaDataSource? = null
         return try {
             val readableFile = filePath?.let { File(it) }?.takeIf { it.exists() && it.canRead() }
+                ?: uri.takeIf { it.scheme.equals("file", ignoreCase = true) }?.path?.let { File(it) }?.takeIf { it.exists() && it.canRead() }
+            val headerVaultId = com.example.data.OnyxVaultHeaderLock.resolveHeaderLockedVaultId(
+                uri = uri,
+                filePath = readableFile?.absolutePath ?: filePath,
+                context = appContext
+            )
             when {
+                headerVaultId != null && readableFile != null -> {
+                    val ds = com.example.data.OnyxVaultMediaDataSource(readableFile, headerVaultId)
+                    openedVaultDs = ds
+                    extractor.setDataSource(ds)
+                }
                 readableFile != null -> extractor.setDataSource(readableFile.absolutePath)
                 uri.scheme.equals("file", ignoreCase = true) && !uri.path.isNullOrBlank() -> {
                     extractor.setDataSource(uri.path!!)
@@ -590,10 +604,12 @@ class SeekPreviewExtractor(context: Context) {
 
             if (generation.get() != gen) {
                 runCatching { extractor.release() }
+                runCatching { openedVaultDs?.close() }
                 return null
             }
 
             mediaExtractor = extractor
+            extractorVaultDataSource = openedVaultDs
             extractorGen = gen
             videoTrackIndex = selectedIdx
             videoTrackFormat = selectedFmt
@@ -613,6 +629,7 @@ class SeekPreviewExtractor(context: Context) {
             extractor
         } catch (_: Throwable) {
             runCatching { extractor.release() }
+            runCatching { openedVaultDs?.close() }
             extractorFailedGen = gen
             null
         }
@@ -638,6 +655,8 @@ class SeekPreviewExtractor(context: Context) {
     private fun releaseMediaExtractorLocked() {
         val old = mediaExtractor
         mediaExtractor = null
+        val oldVaultDs = extractorVaultDataSource
+        extractorVaultDataSource = null
         extractorGen = -1L
         videoTrackIndex = -1
         videoTrackFormat = null
@@ -650,6 +669,9 @@ class SeekPreviewExtractor(context: Context) {
         lastRenderedPtsUs = Long.MIN_VALUE
         if (old != null) {
             runCatching { old.release() }
+        }
+        if (oldVaultDs != null) {
+            runCatching { oldVaultDs.close() }
         }
     }
 
@@ -1196,9 +1218,21 @@ class SeekPreviewExtractor(context: Context) {
         if (generation.get() != gen || !isScrubbingActive) return null
 
         val instance = MediaMetadataRetriever()
+        var openedVaultDs: com.example.data.OnyxVaultMediaDataSource? = null
         return try {
             val readableFile = filePath?.let { File(it) }?.takeIf { it.exists() && it.canRead() }
+                ?: uri.takeIf { it.scheme.equals("file", ignoreCase = true) }?.path?.let { File(it) }?.takeIf { it.exists() && it.canRead() }
+            val headerVaultId = com.example.data.OnyxVaultHeaderLock.resolveHeaderLockedVaultId(
+                uri = uri,
+                filePath = readableFile?.absolutePath ?: filePath,
+                context = appContext
+            )
             when {
+                headerVaultId != null && readableFile != null -> {
+                    val ds = com.example.data.OnyxVaultMediaDataSource(readableFile, headerVaultId)
+                    openedVaultDs = ds
+                    instance.setDataSource(ds)
+                }
                 readableFile != null -> instance.setDataSource(readableFile.absolutePath)
                 uri.scheme.equals("file", ignoreCase = true) && !uri.path.isNullOrBlank() -> {
                     instance.setDataSource(uri.path)
@@ -1207,14 +1241,17 @@ class SeekPreviewExtractor(context: Context) {
             }
             if (generation.get() != gen || !isScrubbingActive) {
                 runCatching { instance.release() }
+                runCatching { openedVaultDs?.close() }
                 null
             } else {
                 fallbackRetriever = instance
+                retrieverVaultDataSource = openedVaultDs
                 fallbackRetrieverGen = gen
                 instance
             }
         } catch (_: Throwable) {
             runCatching { instance.release() }
+            runCatching { openedVaultDs?.close() }
             fallbackRetrieverFailedGen = gen
             null
         }
@@ -1223,10 +1260,15 @@ class SeekPreviewExtractor(context: Context) {
     private fun releaseFallbackRetrieverLocked() {
         val old = fallbackRetriever
         fallbackRetriever = null
+        val oldVaultDs = retrieverVaultDataSource
+        retrieverVaultDataSource = null
         fallbackRetrieverGen = -1L
         consecutiveFallbackNulls = 0
         if (old != null) {
             runCatching { old.release() }
+        }
+        if (oldVaultDs != null) {
+            runCatching { oldVaultDs.close() }
         }
     }
 

@@ -458,15 +458,13 @@ fun PrivateVaultScreen(
                                     }
                                 }
                             }
-                            val restoreSwipeAction = remember(video, itemKey, onRestoreVideoToPublic) {
+                            val restoreSwipeAction = remember(video, onRestoreVideoToPublic) {
                                 OnyxSwipeAction(
                                     label = "Restore",
                                     icon = Icons.Default.LockOpen,
                                     tone = OnyxSwipeActionTone.ACCENT,
-                                    dismissOnTrigger = true,
+                                    dismissOnTrigger = false,
                                     onTrigger = {
-                                        // Synchronously remove from local LazyColumn items FIRST (0ms upward glide start)
-                                        optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
                                         onRestoreVideoToPublic(video)
                                     }
                                 )

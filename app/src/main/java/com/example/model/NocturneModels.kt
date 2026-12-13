@@ -952,7 +952,9 @@ data class VaultMediaEntry(
     val dateAddedSec: Long,
     val dateModifiedSec: Long = dateAddedSec,
     val originalLastModifiedMs: Long = dateAddedSec * 1000L,
-    val mimeType: String = "video/mp4"
+    val mimeType: String = "video/mp4",
+    val isHeaderLocked: Boolean = false,
+    val id: String = ""
 )
 
 data class VideoPlaylist(

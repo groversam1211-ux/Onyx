@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -35,6 +36,7 @@ import com.example.data.ExternalFallbackPosition
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturneBackupManager
 import com.example.data.NocturnePrefs
+import com.example.data.OnyxVaultHeaderLock
 import com.example.data.ParsedOnyxBackup
 import com.example.data.SavedVideoProgress
 import com.example.data.VideoLibraryScanner
@@ -70,6 +72,7 @@ import com.example.model.VideoPlaylist
 import com.example.model.ViewMode
 import com.example.model.WatchStatus
 import com.example.model.formatDuration
+import com.example.model.formatFileSize
 import com.example.player.OnlineSubtitleManager
 import com.example.player.OnyxMediaSessionBridge
 import com.example.player.PlayerEngineManager
@@ -737,6 +740,9 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _showManageStoragePermissionDialog = MutableStateFlow(false)
     val showManageStoragePermissionDialog: StateFlow<Boolean> = _showManageStoragePermissionDialog.asStateFlow()
 
+    private val _showVaultAllFilesAccessDialog = MutableStateFlow(false)
+    val showVaultAllFilesAccessDialog: StateFlow<Boolean> = _showVaultAllFilesAccessDialog.asStateFlow()
+
     private var vaultBackgroundedAtMs: Long = 0L
 
     // Point 3.1: Defer committing MediaStore scan lists to Compose state while splash animation is active
@@ -773,6 +779,10 @@ class NocturneViewModel @JvmOverloads constructor(
         _showManageStoragePermissionDialog.value = false
     }
 
+    fun dismissVaultAllFilesAccessDialog() {
+        _showVaultAllFilesAccessDialog.value = false
+    }
+
     fun checkUpfrontStoragePermissionsOnStartup() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!Environment.isExternalStorageManager() && !prefs.hasShownInitialStorageOnboarding) {
@@ -806,6 +816,8 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             viewModelScope.launch(Dispatchers.IO) {
                 cleanupLegacyOnyxRestoreFolders(application)
+                OnyxVaultHeaderLock.sweepLeftoverTempFiles(application)
+                OnyxVaultHeaderLock.syncRegistry(prefs.getVaultMediaEntries())
                 UpdateNoticeManager.cleanupCachedUpdates(application)
             }
             // Instant once-per-cold-session update & notice check in app-root viewModelScope (never cancelled by tab switches)
@@ -1291,7 +1303,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 video.path in vaultSet ||
                 u in vaultOriginalUris ||
                 video.path in vaultOriginalPaths ||
-                video.path.contains("/.onyx_vault/")
+                OnyxVaultHeaderLock.isVaultPath(video.path)
         }
         val lastUri = prefs.lastPlayedUri
         val highlightLast = _globalSettings.value.highlightLastMediaInFolder
@@ -1384,7 +1396,7 @@ class NocturneViewModel @JvmOverloads constructor(
             !video.isSampleStream &&
                 !u.startsWith("http://", ignoreCase = true) &&
                 !u.startsWith("https://", ignoreCase = true) &&
-                !u.contains("/.onyx_vault/") &&
+                !OnyxVaultHeaderLock.isVaultPath(u) &&
                 u !in vaultSet &&
                 u !in vaultOriginalUris &&
                 (video.path.isBlank() || File(video.path).exists())
@@ -1395,7 +1407,7 @@ class NocturneViewModel @JvmOverloads constructor(
             preferredLocalUri !in vaultSet &&
             preferredLocalUri !in vaultOriginalUris &&
             !preferredLocalUri.startsWith("http", ignoreCase = true) &&
-            !preferredLocalUri.contains("/.onyx_vault/")
+            !OnyxVaultHeaderLock.isVaultPath(preferredLocalUri)
         ) {
             localPublicCandidates.find { it.uri.toString() == preferredLocalUri }
                 ?: localPublicCandidates.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
@@ -1549,7 +1561,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     private fun clearVaultMediaIfLoaded() {
         val activeUri = playerEngine.currentVideo.value?.uri?.toString().orEmpty()
-        if (activeUri.contains("/.onyx_vault/") || activeUri in _lockedVaultUris.value) {
+        if (OnyxVaultHeaderLock.isVaultPath(activeUri) || activeUri in _lockedVaultUris.value) {
             playerEngine.stopAndClearCurrentVideo()
         }
     }
@@ -1590,7 +1602,7 @@ class NocturneViewModel @JvmOverloads constructor(
             _isPlayerFullScreenOpen.value = false
         } else {
             val activeUri = playerEngine.currentVideo.value?.uri?.toString().orEmpty()
-            if (activeUri.contains("/.onyx_vault/") || activeUri in _lockedVaultUris.value) {
+            if (OnyxVaultHeaderLock.isVaultPath(activeUri) || activeUri in _lockedVaultUris.value) {
                 playerEngine.stopAndClearCurrentVideo()
                 _isPlayerFullScreenOpen.value = false
             }
@@ -1686,7 +1698,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
         val uriStr = activeVid.uri.toString()
         val isVaultVideo = _isPlayingFromVault.value ||
-            uriStr.contains("/.onyx_vault/") ||
+            OnyxVaultHeaderLock.isVaultPath(uriStr) ||
             uriStr in _lockedVaultUris.value
         if (!isVaultVideo) {
             val isLocalPublic = !activeVid.isSampleStream &&
@@ -1733,7 +1745,7 @@ class NocturneViewModel @JvmOverloads constructor(
         if (uriString.isBlank()) return false
         val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
         if (!isVideoUriReadable(uri)) return false
-        if (uriString.contains("/.onyx_vault/") || uriString in _lockedVaultUris.value) return false
+        if (OnyxVaultHeaderLock.isVaultPath(uriString) || uriString in _lockedVaultUris.value) return false
 
         val savedProgress = prefs.getVideoProgress(uriString)
         val exactPosMs = when {
@@ -1798,7 +1810,7 @@ class NocturneViewModel @JvmOverloads constructor(
     ): Boolean {
         if (uriString.isBlank()) return false
         val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
-        if (uriString.contains("/.onyx_vault/") || uriString in _lockedVaultUris.value) return false
+        if (OnyxVaultHeaderLock.isVaultPath(uriString) || uriString in _lockedVaultUris.value) return false
 
         val savedProgress = prefs.getVideoProgress(uriString)
         val exactPosMs = when {
@@ -2017,8 +2029,8 @@ class NocturneViewModel @JvmOverloads constructor(
     private fun isVaultVideoItem(video: VideoItem): Boolean {
         val rawUriStr = video.uri.toString()
         return isVaultContextOpen() ||
-            rawUriStr.contains("/.onyx_vault/") ||
-            video.path.contains("/.onyx_vault/") ||
+            OnyxVaultHeaderLock.isVaultPath(rawUriStr) ||
+            OnyxVaultHeaderLock.isVaultPath(video.path) ||
             rawUriStr in _lockedVaultUris.value
     }
 
@@ -2494,7 +2506,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 !lastVid.isExternalIntent &&
                 !uriStr.startsWith("http://", ignoreCase = true) &&
                 !uriStr.startsWith("https://", ignoreCase = true) &&
-                !uriStr.contains("/.onyx_vault/") &&
+                !OnyxVaultHeaderLock.isVaultPath(uriStr) &&
                 lastVid.bucketId != "network_stream_transient" &&
                 uriStr !in _lockedVaultUris.value
             if (isLocalPublic) {
@@ -2863,7 +2875,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     !video.isSampleStream &&
                     !u.startsWith("http://", ignoreCase = true) &&
                     !u.startsWith("https://", ignoreCase = true) &&
-                    !u.contains("/.onyx_vault/") &&
+                    !OnyxVaultHeaderLock.isVaultPath(u) &&
                     video.bucketId != "network_stream_transient" &&
                     u !in vaultSet &&
                     (video.lastPlayedTimestamp > 0L || video.lastPositionMs > 0L)
@@ -2973,13 +2985,13 @@ class NocturneViewModel @JvmOverloads constructor(
                 !video.isSampleStream &&
                 !u.startsWith("http://", ignoreCase = true) &&
                 !u.startsWith("https://", ignoreCase = true) &&
-                !u.contains("/.onyx_vault/") &&
+                !OnyxVaultHeaderLock.isVaultPath(u) &&
                 video.bucketId != "network_stream_transient" &&
                 u !in _lockedVaultUris.value
         }
         val primaryTarget = currentEngineItem ?: _lastPlayedVideo.value ?: return
         val candidateUriStr = primaryTarget.uri.toString()
-        if (!_isVaultUnlocked.value && (candidateUriStr in _lockedVaultUris.value || candidateUriStr.contains("/.onyx_vault/"))) return
+        if (!_isVaultUnlocked.value && (candidateUriStr in _lockedVaultUris.value || OnyxVaultHeaderLock.isVaultPath(candidateUriStr))) return
 
         if (!isResolvingResume.compareAndSet(false, true)) return
 
@@ -3369,7 +3381,7 @@ class NocturneViewModel @JvmOverloads constructor(
             if (isRemoved(currentLast)) {
                 val nextLast = remainingPublic
                     .asSequence()
-                    .filter { !it.isSampleStream && !it.uri.toString().contains("/.onyx_vault/") }
+                    .filter { !it.isSampleStream && !OnyxVaultHeaderLock.isVaultPath(it.uri.toString()) }
                     .filter { it.lastPlayedTimestamp > 0L }
                     .maxByOrNull { it.lastPlayedTimestamp }
                 _lastPlayedVideo.value = nextLast ?: if (suppressUnwatchedResumeFallback) null else remainingPublic.firstOrNull()
@@ -3855,7 +3867,7 @@ class NocturneViewModel @JvmOverloads constructor(
         _isVaultUnlocked.value = false
         _isPlayingFromVault.value = false
         val currentPlayingUri = playerEngine.currentVideo.value?.uri?.toString()
-        if (currentPlayingUri != null && (currentPlayingUri in _lockedVaultUris.value || currentPlayingUri.contains("/.onyx_vault/"))) {
+        if (currentPlayingUri != null && (currentPlayingUri in _lockedVaultUris.value || OnyxVaultHeaderLock.isVaultPath(currentPlayingUri))) {
             playerEngine.pause()
         }
     }
@@ -3867,105 +3879,154 @@ class NocturneViewModel @JvmOverloads constructor(
         if (uris.isEmpty()) return
         val app = getApplication<Application>()
 
+        // Android 11+ (API 30+): Instant 0-byte same-volume Vault move + 4 KB header lock
+        // requires All Files Access. Never silently start a giant copy or hide items before locking.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            _showVaultAllFilesAccessDialog.value = true
+            return
+        }
+
         val uriSet = uris.toSet()
         val matchedVideos = _rawScannedVideos.value.filter { it.uri.toString() in uriSet }
-        val allIdentifiers = mutableListOf<String>().apply {
-            addAll(uris)
-            matchedVideos.forEach { v ->
-                if (v.path.isNotBlank()) add(v.path)
-            }
-        }
-        val movedIdentifierSet = allIdentifiers.toSet()
+        if (matchedVideos.isEmpty()) return
         clearMultiSelection()
 
-        val activeUri = playerEngine.currentVideo.value?.uri?.toString()
-        if (activeUri != null && activeUri in movedIdentifierSet) {
-            if (!_isVaultUnlocked.value) {
-                playerEngine.stopAndClearCurrentVideo()
-            }
-        }
-
-        // Instant optimistic UI dismissal on active screen (zero prefs/disk/Binder I/O); defers secondary state past glide
-        val actionStartMs = SystemClock.elapsedRealtime()
         val thresholdSecSnapshot = _globalSettings.value.newTagPeriod.durationSeconds
         val sortFieldSnapshot = _sortField.value
         val sortOrderSnapshot = _sortOrder.value
-        optimisticallyRemoveFromPublicLists(movedIdentifierSet, closeIfSelectedFolderEmpty = true)
 
-        // Spec 3 (Part A): Offload storage permission check, prefs writes, cache eviction, file copy into
-        // `context.filesDir/.onyx_vault/vault_item_${uuid}.bin`, and original deletion completely to Dispatchers.IO
         viewModelScope.launch(Dispatchers.IO) {
-            var ioFailed = false
-            val needsManageStoragePrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
-            val updatedLocked = prefs.lockVideosInVault(allIdentifiers)
-            if (prefs.lastPublicLocalVideoUri in movedIdentifierSet) {
-                prefs.lastPublicLocalVideoUri = null
-            }
-            matchedVideos.forEach { video ->
-                com.example.data.OnyxThumbnailLoader.evictVideo(video)
-            }
-            if (needsManageStoragePrompt) {
-                withContext(Dispatchers.Main) {
-                    _showManageStoragePermissionDialog.value = true
-                }
-            }
-            val vaultDir = File(app.filesDir, ".onyx_vault").apply {
-                mkdirs()
-                try {
-                    File(this, ".nomedia").createNewFile()
-                } catch (_: Exception) {
-                }
-            }
-            val failedDeleteUris = mutableListOf<Uri>()
-            var firstRecoverableSender: IntentSender? = null
-            val deletedOriginalPaths = mutableListOf<String>()
+            val primaryVaultDir = OnyxVaultHeaderLock.ensurePrimaryVaultDir()
+            val succeededIdentifiers = mutableListOf<String>()
+            val succeededVideos = mutableListOf<VideoItem>()
+            val movedOriginalPaths = mutableListOf<String>()
             val newVaultItems = mutableListOf<VideoItem>()
+            var failureMessage: String? = null
 
             matchedVideos.forEach { video ->
                 val uriStr = video.uri.toString()
                 val originalFilePath = video.path.ifBlank {
                     resolveRealPathFromContentUri(app, video.uri).orEmpty()
                 }
-                val obfuscatedBinFile = File(vaultDir, "vault_item_${UUID.randomUUID()}.bin")
-                var copiedOk = false
+                val srcFile = originalFilePath.takeIf { it.isNotBlank() }?.let { File(it) }
+                if (srcFile == null || !srcFile.exists() || !srcFile.isFile) {
+                    if (failureMessage == null) {
+                        failureMessage = "Could not locate \"${video.title}\" on storage"
+                    }
+                    return@forEach
+                }
 
-                // 1. Try direct file move/copy if originalFilePath is readable
-                if (originalFilePath.isNotBlank()) {
-                    val srcFile = File(originalFilePath)
-                    if (srcFile.exists() && srcFile.canRead()) {
+                val capturedLastModifiedMs = srcFile.lastModified()
+                    .takeIf { it > 0L }
+                    ?: (video.dateModifiedSec * 1000L)
+                val expectedSizeBytes = srcFile.length().takeIf { it > 0L } ?: video.sizeBytes
+                val vaultId = UUID.randomUUID().toString()
+                val targetOxvFile = File(
+                    primaryVaultDir,
+                    "$vaultId${OnyxVaultHeaderLock.VAULT_FILE_EXTENSION}"
+                )
+
+                var lockedOk = false
+                var usedCrossVolumeCopy = false
+
+                // 1. Atomic same-volume move (<0.1s, 0 extra bytes) + 4 KB in-place header lock
+                val movedAtomically = try {
+                    srcFile.renameTo(targetOxvFile) && targetOxvFile.exists()
+                } catch (_: Exception) {
+                    false
+                }
+
+                if (movedAtomically) {
+                    try {
+                        OnyxVaultHeaderLock.toggleHeaderLockInPlace(targetOxvFile, vaultId)
+                        lockedOk = true
+                    } catch (_: Throwable) {
+                        // Roll back atomically so no file is ever corrupted or lost
                         try {
+                            targetOxvFile.renameTo(srcFile)
+                        } catch (_: Throwable) {
+                        }
+                        if (failureMessage == null) {
+                            failureMessage = "Could not lock \"${video.title}\" safely"
+                        }
+                    }
+                } else {
+                    // 2. Cross-volume fallback (only when source is on a removable SD card)
+                    val requiredBytes = expectedSizeBytes + (512L * 1024L * 1024L)
+                    val availableBytes = try {
+                        StatFs(primaryVaultDir.absolutePath).availableBytes
+                    } catch (_: Exception) {
+                        0L
+                    }
+                    if (availableBytes < requiredBytes) {
+                        if (failureMessage == null) {
+                            failureMessage = "Not enough free space to lock \"${video.title}\" from external storage (need ${formatFileSize(requiredBytes)})"
+                        }
+                    } else {
+                        val tmpFile = File(primaryVaultDir, "$vaultId.tmp")
+                        try {
+                            var copiedBytes = 0L
                             FileInputStream(srcFile).use { input ->
-                                FileOutputStream(obfuscatedBinFile).use { output ->
-                                    input.copyTo(output, bufferSize = 64 * 1024)
+                                FileOutputStream(tmpFile).use { output ->
+                                    val buf = ByteArray(128 * 1024)
+                                    while (true) {
+                                        yield()
+                                        val read = input.read(buf)
+                                        if (read <= 0) break
+                                        output.write(buf, 0, read)
+                                        copiedBytes += read
+                                    }
                                     output.flush()
-                                    copiedOk = true
+                                    output.fd.sync()
                                 }
                             }
-                        } catch (_: Exception) {
+                            if (copiedBytes > 0L && tmpFile.renameTo(targetOxvFile) && targetOxvFile.exists()) {
+                                try {
+                                    OnyxVaultHeaderLock.toggleHeaderLockInPlace(targetOxvFile, vaultId)
+                                    lockedOk = true
+                                    usedCrossVolumeCopy = true
+                                } catch (_: Throwable) {
+                                    try {
+                                        targetOxvFile.delete()
+                                    } catch (_: Throwable) {
+                                    }
+                                    if (failureMessage == null) {
+                                        failureMessage = "Could not header-lock \"${video.title}\""
+                                    }
+                                }
+                            } else if (failureMessage == null) {
+                                failureMessage = "Could not copy \"${video.title}\" to Vault"
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            if (failureMessage == null) {
+                                failureMessage = "Could not move \"${video.title}\" to Vault"
+                            }
+                        } finally {
+                            if (tmpFile.exists()) {
+                                try {
+                                    tmpFile.delete()
+                                } catch (_: Exception) {
+                                }
+                            }
                         }
                     }
                 }
 
-                // 2. Fallback to ContentResolver stream copy if needed
-                if (!copiedOk) {
+                if (!lockedOk || !targetOxvFile.exists()) {
+                    return@forEach
+                }
+
+                if (capturedLastModifiedMs > 0L) {
                     try {
-                        app.contentResolver.openInputStream(video.uri)?.use { input ->
-                            FileOutputStream(obfuscatedBinFile).use { output ->
-                                input.copyTo(output, bufferSize = 64 * 1024)
-                                output.flush()
-                                copiedOk = true
-                            }
-                        }
+                        targetOxvFile.setLastModified(capturedLastModifiedMs)
                     } catch (_: Exception) {
                     }
                 }
 
-                val capturedLastModifiedMs = if (originalFilePath.isNotBlank()) {
-                    val f = File(originalFilePath)
-                    if (f.exists() && f.lastModified() > 0L) f.lastModified() else (video.dateModifiedSec * 1000L)
-                } else {
-                    video.dateModifiedSec * 1000L
-                }
+                // Register header lock in memory immediately before saving metadata & updating UI
+                OnyxVaultHeaderLock.registerLockedFile(targetOxvFile.absolutePath, vaultId)
 
                 val entry = VaultMediaEntry(
                     originalUriString = uriStr,
@@ -3973,36 +4034,61 @@ class NocturneViewModel @JvmOverloads constructor(
                     originalPath = originalFilePath,
                     originalBucketId = video.bucketId,
                     originalBucketName = video.bucketName,
-                    vaultFilePath = if (copiedOk && obfuscatedBinFile.exists()) obfuscatedBinFile.absolutePath else originalFilePath,
+                    vaultFilePath = targetOxvFile.absolutePath,
                     title = video.title,
                     durationMs = video.durationMs,
-                    sizeBytes = video.sizeBytes,
+                    sizeBytes = expectedSizeBytes,
                     width = video.width,
                     height = video.height,
                     dateAddedSec = video.dateAddedSec,
                     dateModifiedSec = video.dateModifiedSec,
                     originalLastModifiedMs = capturedLastModifiedMs,
-                    mimeType = video.mimeType
+                    mimeType = video.mimeType,
+                    isHeaderLocked = true,
+                    id = vaultId
                 )
-                if (copiedOk && obfuscatedBinFile.exists() && capturedLastModifiedMs > 0L) {
+                prefs.addVaultMediaEntry(entry)
+
+                // Delete original only after cross-volume copy + header lock succeeded
+                if (usedCrossVolumeCopy && srcFile.exists()) {
                     try {
-                        obfuscatedBinFile.setLastModified(capturedLastModifiedMs)
+                        srcFile.delete()
                     } catch (_: Exception) {
                     }
                 }
-                prefs.addVaultMediaEntry(entry)
 
-                // Build the Vault VideoItem directly on Dispatchers.IO so Main never runs applySortingAndGrouping
-                val vaultFile = File(entry.vaultFilePath)
-                val vaultExists = vaultFile.exists()
-                val playUri = if (vaultExists) Uri.fromFile(vaultFile) else Uri.parse(entry.originalUriString)
-                val uniqueIdentity = entry.vaultFilePath.ifBlank { entry.originalUriString }
+                // Evict public thumbnails & remove old entry from MediaStore so it vanishes from Gallery & Home
+                com.example.data.OnyxThumbnailLoader.evictVideo(video)
+                movedOriginalPaths.add(originalFilePath)
+                try {
+                    if (video.uri.scheme == "content") {
+                        app.contentResolver.delete(video.uri, null, null)
+                    }
+                } catch (_: Exception) {
+                }
+                try {
+                    app.contentResolver.delete(
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        "${MediaStore.MediaColumns.DATA}=?",
+                        arrayOf(originalFilePath)
+                    )
+                } catch (_: Exception) {
+                }
+
+                succeededIdentifiers.add(uriStr)
+                if (originalFilePath.isNotBlank()) {
+                    succeededIdentifiers.add(originalFilePath)
+                }
+                succeededVideos.add(video)
+
+                val playUri = Uri.fromFile(targetOxvFile)
+                val uniqueIdentity = entry.vaultFilePath
                 var stableHash = -3750763034362895579L
                 for (ch in uniqueIdentity) {
                     stableHash = (stableHash xor ch.code.toLong()) * 1099511628211L
                 }
                 val stableVaultId = (stableHash and Long.MAX_VALUE).coerceAtLeast(1_000_000_000L)
-                val effectiveModifiedSec = vaultFile.takeIf { vaultExists }?.lastModified()?.takeIf { it > 0L }?.div(1000L)
+                val effectiveModifiedSec = targetOxvFile.lastModified().takeIf { it > 0L }?.div(1000L)
                     ?: entry.dateModifiedSec.takeIf { it > 0L }
                     ?: entry.dateAddedSec
                 val saved = prefs.getVideoProgress(entry.originalUriString)
@@ -4022,7 +4108,7 @@ class NocturneViewModel @JvmOverloads constructor(
                         frameRate = 60f,
                         bucketId = entry.originalBucketId,
                         bucketName = entry.originalBucketName,
-                        path = entry.vaultFilePath.ifBlank { entry.originalPath },
+                        path = entry.vaultFilePath,
                         mimeType = entry.mimeType,
                         lastPositionMs = saved?.positionMs ?: 0L,
                         watchCount = saved?.watchCount ?: 0,
@@ -4032,51 +4118,13 @@ class NocturneViewModel @JvmOverloads constructor(
                         newThresholdSeconds = thresholdSecSnapshot
                     )
                 )
-
-                if (copiedOk && obfuscatedBinFile.exists() && obfuscatedBinFile.length() > 0L) {
-                    var deletedFromDisk = false
-                    if (originalFilePath.isNotBlank()) {
-                        try {
-                            val origFile = File(originalFilePath)
-                            if (origFile.exists()) {
-                                deletedFromDisk = origFile.delete()
-                            }
-                            deletedOriginalPaths.add(originalFilePath)
-                        } catch (_: Exception) {
-                        }
-                    }
-                    try {
-                        if (video.uri.scheme == "content") {
-                            val deletedRows = app.contentResolver.delete(video.uri, null, null)
-                            if (deletedRows == 0 && !deletedFromDisk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                val canManageAll = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
-                                if (!canManageAll) {
-                                    failedDeleteUris.add(video.uri)
-                                }
-                            }
-                        }
-                    } catch (secEx: SecurityException) {
-                        if (!deletedFromDisk) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                failedDeleteUris.add(video.uri)
-                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
-                                if (firstRecoverableSender == null) {
-                                    firstRecoverableSender = secEx.userAction.actionIntent.intentSender
-                                }
-                            }
-                        }
-                    } catch (_: Exception) {
-                    }
-                } else {
-                    ioFailed = true
-                }
             }
 
-            if (deletedOriginalPaths.isNotEmpty()) {
+            if (movedOriginalPaths.isNotEmpty()) {
                 try {
                     MediaScannerConnection.scanFile(
                         app,
-                        deletedOriginalPaths.toTypedArray(),
+                        movedOriginalPaths.toTypedArray(),
                         null,
                         null
                     )
@@ -4084,188 +4132,283 @@ class NocturneViewModel @JvmOverloads constructor(
                 }
             }
 
-            // Ensure secondary state updates never land during the ~280ms slide-up glide
-            val remainingGlideMs = 300L - (SystemClock.elapsedRealtime() - actionStartMs)
-            if (remainingGlideMs > 0L) {
-                delay(remainingGlideMs)
+            val succeededSet = succeededIdentifiers.toSet()
+            val updatedLocked = if (succeededIdentifiers.isNotEmpty()) {
+                if (prefs.lastPublicLocalVideoUri in succeededSet) {
+                    prefs.lastPublicLocalVideoUri = null
+                }
+                prefs.lockVideosInVault(succeededIdentifiers)
+            } else {
+                _lockedVaultUris.value
             }
 
             withContext(Dispatchers.Main) {
-                _lockedVaultUris.value = updatedLocked
-                if (newVaultItems.isNotEmpty()) {
-                    val combinedVault = (_vaultVideos.value + newVaultItems).distinctBy { it.uri.toString() }
-                    _vaultVideos.value = scanner.sortVideos(combinedVault, sortFieldSnapshot, sortOrderSnapshot)
-                }
-                if (failedDeleteUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
-                    try {
-                        val pi = MediaStore.createDeleteRequest(app.contentResolver, failedDeleteUris)
-                        onNeedIntentSender.invoke(pi.intentSender)
-                    } catch (_: Exception) {
+                if (succeededVideos.isNotEmpty()) {
+                    val activeUri = playerEngine.currentVideo.value?.uri?.toString()
+                    if (activeUri != null && activeUri in succeededSet && !_isVaultUnlocked.value) {
+                        playerEngine.stopAndClearCurrentVideo()
                     }
-                } else if (firstRecoverableSender != null && onNeedIntentSender != null) {
-                    onNeedIntentSender.invoke(firstRecoverableSender!!)
+                    _rawScannedVideos.value = _rawScannedVideos.value.filterNot { video ->
+                        video.uri.toString() in succeededSet ||
+                            (video.path.isNotBlank() && video.path in succeededSet)
+                    }
+                    optimisticallyRemoveFromPublicLists(succeededSet, closeIfSelectedFolderEmpty = true)
+                    _lockedVaultUris.value = updatedLocked
+                    if (newVaultItems.isNotEmpty()) {
+                        val combinedVault = (_vaultVideos.value + newVaultItems).distinctBy { it.uri.toString() }
+                        _vaultVideos.value = scanner.sortVideos(combinedVault, sortFieldSnapshot, sortOrderSnapshot)
+                    }
+                    if (failureMessage == null) {
+                        playerEngine.showGlassToast(
+                            if (succeededVideos.size == 1) "Locked \"${succeededVideos.first().title}\" in Vault"
+                            else "Locked ${succeededVideos.size} videos in Vault"
+                        )
+                    }
                 }
-                // Only reconcile public lists if IO failed — never emit a redundant second update on success
-                if (ioFailed) {
-                    applySortingAndGrouping(_rawScannedVideos.value, deferEmptyFolderExit = true)
-                    playerEngine.showGlassToast("Could not move video to Vault", isCritical = true)
+                if (failureMessage != null) {
+                    playerEngine.showGlassToast(failureMessage!!, isCritical = true)
                 }
             }
         }
     }
 
+    private fun resolveCollisionFreeDestinationFile(targetOriginalPath: String): File {
+        val base = File(targetOriginalPath)
+        if (!base.exists()) return base
+        val parent = base.parentFile
+        val name = base.name
+        val dotIdx = name.lastIndexOf('.')
+        val stem = if (dotIdx > 0) name.substring(0, dotIdx) else name
+        val ext = if (dotIdx > 0) name.substring(dotIdx) else ""
+        var index = 1
+        while (index < 10_000) {
+            val candidate = if (parent != null) {
+                File(parent, "$stem ($index)$ext")
+            } else {
+                File("$stem ($index)$ext")
+            }
+            if (!candidate.exists()) return candidate
+            index++
+        }
+        val fallbackName = "${stem}_${System.currentTimeMillis()}$ext"
+        return if (parent != null) File(parent, fallbackName) else File(fallbackName)
+    }
+
     /**
      * Point 3A & Spec 4 — Vault Part B: Restore Videos ONLY to Their Original Folder & Restore Original File Timestamp.
+     * Supports both v2 header-locked `.OnyxVault/*.oxv` files (instant 0-byte unscramble + renameTo)
+     * and legacy v1.2.0 `context.filesDir/.onyx_vault/*.bin` files with 100% backward compatibility.
      */
     fun restoreVideosFromPrivateVault(uris: Collection<String>) {
         if (uris.isEmpty()) return
         val app = getApplication<Application>()
-        // Instant optimistic dismissal ONLY on Vault UI list so swipe-to-restore glides smoothly without secondary state mutations
         val actionStartMs = SystemClock.elapsedRealtime()
         lastSwipeRemovalElapsedMs = actionStartMs
-        val targetSet = uris.toSet()
-        _vaultVideos.value = _vaultVideos.value.filterNot { video ->
-            video.uri.toString() in targetSet ||
-                (video.path.isNotBlank() && video.path in targetSet)
-        }
+
         viewModelScope.launch(Dispatchers.IO) {
             val allVaultEntries = prefs.getVaultMediaEntries()
             val urisToUnlock = mutableListOf<String>()
+            val restoredVaultTargetKeys = mutableSetOf<String>()
             val restoredEntriesByPath = mutableMapOf<String, VaultMediaEntry>()
             val restoredPathsToScan = mutableListOf<String>()
             val restoredMimesToScan = mutableListOf<String>()
+            var restoredCount = 0
+            var failedCount = 0
 
             uris.forEach { targetUriStr ->
-                urisToUnlock.add(targetUriStr)
                 val matchedEntry = allVaultEntries.find { entry ->
                     entry.originalUriString == targetUriStr ||
                         entry.vaultFilePath == targetUriStr ||
                         (entry.vaultFilePath.isNotBlank() && Uri.fromFile(File(entry.vaultFilePath)).toString() == targetUriStr)
                 }
-                if (matchedEntry != null) {
-                    urisToUnlock.add(matchedEntry.originalUriString)
-                    if (matchedEntry.originalPath.isNotBlank()) {
-                        urisToUnlock.add(matchedEntry.originalPath)
+                if (matchedEntry == null) {
+                    urisToUnlock.add(targetUriStr)
+                    restoredVaultTargetKeys.add(targetUriStr)
+                    return@forEach
+                }
+
+                val vaultFile = File(matchedEntry.vaultFilePath)
+                val targetOriginalPath = matchedEntry.originalPath.takeIf {
+                    it.isNotBlank() && !it.contains("/Movies/Onyx", ignoreCase = true) && !it.endsWith("/Onyx/${matchedEntry.originalFileName}", ignoreCase = true)
+                } ?: run {
+                    val safeFolder = matchedEntry.originalBucketName
+                        .takeIf { it.isNotBlank() && !it.equals("Onyx", ignoreCase = true) }
+                        ?: "Video"
+                    "/storage/emulated/0/$safeFolder/${matchedEntry.originalFileName.ifBlank { "${matchedEntry.title}.mp4" }}"
+                }
+
+                val originalLastModMs = matchedEntry.originalLastModifiedMs.takeIf { it > 0L }
+                    ?: (matchedEntry.dateModifiedSec.takeIf { it > 0L }?.times(1000L))
+                    ?: (matchedEntry.dateAddedSec * 1000L)
+                val originalModSec = (originalLastModMs / 1000L).coerceAtLeast(1L)
+                val originalAddedSec = matchedEntry.dateAddedSec.takeIf { it > 0L } ?: originalModSec
+
+                var itemRestoredOk = false
+                var finalRestoredFile: File? = null
+
+                if (matchedEntry.isHeaderLocked && vaultFile.exists() && OnyxVaultHeaderLock.isVaultPath(vaultFile.absolutePath)) {
+                    // v2 header-locked `.oxv`: unscramble in place -> atomic renameTo -> rollback re-scramble on failure
+                    val vaultId = matchedEntry.id.ifBlank { vaultFile.nameWithoutExtension }
+                    val destOriginalFile = resolveCollisionFreeDestinationFile(targetOriginalPath)
+                    var unscrambled = false
+                    try {
+                        destOriginalFile.parentFile?.mkdirs()
+                        OnyxVaultHeaderLock.toggleHeaderLockInPlace(vaultFile, vaultId)
+                        unscrambled = true
+                        if (vaultFile.renameTo(destOriginalFile) && destOriginalFile.exists()) {
+                            itemRestoredOk = true
+                            finalRestoredFile = destOriginalFile
+                            OnyxVaultHeaderLock.unregisterLockedFile(matchedEntry.vaultFilePath)
+                        } else {
+                            // Immediately re-scramble so Vault state stays 100% consistent
+                            try {
+                                OnyxVaultHeaderLock.toggleHeaderLockInPlace(vaultFile, vaultId)
+                            } catch (_: Throwable) {
+                            }
+                            itemRestoredOk = false
+                        }
+                    } catch (_: Throwable) {
+                        if (unscrambled && vaultFile.exists()) {
+                            try {
+                                OnyxVaultHeaderLock.toggleHeaderLockInPlace(vaultFile, vaultId)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        itemRestoredOk = false
                     }
-                    // Evict ONLY this restored video's stale Vault/original thumbnail cache entries
-                    com.example.data.VideoThumbnailCache.evict(targetUriStr)
-                    if (matchedEntry.vaultFilePath.isNotBlank()) {
-                        com.example.data.VideoThumbnailCache.evict(matchedEntry.vaultFilePath)
-                        com.example.data.VideoThumbnailCache.evict(
-                            Uri.fromFile(File(matchedEntry.vaultFilePath)).toString()
-                        )
-                    }
-                    if (matchedEntry.originalUriString.isNotBlank()) {
-                        com.example.data.VideoThumbnailCache.evict(matchedEntry.originalUriString)
-                    }
-                    if (matchedEntry.originalPath.isNotBlank()) {
-                        com.example.data.VideoThumbnailCache.evict(matchedEntry.originalPath)
+                } else if (vaultFile.exists() && OnyxVaultHeaderLock.isVaultPath(vaultFile.absolutePath)) {
+                    // Legacy v1.2.0 unscrambled `.onyx_vault/*.bin` restore path (100% backward compatible)
+                    var restoredDirectly = false
+                    val destOriginalFile = resolveCollisionFreeDestinationFile(targetOriginalPath)
+                    try {
+                        destOriginalFile.parentFile?.mkdirs()
+                        if (vaultFile.renameTo(destOriginalFile) && destOriginalFile.exists()) {
+                            restoredDirectly = true
+                        } else {
+                            FileInputStream(vaultFile).use { input ->
+                                FileOutputStream(destOriginalFile).use { output ->
+                                    input.copyTo(output, bufferSize = 64 * 1024)
+                                    output.flush()
+                                    restoredDirectly = true
+                                }
+                            }
+                            if (restoredDirectly) {
+                                vaultFile.delete()
+                            }
+                        }
+                    } catch (_: Exception) {
+                        restoredDirectly = false
                     }
 
-                    val vaultFile = File(matchedEntry.vaultFilePath)
-                    val targetOriginalPath = matchedEntry.originalPath.takeIf {
-                        it.isNotBlank() && !it.contains("/Movies/Onyx", ignoreCase = true) && !it.endsWith("/Onyx/${matchedEntry.originalFileName}", ignoreCase = true)
-                    } ?: run {
-                        val safeFolder = matchedEntry.originalBucketName
-                            .takeIf { it.isNotBlank() && !it.equals("Onyx", ignoreCase = true) }
-                            ?: "Video"
-                        "/storage/emulated/0/$safeFolder/${matchedEntry.originalFileName.ifBlank { "${matchedEntry.title}.mp4" }}"
-                    }
-
-                    val originalLastModMs = matchedEntry.originalLastModifiedMs.takeIf { it > 0L }
-                        ?: (matchedEntry.dateModifiedSec.takeIf { it > 0L }?.times(1000L))
-                        ?: (matchedEntry.dateAddedSec * 1000L)
-                    val originalModSec = (originalLastModMs / 1000L).coerceAtLeast(1L)
-                    val originalAddedSec = matchedEntry.dateAddedSec.takeIf { it > 0L } ?: originalModSec
-
-                    if (vaultFile.exists() && vaultFile.absolutePath.contains("/.onyx_vault/")) {
-                        var restoredDirectly = false
-                        val destOriginalFile = File(targetOriginalPath)
+                    if (!restoredDirectly) {
                         try {
-                            destOriginalFile.parentFile?.mkdirs()
-                            if (vaultFile.renameTo(destOriginalFile) && destOriginalFile.exists()) {
-                                restoredDirectly = true
-                            } else {
-                                FileInputStream(vaultFile).use { input ->
-                                    FileOutputStream(destOriginalFile).use { output ->
-                                        input.copyTo(output, bufferSize = 64 * 1024)
-                                        output.flush()
-                                        restoredDirectly = true
+                            val relativeFolder = extractRelativeFolderFromPath(
+                                originalPath = targetOriginalPath,
+                                fallbackBucketName = matchedEntry.originalBucketName
+                            )
+                            val values = ContentValues().apply {
+                                put(MediaStore.Video.Media.DISPLAY_NAME, destOriginalFile.name)
+                                put(MediaStore.Video.Media.TITLE, matchedEntry.title)
+                                put(MediaStore.Video.Media.MIME_TYPE, matchedEntry.mimeType.ifBlank { "video/mp4" })
+                                put(MediaStore.Video.Media.DATE_ADDED, originalAddedSec)
+                                put(MediaStore.Video.Media.DATE_MODIFIED, originalModSec)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relativeFolder.isNotBlank()) {
+                                    put(MediaStore.Video.Media.RELATIVE_PATH, relativeFolder)
+                                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                                }
+                            }
+                            val resolver = app.contentResolver
+                            val insertedUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                            if (insertedUri != null) {
+                                resolver.openOutputStream(insertedUri)?.use { out ->
+                                    FileInputStream(vaultFile).use { input ->
+                                        input.copyTo(out, bufferSize = 64 * 1024)
+                                        out.flush()
                                     }
                                 }
-                                if (restoredDirectly) {
-                                    vaultFile.delete()
-                                }
-                            }
-                        } catch (_: Exception) {
-                            restoredDirectly = false
-                        }
-
-                        // Point 3A: Restore original lastModified timestamp on the file BEFORE MediaScannerConnection.scanFile()
-                        if (restoredDirectly && destOriginalFile.exists() && originalLastModMs > 0L) {
-                            try {
-                                destOriginalFile.setLastModified(originalLastModMs)
-                            } catch (_: Exception) {
-                            }
-                        }
-
-                        // Fallback to MediaStore ONLY if direct file write was blocked, using the exact original relative path + original timestamps
-                        if (!restoredDirectly) {
-                            try {
-                                val relativeFolder = extractRelativeFolderFromPath(
-                                    originalPath = targetOriginalPath,
-                                    fallbackBucketName = matchedEntry.originalBucketName
-                                )
-                                val values = ContentValues().apply {
-                                    put(MediaStore.Video.Media.DISPLAY_NAME, destOriginalFile.name)
-                                    put(MediaStore.Video.Media.TITLE, matchedEntry.title)
-                                    put(MediaStore.Video.Media.MIME_TYPE, matchedEntry.mimeType.ifBlank { "video/mp4" })
+                                val doneValues = ContentValues().apply {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                        put(MediaStore.Video.Media.IS_PENDING, 0)
+                                    }
                                     put(MediaStore.Video.Media.DATE_ADDED, originalAddedSec)
                                     put(MediaStore.Video.Media.DATE_MODIFIED, originalModSec)
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relativeFolder.isNotBlank()) {
-                                        put(MediaStore.Video.Media.RELATIVE_PATH, relativeFolder)
-                                        put(MediaStore.Video.Media.IS_PENDING, 1)
-                                    }
                                 }
-                                val resolver = app.contentResolver
-                                val insertedUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                                if (insertedUri != null) {
-                                    resolver.openOutputStream(insertedUri)?.use { out ->
-                                        FileInputStream(vaultFile).use { input ->
-                                            input.copyTo(out, bufferSize = 64 * 1024)
-                                            out.flush()
-                                        }
-                                    }
-                                    val doneValues = ContentValues().apply {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                            put(MediaStore.Video.Media.IS_PENDING, 0)
-                                        }
-                                        put(MediaStore.Video.Media.DATE_ADDED, originalAddedSec)
-                                        put(MediaStore.Video.Media.DATE_MODIFIED, originalModSec)
-                                    }
-                                    resolver.update(insertedUri, doneValues, null, null)
-                                    vaultFile.delete()
-                                }
-                            } catch (_: Exception) {
+                                resolver.update(insertedUri, doneValues, null, null)
+                                vaultFile.delete()
+                                restoredDirectly = true
                             }
+                        } catch (_: Exception) {
                         }
-
-                        // Remove any duplicate restored copies in legacy /Movies/Onyx or /Onyx folders
-                        cleanupDuplicateInLegacyOnyxFolders(app, destOriginalFile.name)
-
-                        restoredEntriesByPath[destOriginalFile.absolutePath] = matchedEntry
-                        restoredPathsToScan.add(destOriginalFile.absolutePath)
-                        restoredMimesToScan.add(matchedEntry.mimeType.ifBlank { "video/mp4" })
                     }
+                    itemRestoredOk = restoredDirectly
+                    if (restoredDirectly) {
+                        finalRestoredFile = destOriginalFile
+                    }
+                } else {
+                    // Vault file already missing on disk — clean up stale metadata entry
+                    itemRestoredOk = true
+                }
 
-                    prefs.removeVaultMediaEntry(targetUriStr)
-                    prefs.removeVaultMediaEntry(matchedEntry.originalUriString)
+                if (!itemRestoredOk) {
+                    failedCount++
+                    return@forEach
+                }
+
+                restoredCount++
+                urisToUnlock.add(targetUriStr)
+                urisToUnlock.add(matchedEntry.originalUriString)
+                if (matchedEntry.originalPath.isNotBlank()) {
+                    urisToUnlock.add(matchedEntry.originalPath)
+                }
+                restoredVaultTargetKeys.add(targetUriStr)
+                if (matchedEntry.vaultFilePath.isNotBlank()) {
+                    restoredVaultTargetKeys.add(matchedEntry.vaultFilePath)
+                    restoredVaultTargetKeys.add(Uri.fromFile(File(matchedEntry.vaultFilePath)).toString())
+                }
+
+                // Evict stale Vault/original thumbnail cache entries
+                com.example.data.VideoThumbnailCache.evict(targetUriStr)
+                if (matchedEntry.vaultFilePath.isNotBlank()) {
+                    com.example.data.VideoThumbnailCache.evict(matchedEntry.vaultFilePath)
+                    com.example.data.VideoThumbnailCache.evict(
+                        Uri.fromFile(File(matchedEntry.vaultFilePath)).toString()
+                    )
+                }
+                if (matchedEntry.originalUriString.isNotBlank()) {
+                    com.example.data.VideoThumbnailCache.evict(matchedEntry.originalUriString)
+                }
+                if (matchedEntry.originalPath.isNotBlank()) {
+                    com.example.data.VideoThumbnailCache.evict(matchedEntry.originalPath)
+                }
+
+                if (finalRestoredFile != null) {
+                    if (finalRestoredFile.exists() && originalLastModMs > 0L) {
+                        try {
+                            finalRestoredFile.setLastModified(originalLastModMs)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    cleanupDuplicateInLegacyOnyxFolders(app, finalRestoredFile.name)
+                    restoredEntriesByPath[finalRestoredFile.absolutePath] = matchedEntry
+                    restoredPathsToScan.add(finalRestoredFile.absolutePath)
+                    restoredMimesToScan.add(matchedEntry.mimeType.ifBlank { "video/mp4" })
+                }
+
+                prefs.removeVaultMediaEntry(targetUriStr)
+                prefs.removeVaultMediaEntry(matchedEntry.originalUriString)
+                if (matchedEntry.vaultFilePath.isNotBlank()) {
+                    prefs.removeVaultMediaEntry(matchedEntry.vaultFilePath)
                 }
             }
 
             cleanupLegacyOnyxRestoreFolders(app)
 
-            val updated = prefs.unlockVideosFromVault(urisToUnlock)
+            val updated = if (urisToUnlock.isNotEmpty()) {
+                prefs.unlockVideosFromVault(urisToUnlock)
+            } else {
+                _lockedVaultUris.value
+            }
+
             if (restoredPathsToScan.isNotEmpty()) {
                 try {
                     val latch = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -4275,7 +4418,6 @@ class NocturneViewModel @JvmOverloads constructor(
                         restoredPathsToScan.toTypedArray(),
                         restoredMimesToScan.toTypedArray()
                     ) { scannedPath, scannedUri ->
-                        // Point 3A: Update MediaStore DATE_MODIFIED and DATE_ADDED in the scan completion callback
                         try {
                             val entry = restoredEntriesByPath[scannedPath]
                             if (entry != null) {
@@ -4308,18 +4450,42 @@ class NocturneViewModel @JvmOverloads constructor(
                 } catch (_: Exception) {
                 }
             }
-            // Defer secondary locked-URI & Home library reconciliation past the ~280ms slide-up glide
-            val remainingGlideMs = 300L - (SystemClock.elapsedRealtime() - actionStartMs)
-            if (remainingGlideMs > 0L) {
-                delay(remainingGlideMs)
-            }
+
             withContext(Dispatchers.Main) {
+                if (restoredVaultTargetKeys.isNotEmpty()) {
+                    _vaultVideos.value = _vaultVideos.value.filterNot { video ->
+                        video.uri.toString() in restoredVaultTargetKeys ||
+                            (video.path.isNotBlank() && video.path in restoredVaultTargetKeys)
+                    }
+                }
                 _lockedVaultUris.value = updated
-                syncLibraryDiffInBackground()
-                playerEngine.showGlassToast(
-                    if (uris.size == 1) "Restored 1 video from Vault"
-                    else "Restored ${uris.size} videos from Vault"
-                )
+                if (restoredCount > 0) {
+                    syncLibraryDiffInBackground()
+                }
+                when {
+                    failedCount > 0 && restoredCount == 0 -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                            _showVaultAllFilesAccessDialog.value = true
+                        } else {
+                            playerEngine.showGlassToast(
+                                "Could not restore video to original folder",
+                                isCritical = true
+                            )
+                        }
+                    }
+                    failedCount > 0 -> {
+                        playerEngine.showGlassToast(
+                            "Restored $restoredCount video(s); $failedCount failed",
+                            isCritical = true
+                        )
+                    }
+                    restoredCount > 0 -> {
+                        playerEngine.showGlassToast(
+                            if (restoredCount == 1) "Restored 1 video from Vault"
+                            else "Restored $restoredCount videos from Vault"
+                        )
+                    }
+                }
             }
         }
     }
@@ -4363,15 +4529,16 @@ class NocturneViewModel @JvmOverloads constructor(
                 }
 
                 val candidateVaultPath = matchedEntry?.vaultFilePath?.takeIf { it.isNotBlank() }
-                    ?: video.path.takeIf { it.isNotBlank() && it.contains("/.onyx_vault/") }
-                    ?: video.uri.takeIf { it.scheme == "file" }?.path?.takeIf { it.contains("/.onyx_vault/") }
+                    ?: video.path.takeIf { it.isNotBlank() && OnyxVaultHeaderLock.isVaultPath(it) }
+                    ?: video.uri.takeIf { it.scheme == "file" }?.path?.takeIf { OnyxVaultHeaderLock.isVaultPath(it) }
 
                 if (!candidateVaultPath.isNullOrBlank()) {
                     try {
                         val vaultFile = File(candidateVaultPath)
-                        if (vaultFile.exists() && vaultFile.absolutePath.contains("/.onyx_vault/")) {
+                        if (vaultFile.exists() && OnyxVaultHeaderLock.isVaultPath(vaultFile.absolutePath)) {
                             vaultFile.delete()
                         }
+                        OnyxVaultHeaderLock.unregisterLockedFile(candidateVaultPath)
                     } catch (_: Exception) {
                     }
                 }
@@ -4386,6 +4553,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     if (matchedEntry.vaultFilePath.isNotBlank()) {
                         urisToUnlock.add(matchedEntry.vaultFilePath)
                         prefs.removeVaultMediaEntry(matchedEntry.vaultFilePath)
+                        OnyxVaultHeaderLock.unregisterLockedFile(matchedEntry.vaultFilePath)
                         com.example.data.OnyxThumbnailLoader.evict(
                             Uri.fromFile(File(matchedEntry.vaultFilePath)).toString()
                         )

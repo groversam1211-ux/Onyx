@@ -221,6 +221,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.data.OnyxThumbnailLoader
+import com.example.data.OnyxVaultHeaderLock
 import com.example.data.VideoThumbnailCache
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
@@ -332,6 +333,7 @@ fun NocturneLibraryScreen(
     val isBackgroundPlayEnabled by viewModel.isBackgroundPlayEnabled.collectAsState()
     val isInAppPipActive by viewModel.isInAppPipActive.collectAsState()
     val showManageStoragePermissionDialog by viewModel.showManageStoragePermissionDialog.collectAsState()
+    val showVaultAllFilesAccessDialog by viewModel.showVaultAllFilesAccessDialog.collectAsState()
     val isPlayerFullScreenOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
     val activeUpdateNotice by viewModel.activeUpdateNotice.collectAsState()
     val updateDownloadState by viewModel.updateDownloadState.collectAsState()
@@ -349,6 +351,22 @@ fun NocturneLibraryScreen(
     var inspectedVideo by remember { mutableStateOf<VideoItem?>(null) }
     var videoToRename by remember { mutableStateOf<VideoItem?>(null) }
     var videosToDelete by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var videosPendingVaultLock by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    val requestLockInVault: (Collection<String>) -> Unit = { uris ->
+        val uriSet = uris.toSet()
+        val matched = allVideos.filter { it.uri.toString() in uriSet }.ifEmpty {
+            folders.asSequence()
+                .flatMap { it.videos.asSequence() }
+                .filter { it.uri.toString() in uriSet }
+                .distinctBy { it.uri.toString() }
+                .toList()
+        }
+        if (matched.isNotEmpty()) {
+            videosPendingVaultLock = matched
+        } else if (uris.isNotEmpty()) {
+            viewModel.moveVideosToPrivateVault(uris)
+        }
+    }
     var pendingPlaylistAddUris by remember { mutableStateOf<List<String>?>(null) }
     var folderForOptionsSheet by remember { mutableStateOf<VideoFolder?>(null) }
     var inspectedFolder by remember { mutableStateOf<VideoFolder?>(null) }
@@ -562,7 +580,7 @@ fun NocturneLibraryScreen(
                 !video.isSampleStream &&
                 !uriStr.startsWith("http://", ignoreCase = true) &&
                 !uriStr.startsWith("https://", ignoreCase = true) &&
-                !uriStr.contains("/.onyx_vault/") &&
+                !OnyxVaultHeaderLock.isVaultPath(uriStr) &&
                 video.bucketId != "network_stream_transient" &&
                 uriStr !in viewModel.lockedVaultUris.value
         }
@@ -737,7 +755,7 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -786,7 +804,7 @@ fun NocturneLibraryScreen(
                                         }
                                     },
                                     onMoveToVault = { video ->
-                                        viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
+                                        videosPendingVaultLock = listOf(video)
                                     },
                                     onInspectVideo = { inspectedVideo = it },
                                     onClearAllHistory = { viewModel.clearWatchHistory() }
@@ -816,7 +834,7 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -890,7 +908,7 @@ fun NocturneLibraryScreen(
                                         viewModel.deleteVideosFromPrivateVault(list)
                                     },
                                     onLockPublicVideosInVault = { uris ->
-                                        viewModel.moveVideosToPrivateVault(uris)
+                                        requestLockInVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) }
@@ -948,7 +966,7 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -983,7 +1001,7 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -1125,7 +1143,7 @@ fun NocturneLibraryScreen(
                                         viewModel.deleteVideosFromPrivateVault(list)
                                     },
                                     onLockPublicVideosInVault = { uris ->
-                                        viewModel.moveVideosToPrivateVault(uris)
+                                        requestLockInVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) }
@@ -1181,7 +1199,7 @@ fun NocturneLibraryScreen(
                                     onPlayVideo = { video -> viewModel.openVideoInPlayer(video, allVideos) },
                                     onToggleWatched = { video -> viewModel.toggleVideoWatchedStatus(video) },
                                     onMoveToVault = { video ->
-                                        viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
+                                        videosPendingVaultLock = listOf(video)
                                     },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
                                 )
@@ -1275,7 +1293,7 @@ fun NocturneLibraryScreen(
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = { uriStr -> viewModel.toggleFavoriteVideo(uriStr) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
-                                    onLockInVault = { uriStr -> viewModel.moveVideosToPrivateVault(listOf(uriStr)) },
+                                    onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
@@ -1482,7 +1500,11 @@ fun NocturneLibraryScreen(
                             videoToRename = singleTarget
                         }
                     },
-                    onMoveToVault = { viewModel.batchMoveSelectedToVault() },
+                    onMoveToVault = {
+                        if (selectedItems.isNotEmpty()) {
+                            videosPendingVaultLock = selectedItems
+                        }
+                    },
                     onDeleteSelected = {
                         if (selectedItems.isNotEmpty()) {
                             videosToDelete = selectedItems
@@ -1733,6 +1755,91 @@ fun NocturneLibraryScreen(
             }
         }
 
+        if (showVaultAllFilesAccessDialog) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { viewModel.dismissVaultAllFilesAccessDialog() }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color(0xFF121216))
+                        .border(1.dp, OnyxBorder, RoundedCornerShape(24.dp))
+                        .padding(22.dp)
+                        .testTag("vault_all_files_access_dialog")
+                ) {
+                    Text(
+                        text = "All Files Access Required",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Instant 0-byte Vault lock requires All Files Access so Onyx can move and header-lock videos in place without copying extra storage.",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { viewModel.dismissVaultAllFilesAccessDialog() },
+                            modifier = Modifier.testTag("vault_all_files_cancel_button")
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                color = TextSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                viewModel.dismissVaultAllFilesAccessDialog()
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    try {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {
+                                        try {
+                                            val fallbackIntent = Intent(
+                                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(fallbackIntent)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = Color.Black
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.testTag("vault_all_files_grant_button")
+                        ) {
+                            Text(
+                                text = "Grant Access",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (showGesturesHubModal) {
             ControlsAndGesturesDialog(
                 config = gestureConfig,
@@ -1879,6 +1986,17 @@ fun NocturneLibraryScreen(
                     )
                 },
                 onDismiss = { videosToDelete = emptyList() }
+            )
+        }
+
+        if (videosPendingVaultLock.isNotEmpty()) {
+            val targets = videosPendingVaultLock
+            LockInVaultConfirmDialog(
+                videos = targets,
+                onConfirmLock = {
+                    viewModel.moveVideosToPrivateVault(targets.map { it.uri.toString() })
+                },
+                onDismiss = { videosPendingVaultLock = emptyList() }
             )
         }
 
@@ -4527,18 +4645,10 @@ private fun OnyxVideosCollectionContent(
             }
             items(visibleVideos, key = { "${it.uri}|${it.path}" }, contentType = { "video_list_row" }) { video ->
                 val uriStr = remember(video.uri) { video.uri.toString() }
-                val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
-                val onOptimisticLockInVault: (String) -> Unit = remember(itemKey, onLockInVault) {
-                    { targetUri ->
-                        // Synchronously remove from local LazyColumn items FIRST (0ms upward glide start)
-                        optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
-                        onLockInVault(targetUri)
-                    }
-                }
                 val startSwipeAction = remember(
                     globalSettings.videoSwipeRightAction,
                     video,
-                    onOptimisticLockInVault,
+                    onLockInVault,
                     onDeleteVideo,
                     onRenameVideo,
                     onInspectVideo
@@ -4546,7 +4656,7 @@ private fun OnyxVideosCollectionContent(
                     buildVideoListSwipeAction(
                         action = globalSettings.videoSwipeRightAction,
                         video = video,
-                        onLockInVault = onOptimisticLockInVault,
+                        onLockInVault = onLockInVault,
                         onDeleteVideo = onDeleteVideo,
                         onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
                         onRenameVideo = onRenameVideo,
@@ -4556,7 +4666,7 @@ private fun OnyxVideosCollectionContent(
                 val endSwipeAction = remember(
                     globalSettings.videoSwipeLeftAction,
                     video,
-                    onOptimisticLockInVault,
+                    onLockInVault,
                     onDeleteVideo,
                     onRenameVideo,
                     onInspectVideo
@@ -4564,7 +4674,7 @@ private fun OnyxVideosCollectionContent(
                     buildVideoListSwipeAction(
                         action = globalSettings.videoSwipeLeftAction,
                         video = video,
-                        onLockInVault = onOptimisticLockInVault,
+                        onLockInVault = onLockInVault,
                         onDeleteVideo = onDeleteVideo,
                         onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
                         onRenameVideo = onRenameVideo,
@@ -4667,7 +4777,7 @@ private fun buildVideoListSwipeAction(
             label = action.shortLabel,
             icon = Icons.Default.Lock,
             tone = OnyxSwipeActionTone.ACCENT,
-            dismissOnTrigger = true,
+            dismissOnTrigger = false,
             onTrigger = { onLockInVault(video.uri.toString()) }
         )
         ListSwipeAction.DELETE -> OnyxSwipeAction(

@@ -926,7 +926,7 @@ class NocturnePrefs(context: Context) {
                 try { metadataFile.readText() } catch (_: Exception) { null }
             } else null
         } ?: return emptyList()
-        return try {
+        val entries = try {
             val arr = JSONArray(raw)
             buildList {
                 for (i in 0 until arr.length()) {
@@ -953,7 +953,9 @@ class NocturnePrefs(context: Context) {
                             dateAddedSec = addedSec,
                             dateModifiedSec = modifiedSec,
                             originalLastModifiedMs = origLastModMs,
-                            mimeType = obj.optString("mimeType", "video/mp4")
+                            mimeType = obj.optString("mimeType", "video/mp4"),
+                            isHeaderLocked = obj.optBoolean("isHeaderLocked", false),
+                            id = obj.optString("id", "")
                         )
                     )
                 }
@@ -961,6 +963,8 @@ class NocturnePrefs(context: Context) {
         } catch (_: Exception) {
             emptyList()
         }
+        OnyxVaultHeaderLock.syncRegistry(entries)
+        return entries
     }
 
     fun saveVaultMediaEntries(entries: List<VaultMediaEntry>) {
@@ -968,6 +972,8 @@ class NocturnePrefs(context: Context) {
         entries.forEach { item ->
             arr.put(
                 JSONObject().apply {
+                    put("id", item.id)
+                    put("isHeaderLocked", item.isHeaderLocked)
                     put("originalUriString", item.originalUriString)
                     put("originalFileName", item.originalFileName)
                     put("originalPath", item.originalPath)
@@ -989,6 +995,7 @@ class NocturnePrefs(context: Context) {
         }
         val jsonStr = arr.toString()
         prefs.edit().putString("vault_items_json", jsonStr).apply()
+        OnyxVaultHeaderLock.syncRegistry(entries)
         try {
             val vaultDir = java.io.File(appContext.filesDir, ".onyx_vault").apply { mkdirs() }
             java.io.File(vaultDir, "vault_metadata.json").writeText(jsonStr)
@@ -1646,7 +1653,7 @@ class NocturnePrefs(context: Context) {
             key.startsWith("https://", ignoreCase = true) ||
             folderName.equals("Network Stream", ignoreCase = true) ||
             folderName.equals("Custom Streams", ignoreCase = true)
-        val isVaultItem = lockedVaultUris.contains(key) || key.contains("/.onyx_vault/")
+        val isVaultItem = lockedVaultUris.contains(key) || OnyxVaultHeaderLock.isVaultPath(key)
         if (!isVaultItem && !isNetworkStream) {
             editor
                 .putString(KEY_LAST_PLAYED_URI, key)

@@ -1813,7 +1813,10 @@ class PlayerEngineManager(
         }
         val loadControl = buildLoadControl(useNetworkLoadControl)
         val extractorsFactory = buildExtractorsFactory()
-        val dataSourceFactory = DefaultDataSource.Factory(context)
+        val baseDataSourceFactory = DefaultDataSource.Factory(context)
+        val dataSourceFactory = OnyxVaultDataSource.Factory(baseDataSourceFactory) { uri ->
+            com.example.data.OnyxVaultHeaderLock.resolveHeaderLockedVaultId(uri, prefs)
+        }
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
 
         val frameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS

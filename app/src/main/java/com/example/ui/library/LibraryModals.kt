@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
@@ -1140,6 +1141,108 @@ fun DeleteVideosConfirmDialog(
                         text = "Delete",
                         fontWeight = FontWeight.Bold,
                         color = if (onyxTheme.isLightTheme) Color.White else NocturneCoral
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LockInVaultConfirmDialog(
+    videos: List<VideoItem>,
+    onConfirmLock: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (videos.isEmpty()) return
+    val onyxTheme = LocalOnyxThemeState.current
+    val accentColor = onyxTheme.accentColor
+    val totalSizeBytes = remember(videos) {
+        videos.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    }
+    val formattedSize = remember(totalSizeBytes) { formatFileSize(totalSizeBytes) }
+    val promptText = remember(videos, formattedSize) {
+        if (videos.size == 1) {
+            val name = videos.first().displayName.ifBlank { videos.first().title }
+            "Lock '$name' ($formattedSize) in Private Vault?"
+        } else {
+            "Lock ${videos.size} videos ($formattedSize) in Private Vault?"
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 400.dp)
+                .onyxGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    theme = onyxTheme,
+                    useLiveBackdropBlur = false,
+                    isModal = true
+                )
+                .padding(20.dp)
+                .testTag("vault_lock_confirm_dialog")
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = accentColor
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Lock in Private Vault",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = TextPrimary
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = promptText,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                color = TextPrimary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Instant move • Unplayable outside Onyx",
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("cancel_vault_lock_button")
+                ) {
+                    Text("Cancel", color = TextSecondary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        onConfirmLock()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = contrastContentColor(accentColor)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("confirm_vault_lock_button")
+                ) {
+                    Text(
+                        text = "Lock",
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

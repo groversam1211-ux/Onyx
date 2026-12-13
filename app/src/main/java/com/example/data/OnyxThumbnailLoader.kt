@@ -130,8 +130,8 @@ object OnyxThumbnailLoader {
     private var diskCacheDir: File? = null
 
     fun isVaultVideo(video: VideoItem): Boolean {
-        return video.path.contains("/.onyx_vault/") ||
-            video.uri.toString().contains("/.onyx_vault/")
+        return OnyxVaultHeaderLock.isVaultPath(video.path) ||
+            OnyxVaultHeaderLock.isVaultPath(video.uri.toString())
     }
 
     /**
@@ -364,7 +364,10 @@ object OnyxThumbnailLoader {
         }
 
         // Step 3: ThumbnailUtils.createVideoThumbnail fallback for direct readable local files
-        if (extracted == null) {
+        // (skip for header-locked .oxv Vault files so decoding stays strictly RAM-only via OnyxVaultMediaDataSource)
+        val isHeaderLockedVault = isVault &&
+            OnyxVaultHeaderLock.resolveHeaderLockedVaultId(video.uri, video.path, context) != null
+        if (extracted == null && !isHeaderLockedVault) {
             extracted = acceptNonBlank(extractViaThumbnailUtils(video, widthPx, heightPx))
         }
 
@@ -454,14 +457,44 @@ object OnyxThumbnailLoader {
         val retriever = MediaMetadataRetriever()
         var fis: FileInputStream? = null
         var pfd: ParcelFileDescriptor? = null
+        var vaultDataSource: OnyxVaultMediaDataSource? = null
         try {
             val uriString = video.uri.toString()
             val resolvedFile = resolveReadableLocalFile(video)
             var dataSourceReady = false
 
-            // For Private Vault (.bin / extensionless) or direct local files, prefer a raw FileDescriptor
+            // For v2 header-locked `.oxv` Private Vault files, decode strictly in RAM via
+            // OnyxVaultMediaDataSource (API 23+) with zero temp files written to disk.
+            val headerLockedVaultId = if (isVault) {
+                OnyxVaultHeaderLock.resolveHeaderLockedVaultId(
+                    uri = video.uri,
+                    filePath = resolvedFile?.absolutePath ?: video.path,
+                    context = context
+                )
+            } else {
+                null
+            }
+            if (headerLockedVaultId != null) {
+                if (resolvedFile == null) return null
+                dataSourceReady = try {
+                    val ds = OnyxVaultMediaDataSource(resolvedFile, headerLockedVaultId)
+                    vaultDataSource = ds
+                    retriever.setDataSource(ds)
+                    true
+                } catch (_: Throwable) {
+                    try {
+                        vaultDataSource?.close()
+                    } catch (_: Throwable) {
+                    }
+                    vaultDataSource = null
+                    false
+                }
+                if (!dataSourceReady) return null
+            }
+
+            // For legacy Private Vault (.bin / extensionless) or direct local files, prefer a raw FileDescriptor
             // so MediaExtractor sniffs container headers (WEBM/MKV/MP4/AV1/VP9) without relying on file extension.
-            if ((isVault || !uriString.startsWith("content://", ignoreCase = true)) && resolvedFile != null) {
+            if (!dataSourceReady && (isVault || !uriString.startsWith("content://", ignoreCase = true)) && resolvedFile != null) {
                 dataSourceReady = try {
                     val stream = FileInputStream(resolvedFile)
                     fis = stream
@@ -630,6 +663,10 @@ object OnyxThumbnailLoader {
             }
             try {
                 pfd?.close()
+            } catch (_: Throwable) {
+            }
+            try {
+                vaultDataSource?.close()
             } catch (_: Throwable) {
             }
         }

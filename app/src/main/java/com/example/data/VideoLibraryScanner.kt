@@ -242,7 +242,7 @@ class VideoLibraryScanner(
                     val path = cursor.getString(dataCol)
                         ?: if (!relativePath.isNullOrBlank()) "/storage/emulated/0/$relativePath$displayName"
                         else "/storage/emulated/0/$bucketName/$displayName"
-                    if (path.contains("/.onyx_vault/") || path in vaultHiddenUris) continue
+                    if (OnyxVaultHeaderLock.isVaultPath(path) || path in vaultHiddenUris) continue
                     val mime = cursor.getString(mimeCol) ?: "video/mp4"
 
                     val saved = prefs.getVideoProgress(uriString)
@@ -284,7 +284,7 @@ class VideoLibraryScanner(
                 entry.uriString.startsWith("https://", ignoreCase = true) ||
                 entry.folderName.equals("URL Streams", ignoreCase = true)
             if (isNetworkUrl) return@forEachIndexed
-            if (entry.uriString in deletedUris || entry.uriString in vaultHiddenUris || entry.uriString.contains("/.onyx_vault/")) return@forEachIndexed
+            if (entry.uriString in deletedUris || entry.uriString in vaultHiddenUris || OnyxVaultHeaderLock.isVaultPath(entry.uriString)) return@forEachIndexed
             if (results.any { it.uri.toString() == entry.uriString }) return@forEachIndexed
             val saved = prefs.getVideoProgress(entry.uriString)
             val customTitle = prefs.getCustomVideoTitle(entry.uriString) ?: entry.title

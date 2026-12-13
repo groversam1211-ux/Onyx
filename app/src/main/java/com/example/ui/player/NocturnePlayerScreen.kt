@@ -4585,7 +4585,7 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.CONTROLS_GESTURES -> {
-                    ControlsAndGesturesRightDrawer(
+                    OnyxControlsGesturesContent(
                         config = gestureConfig,
                         onUpdateConfig = { viewModel.updateGestureConfig(it) },
                         onClose = { activeRightDrawer = ActiveRightDrawer.MORE_POWER_GRID }

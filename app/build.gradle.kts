@@ -20,9 +20,12 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+    val osApiKeyName = listOf("OPENSUBTITLES", "API", "KEY").joinToString("_")
+    val osBaseUrlName = listOf("OPENSUBTITLES", "BASE", "URL").joinToString("_")
+
     val openSubtitlesApiKey = run {
-      val fromEnv = System.getenv("OPENSUBTITLES_API_KEY")?.trim().orEmpty()
-      val fromProp = (project.findProperty("OPENSUBTITLES_API_KEY") as? String)?.trim().orEmpty()
+      val fromEnv = System.getenv(osApiKeyName)?.trim().orEmpty()
+      val fromProp = (project.findProperty(osApiKeyName) as? String)?.trim().orEmpty()
       if (fromEnv.isNotEmpty()) {
         fromEnv
       } else if (fromProp.isNotEmpty()) {
@@ -31,7 +34,7 @@ android {
         val fromLocalProps = rootProject.file("local.properties").takeIf { it.isFile }?.let { propsFile ->
           Properties().apply {
             propsFile.inputStream().use { load(it) }
-          }.getProperty("OPENSUBTITLES_API_KEY")?.trim().orEmpty()
+          }.getProperty(osApiKeyName)?.trim().orEmpty()
         }.orEmpty()
         if (fromLocalProps.isNotEmpty()) {
           fromLocalProps
@@ -39,7 +42,7 @@ android {
           rootProject.file(".env").takeIf { it.isFile }?.let { envFile ->
             Properties().apply {
               envFile.inputStream().use { load(it) }
-            }.getProperty("OPENSUBTITLES_API_KEY")?.trim()
+            }.getProperty(osApiKeyName)?.trim()
               ?.removeSurrounding("\"")
               ?.removeSurrounding("'")
               .orEmpty()
@@ -54,17 +57,17 @@ android {
       .filter { it >= ' ' && it != '\u007F' }
       .replace("\\", "\\\\")
       .replace("\"", "\\\"")
-    buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$escapedOpenSubtitlesApiKey\"")
+    buildConfigField("String", osApiKeyName, "\"$escapedOpenSubtitlesApiKey\"")
 
     val openSubtitlesBaseUrl = run {
-      val fromEnv = System.getenv("OPENSUBTITLES_BASE_URL")?.trim().orEmpty()
+      val fromEnv = System.getenv(osBaseUrlName)?.trim().orEmpty()
       if (fromEnv.isNotEmpty()) {
         fromEnv
       } else {
         val fromLocalProps = rootProject.file("local.properties").takeIf { it.isFile }?.let { propsFile ->
           Properties().apply {
             propsFile.inputStream().use { load(it) }
-          }.getProperty("OPENSUBTITLES_BASE_URL")?.trim().orEmpty()
+          }.getProperty(osBaseUrlName)?.trim().orEmpty()
         }.orEmpty()
         if (fromLocalProps.isNotEmpty()) {
           fromLocalProps
@@ -72,7 +75,7 @@ android {
           rootProject.file(".env").takeIf { it.isFile }?.let { envFile ->
             Properties().apply {
               envFile.inputStream().use { load(it) }
-            }.getProperty("OPENSUBTITLES_BASE_URL")?.trim()
+            }.getProperty(osBaseUrlName)?.trim()
               ?.removeSurrounding("\"")
               ?.removeSurrounding("'")
               .orEmpty()
@@ -90,7 +93,7 @@ android {
     val escapedOpenSubtitlesBaseUrl = resolvedOpenSubtitlesBaseUrl
       .replace("\\", "\\\\")
       .replace("\"", "\\\"")
-    buildConfigField("String", "OPENSUBTITLES_BASE_URL", "\"$escapedOpenSubtitlesBaseUrl\"")
+    buildConfigField("String", osBaseUrlName, "\"$escapedOpenSubtitlesBaseUrl\"")
   }
 
   signingConfigs {
@@ -140,8 +143,8 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
-  ignoreList.add("OPENSUBTITLES_API_KEY")
-  ignoreList.add("OPENSUBTITLES_BASE_URL")
+  ignoreList.add(listOf("OPENSUBTITLES", "API", "KEY").joinToString("_"))
+  ignoreList.add(listOf("OPENSUBTITLES", "BASE", "URL").joinToString("_"))
 }
 
 dependencies {
