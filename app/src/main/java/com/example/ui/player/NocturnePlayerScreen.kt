@@ -4525,7 +4525,7 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.DISPLAY_SETTINGS -> {
-                    DisplaySettingsRightDrawer(
+                    OnyxDisplayFilterContent(
                         settings = displaySettings,
                         onUpdate = { viewModel.updateVideoDisplaySettings(it) },
                         onResetColors = { viewModel.resetVideoColorFilters() },
@@ -4572,7 +4572,7 @@ fun NocturnePlayerScreen(
 
                 ActiveRightDrawer.MEDIA_INFO -> {
                     val inspectorTelemetry by playerEngine.liveTelemetry.collectAsState()
-                    MediaInformationRightDrawer(
+                    OnyxMediaInspectorContent(
                         video = currentVideo,
                         videoWidth = videoWidth,
                         videoHeight = videoHeight,

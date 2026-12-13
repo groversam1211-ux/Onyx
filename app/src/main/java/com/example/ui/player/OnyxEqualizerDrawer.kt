@@ -34,9 +34,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -86,6 +92,19 @@ fun OnyxEqualizerDrawer(
     )
 
     val displayBands = remember(bands) { bands.take(5) }
+    val visiblePresets = remember(activePreset) {
+        buildList {
+            add(EqPreset.FLAT)
+            add(EqPreset.CINEMA)
+            add(EqPreset.DIALOGUE)
+            add(EqPreset.NIGHT_MODE)
+            add(EqPreset.BASS_BOOST)
+            if (activePreset == EqPreset.CUSTOM) {
+                add(EqPreset.CUSTOM)
+            }
+        }
+    }
+    val presetScrollState = rememberScrollState()
     val bassBoostPercent = (bassBoostStrength.coerceIn(0, 1000) / 10).coerceIn(0, 100)
     val volumeBoostPercent = (virtualVolume * 100f).roundToInt().coerceIn(100, 200)
 
@@ -102,17 +121,34 @@ fun OnyxEqualizerDrawer(
         },
         modifier = Modifier.testTag("onyx_equalizer_drawer")
     ) {
-        // 1. Single horizontally scrollable Preset Chips Row (zero wrapping)
+        // 1. Single horizontally scrollable Preset Chips Row (compact labels + soft right fade when scrollable)
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(eqContentAlpha)
-                .horizontalScroll(rememberScrollState())
                 .padding(bottom = if (isPortrait) 18.dp else 10.dp)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    if (presetScrollState.maxValue > 0 && presetScrollState.value < presetScrollState.maxValue) {
+                        val fadeWidthPx = 16.dp.toPx().coerceAtMost(size.width)
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Black, Color.Transparent),
+                                startX = size.width - fadeWidthPx,
+                                endX = size.width
+                            ),
+                            topLeft = Offset(size.width - fadeWidthPx, 0f),
+                            size = Size(fadeWidthPx, size.height),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
+                .horizontalScroll(presetScrollState)
         ) {
-            EqPreset.entries.forEach { preset ->
+            visiblePresets.forEach { preset ->
                 val isSelected = activePreset == preset
                 val pillFill = if (isSelected) Color.White else Color.White.copy(alpha = 0.08f)
                 val pillBorder = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f)
@@ -125,14 +161,14 @@ fun OnyxEqualizerDrawer(
                         .background(pillFill)
                         .border(width = 1.dp, color = pillBorder, shape = CircleShape)
                         .clickable(enabled = enabled) { onSelectPreset(preset) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                         .testTag("eq_preset_${preset.name.lowercase(Locale.ROOT)}")
                 ) {
                     Text(
-                        text = preset.label,
+                        text = preset.compactChipLabel(),
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         color = pillTextColor,
                         maxLines = 1,
                         softWrap = false,
@@ -279,7 +315,7 @@ fun OnyxEqualizerDrawer(
             }
         } else {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = enhancementsModifier
             ) {
@@ -578,6 +614,15 @@ private fun OnyxHorizontalBoostSlider(
             )
         }
     }
+}
+
+private fun EqPreset.compactChipLabel(): String = when (this) {
+    EqPreset.FLAT -> "Flat"
+    EqPreset.CINEMA -> "Cinema"
+    EqPreset.DIALOGUE -> "Dialogue"
+    EqPreset.NIGHT_MODE -> "Night"
+    EqPreset.BASS_BOOST -> "Bass"
+    EqPreset.CUSTOM -> "Custom"
 }
 
 private fun formatSignedDb(levelMb: Int): String {
