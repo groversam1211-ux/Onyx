@@ -37,6 +37,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -56,6 +57,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.video.VideoRendererEventListener
@@ -794,6 +796,14 @@ class PlayerEngineManager(
     private val _playbackErrorMessage = MutableStateFlow<String?>(null)
     val playbackErrorMessage: StateFlow<String?> = _playbackErrorMessage.asStateFlow()
 
+    private val _playbackErrorTechnicalDetails = MutableStateFlow<String?>(null)
+    val playbackErrorTechnicalDetails: StateFlow<String?> = _playbackErrorTechnicalDetails.asStateFlow()
+
+    private fun clearPlaybackError() {
+        _playbackErrorMessage.value = null
+        _playbackErrorTechnicalDetails.value = null
+    }
+
     private val _currentPositionMs = MutableStateFlow(0L)
     val currentPositionMs: StateFlow<Long> = _currentPositionMs.asStateFlow()
 
@@ -1355,6 +1365,12 @@ class PlayerEngineManager(
             }
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (mediaItem != null) {
+                _hasRenderedFirstFrame.value = false
+            }
+        }
+
         override fun onRenderedFirstFrame() {
             cancelFirstFrameSurfaceWatchdog()
             if (isUserScrubbing) {
@@ -1365,7 +1381,7 @@ class PlayerEngineManager(
             updateCurrentVideoHdrState(_exoPlayerFlow.value)
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
-            _playbackErrorMessage.value = null
+            clearPlaybackError()
             _hasRenderedFirstFrame.value = true
             _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
         }
@@ -1407,11 +1423,14 @@ class PlayerEngineManager(
             // Immediately release any warm preview MediaCodec on ExoPlayer error so full HW decoder
             // capacity is available for recovery.
             seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
-            val formattedError =
-                "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: "Unable to play video"}"
             val current = _currentVideo.value
+            val (friendlyError, technicalError) = buildUserFriendlyPlaybackError(
+                error = error,
+                sourceUrl = activeStreamQuality?.streamUrl ?: current?.uri?.toString()
+            )
             if (current == null) {
-                _playbackErrorMessage.value = formattedError
+                _playbackErrorMessage.value = friendlyError
+                _playbackErrorTechnicalDetails.value = technicalError
                 return
             }
             val livePos = _exoPlayerFlow.value?.currentPosition?.takeIf { it > 0L } ?: 0L
@@ -1447,7 +1466,7 @@ class PlayerEngineManager(
             ) {
                 hasAutoFallenBackToSoftwareVideo = true
                 sessionAutoSwFallbackActive = true
-                _playbackErrorMessage.value = null
+                clearPlaybackError()
                 _activeDecoder.value = DecoderMode.SW
                 rebuildPlayerAndResume(
                     video = current,
@@ -1464,7 +1483,7 @@ class PlayerEngineManager(
             // preserving current hardware decoder mode before attempting decoder-mode fallback or surfacing error.
             if (isHardwareCodecReclamationError(error) && !hasAttemptedCodecReclamationRecovery) {
                 hasAttemptedCodecReclamationRecovery = true
-                _playbackErrorMessage.value = null
+                clearPlaybackError()
                 rebuildPlayerAndResume(current, currentPos, _playWhenReady.value || _isPlaying.value)
                 return
             }
@@ -1484,13 +1503,97 @@ class PlayerEngineManager(
                     forceFreshSurfaceView = true
                 )
             } else {
-                _playbackErrorMessage.value = formattedError
-                showGlassToast(
-                    "Stream Error [ExoPlayer.onPlayerError]: ${error.javaClass.simpleName}: ${error.message?.take(140)}",
-                    isCritical = true
-                )
+                _playbackErrorMessage.value = friendlyError
+                _playbackErrorTechnicalDetails.value = technicalError
+                showGlassToast(friendlyError, isCritical = true)
             }
         }
+    }
+
+    private fun buildUserFriendlyPlaybackError(
+        error: PlaybackException,
+        sourceUrl: String?
+    ): Pair<String, String> {
+        val causes = buildList {
+            var cursor: Throwable? = error
+            var depth = 0
+            while (cursor != null && depth < 8) {
+                add(cursor)
+                cursor = cursor.cause
+                depth++
+            }
+        }
+
+        val invalidResponse = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+        val invalidContentType = causes.filterIsInstance<HttpDataSource.InvalidContentTypeException>().firstOrNull()
+        val unrecognizedFormat = causes.filterIsInstance<UnrecognizedInputFormatException>().firstOrNull()
+        val isTimeout = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            causes.any { it is java.net.SocketTimeoutException }
+        val isNetworkUnreachable = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            causes.any { it is java.net.UnknownHostException || it is java.net.ConnectException }
+        val isHttpUrl = sourceUrl?.let {
+            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+        } == true
+
+        val friendlyMessage = when {
+            invalidResponse != null -> when (invalidResponse.responseCode) {
+                401, 403 ->
+                    "Access denied (HTTP ${invalidResponse.responseCode}). This stream may require authorization, a valid token, or a different link."
+                404, 410 ->
+                    "Stream not found (HTTP ${invalidResponse.responseCode}). The video link may have expired or been removed."
+                in 500..599 ->
+                    "The media server is temporarily unavailable (HTTP ${invalidResponse.responseCode}). Please try again shortly."
+                else ->
+                    "The server rejected this stream (HTTP ${invalidResponse.responseCode}). Check that the URL is valid and accessible."
+            }
+            invalidContentType != null && invalidContentType.contentType.contains("text/html", ignoreCase = true) ->
+                "This link returned a webpage (HTML) instead of a playable video. Paste a direct video (.mp4, .mkv, .webm) or HLS (.m3u8) stream URL."
+            unrecognizedFormat != null ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> {
+                if (isHttpUrl) {
+                    "Unsupported stream or webpage URL. Paste a direct video (.mp4, .mkv, .webm) or HLS (.m3u8) stream link."
+                } else {
+                    "Unsupported or corrupted media format. Onyx could not read this video container."
+                }
+            }
+            isTimeout ->
+                "Connection timed out after 15 seconds. Check your internet connection or verify that the stream server is online."
+            isNetworkUnreachable ->
+                "Could not connect to the stream server. Check your internet connection and verify the URL."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+                "This video file could not be opened. It may have been moved, deleted, or require storage access."
+            isVideoDecoderFailure(error) ||
+                error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                "Your device couldn't decode this media format. Try switching to the SW decoder in player settings."
+            else ->
+                if (isHttpUrl) {
+                    "Unable to play this network stream. Verify the link is a direct video (.mp4, .mkv, .webm) or HLS (.m3u8) stream."
+                } else {
+                    "Unable to play this video. The file may be unsupported or damaged."
+                }
+        }
+
+        val technicalSummary = buildString {
+            append("Code: ").append(error.errorCodeName).append(" (").append(error.errorCode).append(')')
+            if (invalidResponse != null) {
+                append("\nHTTP Status: ").append(invalidResponse.responseCode)
+            }
+            if (invalidContentType != null) {
+                append("\nContent-Type: ").append(invalidContentType.contentType)
+            }
+            val rootCause = causes.lastOrNull()
+            val causeMessage = rootCause?.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: error.localizedMessage?.takeIf { it.isNotBlank() }
+            if (causeMessage != null) {
+                append("\nDetail: ").append(causeMessage.take(260))
+            }
+        }
+        return friendlyMessage to technicalSummary
     }
 
     private fun isVideoDecoderFailure(error: PlaybackException): Boolean {
@@ -2102,7 +2205,7 @@ class PlayerEngineManager(
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
-        _playbackErrorMessage.value = null
+        clearPlaybackError()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
@@ -2181,7 +2284,7 @@ class PlayerEngineManager(
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
-        _playbackErrorMessage.value = null
+        clearPlaybackError()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
@@ -2326,7 +2429,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
-        _playbackErrorMessage.value = null
+        clearPlaybackError()
         cancelFirstFrameSurfaceWatchdog()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
@@ -2808,7 +2911,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
-        _playbackErrorMessage.value = null
+        clearPlaybackError()
         _hasRenderedFirstFrame.value = false
 
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = true)
@@ -3253,6 +3356,8 @@ class PlayerEngineManager(
             .setUserAgent(ua)
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
 
         val videoExt = streamQuality?.ext?.lowercase() ?: ""
         val protocol = streamQuality?.protocol?.lowercase() ?: ""
@@ -3542,7 +3647,7 @@ class PlayerEngineManager(
         warmLoadedVideoUri = null
         OnyxPlayerCoordinator.unregisterActivePlayer(this)
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
-        _playbackErrorMessage.value = null
+        clearPlaybackError()
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
     }
@@ -5409,6 +5514,26 @@ class PlayerEngineManager(
         _sleepTimerRemainingSec.value = totalSec
         sleepTimerJob = scope.launch {
             var rem = totalSec
+            while (rem > 0) {
+                delay(1_000L)
+                rem -= 1
+                _sleepTimerRemainingSec.value = rem
+            }
+            _sleepTimerRemainingSec.value = null
+            pause()
+        }
+    }
+
+    fun extendSleepTimer(extraSeconds: Int) {
+        if (extraSeconds <= 0) return
+        val currentRem = _sleepTimerRemainingSec.value ?: return
+        if (currentRem <= 0) return
+        sleepTimerJob?.cancel()
+        _sleepAtEndOfVideo.value = false
+        val newTotalSec = (currentRem + extraSeconds).coerceAtMost(12 * 3600)
+        _sleepTimerRemainingSec.value = newTotalSec
+        sleepTimerJob = scope.launch {
+            var rem = newTotalSec
             while (rem > 0) {
                 delay(1_000L)
                 rem -= 1

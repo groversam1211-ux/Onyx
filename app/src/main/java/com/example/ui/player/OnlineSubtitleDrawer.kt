@@ -165,12 +165,11 @@ fun OnlineSubtitleSearchRightDrawer(
         OnlineSubtitleManager.languageOptionForCode(selectedLangCode)
     }
 
-    PlayerFloatingSideTile(
+    OnyxPlayerSideDrawer(
         title = "Online Subtitles",
-        icon = Icons.Default.CloudDownload,
-        onClose = onClose,
+        onDismiss = onClose,
         useLazyContainer = true,
-        headerTrailingContent = {
+        headerActions = {
             if (remainingDownloads >= 0) {
                 Box(
                     modifier = Modifier

@@ -1249,7 +1249,8 @@ fun NocturneLibraryScreen(
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     onSortAndViewClick = { showSortAndViewSheet = true },
                                     onMoreClick = { topOverflowMenuState.toggle() },
-                                    showSortAndViewAction = false
+                                    showSortAndViewAction = false,
+                                    titleFontSize = 24.sp
                                 )
                                 NetworkStreamHubScreen(
                                     recentStreams = customStreamEntries,
@@ -2224,7 +2225,8 @@ private fun OnyxCleanHeaderBar(
     onMoreClick: () -> Unit,
     showSortAndViewAction: Boolean = true,
     showSearchAction: Boolean = false,
-    onSearchClick: () -> Unit = {}
+    onSearchClick: () -> Unit = {},
+    titleFontSize: androidx.compose.ui.unit.TextUnit = 28.sp
 ) {
     val onyxTheme = LocalOnyxThemeState.current
 
@@ -2272,7 +2274,7 @@ private fun OnyxCleanHeaderBar(
                     text = title,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
+                    fontSize = titleFontSize,
                     color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

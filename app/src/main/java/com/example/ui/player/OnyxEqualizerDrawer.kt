@@ -116,7 +116,6 @@ fun ProEqualizerRightDrawer(
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.cinemaSafeAccent
-    val noRippleSource = remember { MutableInteractionSource() }
 
     val eqDimAlpha by animateFloatAsState(
         targetValue = if (enabled) 1f else 0.44f,
@@ -141,173 +140,59 @@ fun ProEqualizerRightDrawer(
         }
     }
 
-    val portraitShape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
-
-    val drawerContainerModifier = if (isPortrait) {
-        Modifier
-            .fillMaxWidth(0.90f)
-            .heightIn(min = 420.dp, max = 520.dp)
-            .clip(portraitShape)
-            .background(Color(0xE007090F))
-            .border(
-                width = 0.85.dp,
-                color = Color.White.copy(alpha = 0.14f),
-                shape = portraitShape
-            )
-    } else {
-        Modifier
-            .fillMaxHeight()
-            .fillMaxWidth(0.47f)
-            .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
-            .background(
-                Brush.horizontalGradient(
-                    0.00f to Color.Transparent,
-                    0.16f to Color(0x9906080D),
-                    0.48f to Color(0xD906080D),
-                    1.00f to Color(0xF206080D)
-                )
-            )
-    }
-
-    Box(
-        modifier = drawerContainerModifier
-            .clickable(
-                interactionSource = noRippleSource,
-                indication = null,
-                onClick = {} // Consume background taps so video HUD/play-pause never triggers
-            )
-            .testTag("pro_equalizer_drawer")
-    ) {
-        // Subtle vertical hairline divider matching Audio/Subtitles frosted side drawers in landscape
-        if (!isPortrait) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 18.dp, top = 16.dp, bottom = 16.dp)
-                    .width(0.75.dp)
-                    .fillMaxHeight()
-                    .background(
-                        Brush.verticalGradient(
-                            0.00f to Color.Transparent,
-                            0.12f to Color.White.copy(alpha = 0.12f),
-                            0.88f to Color.White.copy(alpha = 0.12f),
-                            1.00f to Color.Transparent
-                        )
-                    )
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (isPortrait) {
-                        Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-                    } else {
-                        Modifier
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                            .displayCutoutPadding()
-                            .padding(start = 30.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)
-                    }
-                )
-        ) {
-            // 1. COMPACT HEADER ROW: Equalizer title on left; Reset, Enable toggle, Close on right
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+    OnyxPlayerSideDrawer(
+        title = "Equalizer",
+        onDismiss = onClose,
+        useLazyContainer = true,
+        headerActions = {
+            if (enabled && activePreset.enablesNightCompression) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.20f))
+                        .border(0.75.dp, accentColor.copy(alpha = 0.65f), CircleShape)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "Equalizer",
-                        fontFamily = SpaceGroteskFontFamily,
+                        text = "DRC",
+                        fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 9.5.sp,
+                        color = accentColor
                     )
-                    if (enabled && activePreset.enablesNightCompression) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.20f))
-                                .border(0.75.dp, accentColor.copy(alpha = 0.65f), CircleShape)
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "DRC",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.5.sp,
-                                color = accentColor
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    IconButton(
-                        onClick = onReset,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("eq_reset_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Reset Equalizer",
-                            tint = Color.White.copy(alpha = 0.78f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    OnyxSwitch(
-                        checked = enabled,
-                        onCheckedChange = onToggleEnabled,
-                        modifier = Modifier.testTag("eq_master_toggle")
-                    )
-
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .testTag("close_right_drawer_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close Equalizer",
-                            tint = Color.White.copy(alpha = 0.78f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(
-                thickness = 0.75.dp,
-                color = Color.White.copy(alpha = 0.10f)
-            )
-            Spacer(modifier = Modifier.height(9.dp))
-
-            // 2. PRESET CHIPS ROW (Horizontally scrollable single row)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            IconButton(
+                onClick = onReset,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .size(32.dp)
+                    .testTag("eq_reset_button")
             ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Reset Equalizer",
+                    tint = Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            OnyxSwitch(
+                checked = enabled,
+                onCheckedChange = onToggleEnabled,
+                modifier = Modifier.testTag("eq_master_toggle")
+            )
+        },
+        modifier = Modifier.testTag("pro_equalizer_drawer")
+    ) {
+        // 2. PRESET CHIPS ROW (Horizontally scrollable single row)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+        ) {
                 EqPreset.entries.forEach { preset ->
                     val isSelected = activePreset == preset
                     val chipBg by animateColorAsState(
@@ -361,9 +246,7 @@ fun ProEqualizerRightDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (isPortrait) Modifier.height(210.dp) else Modifier.weight(1f)
-                    )
+                    .weight(1f)
                     .graphicsLayer { alpha = eqDimAlpha }
             ) {
                 // Shared horizontal 0 dB center reference hairline across all 5 bands
@@ -485,7 +368,6 @@ fun ProEqualizerRightDrawer(
                     )
                 }
             }
-        }
     }
 }
 

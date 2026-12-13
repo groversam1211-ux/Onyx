@@ -3201,6 +3201,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun removeStreamFromHistory(uriString: String) {
         prefs.removeCustomStream(uriString)
+        com.example.data.NetworkStreamThumbnailCache.deleteCachedThumbnail(getApplication(), uriString)
         _customStreamEntries.value = prefs.getCustomStreams()
     }
 
