@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
@@ -77,17 +78,14 @@ import kotlin.math.ln
  */
 val OnyxSwipePlacementSpec = spring(
     dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 260f,
+    stiffness = 360f,
     visibilityThreshold = IntOffset.VisibilityThreshold
 )
 
-val OnyxSwipeFadeOutSpec = tween<Float>(
-    durationMillis = 110,
-    easing = FastOutSlowInEasing
-)
+val OnyxSwipeFadeOutSpec: FiniteAnimationSpec<Float>? = null
 
 val OnyxSwipeFadeInSpec = tween<Float>(
-    durationMillis = 180,
+    durationMillis = 160,
     easing = FastOutSlowInEasing
 )
 
@@ -314,8 +312,6 @@ fun OnyxSwipeActionRow(
 
                     springJobHolder.job?.cancel()
                     if (actionToFire != null && actionToFire.dismissOnTrigger) {
-                        // Fire list removal synchronously on the exact commit frame so lower rows begin gliding up immediately
-                        actionToFire.onTrigger()
                         springJobHolder.job = coroutineScope.launch {
                             val startVal = offsetPx.floatValue
                             val offscreenMagnitude = if (containerWidthPx > 0) {
@@ -328,20 +324,22 @@ fun OnyxSwipeActionRow(
                                 initialValue = startVal,
                                 targetValue = targetOffscreen,
                                 animationSpec = tween(
-                                    durationMillis = 110,
+                                    durationMillis = 95,
                                     easing = FastOutLinearInEasing
                                 )
                             ) { value, _ ->
                                 offsetPx.floatValue = value
                             }
                             if (isActive) {
-                                // Keep foreground and backdrop parked off-screen while fading out;
-                                // safety reset only if still mounted (e.g., IO rollback).
+                                swipeDirection = 0
+                                isSwiping = false
+                                // On the exact frame the 95ms side-exit completes, remove synchronously so
+                                // lower rows immediately glide up into clean empty space (fadeOutSpec = null).
+                                actionToFire.onTrigger()
+                                // Keep foreground parked off-screen; safety reset only if still mounted (e.g., IO rollback).
                                 delay(300L)
                                 if (isActive) {
                                     offsetPx.floatValue = 0f
-                                    swipeDirection = 0
-                                    isSwiping = false
                                     springJobHolder.job = null
                                 }
                             }
@@ -420,6 +418,7 @@ fun OnyxSwipeActionRow(
                     isArmed = isArmed,
                     offsetPxState = offsetPx,
                     armThresholdPx = armThresholdPx,
+                    containerWidthPx = containerWidthPx,
                     cornerRadius = pillCornerRadius,
                     horizontalMargin = pillHorizontalMargin,
                     modifier = Modifier.matchParentSize()
@@ -492,6 +491,7 @@ private fun SwipeRevealPillBackground(
     isArmed: Boolean,
     offsetPxState: FloatState,
     armThresholdPx: Float,
+    containerWidthPx: Int,
     cornerRadius: Dp,
     horizontalMargin: Dp,
     modifier: Modifier = Modifier
@@ -604,9 +604,14 @@ private fun SwipeRevealPillBackground(
                     scaleX = finalScale
                     scaleY = finalScale
                     val revealAlpha = (progress * 1.45f).coerceIn(0f, 1f)
-                    val exitFadeStart = armThresholdPx * 2.2f
+                    val exitFadeStart = armThresholdPx * 1.55f
+                    val exitFadeEnd = if (containerWidthPx > 0) {
+                        (containerWidthPx.toFloat() * 0.85f).coerceAtLeast(exitFadeStart + armThresholdPx * 0.75f)
+                    } else {
+                        exitFadeStart + armThresholdPx * 1.5f
+                    }
                     val exitFade = if (absOff > exitFadeStart) {
-                        (1f - ((absOff - exitFadeStart) / (armThresholdPx * 2.0f))).coerceIn(0f, 1f)
+                        (1f - ((absOff - exitFadeStart) / (exitFadeEnd - exitFadeStart))).coerceIn(0f, 1f)
                     } else {
                         1f
                     }

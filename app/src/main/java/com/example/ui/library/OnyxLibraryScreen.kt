@@ -1,14 +1,10 @@
 package com.example.ui.library
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -228,7 +224,7 @@ fun OnyxLibraryScreen(
                     .background(onyxTheme.canvasBackgroundBrush)
             ) {
                 OnyxLibraryHubTopBar(
-                    showCreateAction = targetPage == 1,
+                    pagerState = pagerState,
                     onBackClick = onBackClick,
                     onCreatePlaylistClick = { showCreatePlaylistDialog = true }
                 )
@@ -409,11 +405,16 @@ fun OnyxLibraryScreen(
 
 @Composable
 private fun OnyxLibraryHubTopBar(
-    showCreateAction: Boolean,
+    pagerState: PagerState,
     onBackClick: () -> Unit,
     onCreatePlaylistClick: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isCreateInteractive by remember(pagerState) {
+        derivedStateOf {
+            (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f) > 0.6f
+        }
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -458,27 +459,37 @@ private fun OnyxLibraryHubTopBar(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(38.dp)
         ) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showCreateAction,
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f, animationSpec = tween(140))
+            IconButton(
+                onClick = {
+                    val liveProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, 1f)
+                    if (liveProgress > 0.6f) {
+                        onCreatePlaylistClick()
+                    }
+                },
+                enabled = isCreateInteractive,
+                modifier = Modifier
+                    .size(38.dp)
+                    .graphicsLayer {
+                        val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, 1f)
+                        val eased = FastOutSlowInEasing.transform(progress)
+                        alpha = eased
+                        scaleX = 0.80f + 0.20f * eased
+                        scaleY = 0.80f + 0.20f * eased
+                        translationX = (1f - eased) * 10.dp.toPx()
+                    }
+                    .clip(CircleShape)
+                    .background(onyxTheme.glassElevatedColor)
+                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
+                    .testTag("onyx_library_create_playlist_button")
             ) {
-                IconButton(
-                    onClick = onCreatePlaylistClick,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
-                        .testTag("onyx_library_create_playlist_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "New Playlist",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "New Playlist",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
