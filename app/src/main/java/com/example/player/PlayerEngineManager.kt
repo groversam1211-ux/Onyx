@@ -769,6 +769,7 @@ class PlayerEngineManager(
 
     private var positionPollerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var sleepFadeSavedVolume: Float? = null
     private var toastDismissJob: Job? = null
     private var pendingRemoteProbeJob: Job? = null
     private var activeHttpRequestHeaders: Map<String, String> = emptyMap()
@@ -939,6 +940,9 @@ class PlayerEngineManager(
 
     private val _sleepAtEndOfVideo = MutableStateFlow(false)
     val sleepAtEndOfVideo: StateFlow<Boolean> = _sleepAtEndOfVideo.asStateFlow()
+
+    private val _sleepTimerPauseNonce = MutableStateFlow(0L)
+    val sleepTimerPauseNonce: StateFlow<Long> = _sleepTimerPauseNonce.asStateFlow()
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -3630,6 +3634,11 @@ class PlayerEngineManager(
         }
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        restoreSleepFadeVolumeIfNeeded()
+        _sleepTimerRemainingSec.value = null
+        _sleepAtEndOfVideo.value = false
         clearAbRepeat(showToast = false)
         stopExternalAudioFallback()
         resetScrubTrackingFields()
@@ -5507,8 +5516,25 @@ class PlayerEngineManager(
         }
     }
 
+    private fun restoreSleepFadeVolumeIfNeeded() {
+        val saved = sleepFadeSavedVolume ?: return
+        sleepFadeSavedVolume = null
+        if (!_isMuted.value && !_isAudioTrackDisabled.value) {
+            if (externalAudioActive) {
+                try {
+                    externalAudioPlayer?.setVolume(saved, saved)
+                } catch (_: Exception) {
+                }
+            } else {
+                _exoPlayerFlow.value?.volume = saved
+            }
+        }
+    }
+
     fun startSleepTimer(minutes: Int?, endOfVideo: Boolean = false) {
         sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        restoreSleepFadeVolumeIfNeeded()
         _sleepAtEndOfVideo.value = endOfVideo
         if (endOfVideo) {
             _sleepTimerRemainingSec.value = null
@@ -5522,13 +5548,50 @@ class PlayerEngineManager(
         _sleepTimerRemainingSec.value = totalSec
         sleepTimerJob = scope.launch {
             var rem = totalSec
-            while (rem > 0) {
+            while (rem > 3) {
                 delay(1_000L)
                 rem -= 1
                 _sleepTimerRemainingSec.value = rem
             }
+            val wasAudioSilenced = _isMuted.value || _isAudioTrackDisabled.value
+            val savedVolume = if (wasAudioSilenced) {
+                0f
+            } else {
+                ((if (externalAudioActive) null else _exoPlayerFlow.value?.volume)
+                    ?: _virtualVolume.value.coerceIn(0f, 1.0f))
+                    .coerceIn(0.01f, 1.0f)
+            }
+            if (!wasAudioSilenced) {
+                sleepFadeSavedVolume = savedVolume
+            }
+            val fadeSteps = 30
+            val fadeStepMs = 100L
+            for (step in 1..fadeSteps) {
+                delay(fadeStepMs)
+                if (!wasAudioSilenced) {
+                    val t = step.toFloat() / fadeSteps.toFloat()
+                    val easeOutFactor = (1f - t) * (1f - t)
+                    val fadedVol = (savedVolume * easeOutFactor).coerceIn(0f, savedVolume)
+                    if (!_isMuted.value && !_isAudioTrackDisabled.value) {
+                        if (externalAudioActive) {
+                            try {
+                                externalAudioPlayer?.setVolume(fadedVol, fadedVol)
+                            } catch (_: Exception) {
+                            }
+                        } else {
+                            _exoPlayerFlow.value?.volume = fadedVol
+                        }
+                    }
+                }
+                if (step % 10 == 0) {
+                    rem = (rem - 1).coerceAtLeast(0)
+                    _sleepTimerRemainingSec.value = rem
+                }
+            }
             _sleepTimerRemainingSec.value = null
             pause()
+            restoreSleepFadeVolumeIfNeeded()
+            _sleepTimerPauseNonce.value += 1L
         }
     }
 
@@ -5616,6 +5679,7 @@ class PlayerEngineManager(
         if (_sleepAtEndOfVideo.value) {
             _sleepAtEndOfVideo.value = false
             pause()
+            _sleepTimerPauseNonce.value += 1L
             return
         }
 
@@ -6615,6 +6679,10 @@ class PlayerEngineManager(
         cancelSmoothSwitchAudioFadeImmediate()
         clearAbRepeat(showToast = false)
         sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        restoreSleepFadeVolumeIfNeeded()
+        _sleepTimerRemainingSec.value = null
+        _sleepAtEndOfVideo.value = false
         toastDismissJob?.cancel()
         statsPollerJob?.cancel()
         statsPollerJob = null

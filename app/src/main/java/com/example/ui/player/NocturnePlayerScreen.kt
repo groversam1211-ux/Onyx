@@ -278,6 +278,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -605,6 +606,61 @@ fun NocturnePlayerScreen(
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val playerViewRefState by rememberUpdatedState(playerViewRef)
     var activeVideoSurfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+
+    val sleepTimerPauseNonce by playerEngine.sleepTimerPauseNonce.collectAsState()
+    var allowScreenOffAfterSleep by remember { mutableStateOf(false) }
+    var sleepTimerScreenOffJob by remember { mutableStateOf<Job?>(null) }
+    var lastHandledSleepPauseNonce by remember { mutableLongStateOf(0L) }
+    val sleepScreenOffScope = rememberCoroutineScope()
+
+    LaunchedEffect(sleepTimerPauseNonce) {
+        if (sleepTimerPauseNonce > lastHandledSleepPauseNonce) {
+            lastHandledSleepPauseNonce = sleepTimerPauseNonce
+            sleepTimerScreenOffJob?.cancel()
+            allowScreenOffAfterSleep = false
+            sleepTimerScreenOffJob = sleepScreenOffScope.launch {
+                delay(120_000L)
+                val stillPaused = !playerEngine.isPlaying.value && !playerEngine.playWhenReady.value
+                val noNewSleepTimer = playerEngine.sleepTimerRemainingSec.value == null &&
+                    !playerEngine.sleepAtEndOfVideo.value
+                if (stillPaused && noNewSleepTimer) {
+                    allowScreenOffAfterSleep = true
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isPlaying, playWhenReady, sleepTimerRemainingSec, sleepAtEndOfVideo, playerSessionId) {
+        val activePlayback = isPlaying || playWhenReady
+        val newSleepTimerActive = sleepTimerRemainingSec != null || sleepAtEndOfVideo
+        if (activePlayback || newSleepTimerActive) {
+            sleepTimerScreenOffJob?.cancel()
+            sleepTimerScreenOffJob = null
+            if (allowScreenOffAfterSleep) {
+                allowScreenOffAfterSleep = false
+            }
+        }
+    }
+
+    LaunchedEffect(allowScreenOffAfterSleep, playerViewRef) {
+        val activity = context as? Activity
+        if (allowScreenOffAfterSleep) {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            playerViewRef?.keepScreenOn = false
+        } else {
+            playerViewRef?.keepScreenOn = true
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            sleepTimerScreenOffJob?.cancel()
+            sleepTimerScreenOffJob = null
+            allowScreenOffAfterSleep = false
+            (context as? Activity)?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            playerViewRefState?.keepScreenOn = true
+        }
+    }
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
