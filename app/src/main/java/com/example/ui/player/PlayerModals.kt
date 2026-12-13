@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.DecoderMode
 import com.example.model.QuickActionItem
@@ -205,15 +205,16 @@ fun formatSpeedLabel(speed: Float): String {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SleepTimerDialog(
     remainingSec: Long?,
     sleepAtEnd: Boolean,
     onSelectMinutes: (Int?, Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val options = listOf(15, 30, 45, 60)
+    val rowOneMinutes = listOf(15, 30, 45)
     val isOffSelected = (remainingSec == null || remainingSec <= 0L) && !sleepAtEnd
     val activeMinuteBucket = if (remainingSec != null && remainingSec > 0L && !sleepAtEnd) {
         options.firstOrNull { mins ->
@@ -223,172 +224,198 @@ fun SleepTimerDialog(
         null
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
+        Column(
             modifier = Modifier
-                .fillMaxSize()
+                .widthIn(min = 320.dp, max = 370.dp)
+                .wrapContentHeight()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color.Black.copy(alpha = 0.88f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss
+                    onClick = {}
                 )
-                .padding(horizontal = 24.dp)
+                .padding(20.dp)
+                .testTag("sleep_timer_dialog")
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 380.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .padding(22.dp)
-                    .testTag("sleep_timer_dialog")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Sleep Timer",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = Color.White
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
+                    if (remainingSec != null && remainingSec > 0L) {
                         Text(
-                            text = "Sleep Timer",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = Color.White
+                            text = formatDuration(remainingSec * 1000L),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = Color.White.copy(alpha = 0.85f)
                         )
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("sleep_timer_close_button")
                     ) {
-                        if (remainingSec != null && remainingSec > 0L) {
-                            Text(
-                                text = formatDuration(remainingSec * 1000L),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .testTag("sleep_timer_close_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close Sleep Timer",
-                                tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Sleep Timer",
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (isOffSelected) Color.White else Color.White.copy(alpha = 0.08f))
-                            .border(
-                                width = 1.dp,
-                                color = if (isOffSelected) Color.White else Color.White.copy(alpha = 0.22f),
-                                shape = CircleShape
-                            )
-                            .clickable {
-                                onSelectMinutes(null, false)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .testTag("sleep_timer_off_chip")
-                    ) {
-                        Text(
-                            text = "Off",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (isOffSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = if (isOffSelected) Color.Black else Color.White
+            // Row 1: Off, 15m, 30m, 45m
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (isOffSelected) Color.White else Color.White.copy(alpha = 0.08f))
+                        .border(
+                            width = 1.dp,
+                            color = if (isOffSelected) Color.White else Color.White.copy(alpha = 0.22f),
+                            shape = CircleShape
                         )
-                    }
-
-                    options.forEach { mins ->
-                        val isSelected = activeMinuteBucket == mins
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (isSelected) Color.White else Color.White.copy(alpha = 0.08f))
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.22f),
-                                    shape = CircleShape
-                                )
-                                .clickable {
-                                    onSelectMinutes(mins, false)
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                                .testTag("sleep_timer_${mins}m_chip")
-                        ) {
-                            Text(
-                                text = "${mins}m",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 13.sp,
-                                color = if (isSelected) Color.Black else Color.White
-                            )
+                        .clickable {
+                            onSelectMinutes(null, false)
+                            onDismiss()
                         }
-                    }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("sleep_timer_off_chip")
+                ) {
+                    Text(
+                        text = "Off",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = if (isOffSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 13.sp,
+                        color = if (isOffSelected) Color.Black else Color.White
+                    )
+                }
 
+                rowOneMinutes.forEach { mins ->
+                    val isSelected = activeMinuteBucket == mins
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (sleepAtEnd) Color.White else Color.White.copy(alpha = 0.08f))
+                            .background(if (isSelected) Color.White else Color.White.copy(alpha = 0.08f))
                             .border(
                                 width = 1.dp,
-                                color = if (sleepAtEnd) Color.White else Color.White.copy(alpha = 0.22f),
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.22f),
                                 shape = CircleShape
                             )
                             .clickable {
-                                onSelectMinutes(null, true)
+                                onSelectMinutes(mins, false)
                                 onDismiss()
                             }
                             .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .testTag("sleep_timer_end_of_video_chip")
+                            .testTag("sleep_timer_${mins}m_chip")
                     ) {
                         Text(
-                            text = "End of Video",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (sleepAtEnd) FontWeight.Bold else FontWeight.Medium,
+                            text = "${mins}m",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.sp,
-                            color = if (sleepAtEnd) Color.Black else Color.White
+                            color = if (isSelected) Color.Black else Color.White
                         )
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Row 2: 60m, End of Video
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val is60Selected = activeMinuteBucket == 60
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (is60Selected) Color.White else Color.White.copy(alpha = 0.08f))
+                        .border(
+                            width = 1.dp,
+                            color = if (is60Selected) Color.White else Color.White.copy(alpha = 0.22f),
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            onSelectMinutes(60, false)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("sleep_timer_60m_chip")
+                ) {
+                    Text(
+                        text = "60m",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = if (is60Selected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 13.sp,
+                        color = if (is60Selected) Color.Black else Color.White
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (sleepAtEnd) Color.White else Color.White.copy(alpha = 0.08f))
+                        .border(
+                            width = 1.dp,
+                            color = if (sleepAtEnd) Color.White else Color.White.copy(alpha = 0.22f),
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            onSelectMinutes(null, true)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("sleep_timer_end_of_video_chip")
+                ) {
+                    Text(
+                        text = "End of Video",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = if (sleepAtEnd) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 13.sp,
+                        color = if (sleepAtEnd) Color.Black else Color.White
+                    )
                 }
             }
         }

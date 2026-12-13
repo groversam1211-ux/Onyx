@@ -4984,7 +4984,10 @@ fun NocturnePlayerScreen(
                     onDismiss = {
                         activeModal = ActivePlayerModal.NONE
                         lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                    }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .zIndex(26f)
                 )
             }
             ActivePlayerModal.CUSTOMISE_RIBBON -> {
@@ -7776,7 +7779,7 @@ private fun CenteredCustomizeHudModalCard(
                 modalBoundsInRoot = coords.boundsInRoot()
             }
             .clip(RoundedCornerShape(24.dp))
-            .background(Color.Black.copy(alpha = 0.78f))
+            .background(Color.Black.copy(alpha = 0.88f))
             .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
             .clickable(
                 interactionSource = staticInteractionSource,

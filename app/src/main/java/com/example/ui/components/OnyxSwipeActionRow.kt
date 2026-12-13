@@ -289,9 +289,11 @@ fun OnyxSwipeActionRow(
                     isArmed = false
 
                     springJobHolder.job?.cancel()
-                    springJobHolder.job = coroutineScope.launch {
-                        val startVal = offsetPx.floatValue
-                        if (actionToFire != null && actionToFire.dismissOnTrigger) {
+                    if (actionToFire != null && actionToFire.dismissOnTrigger) {
+                        // Fire list removal synchronously on the exact commit frame so lower rows begin gliding up immediately
+                        actionToFire.onTrigger()
+                        springJobHolder.job = coroutineScope.launch {
+                            val startVal = offsetPx.floatValue
                             val offscreenMagnitude = if (containerWidthPx > 0) {
                                 containerWidthPx.toFloat()
                             } else {
@@ -302,63 +304,66 @@ fun OnyxSwipeActionRow(
                                 initialValue = startVal,
                                 targetValue = targetOffscreen,
                                 animationSpec = tween(
-                                    durationMillis = 120,
+                                    durationMillis = 90,
                                     easing = FastOutLinearInEasing
                                 )
                             ) { value, _ ->
                                 offsetPx.floatValue = value
                             }
                             if (isActive) {
-                                // Fire list removal synchronously the exact millisecond the row clears the visible edge
-                                actionToFire.onTrigger()
                                 swipeDirection = 0
                                 isSwiping = false
-                                // Keep foreground parked off-screen while the list removes it; safety reset only if still mounted
-                                delay(450L)
+                                // Keep foreground parked off-screen while exiting; safety reset only if still mounted
+                                delay(300L)
                                 if (isActive) {
                                     offsetPx.floatValue = 0f
                                     springJobHolder.job = null
                                 }
                             }
-                        } else if (actionToFire != null) {
-                            if (abs(startVal) > 0.5f) {
-                                animate(
-                                    initialValue = startVal,
-                                    targetValue = 0f,
-                                    animationSpec = tween(
-                                        durationMillis = 180,
-                                        easing = FastOutSlowInEasing
-                                    )
-                                ) { value, _ ->
-                                    offsetPx.floatValue = value
+                        }
+                    } else {
+                        springJobHolder.job = coroutineScope.launch {
+                            val startVal = offsetPx.floatValue
+                            if (actionToFire != null) {
+                                if (abs(startVal) > 0.5f) {
+                                    animate(
+                                        initialValue = startVal,
+                                        targetValue = 0f,
+                                        animationSpec = tween(
+                                            durationMillis = 180,
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    ) { value, _ ->
+                                        offsetPx.floatValue = value
+                                    }
                                 }
-                            }
-                            if (isActive) {
-                                offsetPx.floatValue = 0f
-                                swipeDirection = 0
-                                isSwiping = false
-                                springJobHolder.job = null
-                                // Fire non-dismissing action (e.g., dialog/sheet/restart) after settle so UI stays jank-free
-                                actionToFire.onTrigger()
-                            }
-                        } else {
-                            if (abs(startVal) > 0.5f) {
-                                animate(
-                                    initialValue = startVal,
-                                    targetValue = 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.78f,
-                                        stiffness = 420f
-                                    )
-                                ) { value, _ ->
-                                    offsetPx.floatValue = value
+                                if (isActive) {
+                                    offsetPx.floatValue = 0f
+                                    swipeDirection = 0
+                                    isSwiping = false
+                                    springJobHolder.job = null
+                                    // Fire non-dismissing action (e.g., dialog/sheet/restart) after settle so UI stays jank-free
+                                    actionToFire.onTrigger()
                                 }
-                            }
-                            if (isActive) {
-                                offsetPx.floatValue = 0f
-                                swipeDirection = 0
-                                isSwiping = false
-                                springJobHolder.job = null
+                            } else {
+                                if (abs(startVal) > 0.5f) {
+                                    animate(
+                                        initialValue = startVal,
+                                        targetValue = 0f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.78f,
+                                            stiffness = 420f
+                                        )
+                                    ) { value, _ ->
+                                        offsetPx.floatValue = value
+                                    }
+                                }
+                                if (isActive) {
+                                    offsetPx.floatValue = 0f
+                                    swipeDirection = 0
+                                    isSwiping = false
+                                    springJobHolder.job = null
+                                }
                             }
                         }
                     }

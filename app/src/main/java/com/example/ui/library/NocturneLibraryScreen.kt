@@ -4667,9 +4667,12 @@ private fun OnyxVideosCollectionContent(
                 }
                 Column(
                     modifier = Modifier.animateItem(
-                        fadeInSpec = null,
-                        fadeOutSpec = null,
-                        placementSpec = OnyxRowPlacementSpec
+                        fadeInSpec = tween(120),
+                        fadeOutSpec = tween(90),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
                     )
                 ) {
                     OnyxSwipeActionRow(
@@ -6098,9 +6101,12 @@ private fun OnyxSearchTabContent(
                 val uriStr = video.uri.toString()
                 Column(
                     modifier = Modifier.animateItem(
-                        fadeInSpec = null,
-                        fadeOutSpec = null,
-                        placementSpec = OnyxRowPlacementSpec
+                        fadeInSpec = tween(120),
+                        fadeOutSpec = tween(90),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
                     )
                 ) {
                     OnyxSwipeActionRow(
