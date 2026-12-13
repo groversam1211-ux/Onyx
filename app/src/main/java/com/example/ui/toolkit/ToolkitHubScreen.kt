@@ -54,8 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,17 +105,10 @@ fun NetworkStreamHubScreen(
     val onyxTheme = LocalOnyxThemeState.current
     val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
     val clipboardManager = LocalClipboardManager.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     var urlInput by remember { mutableStateOf("") }
     var titleInput by remember { mutableStateOf("") }
     var selectedDecoder by remember(hwPlusNetworkDefault) {
         mutableStateOf(if (hwPlusNetworkDefault) DecoderMode.HW_PLUS else DecoderMode.SW)
-    }
-    val launchStreamCleanly: (String, String, DecoderMode) -> Unit = { url, title, decoder ->
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
-        onPlayStream(url, title, decoder)
     }
 
     LazyColumn(
@@ -237,7 +228,7 @@ fun NetworkStreamHubScreen(
                         .background(accent)
                         .clickable {
                             if (urlInput.isNotBlank()) {
-                                launchStreamCleanly(urlInput, titleInput, selectedDecoder)
+                                onPlayStream(urlInput, titleInput, selectedDecoder)
                             }
                         }
                         .padding(vertical = 12.dp)
@@ -281,7 +272,7 @@ fun NetworkStreamHubScreen(
                         .padding(20.dp)
                 ) {
                     Text(
-                        text = "Launch any direct video (.mp4, .mkv, .webm) or HLS (.m3u8) stream URL above to save it to your history.",
+                        text = "No custom network streams saved yet. Launch any YouTube, HLS, or direct video URL above to save it to your history.",
                         fontSize = 13.sp,
                         color = TextSecondary
                     )
@@ -302,7 +293,7 @@ fun NetworkStreamHubScreen(
                             shape = RoundedCornerShape(16.dp)
                         )
                         .clickable {
-                            launchStreamCleanly(entry.uriString, entry.title, selectedDecoder)
+                            onPlayStream(entry.uriString, entry.title, selectedDecoder)
                         }
                         .padding(10.dp)
                         .testTag("recent_stream_card")

@@ -4593,7 +4593,7 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.PRO_EQUALIZER -> {
-                    OnyxEqualizerRightDrawer(
+                    ProEqualizerRightDrawer(
                         enabled = eqEnabled,
                         activePreset = eqPreset,
                         bands = eqBands,
@@ -4636,7 +4636,6 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.NONE -> {}
-                else -> Unit
             }
             }
         }

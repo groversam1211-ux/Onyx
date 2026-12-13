@@ -81,9 +81,6 @@ object OnyxMediaSessionBridge {
     private var hasPreviousProvider: (() -> Boolean)? = null
 
     @Volatile
-    private var onSessionForceStoppedHandler: (() -> Unit)? = null
-
-    @Volatile
     private var isServiceSessionRequested: Boolean = false
 
     val activePlayer: ExoPlayer?
@@ -149,8 +146,7 @@ object OnyxMediaSessionBridge {
         onSkipNext: () -> Unit,
         onSkipPrevious: () -> Unit,
         hasNext: () -> Boolean,
-        hasPrevious: () -> Boolean,
-        onSessionForceStopped: (() -> Unit)? = null
+        hasPrevious: () -> Boolean
     ) {
         synchronized(lock) {
             activeOwnerRef = WeakReference(owner)
@@ -160,7 +156,6 @@ object OnyxMediaSessionBridge {
             skipPreviousHandler = onSkipPrevious
             hasNextProvider = hasNext
             hasPreviousProvider = hasPrevious
-            onSessionForceStoppedHandler = onSessionForceStopped
         }
     }
 
@@ -281,7 +276,6 @@ object OnyxMediaSessionBridge {
                 skipPreviousHandler = null
                 hasNextProvider = null
                 hasPreviousProvider = null
-                onSessionForceStoppedHandler = null
             }
         }
         runOnMain {
@@ -347,15 +341,6 @@ object OnyxMediaSessionBridge {
         runOnMain {
             try {
                 skipPreviousHandler?.invoke()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    fun notifySessionForceStopped() {
-        runOnMain {
-            try {
-                onSessionForceStoppedHandler?.invoke()
             } catch (_: Exception) {
             }
         }
