@@ -4593,7 +4593,7 @@ fun NocturnePlayerScreen(
                 }
 
                 ActiveRightDrawer.PRO_EQUALIZER -> {
-                    ProEqualizerRightDrawer(
+                    OnyxEqualizerRightDrawer(
                         enabled = eqEnabled,
                         activePreset = eqPreset,
                         bands = eqBands,

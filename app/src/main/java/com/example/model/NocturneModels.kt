@@ -431,10 +431,10 @@ data class GestureCustomizationConfig(
 
 enum class EqPreset(val label: String, val bandLevelsMb: List<Int>) {
     FLAT("Flat", listOf(0, 0, 0, 0, 0)),
-    CINEMA("Cinema", listOf(500, 300, -100, 350, 550)),
-    VOICE_DOC("Voice / Documentary", listOf(-300, 150, 650, 500, 100)),
-    BASS_HEAVY("Bass Heavy", listOf(850, 600, 100, 0, 200)),
-    TREBLE_CRISP("Treble Crisp", listOf(-100, 0, 250, 600, 850)),
+    CINEMA("Cinema", listOf(350, 150, 0, 200, 300)),
+    DIALOGUE("Dialogue", listOf(-300, 100, 450, 400, 100)),
+    NIGHT_MODE("Night Mode", listOf(-500, -150, 350, 450, 100)),
+    BASS_BOOST("Bass Boost", listOf(600, 350, 0, 50, 150)),
     CUSTOM("Custom", listOf(0, 0, 0, 0, 0))
 }
 

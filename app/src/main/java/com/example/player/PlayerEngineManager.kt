@@ -9,9 +9,6 @@ import android.media.AudioManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaPlayer
-import android.media.audiofx.BassBoost
-import android.media.audiofx.Equalizer
-import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -758,9 +755,7 @@ class PlayerEngineManager(
     val exoPlayer: ExoPlayer?
         get() = _exoPlayerFlow.value
 
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var systemEqualizer: Equalizer? = null
-    private var systemBassBoost: BassBoost? = null
+    private val audioEffectManager = OnyxAudioEffectManager()
     private var activeAudioProcessor: MultichannelStereoDownmixProcessor? = null
     @Volatile
     private var lastDetectedAudioChannelCount: Int = 2
@@ -925,24 +920,16 @@ class PlayerEngineManager(
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    private val _eqBands = MutableStateFlow(
-        buildDefaultEqBands(loadSaved = prefs.globalSettings.rememberState.equalizer)
-    )
+    private val _eqBands = MutableStateFlow(buildDefaultEqBands(loadSaved = true))
     val eqBands: StateFlow<List<EqBand>> = _eqBands.asStateFlow()
 
-    private val _eqEnabled = MutableStateFlow(
-        if (prefs.globalSettings.rememberState.equalizer) prefs.eqEnabled else false
-    )
+    private val _eqEnabled = MutableStateFlow(prefs.eqEnabled)
     val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
 
-    private val _eqPreset = MutableStateFlow(
-        if (prefs.globalSettings.rememberState.equalizer) prefs.eqPreset else EqPreset.FLAT
-    )
+    private val _eqPreset = MutableStateFlow(prefs.eqPreset)
     val eqPreset: StateFlow<EqPreset> = _eqPreset.asStateFlow()
 
-    private val _bassBoostStrength = MutableStateFlow(
-        if (prefs.globalSettings.rememberState.equalizer) prefs.bassBoostStrength else 0
-    )
+    private val _bassBoostStrength = MutableStateFlow(prefs.bassBoostStrength.coerceIn(0, 1000))
     val bassBoostStrength: StateFlow<Int> = _bassBoostStrength.asStateFlow()
 
     // Virtual volume 0.0f .. 2.0f (where 1.0f = 100%, 2.0f = 200% boost)
@@ -1032,7 +1019,6 @@ class PlayerEngineManager(
     private var currentExternalSubtitleUriString: String? = null
     private var hasRestoredSavedAudioTrackForCurrentMedia: Boolean = false
     private var hasVerifiedAudioTrackForCurrentMedia: Boolean = false
-    private var attachedAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var lastAppliedPauseOnAudioFocusLoss: Boolean? = null
     private var lastAppliedPreferredAudioLang: String? = null
     private var lastAppliedPreferredSubtitleLang: String? = null
@@ -1239,6 +1225,9 @@ class PlayerEngineManager(
             if (isPlaying) {
                 startPositionPolling()
                 syncExternalAudioPlayState(play = true)
+                _exoPlayerFlow.value?.audioSessionId?.let { sessionId ->
+                    attachAudioEffectsIfReady(sessionId)
+                }
             } else {
                 stopPositionPolling()
                 if (!isStoppingMediaForCloseOrSwap && warmLoadedVideoUri != null) {
@@ -2022,26 +2011,14 @@ class PlayerEngineManager(
             }
         }
 
-        // 10. Equalizer
-        if (rem.equalizer) {
-            _eqEnabled.value = prefs.eqEnabled
-            _eqPreset.value = prefs.eqPreset
-            _bassBoostStrength.value = prefs.bassBoostStrength
-            _eqBands.value = buildDefaultEqBands(loadSaved = true)
-            val sessionId = _exoPlayerFlow.value?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
-            if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
-                attachAudioEffectsIfReady(sessionId)
-            }
-        } else if (isNewPlayerSession) {
-            _eqEnabled.value = false
-            _eqPreset.value = EqPreset.FLAT
-            _bassBoostStrength.value = 0
-            _eqBands.value = buildDefaultEqBands(loadSaved = false)
-            try {
-                systemEqualizer?.enabled = false
-                systemBassBoost?.enabled = false
-            } catch (_: Exception) {
-            }
+        // 10. Equalizer (always persist & re-apply across videos)
+        _eqEnabled.value = prefs.eqEnabled
+        _eqPreset.value = prefs.eqPreset
+        _bassBoostStrength.value = prefs.bassBoostStrength.coerceIn(0, 1000)
+        _eqBands.value = buildDefaultEqBands(loadSaved = true)
+        val eqSessionId = _exoPlayerFlow.value?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+        if (eqSessionId != C.AUDIO_SESSION_ID_UNSET && eqSessionId > 0) {
+            attachAudioEffectsIfReady(eqSessionId)
         }
     }
 
@@ -5536,79 +5513,81 @@ class PlayerEngineManager(
         }
     }
 
-    private fun ensureAudioEffectsAttachedForCurrentPlayer() {
-        if (systemEqualizer != null && systemBassBoost != null) return
+    private fun buildCurrentAudioDspState(): OnyxAudioDspState {
+        return OnyxAudioDspState(
+            eqEnabled = _eqEnabled.value,
+            bands = _eqBands.value,
+            bassBoostStrength = _bassBoostStrength.value,
+            nightModeActive = _eqPreset.value == EqPreset.NIGHT_MODE,
+            virtualVolume = _virtualVolume.value,
+            isVolumeBoostEnabled = _isVolumeBoostEnabled.value,
+            dialogueDrcEnabled = _dialogueDrcEnabled.value,
+            isMuted = _isMuted.value,
+            playbackSpeed = _playbackSpeed.value
+        )
+    }
+
+    private fun pushAudioDspLive() {
         val sessionId = _exoPlayerFlow.value?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
-        if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
-            attachAudioEffectsIfReady(sessionId)
-        }
+        audioEffectManager.applyState(buildCurrentAudioDspState(), sessionId)
     }
 
     fun setEqualizerEnabled(enabled: Boolean) {
         _eqEnabled.value = enabled
-        if (prefs.globalSettings.rememberState.equalizer) {
-            prefs.eqEnabled = enabled
-        }
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        try {
-            systemEqualizer?.enabled = enabled
-            systemBassBoost?.enabled = enabled && _bassBoostStrength.value > 0
-        } catch (_: Exception) {
-        }
+        prefs.eqEnabled = enabled
+        pushAudioDspLive()
     }
 
     fun applyEqPreset(preset: EqPreset) {
         _eqPreset.value = preset
-        val saveEq = prefs.globalSettings.rememberState.equalizer
-        if (saveEq) {
-            prefs.eqPreset = preset
-        }
-        val updatedBands = _eqBands.value.mapIndexed { idx, band ->
-            val level = preset.bandLevelsMb.getOrElse(idx) { 0 }
-            if (saveEq) {
+        prefs.eqPreset = preset
+        if (preset != EqPreset.CUSTOM) {
+            val updatedBands = _eqBands.value.mapIndexed { idx, band ->
+                val level = preset.bandLevelsMb.getOrElse(idx) { 0 }
                 prefs.setSavedEqBandLevel(idx, level)
+                band.copy(currentLevelMb = level)
             }
-            band.copy(currentLevelMb = level)
+            _eqBands.value = updatedBands
         }
-        _eqBands.value = updatedBands
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        applyBandsToSystemEqualizer(updatedBands)
+        if (preset != EqPreset.FLAT && preset != EqPreset.CUSTOM && !_eqEnabled.value) {
+            _eqEnabled.value = true
+            prefs.eqEnabled = true
+        }
+        pushAudioDspLive()
     }
 
     fun setEqBandLevel(bandIndex: Int, levelMb: Int) {
         val clamped = levelMb.coerceIn(-1500, 1500)
-        val saveEq = prefs.globalSettings.rememberState.equalizer
-        if (saveEq) {
-            prefs.setSavedEqBandLevel(bandIndex, clamped)
-            prefs.eqPreset = EqPreset.CUSTOM
-        }
+        prefs.setSavedEqBandLevel(bandIndex, clamped)
+        prefs.eqPreset = EqPreset.CUSTOM
         _eqPreset.value = EqPreset.CUSTOM
         val updated = _eqBands.value.map { band ->
             if (band.index == bandIndex) band.copy(currentLevelMb = clamped) else band
         }
         _eqBands.value = updated
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        applyBandsToSystemEqualizer(updated)
+        pushAudioDspLive()
     }
 
     fun setBassBoost(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
         _bassBoostStrength.value = clamped
-        if (prefs.globalSettings.rememberState.equalizer) {
-            prefs.bassBoostStrength = clamped
-        }
-        ensureAudioEffectsAttachedForCurrentPlayer()
-        try {
-            systemBassBoost?.setStrength(clamped.toShort())
-            systemBassBoost?.enabled = _eqEnabled.value && clamped > 0
-        } catch (_: Exception) {
-        }
+        prefs.bassBoostStrength = clamped
+        pushAudioDspLive()
     }
 
     fun resetEqualizer() {
-        applyEqPreset(EqPreset.FLAT)
-        setBassBoost(0)
-        setEqualizerEnabled(false)
+        _eqPreset.value = EqPreset.FLAT
+        prefs.eqPreset = EqPreset.FLAT
+        val flatBands = _eqBands.value.mapIndexed { idx, band ->
+            prefs.setSavedEqBandLevel(idx, 0)
+            band.copy(currentLevelMb = 0)
+        }
+        _eqBands.value = flatBands
+        _bassBoostStrength.value = 0
+        prefs.bassBoostStrength = 0
+        _eqEnabled.value = false
+        prefs.eqEnabled = false
+        pushAudioDspLive()
     }
 
     fun applyMaxVideoResolutionHeight(maxHeight: Int?) {
@@ -6280,68 +6259,11 @@ class PlayerEngineManager(
 
     private fun attachAudioEffectsIfReady(audioSessionId: Int) {
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId <= 0) return
-        // NEVER tear down and recreate native Audio HAL effects when already bound to this session ID
-        // (doing so on every STATE_READY / seek / resume stalls AudioFlinger on the main thread).
-        if (audioSessionId == attachedAudioSessionId &&
-            loudnessEnhancer != null &&
-            systemEqualizer != null &&
-            systemBassBoost != null
-        ) {
-            return
-        }
-        attachedAudioSessionId = audioSessionId
-        try {
-            loudnessEnhancer?.release()
-            loudnessEnhancer = LoudnessEnhancer(audioSessionId)
-            applyAudioEffectsGain()
-        } catch (_: Exception) {
-        }
-
-        try {
-            systemEqualizer?.release()
-            val eq = Equalizer(0, audioSessionId)
-            eq.enabled = _eqEnabled.value
-            systemEqualizer = eq
-            applyBandsToSystemEqualizer(_eqBands.value)
-        } catch (_: Exception) {
-        }
-
-        try {
-            systemBassBoost?.release()
-            val bb = BassBoost(0, audioSessionId)
-            bb.setStrength(_bassBoostStrength.value.coerceIn(0, 1000).toShort())
-            bb.enabled = _eqEnabled.value && _bassBoostStrength.value > 0
-            systemBassBoost = bb
-        } catch (_: Exception) {
-        }
+        audioEffectManager.attachOrSync(audioSessionId, buildCurrentAudioDspState())
     }
 
     private fun applyAudioEffectsGain() {
-        val enhancer = loudnessEnhancer ?: return
-        try {
-            val boostFraction = (_virtualVolume.value - 1.0f).coerceAtLeast(0f)
-            val boostGainMb = if (_isVolumeBoostEnabled.value) (boostFraction * 1400f).roundToInt() else 0
-            val drcGainMb = if (_dialogueDrcEnabled.value) 500 else 0
-            val totalGainMb = boostGainMb + drcGainMb
-            enhancer.setTargetGain(totalGainMb)
-            enhancer.enabled = totalGainMb > 0 && !_isMuted.value && _playbackSpeed.value >= 0.25f
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun applyBandsToSystemEqualizer(bands: List<EqBand>) {
-        val eq = systemEqualizer ?: return
-        try {
-            val count = eq.numberOfBands.toInt()
-            val range = eq.bandLevelRange
-            val minMb = range[0].toInt()
-            val maxMb = range[1].toInt()
-            for (i in 0 until minOf(count, bands.size)) {
-                val target = bands[i].currentLevelMb.coerceIn(minMb, maxMb).toShort()
-                eq.setBandLevel(i.toShort(), target)
-            }
-        } catch (_: Exception) {
-        }
+        pushAudioDspLive()
     }
 
     private var isOverlayMenuOpen: Boolean = false
@@ -6507,22 +6429,7 @@ class PlayerEngineManager(
         pendingRestorePostScrubSeekParams = false
         stopPositionPolling()
         stopExternalAudioFallback()
-        try {
-            loudnessEnhancer?.release()
-        } catch (_: Exception) {
-        }
-        loudnessEnhancer = null
-        try {
-            systemEqualizer?.release()
-        } catch (_: Exception) {
-        }
-        systemEqualizer = null
-        try {
-            systemBassBoost?.release()
-        } catch (_: Exception) {
-        }
-        systemBassBoost = null
-        attachedAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+        audioEffectManager.release()
         lastAppliedPauseOnAudioFocusLoss = null
         lastAppliedPreferredAudioLang = null
         lastAppliedPreferredSubtitleLang = null
