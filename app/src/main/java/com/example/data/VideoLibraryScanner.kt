@@ -135,7 +135,7 @@ fun NetworkStreamThumbnail(
                 bitmap = imageBmp,
                 contentDescription = entry.title,
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Low,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
         } else {

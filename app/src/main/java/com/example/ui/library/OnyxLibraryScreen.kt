@@ -410,11 +410,6 @@ private fun OnyxLibraryHubTopBar(
     onCreatePlaylistClick: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val isCreateInteractive by remember(pagerState) {
-        derivedStateOf {
-            (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f) > 0.6f
-        }
-    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -459,39 +454,51 @@ private fun OnyxLibraryHubTopBar(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(38.dp)
         ) {
-            IconButton(
-                onClick = {
-                    val liveProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                        .coerceIn(0f, 1f)
-                    if (liveProgress > 0.6f) {
-                        onCreatePlaylistClick()
-                    }
-                },
-                enabled = isCreateInteractive,
-                modifier = Modifier
-                    .size(38.dp)
-                    .graphicsLayer {
-                        val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                            .coerceIn(0f, 1f)
-                        val eased = FastOutSlowInEasing.transform(progress)
-                        alpha = eased
-                        scaleX = 0.80f + 0.20f * eased
-                        scaleY = 0.80f + 0.20f * eased
-                        translationX = (1f - eased) * 10.dp.toPx()
-                    }
-                    .clip(CircleShape)
-                    .background(onyxTheme.glassElevatedColor)
-                    .border(onyxTheme.dockBorderWidth, onyxTheme.dockBorderColor, CircleShape)
-                    .testTag("onyx_library_create_playlist_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "New Playlist",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            OnyxLibraryCreatePlaylistButton(
+                pagerState = pagerState,
+                onCreatePlaylistClick = onCreatePlaylistClick
+            )
         }
+    }
+}
+
+@Composable
+private fun OnyxLibraryCreatePlaylistButton(
+    pagerState: PagerState,
+    onCreatePlaylistClick: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+    val eased = FastOutSlowInEasing.transform(progress)
+    if (eased <= 0.01f) return
+
+    val fillColor = onyxTheme.glassElevatedColor.copy(alpha = onyxTheme.glassElevatedColor.alpha * eased)
+    val borderColor = onyxTheme.dockBorderColor.copy(alpha = onyxTheme.dockBorderColor.alpha * eased)
+    val iconTint = TextPrimary.copy(alpha = TextPrimary.alpha * eased)
+
+    IconButton(
+        onClick = {
+            if (progress > 0.6f) {
+                onCreatePlaylistClick()
+            }
+        },
+        enabled = progress > 0.6f,
+        modifier = Modifier
+            .size(38.dp)
+            .graphicsLayer {
+                translationX = (1f - eased) * 8.dp.toPx()
+            }
+            .clip(CircleShape)
+            .background(fillColor)
+            .border(onyxTheme.dockBorderWidth, borderColor, CircleShape)
+            .testTag("onyx_library_create_playlist_button")
+    ) {
+        Icon(
+            imageVector = Icons.Default.Add,
+            contentDescription = "New Playlist",
+            tint = iconTint,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
