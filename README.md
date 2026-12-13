@@ -16,15 +16,14 @@ Onyx is a free, ad-free, open-source offline Android video player built with And
 ## Screenshots
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8bc52848-482b-4466-a6a3-87e723ce586a" width="23%" alt="Onyx Themes" />
-  <img src="https://github.com/user-attachments/assets/007276e8-28c0-430c-b2d4-c57e27d2c106" width="23%" alt="Onyx Video Formats" />
-  <img src="https://github.com/user-attachments/assets/32eddb66-fd54-4631-8c39-5f06b374bc0f" width="23%" alt="Onyx Customization" />
-  <img src="https://github.com/user-attachments/assets/2eacf82a-c02b-49ce-b608-521b977f545a" width="23%" alt="Onyx Gesture Controls" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide1-themes-vertical-4k(1)" src="https://github.com/user-attachments/assets/f86445c4-e4d5-4075-8ded-1e14647f4c55" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide3-interface-vertical-4k(1)" src="https://github.com/user-attachments/assets/7b1c6108-c325-4d36-b51f-d8314c33ee95" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide2-formats-vertical-4k(1)" src="https://github.com/user-attachments/assets/cbebb80c-1869-40cf-a401-cc8b62ab13cb" />
 </p>
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/a3de09f0-479d-4886-8569-dd7f7a75f28d" width="23%" alt="Onyx Subtitles & OpenSubtitles" />
-  <img src="https://github.com/user-attachments/assets/14dd155f-6213-41e1-ace4-7de677483f0b" width="23%" alt="Onyx Private Vault" />
-  <img src="https://github.com/user-attachments/assets/99952029-6d35-4358-8096-5cae67a896c8" width="23%" alt="Onyx Free & Open Source" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide4-gestures-vertical-4k(1)" src="https://github.com/user-attachments/assets/6fe09e0e-6e4d-4bec-8e3a-055208bbce14" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide6-privacy-vertical-4k(1)" src="https://github.com/user-attachments/assets/1bdfa863-8daf-4061-9b4a-b45019a9b074" />
+<img width="2160" height="3840" alt="onyx-v1 2 0-slide7-opensource-vertical-4k(1)" src="https://github.com/user-attachments/assets/09d198f6-c162-4900-a90f-1c43717c2a65" />
 </p>
 
 ## Download
