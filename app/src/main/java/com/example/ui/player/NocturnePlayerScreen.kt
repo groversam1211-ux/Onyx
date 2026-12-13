@@ -597,6 +597,7 @@ fun NocturnePlayerScreen(
     val hasVideoTrack by playerEngine.hasVideoTrack.collectAsState()
     val playbackState by playerEngine.playbackState.collectAsState()
     val playWhenReady by playerEngine.playWhenReady.collectAsState()
+    val playbackError by playerEngine.playbackError.collectAsState()
     val playbackErrorMessage by playerEngine.playbackErrorMessage.collectAsState()
     val deviceRefreshRateHz by viewModel.deviceRefreshRateHz.collectAsState()
     val latestRefreshRateHz by rememberUpdatedState(deviceRefreshRateHz)
@@ -5054,73 +5055,19 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // Visible Playback Error Diagnostic Card (zero mystery black screens)
-        val errorDiagMsg = playbackErrorMessage
-        if (errorDiagMsg != null && !isSystemPipMode) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .zIndex(95f)
-                    .padding(24.dp)
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .widthIn(max = 380.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xF5141418))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
-                        .padding(horizontal = 24.dp, vertical = 22.dp)
-                        .testTag("playback_error_card")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ErrorOutline,
-                        contentDescription = "Playback error",
-                        tint = Color(0xFFFF6B6B),
-                        modifier = Modifier.size(36.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Unable to Play Video",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = errorDiagMsg,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = Color.White.copy(alpha = 0.78f),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Button(
-                        onClick = { onBackToLibrary() },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = onyxTheme.cinemaSafeAccent,
-                            contentColor = Color.Black
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("playback_error_close_button")
-                    ) {
-                        Text(
-                            text = "Close",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        )
-                    }
-                }
-            }
+        // Visible Playback Error Dialog (human-readable message + collapsible technical details)
+        val activePlaybackError = playbackError ?: playbackErrorMessage?.let { msg ->
+            OnyxMappedPlaybackError(
+                friendlyMessage = msg,
+                technicalDetails = msg
+            )
+        }
+        if (activePlaybackError != null && !isSystemPipMode) {
+            OnyxPlaybackErrorDialog(
+                error = activePlaybackError,
+                onDismiss = { onBackToLibrary() },
+                modifier = Modifier.zIndex(95f)
+            )
         }
     }
     }

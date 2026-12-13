@@ -93,6 +93,13 @@ import com.example.model.SubtitleCue
 import com.example.model.TrackItem
 import com.example.model.VideoChapter
 import com.example.model.VideoItem
+import com.example.ui.player.OnyxMappedPlaybackError
+import com.example.ui.player.buildCustomStreamHeaders
+import com.example.ui.player.buildHardenedHttpDataSourceFactory
+import com.example.ui.player.createWebpagePlaybackError
+import com.example.ui.player.isHttpStreamUrl
+import com.example.ui.player.mapPlaybackError
+import com.example.ui.player.probeRemoteStreamUrl
 import com.example.model.formatDuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -763,6 +770,9 @@ class PlayerEngineManager(
     private var positionPollerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var toastDismissJob: Job? = null
+    private var pendingRemoteProbeJob: Job? = null
+    private var activeHttpRequestHeaders: Map<String, String> = emptyMap()
+    private var detectedRemoteMimeType: String? = null
     private var fallbackRetryCount: Int = 0
 
     // Synchronized Fallback Audio Engine for AC3 / EAC3 / DTS / TrueHD / external audio files
@@ -791,8 +801,21 @@ class PlayerEngineManager(
     private val _isEffectivelyPlaying = MutableStateFlow(false)
     val isEffectivelyPlaying: StateFlow<Boolean> = _isEffectivelyPlaying.asStateFlow()
 
+    private val _playbackError = MutableStateFlow<OnyxMappedPlaybackError?>(null)
+    val playbackError: StateFlow<OnyxMappedPlaybackError?> = _playbackError.asStateFlow()
+
     private val _playbackErrorMessage = MutableStateFlow<String?>(null)
     val playbackErrorMessage: StateFlow<String?> = _playbackErrorMessage.asStateFlow()
+
+    private fun clearPlaybackError() {
+        _playbackError.value = null
+        _playbackErrorMessage.value = null
+    }
+
+    private fun reportPlaybackError(error: OnyxMappedPlaybackError) {
+        _playbackError.value = error
+        _playbackErrorMessage.value = error.friendlyMessage
+    }
 
     private val _currentPositionMs = MutableStateFlow(0L)
     val currentPositionMs: StateFlow<Long> = _currentPositionMs.asStateFlow()
@@ -1364,7 +1387,7 @@ class PlayerEngineManager(
             updateCurrentVideoHdrState(_exoPlayerFlow.value)
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
-            _playbackErrorMessage.value = null
+            clearPlaybackError()
             _hasRenderedFirstFrame.value = true
             _firstFrameRenderedSignal.value = _firstFrameRenderedSignal.value + 1L
         }
@@ -1406,11 +1429,10 @@ class PlayerEngineManager(
             // Immediately release any warm preview MediaCodec on ExoPlayer error so full HW decoder
             // capacity is available for recovery.
             seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
-            val formattedError =
-                "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: "Unable to play video"}"
+            val mappedError = mapPlaybackError(error)
             val current = _currentVideo.value
             if (current == null) {
-                _playbackErrorMessage.value = formattedError
+                reportPlaybackError(mappedError)
                 return
             }
             val livePos = _exoPlayerFlow.value?.currentPosition?.takeIf { it > 0L } ?: 0L
@@ -1446,7 +1468,7 @@ class PlayerEngineManager(
             ) {
                 hasAutoFallenBackToSoftwareVideo = true
                 sessionAutoSwFallbackActive = true
-                _playbackErrorMessage.value = null
+                clearPlaybackError()
                 _activeDecoder.value = DecoderMode.SW
                 rebuildPlayerAndResume(
                     video = current,
@@ -1463,12 +1485,19 @@ class PlayerEngineManager(
             // preserving current hardware decoder mode before attempting decoder-mode fallback or surfacing error.
             if (isHardwareCodecReclamationError(error) && !hasAttemptedCodecReclamationRecovery) {
                 hasAttemptedCodecReclamationRecovery = true
-                _playbackErrorMessage.value = null
+                clearPlaybackError()
                 rebuildPlayerAndResume(current, currentPos, _playWhenReady.value || _isPlaying.value)
                 return
             }
 
-            if (fallbackRetryCount < 2 && !hasAutoFallenBackToSoftwareVideo) {
+            val isNonDecoderStreamError =
+                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+
+            if (!isNonDecoderStreamError && fallbackRetryCount < 2 && !hasAutoFallenBackToSoftwareVideo) {
                 fallbackRetryCount++
                 val nextMode = when (_activeDecoder.value) {
                     DecoderMode.HW_PLUS -> DecoderMode.HW
@@ -1483,11 +1512,7 @@ class PlayerEngineManager(
                     forceFreshSurfaceView = true
                 )
             } else {
-                _playbackErrorMessage.value = formattedError
-                showGlassToast(
-                    "Stream Error [ExoPlayer.onPlayerError]: ${error.javaClass.simpleName}: ${error.message?.take(140)}",
-                    isCritical = true
-                )
+                reportPlaybackError(mappedError)
             }
         }
     }
@@ -1813,7 +1838,8 @@ class PlayerEngineManager(
         }
         val loadControl = buildLoadControl(useNetworkLoadControl)
         val extractorsFactory = buildExtractorsFactory()
-        val baseDataSourceFactory = DefaultDataSource.Factory(context)
+        val httpDataSourceFactory = buildHardenedHttpDataSourceFactory(activeHttpRequestHeaders)
+        val baseDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
         val dataSourceFactory = OnyxVaultDataSource.Factory(baseDataSourceFactory) { uri ->
             com.example.data.OnyxVaultHeaderLock.resolveHeaderLockedVaultId(uri, prefs)
         }
@@ -2106,7 +2132,9 @@ class PlayerEngineManager(
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
-        _playbackErrorMessage.value = null
+        pendingRemoteProbeJob?.cancel()
+        pendingRemoteProbeJob = null
+        clearPlaybackError()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
@@ -2127,7 +2155,8 @@ class PlayerEngineManager(
     fun stageFreshExternalSessionForResumedPrepare(
         video: VideoItem,
         queue: List<VideoItem> = listOf(video),
-        startFromBeginning: Boolean = false
+        startFromBeginning: Boolean = false,
+        streamQuality: StreamQualityOption? = null
     ) {
         releaseAndResetForFreshExternalSession()
         fallbackRetryCount = 0
@@ -2139,14 +2168,18 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
+        activeHttpRequestHeaders = (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
+            .orEmpty()
+        detectedRemoteMimeType = null
 
         initializeExoPlayer(
             mode = _activeDecoder.value,
-            useNetworkLoadControl = isNetworkSource(video, null)
+            useNetworkLoadControl = isNetworkSource(video, streamQuality)
         )
 
         _currentVideo.value = video
         _playlistQueue.value = if (queue.isNotEmpty()) queue else listOf(video)
+        activeStreamQuality = streamQuality
         if (video.width > 0 && video.height > 0) {
             _videoWidth.value = video.width
             _videoHeight.value = video.height
@@ -2161,7 +2194,7 @@ class PlayerEngineManager(
             queue = if (queue.isNotEmpty()) queue else listOf(video),
             overrideDecoder = null,
             startFromBeginning = startFromBeginning,
-            streamQuality = null,
+            streamQuality = streamQuality,
             isNewPlayerSession = true
         )
     }
@@ -2172,6 +2205,8 @@ class PlayerEngineManager(
      */
     fun stopAndReleaseExternalPlayback() {
         stagedVideoLaunch = null
+        pendingRemoteProbeJob?.cancel()
+        pendingRemoteProbeJob = null
         saveCurrentProgressSnapshot()
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
@@ -2185,13 +2220,15 @@ class PlayerEngineManager(
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
         _activeBitmapCues.value = emptyList()
-        _playbackErrorMessage.value = null
+        clearPlaybackError()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE
         _playWhenReady.value = false
         _currentVideo.value = null
         activeStreamQuality = null
+        activeHttpRequestHeaders = emptyMap()
+        detectedRemoteMimeType = null
         fallbackStreamQualities = emptyList()
     }
 
@@ -2330,7 +2367,10 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
-        _playbackErrorMessage.value = null
+        pendingRemoteProbeJob?.cancel()
+        pendingRemoteProbeJob = null
+        detectedRemoteMimeType = null
+        clearPlaybackError()
         cancelFirstFrameSurfaceWatchdog()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
@@ -2369,6 +2409,18 @@ class PlayerEngineManager(
         activeVideoDecoderName = null
         activeAudioDecoderName = null
 
+        val uriString = streamQuality?.streamUrl?.takeIf { it.isNotBlank() } ?: video.uri.toString()
+        val isRemoteHttpUrl = isHttpStreamUrl(uriString)
+        val isHttpOrStream = video.isSampleStream || isRemoteHttpUrl
+        val effectiveStreamHeaders = if (isRemoteHttpUrl) {
+            (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
+                ?.filterValues { it.isNotBlank() }
+                .orEmpty()
+        } else {
+            emptyMap()
+        }
+        activeHttpRequestHeaders = effectiveStreamHeaders
+
         val existingPlayer = _exoPlayerFlow.value
         val needsNetworkLoadControl = isNetworkSource(video, streamQuality)
         val loadControlChanged = existingPlayer != null &&
@@ -2384,10 +2436,6 @@ class PlayerEngineManager(
         }
 
         val player = _exoPlayerFlow.value ?: return
-        val uriString = streamQuality?.streamUrl?.takeIf { it.isNotBlank() } ?: video.uri.toString()
-        val isHttpOrStream = video.isSampleStream ||
-            uriString.startsWith("http://", ignoreCase = true) ||
-            uriString.startsWith("https://", ignoreCase = true)
 
         val videoUriKey = video.uri.toString()
         val cachedProgress = if (video.isExternalIntent) null else inMemoryProgressCache[videoUriKey]
@@ -2418,7 +2466,7 @@ class PlayerEngineManager(
         }
 
         if (isHttpOrStream && NetworkStreamResolver.isUnsupportedWebpageUrl(uriString)) {
-            showGlassToast(NetworkStreamResolver.UNSUPPORTED_WEBPAGE_TOAST, isCritical = true)
+            reportPlaybackError(createWebpagePlaybackError(uriString))
             return
         }
 
@@ -2589,13 +2637,72 @@ class PlayerEngineManager(
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
 
-        val mediaSource = buildMediaSourceForVideo(video, streamQuality)
+        if (isRemoteHttpUrl) {
+            // Lightweight HTTP HEAD pre-check strictly for http:// and https:// URLs.
+            // Local file://, content://, and Private Vault URIs never enter this branch.
+            pendingRemoteProbeJob = scope.launch {
+                val probe = probeRemoteStreamUrl(uriString, effectiveStreamHeaders)
+                if (_currentVideo.value?.uri != video.uri || _exoPlayerFlow.value !== player) {
+                    return@launch
+                }
+                if (probe.isHtmlWebpage) {
+                    reportPlaybackError(createWebpagePlaybackError(uriString))
+                    _playWhenReady.value = false
+                    _isEffectivelyPlaying.value = false
+                    return@launch
+                }
+                detectedRemoteMimeType = probe.detectedMimeType
+                commitPreparedMediaToPlayer(
+                    player = player,
+                    video = video,
+                    streamQuality = streamQuality,
+                    detectedMimeType = probe.detectedMimeType,
+                    startPosMs = startPosMs,
+                    deferredExternalSubtitleUri = deferredExternalSubtitleUri,
+                    savedSubPref = savedSubPref,
+                    prefSubCode = prefSubCode,
+                    currentGlobalSettings = currentGlobalSettings
+                )
+            }
+        } else {
+            // Local & Private Vault playback: zero extra steps, identical synchronous startup path.
+            commitPreparedMediaToPlayer(
+                player = player,
+                video = video,
+                streamQuality = streamQuality,
+                detectedMimeType = null,
+                startPosMs = startPosMs,
+                deferredExternalSubtitleUri = deferredExternalSubtitleUri,
+                savedSubPref = savedSubPref,
+                prefSubCode = prefSubCode,
+                currentGlobalSettings = currentGlobalSettings
+            )
+        }
+    }
+
+    private fun commitPreparedMediaToPlayer(
+        player: ExoPlayer,
+        video: VideoItem,
+        streamQuality: StreamQualityOption?,
+        detectedMimeType: String?,
+        startPosMs: Long,
+        deferredExternalSubtitleUri: Uri?,
+        savedSubPref: SavedVideoSubtitlePreference?,
+        prefSubCode: String,
+        currentGlobalSettings: NocturneGlobalSettings
+    ) {
+        val mediaSource = buildMediaSourceForVideo(video, streamQuality, detectedMimeType)
         if (mediaSource != null) {
             player.setMediaSource(mediaSource, startPosMs)
         } else {
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
+                .apply {
+                    if (!detectedMimeType.isNullOrBlank()) {
+                        setMimeType(detectedMimeType)
+                    }
+                }
                 .setMediaMetadata(buildMediaMetadataForVideo(video))
                 .build()
             player.setMediaItem(mediaItem, startPosMs)
@@ -2810,7 +2917,7 @@ class PlayerEngineManager(
         _externalAudioName.value = null
         _activeSubtitleText.value = null
         _pendingResumePromptPositionMs.value = null
-        _playbackErrorMessage.value = null
+        clearPlaybackError()
         _hasRenderedFirstFrame.value = false
 
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = true)
@@ -3233,47 +3340,47 @@ class PlayerEngineManager(
      */
     private fun buildMediaSourceForVideo(
         video: VideoItem,
-        streamQuality: StreamQualityOption?
+        streamQuality: StreamQualityOption?,
+        detectedMimeType: String? = null
     ): MediaSource? {
         val videoUrl = streamQuality?.streamUrl?.takeIf { it.isNotBlank() } ?: video.uri.toString()
-        val isHttp = videoUrl.startsWith("http://", ignoreCase = true) ||
-            videoUrl.startsWith("https://", ignoreCase = true)
+        val isHttp = isHttpStreamUrl(videoUrl)
 
         if (!isHttp && streamQuality == null) {
             return null
         }
 
-        val headers = (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
+        val rawHeaders = (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
             ?.filterValues { it.isNotBlank() }
             .orEmpty()
-        val ua = headers["User-Agent"]
-            ?: headers["user-agent"]
-            ?: streamQuality?.userAgent?.takeIf { it.isNotBlank() }
-            ?: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"
-
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(ua)
-            .setDefaultRequestProperties(headers)
-            .setAllowCrossProtocolRedirects(true)
+        val mergedHeaders = buildCustomStreamHeaders(
+            userAgent = streamQuality?.userAgent.orEmpty().takeIf {
+                rawHeaders.keys.none { k -> k.equals("User-Agent", ignoreCase = true) }
+            }.orEmpty(),
+            extraHeaders = rawHeaders
+        )
+        val httpFactory = buildHardenedHttpDataSourceFactory(mergedHeaders)
 
         val videoExt = streamQuality?.ext?.lowercase() ?: ""
         val protocol = streamQuality?.protocol?.lowercase() ?: ""
         val cleanPath = videoUrl.substringBefore('?').substringBefore('#').lowercase()
 
-        val isHls = cleanPath.endsWith(".m3u8") ||
+        val isHls = detectedMimeType == MimeTypes.APPLICATION_M3U8 ||
+            cleanPath.endsWith(".m3u8") ||
             videoUrl.contains(".m3u8", ignoreCase = true) ||
             protocol.contains("m3u8", ignoreCase = true) ||
             streamQuality?.isHlsManifest == true ||
             videoExt == "m3u8"
 
-        val isDash = cleanPath.endsWith(".mpd") ||
+        val isDash = detectedMimeType == MimeTypes.APPLICATION_MPD ||
+            cleanPath.endsWith(".mpd") ||
             videoUrl.contains(".mpd", ignoreCase = true) ||
             protocol.contains("dash", ignoreCase = true) ||
             videoExt == "mpd"
 
         val metadata = buildMediaMetadataForVideo(video)
 
-        // 1. HLS (.m3u8)
+        // 1. HLS (.m3u8 or Content-Type detected mpegurl)
         if (isHls) {
             return HlsMediaSource.Factory(httpFactory)
                 .createMediaSource(
@@ -3285,7 +3392,7 @@ class PlayerEngineManager(
                 )
         }
 
-        // 2. DASH (.mpd)
+        // 2. DASH (.mpd or Content-Type detected dash+xml)
         if (isDash) {
             return DashMediaSource.Factory(httpFactory)
                 .createMediaSource(
@@ -3302,6 +3409,11 @@ class PlayerEngineManager(
             .createMediaSource(
                 MediaItem.Builder()
                     .setUri(videoUrl)
+                    .apply {
+                        if (!detectedMimeType.isNullOrBlank()) {
+                            setMimeType(detectedMimeType)
+                        }
+                    }
                     .setMediaMetadata(metadata)
                     .build()
             )
@@ -3363,7 +3475,7 @@ class PlayerEngineManager(
         } else {
             player.setSeekParameters(preferredNonScrubSeekParameters())
         }
-        val source = buildMediaSourceForVideo(video, activeStreamQuality)
+        val source = buildMediaSourceForVideo(video, activeStreamQuality, detectedRemoteMimeType)
         if (source != null) {
             player.setMediaSource(source, safePos)
         } else {
@@ -3544,7 +3656,9 @@ class PlayerEngineManager(
         warmLoadedVideoUri = null
         OnyxPlayerCoordinator.unregisterActivePlayer(this)
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
-        _playbackErrorMessage.value = null
+        pendingRemoteProbeJob?.cancel()
+        pendingRemoteProbeJob = null
+        clearPlaybackError()
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
     }

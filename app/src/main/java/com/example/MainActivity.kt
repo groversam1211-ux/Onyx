@@ -292,6 +292,9 @@ class MainActivity : ComponentActivity() {
             setDataAndType(uri, resolvedType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             clipData = incoming.clipData ?: android.content.ClipData.newRawUri("video", uri)
+            incoming.getStringExtra("title")?.let { putExtra("title", it) }
+            incoming.getStringArrayExtra("headers")?.let { putExtra("headers", it) }
+            incoming.getBundleExtra("headers")?.let { putExtra("headers", it) }
         }
         startActivity(forwardIntent)
         @Suppress("DEPRECATION")

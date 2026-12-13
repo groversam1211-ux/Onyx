@@ -1277,8 +1277,13 @@ fun NocturneLibraryScreen(
                                     onToggleHwPlusNetworkDefault = { enabled ->
                                         viewModel.updateGlobalSettings { it.copy(hwPlusNetworkDefault = enabled) }
                                     },
-                                    onPlayStream = { url, title, decoder ->
-                                        viewModel.addAndPlayStreamUrl(url, title, overrideDecoder = decoder)
+                                    onPlayStream = { url, title, decoder, customHeaders ->
+                                        viewModel.addAndPlayStreamUrl(
+                                            url = url,
+                                            customTitle = title,
+                                            overrideDecoder = decoder,
+                                            customHeaders = customHeaders
+                                        )
                                     },
                                     onToggleFavoriteStream = { uriStr -> viewModel.toggleFavoriteStream(uriStr) },
                                     onRemoveStream = { uriStr -> viewModel.removeStreamFromHistory(uriStr) }

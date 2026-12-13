@@ -61,6 +61,7 @@ class ExternalPlayerActivity : ComponentActivity() {
     private var displayListener: DisplayManager.DisplayListener? = null
     private var pipControlReceiver: android.content.BroadcastReceiver? = null
     private var hasCleanedUpSession: Boolean = false
+    private var externalSessionCounter: Int = 0
 
     private fun getActiveDisplayCompat(): android.view.Display? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -199,58 +200,11 @@ class ExternalPlayerActivity : ComponentActivity() {
             onNext = { viewModel.playerEngine.playNext() }
         )
 
-        val originalVideoUri = intent?.data
-        val launchedFromHistory =
-            ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (originalVideoUri == null || launchedFromHistory) {
+        if (!handleIncomingExternalIntent(intent, savedInstanceState, isWarmLaunch = false)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             if (isTaskRoot) finishAndRemoveTask() else finish()
             return
         }
-
-        // If recreated after OS process death (e.g., YouTube killed Onyx in Recents), verify that the
-        // File Manager temporary FLAG_GRANT_READ_URI_PERMISSION grant is still valid; if revoked,
-        // fall back to a readable matched internal MediaStore URI or exit cleanly instead of stalling.
-        var effectiveVideoUri = originalVideoUri
-        if (savedInstanceState != null && !isUriReadableSafely(originalVideoUri)) {
-            val savedMatchedInternalUri = savedInstanceState.getString(STATE_MATCHED_INTERNAL_URI)
-            val savedTitle = savedInstanceState.getString(STATE_EXTERNAL_TITLE).orEmpty()
-            val savedSize = savedInstanceState.getLong(STATE_EXTERNAL_SIZE_BYTES, -1L)
-            val fallbackInternalUri = viewModel.findReadableMatchedInternalUri(
-                originalUri = originalVideoUri,
-                displayName = savedTitle,
-                sizeBytes = savedSize,
-                savedMatchedInternalUriString = savedMatchedInternalUri
-            )
-            if (fallbackInternalUri != null) {
-                effectiveVideoUri = fallbackInternalUri
-            } else {
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                if (isTaskRoot) finishAndRemoveTask() else finish()
-                return
-            }
-        }
-
-        // Critical path FIRST: resolve metadata and trigger ExoPlayer.prepare() before display/listener setup
-        val (resolvedName, sizeBytes) = try {
-            resolveExternalIntentMeta(applicationContext, effectiveVideoUri)
-        } catch (_: Exception) {
-            val fallbackName = runCatching {
-                effectiveVideoUri.lastPathSegment
-                    ?.substringAfterLast('/')
-                    ?.let { Uri.decode(it).substringAfterLast('/') }
-            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
-            fallbackName to -1L
-        }
-        val request = ExternalLaunchRequest(
-            launchId = System.nanoTime(),
-            uri = effectiveVideoUri,
-            title = resolvedName,
-            sizeBytes = sizeBytes,
-            sessionId = 1,
-            isWarmLaunch = false
-        )
-        viewModel.openExternalVideoIntent(request, deferPrepareUntilStarted = false)
 
         configureCinemaWindowChrome()
 
@@ -343,6 +297,80 @@ class ExternalPlayerActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun handleIncomingExternalIntent(
+        incomingIntent: Intent?,
+        savedInstanceState: Bundle?,
+        isWarmLaunch: Boolean
+    ): Boolean {
+        val originalVideoUri = incomingIntent?.data
+        val launchedFromHistory =
+            ((incomingIntent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (originalVideoUri == null || launchedFromHistory) {
+            return false
+        }
+
+        // If recreated after OS process death (e.g., YouTube killed Onyx in Recents), verify that the
+        // File Manager temporary FLAG_GRANT_READ_URI_PERMISSION grant is still valid; if revoked,
+        // fall back to a readable matched internal MediaStore URI or exit cleanly instead of stalling.
+        var effectiveVideoUri = originalVideoUri
+        if (savedInstanceState != null && !isUriReadableSafely(originalVideoUri)) {
+            val savedMatchedInternalUri = savedInstanceState.getString(STATE_MATCHED_INTERNAL_URI)
+            val savedTitle = savedInstanceState.getString(STATE_EXTERNAL_TITLE).orEmpty()
+            val savedSize = savedInstanceState.getLong(STATE_EXTERNAL_SIZE_BYTES, -1L)
+            val fallbackInternalUri = viewModel.findReadableMatchedInternalUri(
+                originalUri = originalVideoUri,
+                displayName = savedTitle,
+                sizeBytes = savedSize,
+                savedMatchedInternalUriString = savedMatchedInternalUri
+            )
+            if (fallbackInternalUri != null) {
+                effectiveVideoUri = fallbackInternalUri
+            } else {
+                return false
+            }
+        }
+
+        val explicitTitle = com.example.ui.player.parseExternalIntentTitle(incomingIntent)
+        val externalHeaders = com.example.ui.player.parseExternalIntentHeaders(incomingIntent)
+
+        // Critical path FIRST: resolve metadata and trigger ExoPlayer.prepare() before display/listener setup
+        val (resolvedName, sizeBytes) = try {
+            resolveExternalIntentMeta(applicationContext, effectiveVideoUri)
+        } catch (_: Exception) {
+            val fallbackName = runCatching {
+                effectiveVideoUri.lastPathSegment
+                    ?.substringAfterLast('/')
+                    ?.let { Uri.decode(it).substringAfterLast('/') }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "External Video"
+            fallbackName to -1L
+        }
+
+        externalSessionCounter += 1
+        val request = ExternalLaunchRequest(
+            launchId = System.nanoTime(),
+            uri = effectiveVideoUri,
+            title = explicitTitle ?: resolvedName,
+            sizeBytes = sizeBytes,
+            sessionId = externalSessionCounter,
+            isWarmLaunch = isWarmLaunch,
+            hasExplicitTitle = explicitTitle != null,
+            httpHeaders = externalHeaders
+        )
+        viewModel.openExternalVideoIntent(request, deferPrepareUntilStarted = false)
+        return true
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        hasCleanedUpSession = false
+        handleIncomingExternalIntent(
+            incomingIntent = intent,
+            savedInstanceState = null,
+            isWarmLaunch = true
+        )
     }
 
     override fun onResume() {

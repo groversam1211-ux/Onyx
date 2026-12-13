@@ -2341,7 +2341,11 @@ class NocturneViewModel @JvmOverloads constructor(
         val app = getApplication<Application>()
         val uri = request.uri
         val resolvedName = request.title.ifBlank { "External Video" }
-        val cleanTitle = resolvedName.substringBeforeLast('.').ifBlank { resolvedName }
+        val cleanTitle = if (request.hasExplicitTitle) {
+            resolvedName
+        } else {
+            resolvedName.substringBeforeLast('.').ifBlank { resolvedName }
+        }
         val sizeBytes = request.sizeBytes
         val resumeMatch = resolveCrossUriResumeMatch(
             uri = uri,
@@ -2362,8 +2366,52 @@ class NocturneViewModel @JvmOverloads constructor(
         val knownWidth = matchedLibraryVideo?.width?.takeIf { it > 0 } ?: 0
         val knownHeight = matchedLibraryVideo?.height?.takeIf { it > 0 } ?: 0
         val nowSec = System.currentTimeMillis() / 1000L
+        val uriString = uri.toString()
+        val isExternalHttp = com.example.ui.player.isHttpStreamUrl(uriString)
+        val externalHeaders = com.example.ui.player.buildCustomStreamHeaders(extraHeaders = request.httpHeaders)
+        val externalStreamQuality = if (isExternalHttp || externalHeaders.isNotEmpty()) {
+            val pathLower = uriString.substringBefore('?').substringBefore('#').lowercase()
+            val isHls = pathLower.endsWith(".m3u8") || uriString.contains(".m3u8", ignoreCase = true)
+            val isDash = pathLower.endsWith(".mpd") || uriString.contains(".mpd", ignoreCase = true)
+            val effectiveUa = externalHeaders.entries
+                .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+                ?.value
+                ?: NetworkStreamResolver.DEFAULT_STREAM_USER_AGENT
+            StreamQualityOption(
+                label = when {
+                    isHls -> "External HLS Stream"
+                    isDash -> "External DASH Stream"
+                    else -> "External Stream"
+                },
+                resolutionHeight = 1080,
+                streamUrl = uriString,
+                userAgent = effectiveUa,
+                isHlsManifest = isHls,
+                mimeType = when {
+                    isHls -> "application/x-mpegURL"
+                    isDash -> "application/dash+xml"
+                    else -> "video/*"
+                },
+                ext = when {
+                    isHls -> "m3u8"
+                    isDash -> "mpd"
+                    else -> ""
+                },
+                requestHeaders = externalHeaders,
+                httpHeaders = externalHeaders,
+                originalWebUrl = uriString,
+                protocol = when {
+                    isHls -> "m3u8"
+                    isDash -> "dash"
+                    else -> uri.scheme?.lowercase().orEmpty()
+                },
+                hasAudio = true
+            )
+        } else {
+            null
+        }
         val externalItem = VideoItem(
-            id = uri.toString().hashCode().toLong(),
+            id = uriString.hashCode().toLong(),
             uri = uri,
             title = cleanTitle,
             displayName = resolvedName,
@@ -2402,7 +2450,8 @@ class NocturneViewModel @JvmOverloads constructor(
             playerEngine.stageFreshExternalSessionForResumedPrepare(
                 video = externalItem,
                 queue = listOf(externalItem),
-                startFromBeginning = false
+                startFromBeginning = false,
+                streamQuality = externalStreamQuality
             )
         } else {
             playerEngine.releaseAndResetForFreshExternalSession()
@@ -2410,6 +2459,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 video = externalItem,
                 queue = listOf(externalItem),
                 startFromBeginning = false,
+                streamQuality = externalStreamQuality,
                 isNewPlayerSession = true
             )
         }
@@ -3106,7 +3156,8 @@ class NocturneViewModel @JvmOverloads constructor(
     fun addAndPlayStreamUrl(
         url: String,
         customTitle: String,
-        overrideDecoder: DecoderMode? = null
+        overrideDecoder: DecoderMode? = null,
+        customHeaders: Map<String, String> = emptyMap()
     ) {
         val trimmedUrl = url.trim()
         if (trimmedUrl.isBlank()) return
@@ -3158,12 +3209,21 @@ class NocturneViewModel @JvmOverloads constructor(
             ext == "mkv" -> "video/x-matroska"
             else -> "video/mp4"
         }
-        val headers = mapOf("User-Agent" to NetworkStreamResolver.DEFAULT_STREAM_USER_AGENT)
+        val sanitizedCustomHeaders = com.example.ui.player.buildCustomStreamHeaders(extraHeaders = customHeaders)
+        val effectiveUserAgent = sanitizedCustomHeaders.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
+            ?: NetworkStreamResolver.DEFAULT_STREAM_USER_AGENT
+        val headers = LinkedHashMap<String, String>(sanitizedCustomHeaders).apply {
+            if (keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                this["User-Agent"] = effectiveUserAgent
+            }
+        }
         val directQuality = StreamQualityOption(
             label = if (isHls) "Auto HLS Stream" else "Direct Stream",
             resolutionHeight = 1080,
             streamUrl = trimmedUrl,
-            userAgent = NetworkStreamResolver.DEFAULT_STREAM_USER_AGENT,
+            userAgent = effectiveUserAgent,
             isHlsManifest = isHls,
             mimeType = mimeType,
             ext = ext,

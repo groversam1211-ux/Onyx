@@ -1042,7 +1042,9 @@ data class ExternalLaunchRequest(
     val title: String,
     val sizeBytes: Long,
     val sessionId: Int = 0,
-    val isWarmLaunch: Boolean = false
+    val isWarmLaunch: Boolean = false,
+    val hasExplicitTitle: Boolean = false,
+    val httpHeaders: Map<String, String> = emptyMap()
 )
 
 @Immutable

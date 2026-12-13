@@ -1,5 +1,10 @@
 package com.example.ui.toolkit
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +33,8 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Language
@@ -85,6 +93,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.player.buildCustomStreamHeaders
 import com.example.ui.theme.contrastContentColor
 
 // ============================================================================
@@ -97,7 +106,7 @@ fun NetworkStreamHubScreen(
     favoriteStreamUris: Set<String>,
     hwPlusNetworkDefault: Boolean,
     onToggleHwPlusNetworkDefault: (Boolean) -> Unit,
-    onPlayStream: (String, String, DecoderMode) -> Unit,
+    onPlayStream: (String, String, DecoderMode, Map<String, String>) -> Unit,
     onToggleFavoriteStream: (String) -> Unit,
     onRemoveStream: (String) -> Unit
 ) {
@@ -107,6 +116,9 @@ fun NetworkStreamHubScreen(
     val clipboardManager = LocalClipboardManager.current
     var urlInput by remember { mutableStateOf("") }
     var titleInput by remember { mutableStateOf("") }
+    var showAdvancedHeaders by remember { mutableStateOf(false) }
+    var userAgentInput by remember { mutableStateOf("") }
+    var refererInput by remember { mutableStateOf("") }
     var selectedDecoder by remember(hwPlusNetworkDefault) {
         mutableStateOf(if (hwPlusNetworkDefault) DecoderMode.HW_PLUS else DecoderMode.SW)
     }
@@ -217,6 +229,118 @@ fun NetworkStreamHubScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val configuredHeaderCount = (if (userAgentInput.isNotBlank()) 1 else 0) +
+                    (if (refererInput.isNotBlank()) 1 else 0)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NocturneCard)
+                        .border(1.dp, NocturneBorder, RoundedCornerShape(12.dp))
+                        .clickable { showAdvancedHeaders = !showAdvancedHeaders }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("network_stream_advanced_headers_toggle")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Advanced Headers (Optional)",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            color = TextPrimary
+                        )
+                        if (configuredHeaderCount > 0) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.2f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = configuredHeaderCount.toString(),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = accent
+                                )
+                            }
+                        }
+                    }
+                    Icon(
+                        imageVector = if (showAdvancedHeaders) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (showAdvancedHeaders) "Collapse advanced headers" else "Expand advanced headers",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showAdvancedHeaders,
+                    enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = userAgentInput,
+                            onValueChange = { userAgentInput = it },
+                            label = { Text("User-Agent") },
+                            placeholder = {
+                                Text(
+                                    text = "Leave blank to use default browser User-Agent",
+                                    color = TextMuted,
+                                    fontSize = 12.sp
+                                )
+                            },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = accent,
+                                unfocusedBorderColor = NocturneBorder,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("network_stream_user_agent_field")
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedTextField(
+                            value = refererInput,
+                            onValueChange = { refererInput = it },
+                            label = { Text("Referer") },
+                            placeholder = {
+                                Text(
+                                    text = "https://example.com/",
+                                    color = TextMuted,
+                                    fontSize = 12.sp
+                                )
+                            },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = accent,
+                                unfocusedBorderColor = NocturneBorder,
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("network_stream_referer_field")
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Row(
@@ -228,7 +352,11 @@ fun NetworkStreamHubScreen(
                         .background(accent)
                         .clickable {
                             if (urlInput.isNotBlank()) {
-                                onPlayStream(urlInput, titleInput, selectedDecoder)
+                                val customHeaders = buildCustomStreamHeaders(
+                                    userAgent = userAgentInput,
+                                    referer = refererInput
+                                )
+                                onPlayStream(urlInput, titleInput, selectedDecoder, customHeaders)
                             }
                         }
                         .padding(vertical = 12.dp)
@@ -293,7 +421,7 @@ fun NetworkStreamHubScreen(
                             shape = RoundedCornerShape(16.dp)
                         )
                         .clickable {
-                            onPlayStream(entry.uriString, entry.title, selectedDecoder)
+                            onPlayStream(entry.uriString, entry.title, selectedDecoder, emptyMap())
                         }
                         .padding(10.dp)
                         .testTag("recent_stream_card")
