@@ -20,6 +20,7 @@ Onyx is a free, ad-free, open-source offline Android video player built with And
 <img width="2160" height="3840" alt="onyx-v1 2 0-slide3-interface-vertical-4k(1)" src="https://github.com/user-attachments/assets/7b1c6108-c325-4d36-b51f-d8314c33ee95" />
 <img width="2160" height="3840" alt="onyx-v1 2 0-slide2-formats-vertical-4k(1)" src="https://github.com/user-attachments/assets/cbebb80c-1869-40cf-a401-cc8b62ab13cb" />
 </p>
+
 <p align="center">
 <img width="2160" height="3840" alt="onyx-v1 2 0-slide4-gestures-vertical-4k(1)" src="https://github.com/user-attachments/assets/6fe09e0e-6e4d-4bec-8e3a-055208bbce14" />
 <img width="2160" height="3840" alt="onyx-v1 2 0-slide6-privacy-vertical-4k(1)" src="https://github.com/user-attachments/assets/1bdfa863-8daf-4061-9b4a-b45019a9b074" />
