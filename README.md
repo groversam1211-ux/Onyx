@@ -56,13 +56,16 @@ Onyx builds cleanly with no API keys configured—users can enter a personal Ope
 OPENSUBTITLES_API_KEY=your_api_key_here ./gradlew assembleRelease
 ```
 
-## License
-
-Onyx is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for details.
-
-### Credits
+## Credits
 
 - [AndroidX Media3](https://github.com/androidx/media)
 - [NextLib](https://github.com/anilbeesetti/nextlib)
 - [FFmpeg](https://ffmpeg.org/)
 - [OpenSubtitles REST API](https://opensubtitles.stoplight.io/)
+
+## License & Brand Policy
+
+Onyx's source code is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for full terms. The Onyx name, icons, wordmark, and promotional artwork are protected separately — please read [TRADEMARKS.md](TRADEMARKS.md) before redistributing modified builds or forks.
+
+Contributions, bug reports, and pull requests are always welcome!
+
