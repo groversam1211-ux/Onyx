@@ -6,9 +6,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -45,28 +49,30 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,8 +80,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import com.example.R
 import com.example.model.DecoderMode
 import com.example.model.QuickActionItem
@@ -117,8 +121,15 @@ fun PlaybackSpeedDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Section 5: 12 preset speeds arranged in a clean 4-column x 3-row grid
+    // 12 preset speeds arranged in a compact 4-column x 3-row grid
     val speedRows = PLAYBACK_SPEED_PRESETS.chunked(4)
+    val latestOnSpeedChange by rememberUpdatedState(onSpeedChange)
+    val density = LocalDensity.current
+    val clampedSpeed = currentSpeed.coerceIn(0.10f, 5.00f)
+    val speedFraction = ((clampedSpeed - 0.10f) / 4.90f).coerceIn(0f, 1f)
+    val trackStrokePx = with(density) { 4.dp.toPx() }
+    val thumbRadiusPx = with(density) { 7.dp.toPx() }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -131,7 +142,7 @@ fun PlaybackSpeedDialog(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 320.dp, max = 370.dp)
+                .width(370.dp)
                 .wrapContentHeight()
                 .clip(RoundedCornerShape(24.dp))
                 .background(Color.Black.copy(alpha = 0.88f))
@@ -141,7 +152,7 @@ fun PlaybackSpeedDialog(
                     indication = null,
                     onClick = {}
                 )
-                .padding(20.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp)
                 .testTag("playback_speed_dialog")
         ) {
             Row(
@@ -157,14 +168,14 @@ fun PlaybackSpeedDialog(
                         imageVector = Icons.Default.Speed,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Playback Speed",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
+                        fontSize = 16.sp,
                         color = Color.White,
                         maxLines = 1,
                         softWrap = false
@@ -178,14 +189,14 @@ fun PlaybackSpeedDialog(
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.12f))
                             .border(0.8.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                             .testTag("playback_speed_badge")
                     ) {
                         Text(
                             text = formatSpeedLabel(currentSpeed),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             color = Color.White.copy(alpha = 0.92f),
                             maxLines = 1,
                             softWrap = false
@@ -195,7 +206,7 @@ fun PlaybackSpeedDialog(
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(26.dp)
                             .testTag("playback_speed_close_button")
                     ) {
                         Icon(
@@ -208,29 +219,80 @@ fun PlaybackSpeedDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            Slider(
-                value = currentSpeed.coerceIn(0.10f, 5.00f),
-                onValueChange = { raw ->
-                    val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.10f, 5.00f)
-                    onSpeedChange(stepped)
-                },
-                valueRange = 0.10f..5.00f,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.18f),
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent
-                ),
-                modifier = Modifier.testTag("playback_speed_slider")
-            )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
 
-            Spacer(modifier = Modifier.height(10.dp))
+                            fun xToSpeed(x: Float): Float {
+                                val left = thumbRadiusPx
+                                val right = (size.width.toFloat() - thumbRadiusPx).coerceAtLeast(left + 1f)
+                                val frac = ((x - left) / (right - left)).coerceIn(0f, 1f)
+                                val raw = 0.10f + frac * 4.90f
+                                return ((raw * 20f).roundToInt() / 20f).coerceIn(0.10f, 5.00f)
+                            }
+
+                            var lastDispatched = xToSpeed(down.position.x)
+                            latestOnSpeedChange(lastDispatched)
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) {
+                                    change?.consume()
+                                    break
+                                }
+                                change.consume()
+                                val next = xToSpeed(change.position.x)
+                                if (next != lastDispatched) {
+                                    lastDispatched = next
+                                    latestOnSpeedChange(next)
+                                }
+                            }
+                        }
+                    }
+                    .testTag("playback_speed_slider")
+            ) {
+                val centerY = size.height * 0.5f
+                val trackLeft = thumbRadiusPx
+                val trackRight = (size.width - thumbRadiusPx).coerceAtLeast(trackLeft + 1f)
+                val thumbX = trackLeft + speedFraction * (trackRight - trackLeft)
+
+                drawLine(
+                    color = Color.White.copy(alpha = 0.20f),
+                    start = Offset(trackLeft, centerY),
+                    end = Offset(trackRight, centerY),
+                    strokeWidth = trackStrokePx,
+                    cap = StrokeCap.Round
+                )
+
+                if (thumbX > trackLeft + 0.5f) {
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(trackLeft, centerY),
+                        end = Offset(thumbX, centerY),
+                        strokeWidth = trackStrokePx,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                drawCircle(
+                    color = Color.White,
+                    radius = thumbRadiusPx,
+                    center = Offset(thumbX, centerY)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 speedRows.forEach { rowPresets ->
@@ -246,7 +308,7 @@ fun PlaybackSpeedDialog(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(38.dp)
+                                    .height(34.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(if (active) Color.White else Color.White.copy(alpha = 0.08f))
                                     .border(
@@ -279,238 +341,248 @@ fun PlaybackSpeedDialog(
 @Composable
 fun PlayerNetworkStreamDialog(
     onPlayStream: (url: String, title: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val clipboardManager = LocalClipboardManager.current
     var streamUrl by remember { mutableStateOf("") }
     var streamTitle by remember { mutableStateOf("") }
-    val fieldShape = RoundedCornerShape(14.dp)
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = Color.White.copy(alpha = 0.06f),
-        unfocusedContainerColor = Color.White.copy(alpha = 0.06f),
-        focusedBorderColor = Color.White.copy(alpha = 0.75f),
-        unfocusedBorderColor = Color.White.copy(alpha = 0.20f),
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        cursorColor = Color.White,
-        focusedLabelColor = Color.White.copy(alpha = 0.85f),
-        unfocusedLabelColor = Color.White.copy(alpha = 0.62f),
-        focusedPlaceholderColor = Color.White.copy(alpha = 0.40f),
-        unfocusedPlaceholderColor = Color.White.copy(alpha = 0.40f)
-    )
+    var isTitleFocused by remember { mutableStateOf(false) }
+    var isUrlFocused by remember { mutableStateOf(false) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
     ) {
-        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
-        if (dialogWindow != null) {
-            SideEffect {
-                dialogWindow.setDimAmount(0f)
-            }
-        }
-        Box(
-            contentAlignment = Alignment.Center,
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
+                .width(370.dp)
+                .wrapContentHeight()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color.Black.copy(alpha = 0.88f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss
+                    onClick = {}
                 )
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .testTag("player_network_stream_dialog")
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(min = 320.dp, max = 370.dp)
-                    .wrapContentHeight()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color.Black.copy(alpha = 0.88f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
-                    .testTag("player_network_stream_dialog")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Link,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Network Stream",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Link,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .testTag("player_network_stream_close_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close Network Stream",
-                            tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Text(
+                        text = "Network Stream",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 16.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .testTag("player_network_stream_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close Network Stream",
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
 
-                Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
-                    value = streamTitle,
-                    onValueChange = { streamTitle = it },
-                    label = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(
+                        width = 1.dp,
+                        color = if (isTitleFocused) Color.White.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 12.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (streamTitle.isEmpty()) {
                         Text(
                             text = "Stream Title (optional)",
-                            fontSize = 12.sp,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontSize = 13.sp,
+                            color = Color.White.copy(alpha = 0.50f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    },
-                    placeholder = {
-                        Text(
-                            text = "Leave blank to auto-detect title",
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    shape = fieldShape,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    }
+                    BasicTextField(
+                        value = streamTitle,
+                        onValueChange = { streamTitle = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontFamily = SpaceGroteskFontFamily
+                        ),
+                        cursorBrush = SolidColor(Color.White),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isTitleFocused = it.isFocused }
+                    )
+                }
+            }
 
-                Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-                OutlinedTextField(
-                    value = streamUrl,
-                    onValueChange = { streamUrl = it },
-                    label = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(
+                        width = 1.dp,
+                        color = if (isUrlFocused) Color.White.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(start = 12.dp, end = 6.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (streamUrl.isEmpty()) {
                         Text(
                             text = "Direct Video URL (.m3u8, .mp4, .mkv, .webm)",
-                            fontSize = 12.sp,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontSize = 13.sp,
+                            color = Color.White.copy(alpha = 0.50f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    },
-                    placeholder = {
-                        Text(
-                            text = "https://example.com/stream.m3u8 or .mp4",
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                val clipText = clipboardManager.getText()?.text?.trim()
-                                if (!clipText.isNullOrBlank()) {
-                                    streamUrl = clipText
-                                }
-                            },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentPaste,
-                                contentDescription = "Paste URL",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
+                    }
+                    BasicTextField(
+                        value = streamUrl,
+                        onValueChange = { streamUrl = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontFamily = SpaceGroteskFontFamily
+                        ),
+                        cursorBrush = SolidColor(Color.White),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isUrlFocused = it.isFocused }
+                            .testTag("url_stream_input")
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        val clipText = clipboardManager.getText()?.text?.trim()
+                        if (!clipText.isNullOrBlank()) {
+                            streamUrl = clipText
                         }
                     },
-                    singleLine = false,
-                    maxLines = 2,
-                    shape = fieldShape,
-                    colors = fieldColors,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("url_stream_input")
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.size(32.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
-                            .clickable(onClick = onDismiss)
-                            .testTag("cancel_url_stream_button")
-                    ) {
-                        Text(
-                            text = "Cancel",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.ContentPaste,
+                        contentDescription = "Paste URL",
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
 
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White)
-                            .clickable {
-                                if (streamUrl.isNotBlank()) {
-                                    onPlayStream(streamUrl, streamTitle)
-                                    onDismiss()
-                                }
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                        .clickable(onClick = onDismiss)
+                        .testTag("cancel_url_stream_button")
+                ) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .clickable {
+                            if (streamUrl.isNotBlank()) {
+                                onPlayStream(streamUrl, streamTitle)
+                                onDismiss()
                             }
-                            .testTag("play_url_stream_button")
-                    ) {
-                        Text(
-                            text = "Play Stream",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = Color.Black,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                        }
+                        .testTag("play_url_stream_button")
+                ) {
+                    Text(
+                        text = "Play Stream",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = Color.Black,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }

@@ -92,6 +92,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1640,6 +1642,10 @@ fun NocturnePlayerScreen(
                 isHudCustomizeMode = false
                 selectedEmptySlot = null
                 activeDraggedHudItem = null
+            }
+            showNetworkStreamDialog -> {
+                showNetworkStreamDialog = false
+                lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
             }
             activeRightDrawer != ActiveRightDrawer.NONE -> {
                 activeRightDrawer = ActiveRightDrawer.NONE
@@ -5296,7 +5302,10 @@ fun NocturnePlayerScreen(
                 onDismiss = {
                     showNetworkStreamDialog = false
                     lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                }
+                },
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .zIndex(26f)
             )
         }
 
@@ -7972,7 +7981,6 @@ private fun CenteredCustomizeHudModalCard(
             .distinct()
     }
     val activeHudItems = remember(draftOnScreenHudTools) { draftOnScreenHudTools.toSet() }
-    val horizontalGridScrollState = rememberScrollState()
     val cellBoundsInRootMap = remember { mutableStateMapOf<QuickActionItem, Rect>() }
     var modalBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var gridBoxBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -8000,11 +8008,16 @@ private fun CenteredCustomizeHudModalCard(
     // Strict 4x2 page-wise shelves (8 icons per page):
     // Page 1: Top Row 0..3, Bottom Row 4..7 | Page 2: Top Row 8..11, Bottom Row 12..15 | Page 3: 16..
     val modalPages = remember(modalItems) { modalItems.chunked(8) }
+    val pagerState = rememberPagerState(pageCount = { modalPages.size.coerceAtLeast(1) })
+    val pagerCoroutineScope = rememberCoroutineScope()
+    val currentPageItemSet by rememberUpdatedState(
+        modalPages.getOrNull(pagerState.currentPage)?.toSet().orEmpty()
+    )
     val staticInteractionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = Modifier
-            .widthIn(min = 320.dp, max = 370.dp)
+            .width(370.dp)
             .wrapContentHeight()
             .onGloballyPositioned { coords ->
                 modalBoundsInRoot = coords.boundsInRoot()
@@ -8017,7 +8030,7 @@ private fun CenteredCustomizeHudModalCard(
                 indication = null,
                 onClick = {} // Consume taps without any ripple, glow, or brightness shift
             )
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("centered_customize_hud_modal")
     ) {
         Column(
@@ -8039,13 +8052,13 @@ private fun CenteredCustomizeHudModalCard(
                     .padding(horizontal = 2.dp)
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Spec 7: Unified parent-level pointer tracking on the 2-row grid Box so reordering or dragging across cells NEVER freezes
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(136.dp)
+                    .wrapContentHeight()
                     .onGloballyPositioned { coords ->
                         gridBoxBoundsInRoot = coords.boundsInRoot()
                     }
@@ -8058,8 +8071,8 @@ private fun CenteredCustomizeHudModalCard(
                                 x = baseGridRect.left + startLocalPos.x,
                                 y = baseGridRect.top + startLocalPos.y
                             )
-                            val pressedItem = cellBoundsInRootMap.entries.firstOrNull { (_, rect) ->
-                                rect.inflate(4f).contains(startRootPos)
+                            val pressedItem = cellBoundsInRootMap.entries.firstOrNull { (item, rect) ->
+                                item in currentPageItemSet && rect.inflate(4f).contains(startRootPos)
                             }?.key ?: return@awaitEachGesture
 
                             val touchSlopPx = viewConfiguration.touchSlop.coerceAtLeast(14f)
@@ -8109,7 +8122,9 @@ private fun CenteredCustomizeHudModalCard(
                                             val insideModal = modalBoundsInRoot?.contains(currentRootPos) == true
                                             if (insideModal) {
                                                 val hoveredTargetItem = cellBoundsInRootMap.entries.firstOrNull { (otherItem, rect) ->
-                                                    otherItem != pressedItem && rect.inflate(6f).contains(currentRootPos)
+                                                    otherItem != pressedItem &&
+                                                        otherItem in currentPageItemSet &&
+                                                        rect.inflate(6f).contains(currentRootPos)
                                                 }?.key
                                                 if (hoveredTargetItem != null) {
                                                     // Map each icon via globalIndex (= pageIndex * 8 + indexInPage) and
@@ -8156,31 +8171,34 @@ private fun CenteredCustomizeHudModalCard(
                         }
                     }
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = activelyDraggedCellItem == null,
+                    beyondViewportPageCount = 0,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .horizontalScroll(
-                            state = horizontalGridScrollState,
-                            enabled = activelyDraggedCellItem == null
-                        )
-                        .padding(end = 18.dp)
+                        .fillMaxWidth()
+                        .wrapContentHeight()
+                        .padding(horizontal = 14.dp)
                         .testTag("customize_hud_two_row_scroller")
-                ) {
-                    modalPages.forEachIndexed { pageIndex, pageItems ->
-                        val topRowItems = pageItems.take(4)
-                        val bottomRowItems = pageItems.drop(4)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalAlignment = Alignment.Start,
-                            modifier = Modifier.width(294.dp)
+                ) { pageIndex ->
+                    val pageItems = modalPages.getOrElse(pageIndex) { emptyList() }
+                    val topRowItems = pageItems.take(4)
+                    val bottomRowItems = pageItems.drop(4)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.Start,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .wrapContentHeight()
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                topRowItems.forEachIndexed { colIndex, item ->
+                            for (colIndex in 0 until 4) {
+                                val item = topRowItems.getOrNull(colIndex)
+                                if (item != null) {
                                     val globalIndex = pageIndex * 8 + colIndex
                                     val isPlacedOnHud = globalIndex >= draftVisualRibbonOrder.size || activeHudItems.contains(item)
                                     CustomizeHudGridCell(
@@ -8193,16 +8211,23 @@ private fun CenteredCustomizeHudModalCard(
                                         isMuted = isMuted,
                                         onCellBoundsChanged = { rect ->
                                             cellBoundsInRootMap[item] = rect
-                                        }
+                                        },
+                                        modifier = Modifier.weight(1f)
                                     )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
-                            if (bottomRowItems.isNotEmpty()) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    bottomRowItems.forEachIndexed { colIndex, item ->
+                        }
+                        if (bottomRowItems.isNotEmpty()) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                for (colIndex in 0 until 4) {
+                                    val item = bottomRowItems.getOrNull(colIndex)
+                                    if (item != null) {
                                         val globalIndex = pageIndex * 8 + 4 + colIndex
                                         val isPlacedOnHud = globalIndex >= draftVisualRibbonOrder.size || activeHudItems.contains(item)
                                         CustomizeHudGridCell(
@@ -8215,30 +8240,58 @@ private fun CenteredCustomizeHudModalCard(
                                             isMuted = isMuted,
                                             onCellBoundsChanged = { rect ->
                                                 cellBoundsInRootMap[item] = rect
-                                            }
+                                            },
+                                            modifier = Modifier.weight(1f)
                                         )
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
-                            } else {
-                                Spacer(modifier = Modifier.height(62.dp))
                             }
+                        } else {
+                            Spacer(modifier = Modifier.height(54.dp))
                         }
                     }
                 }
 
-                // Tiny Right-Center Arrow (`›`, 16.dp, Color.White.copy(alpha = 0.65f)) vertically centered on the middle dividing line between Row 1 and Row 2
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = "Swipe horizontally for more icons",
-                    tint = Color.White.copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(16.dp)
-                        .testTag("customize_hud_swipe_chevron")
-                )
+                if (pagerState.currentPage > 0) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronLeft,
+                        contentDescription = "Previous icons page",
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .size(16.dp)
+                            .clickable {
+                                pagerCoroutineScope.launch {
+                                    pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                                }
+                            }
+                            .testTag("customize_hud_prev_chevron")
+                    )
+                }
+
+                if (pagerState.currentPage < modalPages.lastIndex) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Next icons page",
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(16.dp)
+                            .clickable {
+                                pagerCoroutineScope.launch {
+                                    pagerState.animateScrollToPage(
+                                        (pagerState.currentPage + 1).coerceAtMost(modalPages.lastIndex)
+                                    )
+                                }
+                            }
+                            .testTag("customize_hud_swipe_chevron")
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Bottom Action Row with full stadium monochrome pills (Cancel / Apply)
             Row(
@@ -8250,7 +8303,7 @@ private fun CenteredCustomizeHudModalCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .height(36.dp)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.08f))
                         .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
@@ -8272,7 +8325,7 @@ private fun CenteredCustomizeHudModalCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .height(36.dp)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
                         .clickable(onClick = onApply)
@@ -8302,12 +8355,12 @@ private fun CustomizeHudGridCell(
     playbackSpeed: Float,
     loopMode: LoopMode,
     isMuted: Boolean,
-    onCellBoundsChanged: (Rect) -> Unit = {}
+    onCellBoundsChanged: (Rect) -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(66.dp)
+        modifier = modifier
             .onGloballyPositioned { coords ->
                 onCellBoundsChanged(coords.boundsInRoot())
             }
@@ -8318,13 +8371,13 @@ private fun CustomizeHudGridCell(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(38.dp)
         ) {
-            // 40dp Monochrome Pill Circle Icon
+            // 36dp Monochrome Pill Circle Icon
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(
                         if (isPlacedOnHud) Color.White.copy(alpha = 0.14f)
@@ -8342,7 +8395,7 @@ private fun CustomizeHudGridCell(
                             text = activeDecoderBadge,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 10.5.sp,
+                            fontSize = 9.5.sp,
                             color = Color.White,
                             maxLines = 1,
                             softWrap = false
@@ -8353,7 +8406,7 @@ private fun CustomizeHudGridCell(
                             text = formatSpeedLabel(playbackSpeed),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
                             color = Color.White,
                             maxLines = 1,
                             softWrap = false
@@ -8365,7 +8418,7 @@ private fun CustomizeHudGridCell(
                             loopMode = loopMode,
                             isMuted = isMuted,
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -8378,7 +8431,7 @@ private fun CustomizeHudGridCell(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .size(15.dp)
+                        .size(14.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF22C55E))
                         .border(1.dp, Color(0xFF202026), CircleShape)
@@ -8387,7 +8440,7 @@ private fun CustomizeHudGridCell(
                         imageVector = Icons.Default.Check,
                         contentDescription = "Active on HUD",
                         tint = OledBlack,
-                        modifier = Modifier.size(9.dp)
+                        modifier = Modifier.size(8.dp)
                     )
                 }
 
@@ -8395,7 +8448,7 @@ private fun CustomizeHudGridCell(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(14.dp)
+                        .size(13.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF2C2C36))
                         .border(0.7.dp, Color.White.copy(alpha = 0.35f), CircleShape)
@@ -8404,13 +8457,13 @@ private fun CustomizeHudGridCell(
                         imageVector = Icons.Default.PanToolAlt,
                         contentDescription = "Hold 0.5s to Drag",
                         tint = Color.White,
-                        modifier = Modifier.size(8.dp)
+                        modifier = Modifier.size(7.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
 
         Text(
             text = customizeGridLabel(item),
