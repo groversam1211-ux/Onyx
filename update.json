@@ -1,5 +1,5 @@
 {
-  "enabled": true,
+  "enabled": false,
   "id": "release-v1.3.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
