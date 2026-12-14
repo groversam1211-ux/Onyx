@@ -1,19 +1,20 @@
 {
-  "enabled": false,
+  "enabled": true,
   "id": "release-v1.3.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
-  "latestVersionName": "1.2.0",
+  "latestVersionName": "1.3.0",
   "latestVersionCode": 5,
   "title": "Onyx v1.3.0 is Here",
-  "message": "A major upgrade featuring the instant 0-byte 4 KB Private Vault engine, 2-tab Library Hub, live Display & Color controls, and unified compact player popups.",
+  "message": "A big upgrade with an instant Private Vault, a new Library for Favorites & Playlists, live Display & Color controls, cleaner popups, and sharper thumbnails.",
   "changelog": [
-    "Instant 0-byte 4 KB Private Vault engine (zero duplicate storage even for 19 GB+ movies)",
-    "New 2-tab Library Hub (Favorites & Custom Playlists)",
-    "Live Display & Color engine (Contrast, Saturation, Brightness, Warmth & Video Geometry)",
-    "Unified compact monochrome player popups (Sleep Timer with 90m/120m/Custom, Playback Speed, Network Stream, Customize HUD)",
-    "Hardened Network Streaming + full external player ACTION_VIEW intent support",
-    "Razor-sharp instant thumbnails (zero portrait blur, zero folder-open blink) & unified zero-ghost list swipes"
+    "Instant Private Vault: Move even huge movies in or out instantly with zero extra storage used",
+    "New Library Hub: Save Favorites and organize custom Playlists in one clean screen",
+    "Live Display & Color Controls: Adjust Brightness, Contrast, Saturation, Warmth, and Flip/Rotate live",
+    "Cleaner Player Popups & Sleep Timer: Upgraded Sleep Timer (90m, 120m, Custom) and matching sleek overlays",
+    "Better Online Streaming & Open With: Clear error messages and direct playback from file managers",
+    "Sharper, Faster Thumbnails & Smoother Swipes: Fixed blurry vertical thumbnails and folder-open blink",
+    "Bug fixes and small improvements across the app"
   ],
   "apkUrls": {
     "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.3.0/Onyx-v1.3.0-arm64-v8a.apk",
