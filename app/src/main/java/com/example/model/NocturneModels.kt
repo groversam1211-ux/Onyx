@@ -348,18 +348,156 @@ data class SubtitleCustomization(
     val isBold: Boolean = true
 )
 
+enum class VideoPicturePreset(
+    val id: String,
+    val label: String,
+    val brightnessOffset: Float,
+    val contrastPercent: Float,
+    val saturationPercent: Float,
+    val warmthTint: Float,
+    val shadowLiftPercent: Float
+) {
+    ORIGINAL(
+        id = "original",
+        label = "Original",
+        brightnessOffset = 0f,
+        contrastPercent = 100f,
+        saturationPercent = 100f,
+        warmthTint = 0f,
+        shadowLiftPercent = 0f
+    ),
+    CINEMA(
+        id = "cinema",
+        label = "Cinema",
+        brightnessOffset = 0f,
+        contrastPercent = 108f,
+        saturationPercent = 104f,
+        warmthTint = 12f,
+        shadowLiftPercent = 0f
+    ),
+    VIVID(
+        id = "vivid",
+        label = "Vivid",
+        brightnessOffset = 0f,
+        contrastPercent = 114f,
+        saturationPercent = 118f,
+        warmthTint = 0f,
+        shadowLiftPercent = 0f
+    ),
+    SHADOW(
+        id = "shadow",
+        label = "Shadow",
+        brightnessOffset = 0f,
+        contrastPercent = 106f,
+        saturationPercent = 100f,
+        warmthTint = 0f,
+        shadowLiftPercent = 28f
+    ),
+    NIGHT(
+        id = "night",
+        label = "Night",
+        brightnessOffset = -14f,
+        contrastPercent = 94f,
+        saturationPercent = 100f,
+        warmthTint = 38f,
+        shadowLiftPercent = 0f
+    ),
+    OUTDOOR(
+        id = "outdoor",
+        label = "Outdoor",
+        brightnessOffset = 0f,
+        contrastPercent = 116f,
+        saturationPercent = 112f,
+        warmthTint = 0f,
+        shadowLiftPercent = 20f
+    );
+
+    fun matches(settings: VideoDisplaySettings): Boolean {
+        return kotlin.math.abs(settings.brightnessOffset - brightnessOffset) < 0.5f &&
+            kotlin.math.abs(settings.contrastPercent - contrastPercent) < 0.5f &&
+            kotlin.math.abs(settings.saturationPercent - saturationPercent) < 0.5f &&
+            kotlin.math.abs(settings.warmthTint - warmthTint) < 0.5f &&
+            kotlin.math.abs(settings.shadowLiftPercent - shadowLiftPercent) < 0.5f
+    }
+
+    companion object {
+        fun fromStoredName(raw: String?): VideoPicturePreset? {
+            if (raw.isNullOrBlank()) return ORIGINAL
+            if (raw.equals("CUSTOM", ignoreCase = true)) return null
+            return entries.firstOrNull {
+                it.name.equals(raw, ignoreCase = true) || it.id.equals(raw, ignoreCase = true)
+            } ?: ORIGINAL
+        }
+
+        fun matchFor(settings: VideoDisplaySettings): VideoPicturePreset? {
+            return entries.firstOrNull { it.matches(settings) }
+        }
+    }
+}
+
 data class VideoDisplaySettings(
     val brightnessOffset: Float = 0f,     // -50f .. +50f
     val contrastPercent: Float = 100f,    // 50f .. 150f
     val saturationPercent: Float = 100f,  // 0f .. 200f
     val warmthTint: Float = 0f,           // 0f .. 100f
+    val shadowLiftPercent: Float = 0f,    // 0f .. 50f (AMOLED-safe toe-preserving shadow/midtone lift)
+    val picturePreset: VideoPicturePreset? = VideoPicturePreset.ORIGINAL,
     val mirrorHorizontally: Boolean = false,
     val canvasRotationDeg: Int = 0,       // 0, 90, 180, 270
     val showBatteryAndClock: Boolean = true,
     val showRemainingTimeOnTimeline: Boolean = false,
     val videoDisplayEnabled: Boolean = true,
     val showQuickShortcutsRibbon: Boolean = true
-)
+) {
+    fun hasActiveColorGrading(): Boolean {
+        return kotlin.math.abs(brightnessOffset) >= 0.01f ||
+            kotlin.math.abs(contrastPercent - 100f) >= 0.01f ||
+            kotlin.math.abs(saturationPercent - 100f) >= 0.01f ||
+            kotlin.math.abs(warmthTint) >= 0.01f ||
+            shadowLiftPercent >= 0.01f
+    }
+
+    fun hasActiveGeometry(): Boolean {
+        return mirrorHorizontally || ((canvasRotationDeg % 360) != 0)
+    }
+
+    fun withPresetApplied(preset: VideoPicturePreset): VideoDisplaySettings {
+        return copy(
+            brightnessOffset = preset.brightnessOffset,
+            contrastPercent = preset.contrastPercent,
+            saturationPercent = preset.saturationPercent,
+            warmthTint = preset.warmthTint,
+            shadowLiftPercent = preset.shadowLiftPercent,
+            picturePreset = preset
+        )
+    }
+
+    fun withManualColorAdjustment(
+        brightnessOffset: Float = this.brightnessOffset,
+        contrastPercent: Float = this.contrastPercent,
+        saturationPercent: Float = this.saturationPercent,
+        warmthTint: Float = this.warmthTint
+    ): VideoDisplaySettings {
+        val candidate = copy(
+            brightnessOffset = brightnessOffset.coerceIn(-50f, 50f),
+            contrastPercent = contrastPercent.coerceIn(50f, 150f),
+            saturationPercent = saturationPercent.coerceIn(0f, 200f),
+            warmthTint = warmthTint.coerceIn(0f, 100f)
+        )
+        return candidate.copy(picturePreset = VideoPicturePreset.matchFor(candidate))
+    }
+
+    fun withBypassedColorsForCompare(): VideoDisplaySettings {
+        return copy(
+            brightnessOffset = 0f,
+            contrastPercent = 100f,
+            saturationPercent = 100f,
+            warmthTint = 0f,
+            shadowLiftPercent = 0f,
+            picturePreset = VideoPicturePreset.ORIGINAL
+        )
+    }
+}
 
 data class VideoBookmark(
     val id: String,

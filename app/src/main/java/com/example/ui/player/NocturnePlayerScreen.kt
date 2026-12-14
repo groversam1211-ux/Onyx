@@ -447,42 +447,7 @@ private fun applyTextureSurfaceColorAndGeometry(
     if (videoView.scaleY != targetScaleY) videoView.scaleY = targetScaleY
     if (videoView.rotation != targetRotation) videoView.rotation = targetRotation
 
-    val contrastFloat = (settings.contrastPercent / 100f).coerceIn(0.5f, 2.0f)
-    val saturationFloat = (settings.saturationPercent / 100f).coerceIn(0f, 2.0f)
-    val isNeutralColor =
-        kotlin.math.abs(contrastFloat - 1f) < 0.005f &&
-            kotlin.math.abs(saturationFloat - 1f) < 0.005f
-
-    if (isNeutralColor) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            videoView.setRenderEffect(null)
-        } else {
-            videoView.setLayerType(View.LAYER_TYPE_NONE, null)
-        }
-    } else {
-        val colorMatrix = AndroidColorMatrix().apply {
-            setSaturation(saturationFloat)
-        }
-        if (kotlin.math.abs(contrastFloat - 1f) >= 0.005f) {
-            val t = (1f - contrastFloat) * 127.5f
-            val contrastMatrix = AndroidColorMatrix(
-                floatArrayOf(
-                    contrastFloat, 0f, 0f, 0f, t,
-                    0f, contrastFloat, 0f, 0f, t,
-                    0f, 0f, contrastFloat, 0f, t,
-                    0f, 0f, 0f, 1f, 0f
-                )
-            )
-            colorMatrix.postConcat(contrastMatrix)
-        }
-        val colorFilter = ColorMatrixColorFilter(colorMatrix)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            videoView.setRenderEffect(RenderEffect.createColorFilterEffect(colorFilter))
-        } else {
-            val paint = Paint().apply { this.colorFilter = colorFilter }
-            videoView.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
-        }
-    }
+    OnyxVideoColorPipeline.applyColorGrading(videoView, settings)
     videoView.invalidate()
 }
 
@@ -720,11 +685,14 @@ fun NocturnePlayerScreen(
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val playerViewRefState by rememberUpdatedState(playerViewRef)
     var activeVideoSurfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+    var isComparingOriginalColor by remember(playerSessionId) { mutableStateOf(false) }
+    val effectiveDisplaySettings = if (isComparingOriginalColor) {
+        displaySettings.withBypassedColorsForCompare()
+    } else {
+        displaySettings
+    }
     val needsTextureEffects =
-        kotlin.math.abs(displaySettings.contrastPercent - 100f) > 0.01f ||
-            kotlin.math.abs(displaySettings.saturationPercent - 100f) > 0.01f ||
-            displaySettings.mirrorHorizontally ||
-            (displaySettings.canvasRotationDeg % 360) != 0
+        displaySettings.hasActiveColorGrading() || displaySettings.hasActiveGeometry()
     var useTextureSurface by remember(playerSessionId) { mutableStateOf(needsTextureEffects) }
     var previousUseTextureSurface by remember(playerSessionId) { mutableStateOf(useTextureSurface) }
     LaunchedEffect(needsTextureEffects, playerSessionId) {
@@ -2338,7 +2306,7 @@ fun NocturnePlayerScreen(
             }
         }
 
-        val latestDisplaySettings by rememberUpdatedState(displaySettings)
+        val latestDisplaySettings by rememberUpdatedState(effectiveDisplaySettings)
         val latestVideoViewportWf by rememberUpdatedState(videoViewportWf)
         val latestVideoViewportHf by rememberUpdatedState(videoViewportHf)
 
@@ -2463,7 +2431,7 @@ fun NocturnePlayerScreen(
                             val viewportTokenH = videoViewportH
                             @Suppress("UNUSED_VARIABLE")
                             val activeAspectMode = aspectRatioMode
-                            val activeDisplaySettings = displaySettings
+                            val activeDisplaySettings = effectiveDisplaySettings
                             val currentPlayer = exoPlayer
                             val sv = pv.videoSurfaceView as? SurfaceView
                             val tv = pv.videoSurfaceView as? TextureView
@@ -2512,6 +2480,7 @@ fun NocturnePlayerScreen(
                             if (sv != null) {
                                 runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
                             } else if (tv != null) {
+                                OnyxVideoColorPipeline.releaseResources(tv)
                                 runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
                             }
                             pv.player = null
@@ -2588,51 +2557,14 @@ fun NocturnePlayerScreen(
             )
         }
 
-        // 2. DISPLAY COLOR CALIBRATION & WARMTH OVERLAY (strictly bypassed when neutral and Night Mode is OFF)
-        val hasCustomColorCalibration =
-            displaySettings.brightnessOffset != 0f ||
-                displaySettings.contrastPercent != 100f ||
-                displaySettings.saturationPercent != 100f ||
-                displaySettings.warmthTint != 0f
-        val brightnessFilterAlpha = if (hasCustomColorCalibration && displaySettings.brightnessOffset < 0f) {
-            (-displaySettings.brightnessOffset / 80f).coerceIn(0f, 0.6f)
-        } else {
-            0f
-        }
-        val brightnessBoostAlpha = if (hasCustomColorCalibration && displaySettings.brightnessOffset > 0f) {
-            (displaySettings.brightnessOffset / 240f).coerceIn(0f, 0.22f)
-        } else {
-            0f
-        }
-        val warmthTintAlpha = if (hasCustomColorCalibration && displaySettings.warmthTint > 0f) {
-            (displaySettings.warmthTint / 220f).coerceIn(0f, 0.42f)
-        } else {
-            0f
-        }
-        val nightModeAlpha = if (isNightMode) 0.25f else 0f
-        val effectiveWarmthAlpha = warmthTintAlpha + nightModeAlpha
-        val effectiveCalibrationOverlayAlpha = (brightnessFilterAlpha + effectiveWarmthAlpha).coerceIn(0f, 0.85f)
-
-        if (brightnessBoostAlpha > 0.005f) {
+        // 2. INDEPENDENT QUICK-ACTION NIGHT MODE OVERLAY
+        // All Display & Color grading (Brightness, Shadow Lift, Contrast, Vibrance, Kelvin Warmth)
+        // runs directly on the video TextureView GPU shader so subtitles, HUD, and AMOLED #000000 bars stay untouched.
+        if (isNightMode) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.White.copy(alpha = brightnessBoostAlpha))
-            )
-        }
-
-        if ((hasCustomColorCalibration || isNightMode) && effectiveCalibrationOverlayAlpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Color(
-                            red = if (effectiveWarmthAlpha > 0f) 0.14f else 0f,
-                            green = if (effectiveWarmthAlpha > 0f) 0.05f else 0f,
-                            blue = 0f,
-                            alpha = effectiveCalibrationOverlayAlpha
-                        )
-                    )
+                    .background(Color(red = 0.14f, green = 0.05f, blue = 0f, alpha = 0.25f))
             )
         }
 
@@ -4838,12 +4770,26 @@ fun NocturnePlayerScreen(
                 ActiveRightDrawer.DISPLAY_SETTINGS -> {
                     OnyxDisplayFilterContent(
                         settings = displaySettings,
+                        isComparingOriginal = isComparingOriginalColor,
+                        onCompareOriginalChange = { comparing ->
+                            isComparingOriginalColor = comparing
+                        },
+                        onSelectPreset = { preset ->
+                            isComparingOriginalColor = false
+                            viewModel.applyVideoPicturePreset(preset)
+                        },
                         onUpdate = { viewModel.updateVideoDisplaySettings(it) },
                         onResetColors = {
+                            isComparingOriginalColor = false
                             viewModel.resetVideoColorFilters()
-                            useTextureSurface = false
+                            if (!displaySettings.hasActiveGeometry()) {
+                                useTextureSurface = false
+                            }
                         },
-                        onClose = { activeRightDrawer = ActiveRightDrawer.MORE_POWER_GRID }
+                        onClose = {
+                            isComparingOriginalColor = false
+                            activeRightDrawer = ActiveRightDrawer.MORE_POWER_GRID
+                        }
                     )
                 }
 

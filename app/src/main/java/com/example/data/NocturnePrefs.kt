@@ -738,24 +738,45 @@ class NocturnePrefs(context: Context) {
     }
 
     var videoDisplaySettings: VideoDisplaySettings
-        get() = VideoDisplaySettings(
-            brightnessOffset = prefs.getFloat("stage2_disp_brightness", 0f),
-            contrastPercent = prefs.getFloat("stage2_disp_contrast", 100f),
-            saturationPercent = prefs.getFloat("stage2_disp_saturation", 100f),
-            warmthTint = prefs.getFloat("stage2_disp_warmth", 0f),
-            mirrorHorizontally = prefs.getBoolean("stage2_disp_mirror", false),
-            canvasRotationDeg = prefs.getInt("stage2_disp_rotation", 0),
-            showBatteryAndClock = prefs.getBoolean("stage2_disp_battery_clock", true),
-            showRemainingTimeOnTimeline = prefs.getBoolean("stage2_disp_rem_time", false),
-            videoDisplayEnabled = prefs.getBoolean("stage2_disp_video_enabled", true),
-            showQuickShortcutsRibbon = prefs.getBoolean("stage2_disp_shortcuts_ribbon", true)
-        )
+        get() {
+            val brightness = prefs.getFloat("stage2_disp_brightness", 0f).coerceIn(-50f, 50f)
+            val contrast = prefs.getFloat("stage2_disp_contrast", 100f).coerceIn(50f, 150f)
+            val saturation = prefs.getFloat("stage2_disp_saturation", 100f).coerceIn(0f, 200f)
+            val warmth = prefs.getFloat("stage2_disp_warmth", 0f).coerceIn(0f, 100f)
+            val shadowLift = prefs.getFloat("stage2_disp_shadow_lift", 0f).coerceIn(0f, 50f)
+            val base = VideoDisplaySettings(
+                brightnessOffset = brightness,
+                contrastPercent = contrast,
+                saturationPercent = saturation,
+                warmthTint = warmth,
+                shadowLiftPercent = shadowLift,
+                picturePreset = com.example.model.VideoPicturePreset.ORIGINAL,
+                mirrorHorizontally = prefs.getBoolean("stage2_disp_mirror", false),
+                canvasRotationDeg = prefs.getInt("stage2_disp_rotation", 0),
+                showBatteryAndClock = prefs.getBoolean("stage2_disp_battery_clock", true),
+                showRemainingTimeOnTimeline = prefs.getBoolean("stage2_disp_rem_time", false),
+                videoDisplayEnabled = prefs.getBoolean("stage2_disp_video_enabled", true),
+                showQuickShortcutsRibbon = prefs.getBoolean("stage2_disp_shortcuts_ribbon", true)
+            )
+            val resolvedPreset = if (prefs.contains("stage2_disp_picture_preset")) {
+                com.example.model.VideoPicturePreset.fromStoredName(
+                    prefs.getString("stage2_disp_picture_preset", null)
+                )
+            } else {
+                // Backward compatibility for installs & older JSON backups without a preset field
+                com.example.model.VideoPicturePreset.matchFor(base)
+                    ?: if (!base.hasActiveColorGrading()) com.example.model.VideoPicturePreset.ORIGINAL else null
+            }
+            return base.copy(picturePreset = resolvedPreset)
+        }
         set(value) {
             prefs.edit()
                 .putFloat("stage2_disp_brightness", value.brightnessOffset)
                 .putFloat("stage2_disp_contrast", value.contrastPercent)
                 .putFloat("stage2_disp_saturation", value.saturationPercent)
                 .putFloat("stage2_disp_warmth", value.warmthTint)
+                .putFloat("stage2_disp_shadow_lift", value.shadowLiftPercent)
+                .putString("stage2_disp_picture_preset", value.picturePreset?.name ?: "CUSTOM")
                 .putBoolean("stage2_disp_mirror", value.mirrorHorizontally)
                 .putInt("stage2_disp_rotation", value.canvasRotationDeg)
                 .putBoolean("stage2_disp_battery_clock", value.showBatteryAndClock)

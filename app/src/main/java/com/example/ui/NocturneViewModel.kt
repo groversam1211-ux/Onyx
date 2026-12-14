@@ -68,6 +68,7 @@ import com.example.model.VideoBookmark
 import com.example.model.VideoDisplaySettings
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
+import com.example.model.VideoPicturePreset
 import com.example.model.VideoPlaylist
 import com.example.model.ViewMode
 import com.example.model.WatchStatus
@@ -5383,18 +5384,13 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    fun applyVideoPicturePreset(preset: VideoPicturePreset) {
+        updateVideoDisplaySettings { it.withPresetApplied(preset) }
+    }
+
     fun resetVideoColorFilters() {
-        updateVideoDisplaySettings {
-            it.copy(
-                brightnessOffset = 0f,
-                contrastPercent = 100f,
-                saturationPercent = 100f,
-                warmthTint = 0f,
-                mirrorHorizontally = false,
-                canvasRotationDeg = 0
-            )
-        }
-        playerEngine.showGlassToast("Display Color & Geometry Reset")
+        updateVideoDisplaySettings { it.withPresetApplied(VideoPicturePreset.ORIGINAL) }
+        playerEngine.showGlassToast("Display Colors Reset")
     }
 
     fun updateGestureConfig(transform: (GestureCustomizationConfig) -> GestureCustomizationConfig) {

@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +19,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +38,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -40,11 +49,14 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.VideoDisplaySettings
+import com.example.model.VideoPicturePreset
 import com.example.ui.components.OnyxSwitch
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -53,18 +65,32 @@ import kotlin.math.roundToInt
 
 /**
  * Borderless, airy Display & Color Filter menu rendered directly over Onyx's shared transparent
- * right-side scrim ([PlayerFloatingSideTile]). Uses sleek custom horizontal sliders matching
- * `Equalizer`'s boost bars so all 4 color controls fit cleanly without clipping in landscape.
+ * right-side scrim ([PlayerFloatingSideTile]). Features 6 calibrated Picture Mode presets,
+ * press-and-hold Compare preview, sleek custom horizontal sliders, and independent Video Geometry.
  */
 @Composable
 fun OnyxDisplayFilterContent(
     settings: VideoDisplaySettings,
+    isComparingOriginal: Boolean = false,
+    onCompareOriginalChange: (Boolean) -> Unit = {},
+    onSelectPreset: (VideoPicturePreset) -> Unit = {},
     onUpdate: ((VideoDisplaySettings) -> VideoDisplaySettings) -> Unit,
     onResetColors: () -> Unit,
     onClose: () -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val haptic = LocalHapticFeedback.current
+
+    val hasActiveColorGrading = settings.hasActiveColorGrading()
+    val latestHasActiveColorGrading by rememberUpdatedState(hasActiveColorGrading)
+    val latestOnCompareChange by rememberUpdatedState(onCompareOriginalChange)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOnCompareChange(false)
+        }
+    }
 
     val brightnessRounded = settings.brightnessOffset.roundToInt()
     val brightnessText = if (brightnessRounded >= 0) "+$brightnessRounded" else "$brightnessRounded"
@@ -77,29 +103,91 @@ fun OnyxDisplayFilterContent(
         onClose = onClose,
         useLazyContainer = true,
         headerTrailingContent = {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.10f))
-                    .border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = 0.25f),
-                        shape = CircleShape
-                    )
-                    .clickable { onResetColors() }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag("reset_colors_button")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "Reset",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp,
-                    color = Color.White,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                // Press-and-hold "Compare" preview button (temporarily bypasses color grading to Original)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isComparingOriginal) {
+                                Color.White
+                            } else {
+                                Color.White.copy(alpha = 0.10f)
+                            }
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isComparingOriginal) {
+                                Color.White
+                            } else {
+                                Color.White.copy(alpha = 0.25f)
+                            },
+                            shape = CircleShape
+                        )
+                        .alpha(if (hasActiveColorGrading || isComparingOriginal) 1f else 0.42f)
+                        .semantics {
+                            contentDescription = "Hold to compare Original"
+                        }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                if (latestHasActiveColorGrading) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestOnCompareChange(true)
+                                    try {
+                                        waitForUpOrCancellation()
+                                    } finally {
+                                        latestOnCompareChange(false)
+                                    }
+                                } else {
+                                    waitForUpOrCancellation()
+                                }
+                            }
+                        }
+                        .testTag("compare_original_button")
+                ) {
+                    Icon(
+                        imageVector = if (isComparingOriginal) {
+                            Icons.Rounded.Visibility
+                        } else {
+                            Icons.Outlined.Visibility
+                        },
+                        contentDescription = null,
+                        tint = if (isComparingOriginal) Color(0xFF0A0B0E) else Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.25f),
+                            shape = CircleShape
+                        )
+                        .clickable { onResetColors() }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("reset_colors_button")
+                ) {
+                    Text(
+                        text = "Reset",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         },
         modifier = Modifier.testTag("display_settings_drawer")
@@ -111,7 +199,53 @@ fun OnyxDisplayFilterContent(
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)
         ) {
-            // 1. All 4 Color Calibration Sliders (fit cleanly above the fold in landscape)
+            // 0. Calibrated 1-Tap Picture Mode Presets (single-row horizontally scrollable strip)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = if (isPortrait) 14.dp else 11.dp)
+                    .testTag("picture_presets_strip")
+            ) {
+                VideoPicturePreset.entries.forEach { preset ->
+                    val isSelected = !isComparingOriginal && settings.picturePreset == preset
+                    val isCompareHighlighted = isComparingOriginal && preset == VideoPicturePreset.ORIGINAL
+                    val activePill = isSelected || isCompareHighlighted
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (activePill) Color.White else Color.White.copy(alpha = 0.08f)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (activePill) Color.White else Color.White.copy(alpha = 0.25f),
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectPreset(preset)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.5.dp)
+                            .testTag("picture_preset_${preset.id}")
+                    ) {
+                        Text(
+                            text = preset.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (activePill) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 11.5.sp,
+                            color = if (activePill) Color(0xFF0A0B0E) else Color.White.copy(alpha = 0.90f),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            // 1. All 4 Color Calibration Sliders (live-editable; dragging away from a preset switches to Custom)
             Column(
                 verticalArrangement = Arrangement.spacedBy(if (isPortrait) 14.dp else 10.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -124,7 +258,9 @@ fun OnyxDisplayFilterContent(
                     maxValue = 50f,
                     defaultValue = 0f,
                     fillFromCenter = true,
-                    onValueChange = { v -> onUpdate { it.copy(brightnessOffset = v) } },
+                    onValueChange = { v ->
+                        onUpdate { it.withManualColorAdjustment(brightnessOffset = v) }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("display_brightness_slider")
@@ -138,7 +274,9 @@ fun OnyxDisplayFilterContent(
                     maxValue = 150f,
                     defaultValue = 100f,
                     fillFromCenter = false,
-                    onValueChange = { v -> onUpdate { it.copy(contrastPercent = v) } },
+                    onValueChange = { v ->
+                        onUpdate { it.withManualColorAdjustment(contrastPercent = v) }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("display_contrast_slider")
@@ -152,7 +290,9 @@ fun OnyxDisplayFilterContent(
                     maxValue = 200f,
                     defaultValue = 100f,
                     fillFromCenter = false,
-                    onValueChange = { v -> onUpdate { it.copy(saturationPercent = v) } },
+                    onValueChange = { v ->
+                        onUpdate { it.withManualColorAdjustment(saturationPercent = v) }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("display_saturation_slider")
@@ -166,7 +306,9 @@ fun OnyxDisplayFilterContent(
                     maxValue = 100f,
                     defaultValue = 0f,
                     fillFromCenter = false,
-                    onValueChange = { v -> onUpdate { it.copy(warmthTint = v) } },
+                    onValueChange = { v ->
+                        onUpdate { it.withManualColorAdjustment(warmthTint = v) }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("display_warmth_slider")

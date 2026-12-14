@@ -272,6 +272,12 @@ object NocturneBackupManager {
         var restoredSettings = 0
         var restoredHistory = 0
 
+        if ("stage2_disp_picture_preset" !in backup.settingsEntries) {
+            editor.remove("stage2_disp_picture_preset")
+        }
+        if ("stage2_disp_shadow_lift" !in backup.settingsEntries) {
+            editor.remove("stage2_disp_shadow_lift")
+        }
         backup.settingsEntries.forEach { (key, typedVal) ->
             if (!isDenylistedBackupKey(key)) {
                 writeTypedValue(editor, key, typedVal)
