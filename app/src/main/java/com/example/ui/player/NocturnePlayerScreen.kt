@@ -1829,6 +1829,12 @@ fun NocturnePlayerScreen(
             val activity = context as? Activity
             val window = activity?.window
             if (window != null && !view.isInEditMode) {
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isStatusBarContrastEnforced = false
+                }
                 val insetsController = WindowCompat.getInsetsController(window, view)
                 val restoreLightBars = (currentBaseThemeMode == AppBaseThemeMode.LIGHT)
                 insetsController.isAppearanceLightStatusBars = restoreLightBars

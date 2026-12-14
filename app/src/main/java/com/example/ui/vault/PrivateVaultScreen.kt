@@ -206,6 +206,7 @@ fun PrivateVaultScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .testTag("private_vault_screen")
     ) {
         // Clean Top Header Bar (`← Vault` on left, minimal optional + and Key/PIN icon buttons on right)

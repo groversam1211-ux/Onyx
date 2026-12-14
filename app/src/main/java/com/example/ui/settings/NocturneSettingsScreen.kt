@@ -675,7 +675,11 @@ fun NocturneSettingsScreen(
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
                 renderCategoryHeader(category)
                 Box(
                     modifier = Modifier

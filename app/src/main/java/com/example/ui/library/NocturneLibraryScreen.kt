@@ -647,12 +647,23 @@ fun NocturneLibraryScreen(
         // and floating action button — ensuring Predictive Back crossfades every pixel 1:1 with zero snap.
         val renderMainLibraryView: @Composable (displayTab: BottomTab) -> Unit =
             { displayTab ->
+                val tabManagesOwnStatusBars =
+                    displayTab == BottomTab.HOME ||
+                        displayTab == BottomTab.SETTINGS ||
+                        displayTab == BottomTab.VAULT
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(onyxTheme.canvasBackgroundBrush)
                 ) {
-                Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (tabManagesOwnStatusBars) Modifier
+                            else Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                        )
+                ) {
                     // Home owns "Onyx"/"← FolderName", Settings owns "Settings"/"← Category", Vault owns "← Vault".
                     val showTabTopHeaderBar = displayTab != BottomTab.HOME &&
                         displayTab != BottomTab.SETTINGS &&
@@ -1074,7 +1085,6 @@ fun NocturneLibraryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
                 .then(
                     if (hasFloatingGlassBottomBar) Modifier else Modifier.padding(bottom = 94.dp)
                 )
@@ -1127,10 +1137,18 @@ fun NocturneLibraryScreen(
                     )
                 },
                 overlayContent = { targetSubScreen ->
+                    val subScreenManagesOwnStatusBars =
+                        targetSubScreen == LibrarySubScreen.PRIVATE_VAULT ||
+                            targetSubScreen == LibrarySubScreen.LIBRARY_HUB ||
+                            targetSubScreen == LibrarySubScreen.SETTINGS_SUITE
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(onyxTheme.canvasBackgroundBrush)
+                            .then(
+                                if (subScreenManagesOwnStatusBars) Modifier
+                                else Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                            )
                     ) {
                         when (targetSubScreen) {
                             LibrarySubScreen.PRIVATE_VAULT -> {
@@ -3144,6 +3162,7 @@ private fun OnyxHomeTabContent(
             modifier = Modifier
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
+                .windowInsetsPadding(WindowInsets.statusBars)
         ) {
             renderHomeHeader()
         }
@@ -3156,6 +3175,7 @@ private fun OnyxHomeTabContent(
             modifier = Modifier
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
+                .windowInsetsPadding(WindowInsets.statusBars)
         ) {
             renderHomeHeader()
             OnyxPermissionStateScreen(
@@ -3174,6 +3194,7 @@ private fun OnyxHomeTabContent(
             modifier = Modifier
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
+                .windowInsetsPadding(WindowInsets.statusBars)
         ) {
             renderHomeHeader()
         }
@@ -3190,7 +3211,11 @@ private fun OnyxHomeTabContent(
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
                 OnyxCleanHeaderBar(
                     title = displayedFolder.name,
                     showBackArrow = true,
@@ -3269,7 +3294,11 @@ private fun OnyxHomeTabContent(
                     .fillMaxSize()
                     .background(onyxTheme.canvasBackgroundBrush)
             ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
                 renderHomeHeader()
                 if (isPartialVideoAccess && !isPartialAccessChipDismissed) {
                     Row(
