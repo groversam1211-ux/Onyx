@@ -13,6 +13,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.RenderEffect
 import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.os.Build
@@ -244,6 +245,7 @@ import com.example.model.ScreenRotationMode
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
 import com.example.model.VideoChapter
+import com.example.model.VideoDisplaySettings
 import com.example.model.formatDuration
 import com.example.player.PlayerEngineManager
 import com.example.player.resolveLanguageName
@@ -251,7 +253,6 @@ import kotlin.math.PI
 import kotlin.math.sin
 import com.example.ui.NocturneViewModel
 import com.example.ui.components.OnyxStyledSubtitleCue
-import com.example.ui.library.UrlStreamDialog
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
@@ -274,6 +275,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
@@ -367,11 +369,22 @@ private fun computeAspectRatioScale(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 private fun createConfiguredPlayerView(
-    context: Context
+    context: Context,
+    useTextureView: Boolean = false
 ): PlayerView {
-    // Strictly SurfaceView-backed PlayerView for zero-copy MediaCodec -> SurfaceView -> HWC
-    // playback across 4K 10-bit HDR10, HLG, Dolby Vision, and SDR (never TextureView).
-    return PlayerView(context).apply {
+    // Default to SurfaceView-backed PlayerView for zero-copy MediaCodec -> SurfaceView -> HWC
+    // playback across 4K 10-bit HDR10, HLG, Dolby Vision, and SDR; switch on-demand to
+    // TextureView only when live GPU ColorMatrix grading or Video Geometry is active.
+    val playerView = if (useTextureView) {
+        LayoutInflater.from(context).inflate(
+            R.layout.onyx_player_texture_view,
+            null,
+            false
+        ) as PlayerView
+    } else {
+        PlayerView(context)
+    }
+    return playerView.apply {
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -394,6 +407,104 @@ private fun createConfiguredPlayerView(
         setKeepContentOnPlayerReset(false)
         setEnableComposeSurfaceSyncWorkaround(true)
         keepScreenOn = true
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun applyTextureSurfaceColorAndGeometry(
+    playerView: PlayerView,
+    settings: VideoDisplaySettings,
+    viewportW: Float,
+    viewportH: Float
+) {
+    val videoView = playerView.videoSurfaceView as? TextureView ?: return
+
+    val vw = videoView.width.toFloat()
+    val vh = videoView.height.toFloat()
+    if (vw > 0f && vh > 0f) {
+        videoView.pivotX = vw * 0.5f
+        videoView.pivotY = vh * 0.5f
+    }
+
+    val normalizedRot = ((settings.canvasRotationDeg % 360) + 360) % 360
+    val isQuarterTurnRotated = normalizedRot == 90 || normalizedRot == 270
+    val rotationFitScale = if (
+        isQuarterTurnRotated &&
+        vw > 0f && vh > 0f &&
+        viewportW > 0f && viewportH > 0f
+    ) {
+        minOf(viewportW / vh, viewportH / vw).coerceIn(0.1f, 8f)
+    } else {
+        1f
+    }
+    val flipSignX = if (settings.mirrorHorizontally) -1f else 1f
+    val targetScaleX = rotationFitScale * flipSignX
+    val targetScaleY = rotationFitScale
+    val targetRotation = normalizedRot.toFloat()
+    if (videoView.scaleX != targetScaleX) videoView.scaleX = targetScaleX
+    if (videoView.scaleY != targetScaleY) videoView.scaleY = targetScaleY
+    if (videoView.rotation != targetRotation) videoView.rotation = targetRotation
+
+    val contrastFloat = (settings.contrastPercent / 100f).coerceIn(0.5f, 2.0f)
+    val saturationFloat = (settings.saturationPercent / 100f).coerceIn(0f, 2.0f)
+    val isNeutralColor =
+        kotlin.math.abs(contrastFloat - 1f) < 0.005f &&
+            kotlin.math.abs(saturationFloat - 1f) < 0.005f
+
+    if (isNeutralColor) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            videoView.setRenderEffect(null)
+        } else {
+            videoView.setLayerType(View.LAYER_TYPE_NONE, null)
+        }
+    } else {
+        val colorMatrix = AndroidColorMatrix().apply {
+            setSaturation(saturationFloat)
+        }
+        if (kotlin.math.abs(contrastFloat - 1f) >= 0.005f) {
+            val t = (1f - contrastFloat) * 127.5f
+            val contrastMatrix = AndroidColorMatrix(
+                floatArrayOf(
+                    contrastFloat, 0f, 0f, 0f, t,
+                    0f, contrastFloat, 0f, 0f, t,
+                    0f, 0f, contrastFloat, 0f, t,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            colorMatrix.postConcat(contrastMatrix)
+        }
+        val colorFilter = ColorMatrixColorFilter(colorMatrix)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            videoView.setRenderEffect(RenderEffect.createColorFilterEffect(colorFilter))
+        } else {
+            val paint = Paint().apply { this.colorFilter = colorFilter }
+            videoView.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+        }
+    }
+    videoView.invalidate()
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun refreshPausedFrameAfterSurfaceSwitch(
+    player: ExoPlayer?,
+    playerView: PlayerView?
+) {
+    if (player == null || playerView == null) return
+    val surfaceReady = when (val vs = playerView.videoSurfaceView) {
+        is TextureView -> vs.isAvailable
+        is SurfaceView -> vs.holder.surface?.isValid == true
+        else -> false
+    }
+    if (!surfaceReady) return
+    if (!player.isPlaying &&
+        !player.playWhenReady &&
+        player.mediaItemCount > 0 &&
+        player.playbackState == Player.STATE_READY
+    ) {
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        player.setSeekParameters(SeekParameters.EXACT)
+        player.seekTo(pos)
+        player.playWhenReady = false
     }
 }
 
@@ -606,6 +717,18 @@ fun NocturnePlayerScreen(
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val playerViewRefState by rememberUpdatedState(playerViewRef)
     var activeVideoSurfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+    val needsTextureEffects =
+        kotlin.math.abs(displaySettings.contrastPercent - 100f) > 0.01f ||
+            kotlin.math.abs(displaySettings.saturationPercent - 100f) > 0.01f ||
+            displaySettings.mirrorHorizontally ||
+            (displaySettings.canvasRotationDeg % 360) != 0
+    var useTextureSurface by remember(playerSessionId) { mutableStateOf(needsTextureEffects) }
+    var previousUseTextureSurface by remember(playerSessionId) { mutableStateOf(useTextureSurface) }
+    LaunchedEffect(needsTextureEffects, playerSessionId) {
+        if (needsTextureEffects && !useTextureSurface) {
+            useTextureSurface = true
+        }
+    }
 
     val sleepTimerPauseNonce by playerEngine.sleepTimerPauseNonce.collectAsState()
     var allowScreenOffAfterSleep by remember { mutableStateOf(false) }
@@ -1129,8 +1252,11 @@ fun NocturnePlayerScreen(
         val player = exoPlayer
         if (pv != null && player != null && pv.player !== player) {
             val sv = pv.videoSurfaceView as? SurfaceView
+            val tv = pv.videoSurfaceView as? TextureView
             if (sv != null) {
                 runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+            } else if (tv != null) {
+                runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
             }
             pv.player = null
             pv.player = player
@@ -2118,13 +2244,24 @@ fun NocturnePlayerScreen(
             )
         }
 
-        val rawVideoDisplayW = rawFitVideoDisplayW * baseScaleX
-        val rawVideoDisplayH = rawFitVideoDisplayH * baseScaleY
         val isQuarterTurnRotated = (displaySettings.canvasRotationDeg % 180) != 0
+        val rotationFitScaleForPan = if (
+            isQuarterTurnRotated &&
+            rawFitVideoDisplayW > 0f &&
+            rawFitVideoDisplayH > 0f &&
+            videoViewportWf > 0f &&
+            videoViewportHf > 0f
+        ) {
+            minOf(videoViewportWf / rawFitVideoDisplayH, videoViewportHf / rawFitVideoDisplayW).coerceIn(0.1f, 8f)
+        } else {
+            1f
+        }
+        val rawVideoDisplayW = rawFitVideoDisplayW * baseScaleX * rotationFitScaleForPan
+        val rawVideoDisplayH = rawFitVideoDisplayH * baseScaleY * rotationFitScaleForPan
         val videoDisplayW = if (isQuarterTurnRotated) rawVideoDisplayH else rawVideoDisplayW
         val videoDisplayH = if (isQuarterTurnRotated) rawVideoDisplayW else rawVideoDisplayH
-        val fitVideoDisplayW = if (isQuarterTurnRotated) rawFitVideoDisplayH else rawFitVideoDisplayW
-        val fitVideoDisplayH = if (isQuarterTurnRotated) rawFitVideoDisplayW else rawFitVideoDisplayH
+        val fitVideoDisplayW = (if (isQuarterTurnRotated) rawFitVideoDisplayH else rawFitVideoDisplayW) * rotationFitScaleForPan
+        val fitVideoDisplayH = (if (isQuarterTurnRotated) rawFitVideoDisplayW else rawFitVideoDisplayH) * rotationFitScaleForPan
 
         // Automatically re-clamp pan offsets whenever orientation / viewport / rendered video bounds change
         LaunchedEffect(
@@ -2188,7 +2325,31 @@ fun NocturnePlayerScreen(
             }
         }
 
-        val mirrorSign = if (displaySettings.mirrorHorizontally) -1f else 1f
+        val latestDisplaySettings by rememberUpdatedState(displaySettings)
+        val latestVideoViewportWf by rememberUpdatedState(videoViewportWf)
+        val latestVideoViewportHf by rememberUpdatedState(videoViewportHf)
+
+        LaunchedEffect(useTextureSurface, playerViewRef) {
+            val pv = playerViewRef ?: return@LaunchedEffect
+            if (previousUseTextureSurface != useTextureSurface) {
+                for (attempt in 0 until 20) {
+                    val vs = pv.videoSurfaceView
+                    val ready = when (vs) {
+                        is TextureView -> vs.isAvailable
+                        is SurfaceView -> vs.holder.surface?.isValid == true
+                        else -> false
+                    }
+                    if (ready) {
+                        if (!isAnyScrubbing) {
+                            refreshPausedFrameAfterSurfaceSwitch(exoPlayer, pv)
+                        }
+                        break
+                    }
+                    delay(16L)
+                }
+                previousUseTextureSurface = useTextureSurface
+            }
+        }
 
         // 1. NATIVE MEDIA3 EXOPLAYER VIDEO SURFACE (True Edge-to-Edge Container; Cutout Padding ONLY in LETTERBOX_CUTOUT)
         Box(
@@ -2218,8 +2379,9 @@ fun NocturnePlayerScreen(
         ) {
             if (exoPlayer != null && displaySettings.videoDisplayEnabled) {
                 // Parts 3 & 4: Media3 PlayerView exclusively owns surface binding & stays permanently locked to RESIZE_MODE_FIT.
-                // Never recreate PlayerView on clip switches (Next/Previous); only re-key on a fresh player session/surface generation.
-                key(playerSessionId, surfaceGeneration) {
+                // Never recreate PlayerView on clip switches (Next/Previous); only re-key on a fresh player session,
+                // explicit surfaceGeneration recovery, or latched SurfaceView <-> TextureView switch.
+                key(playerSessionId, surfaceGeneration, useTextureSurface) {
                     val layoutChangeListener = remember {
                         View.OnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
                             val newW = right - left
@@ -2236,18 +2398,43 @@ fun NocturnePlayerScreen(
                             }
                         }
                     }
+                    val textureLayoutChangeListener = remember {
+                        View.OnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+                            val tv = v as? TextureView ?: return@OnLayoutChangeListener
+                            val pv = playerViewRefState ?: return@OnLayoutChangeListener
+                            if (pv.videoSurfaceView === tv && (right - left) > 0 && (bottom - top) > 0) {
+                                applyTextureSurfaceColorAndGeometry(
+                                    playerView = pv,
+                                    settings = latestDisplaySettings,
+                                    viewportW = latestVideoViewportWf,
+                                    viewportH = latestVideoViewportHf
+                                )
+                            }
+                        }
+                    }
                     AndroidView(
                         factory = { ctx ->
                             createConfiguredPlayerView(
-                                context = ctx
+                                context = ctx,
+                                useTextureView = useTextureSurface
                             ).apply {
                                 addOnLayoutChangeListener(layoutChangeListener)
                                 val sv = videoSurfaceView as? SurfaceView
+                                val tv = videoSurfaceView as? TextureView
+                                tv?.addOnLayoutChangeListener(textureLayoutChangeListener)
                                 player = exoPlayer
                                 onResume()
                                 activeVideoSurfaceView = sv
                                 playerEngine.registerBoundSurfaceView(sv)
                                 playerViewRef = this
+                                if (tv != null) {
+                                    applyTextureSurfaceColorAndGeometry(
+                                        playerView = this,
+                                        settings = latestDisplaySettings,
+                                        viewportW = latestVideoViewportWf,
+                                        viewportH = latestVideoViewportHf
+                                    )
+                                }
                             }
                         },
                         update = { pv ->
@@ -2263,8 +2450,10 @@ fun NocturnePlayerScreen(
                             val viewportTokenH = videoViewportH
                             @Suppress("UNUSED_VARIABLE")
                             val activeAspectMode = aspectRatioMode
+                            val activeDisplaySettings = displaySettings
                             val currentPlayer = exoPlayer
                             val sv = pv.videoSurfaceView as? SurfaceView
+                            val tv = pv.videoSurfaceView as? TextureView
                             pv.clipChildren = false
                             pv.clipToPadding = false
                             pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
@@ -2282,6 +2471,8 @@ fun NocturnePlayerScreen(
                             if (pv.player !== currentPlayer) {
                                 if (sv != null) {
                                     runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+                                } else if (tv != null) {
+                                    runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
                                 }
                                 pv.player = null
                                 pv.player = currentPlayer
@@ -2291,19 +2482,34 @@ fun NocturnePlayerScreen(
                             activeVideoSurfaceView = sv
                             playerEngine.registerBoundSurfaceView(sv)
                             playerViewRef = pv
+                            if (tv != null) {
+                                applyTextureSurfaceColorAndGeometry(
+                                    playerView = pv,
+                                    settings = activeDisplaySettings,
+                                    viewportW = videoViewportWf,
+                                    viewportH = videoViewportHf
+                                )
+                            }
                         },
                         onRelease = { pv ->
                             pv.removeOnLayoutChangeListener(layoutChangeListener)
                             val sv = pv.videoSurfaceView as? SurfaceView
+                            val tv = pv.videoSurfaceView as? TextureView
+                            tv?.removeOnLayoutChangeListener(textureLayoutChangeListener)
                             if (sv != null) {
                                 runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+                            } else if (tv != null) {
+                                runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
                             }
                             pv.player = null
                             pv.onPause()
                             if (playerViewRef === pv) {
                                 playerViewRef = null
                             }
-                            if (activeVideoSurfaceView === sv) {
+                            if (sv != null && activeVideoSurfaceView === sv) {
+                                activeVideoSurfaceView = null
+                                playerEngine.registerBoundSurfaceView(null)
+                            } else if (sv == null) {
                                 activeVideoSurfaceView = null
                                 playerEngine.registerBoundSurfaceView(null)
                             }
@@ -2313,18 +2519,20 @@ fun NocturnePlayerScreen(
                             .graphicsLayer {
                                 clip = false
                                 transformOrigin = TransformOrigin.Center
+                                val layerMirrorSign = if (!useTextureSurface && displaySettings.mirrorHorizontally) -1f else 1f
+                                val layerRotation = if (!useTextureSurface) displaySettings.canvasRotationDeg.toFloat() else 0f
                                 if (isSystemPipMode) {
-                                    scaleX = mirrorSign
+                                    scaleX = layerMirrorSign
                                     scaleY = 1f
                                     translationX = 0f
                                     translationY = 0f
                                 } else {
-                                    scaleX = baseScaleX * zoomScale * mirrorSign
+                                    scaleX = baseScaleX * zoomScale * layerMirrorSign
                                     scaleY = baseScaleY * zoomScale
                                     translationX = zoomOffsetX
                                     translationY = zoomOffsetY
                                 }
-                                rotationZ = displaySettings.canvasRotationDeg.toFloat()
+                                rotationZ = layerRotation
                             }
                     )
                 }
@@ -2378,6 +2586,11 @@ fun NocturnePlayerScreen(
         } else {
             0f
         }
+        val brightnessBoostAlpha = if (hasCustomColorCalibration && displaySettings.brightnessOffset > 0f) {
+            (displaySettings.brightnessOffset / 240f).coerceIn(0f, 0.22f)
+        } else {
+            0f
+        }
         val warmthTintAlpha = if (hasCustomColorCalibration && displaySettings.warmthTint > 0f) {
             (displaySettings.warmthTint / 220f).coerceIn(0f, 0.42f)
         } else {
@@ -2386,6 +2599,14 @@ fun NocturnePlayerScreen(
         val nightModeAlpha = if (isNightMode) 0.25f else 0f
         val effectiveWarmthAlpha = warmthTintAlpha + nightModeAlpha
         val effectiveCalibrationOverlayAlpha = (brightnessFilterAlpha + effectiveWarmthAlpha).coerceIn(0f, 0.85f)
+
+        if (brightnessBoostAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = brightnessBoostAlpha))
+            )
+        }
 
         if ((hasCustomColorCalibration || isNightMode) && effectiveCalibrationOverlayAlpha > 0.005f) {
             Box(
@@ -4604,7 +4825,10 @@ fun NocturnePlayerScreen(
                     OnyxDisplayFilterContent(
                         settings = displaySettings,
                         onUpdate = { viewModel.updateVideoDisplaySettings(it) },
-                        onResetColors = { viewModel.resetVideoColorFilters() },
+                        onResetColors = {
+                            viewModel.resetVideoColorFilters()
+                            useTextureSurface = false
+                        },
                         onClose = { activeRightDrawer = ActiveRightDrawer.MORE_POWER_GRID }
                     )
                 }
@@ -5030,7 +5254,10 @@ fun NocturnePlayerScreen(
                     onDismiss = {
                         activeModal = ActivePlayerModal.NONE
                         lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                    }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .zIndex(26f)
                 )
             }
             ActivePlayerModal.SLEEP_TIMER -> {
@@ -5062,7 +5289,7 @@ fun NocturnePlayerScreen(
         }
 
         if (showNetworkStreamDialog) {
-            UrlStreamDialog(
+            PlayerNetworkStreamDialog(
                 onPlayStream = { url, title ->
                     viewModel.addAndPlayStreamUrl(url, title)
                 },
@@ -7777,7 +8004,8 @@ private fun CenteredCustomizeHudModalCard(
 
     Box(
         modifier = Modifier
-            .width(340.dp)
+            .widthIn(min = 320.dp, max = 370.dp)
+            .wrapContentHeight()
             .onGloballyPositioned { coords ->
                 modalBoundsInRoot = coords.boundsInRoot()
             }
@@ -7789,7 +8017,7 @@ private fun CenteredCustomizeHudModalCard(
                 indication = null,
                 onClick = {} // Consume taps without any ripple, glow, or brightness shift
             )
-            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
             .testTag("centered_customize_hud_modal")
     ) {
         Column(
@@ -7801,14 +8029,14 @@ private fun CenteredCustomizeHudModalCard(
                 text = "Tap or hold 0.5s & drag to reorder or add to HUD",
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = Color.White,
+                fontSize = 11.sp,
+                color = Color.White.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
+                    .padding(horizontal = 2.dp)
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -7817,7 +8045,7 @@ private fun CenteredCustomizeHudModalCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
+                    .height(136.dp)
                     .onGloballyPositioned { coords ->
                         gridBoxBoundsInRoot = coords.boundsInRoot()
                     }
@@ -7944,7 +8172,7 @@ private fun CenteredCustomizeHudModalCard(
                         val topRowItems = pageItems.take(4)
                         val bottomRowItems = pageItems.drop(4)
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.Start,
                             modifier = Modifier.width(294.dp)
                         ) {
@@ -7992,7 +8220,7 @@ private fun CenteredCustomizeHudModalCard(
                                     }
                                 }
                             } else {
-                                Spacer(modifier = Modifier.height(68.dp))
+                                Spacer(modifier = Modifier.height(62.dp))
                             }
                         }
                     }
@@ -8010,52 +8238,54 @@ private fun CenteredCustomizeHudModalCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Section 5.1: Bottom Action Row with 36.dp height Cancel and Apply buttons (never clipped)
+            // Bottom Action Row with full stadium monochrome pills (Cancel / Apply)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedButton(
-                    onClick = onCancel,
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                        .clickable(onClick = onCancel)
                         .testTag("customize_hud_cancel_button")
                 ) {
                     Text(
                         text = "Cancel",
                         fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = Color.White
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
-                Button(
-                    onClick = onApply,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LocalOnyxThemeState.current.accentColor,
-                        contentColor = OledBlack
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .clickable(onClick = onApply)
                         .testTag("customize_hud_apply_button")
                 ) {
                     Text(
                         text = "Apply",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = OledBlack
+                        fontSize = 12.sp,
+                        color = Color.Black,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -8088,21 +8318,21 @@ private fun CustomizeHudGridCell(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(50.dp)
+            modifier = Modifier.size(44.dp)
         ) {
-            // 46dp Circle Icon
+            // 40dp Monochrome Pill Circle Icon
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isPlacedOnHud) Color.White.copy(alpha = 0.16f)
+                        if (isPlacedOnHud) Color.White.copy(alpha = 0.14f)
                         else Color.White.copy(alpha = 0.08f)
                     )
                     .border(
-                        width = if (isPlacedOnHud) 1.2.dp else 1.dp,
-                        color = if (isPlacedOnHud) Color(0xFF22C55E).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.16f),
+                        width = 1.dp,
+                        color = if (isPlacedOnHud) Color(0xFF22C55E).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f),
                         shape = CircleShape
                     )
             ) {
@@ -8112,8 +8342,10 @@ private fun CustomizeHudGridCell(
                             text = activeDecoderBadge,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = Color.White
+                            fontSize = 10.5.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     QuickActionItem.SPEED -> {
@@ -8121,8 +8353,10 @@ private fun CustomizeHudGridCell(
                             text = formatSpeedLabel(playbackSpeed),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = Color.White
+                            fontSize = 10.sp,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     else -> {
@@ -8130,8 +8364,8 @@ private fun CustomizeHudGridCell(
                             item = item,
                             loopMode = loopMode,
                             isMuted = isMuted,
-                            tint = if (isPlacedOnHud) Color.White else Color(0xFFF2F5FA),
-                            modifier = Modifier.size(if (item == QuickActionItem.AB_REPEAT) 22.dp else 19.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -8176,15 +8410,16 @@ private fun CustomizeHudGridCell(
             }
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Text(
             text = customizeGridLabel(item),
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 10.sp,
-            color = if (isPlacedOnHud) Color.White else Color(0xFFB8B8C6),
+            color = if (isPlacedOnHud) Color.White else Color.White.copy(alpha = 0.82f),
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
