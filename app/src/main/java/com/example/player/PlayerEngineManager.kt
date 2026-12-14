@@ -103,6 +103,7 @@ import com.example.ui.player.probeRemoteStreamUrl
 import com.example.model.formatDuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -768,6 +769,9 @@ class PlayerEngineManager(
     private var lastDetectedAudioChannelCount: Int = 2
 
     private var positionPollerJob: Job? = null
+    private var partialMkvPollerJob: Job? = null
+    @Volatile
+    private var activePartialMkvHandle: PartialMkvSeekMapHandle? = null
     private var sleepTimerJob: Job? = null
     private var sleepFadeSavedVolume: Float? = null
     private var toastDismissJob: Job? = null
@@ -823,6 +827,13 @@ class PlayerEngineManager(
 
     private val _durationMs = MutableStateFlow(0L)
     val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
+
+    // Non-null ONLY when playing a partially downloaded local MKV/WebM via PartialMkvSeekMap fallback
+    private val _partialDownloadedTimeMs = MutableStateFlow<Long?>(null)
+    val partialDownloadedTimeMs: StateFlow<Long?> = _partialDownloadedTimeMs.asStateFlow()
+
+    private val _partialSafeMaxSeekMs = MutableStateFlow<Long?>(null)
+    val partialSafeMaxSeekMs: StateFlow<Long?> = _partialSafeMaxSeekMs.asStateFlow()
 
     private val _videoWidth = MutableStateFlow(1920)
     val videoWidth: StateFlow<Int> = _videoWidth.asStateFlow()
@@ -1785,7 +1796,56 @@ class PlayerEngineManager(
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
             )
             .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
-        return SeekableMkvExtractorsFactory(context, baseFactory)
+        return SeekableMkvExtractorsFactory(
+            context = context,
+            delegate = baseFactory,
+            onPartialMkvSeekMapChanged = { handle ->
+                handlePartialMkvSeekMapChanged(handle)
+            }
+        )
+    }
+
+    private fun applyPartialMkvProgressState(state: PartialMkvProgressState?) {
+        if (state != null && state.isPartialFile && state.maxDownloadedTimeMs > 0L) {
+            _partialDownloadedTimeMs.value = state.maxDownloadedTimeMs
+            _partialSafeMaxSeekMs.value = state.safeMaxSeekTimeMs.coerceAtLeast(0L)
+        } else {
+            _partialDownloadedTimeMs.value = null
+            _partialSafeMaxSeekMs.value = null
+        }
+    }
+
+    private fun handlePartialMkvSeekMapChanged(handle: PartialMkvSeekMapHandle?) {
+        activePartialMkvHandle = handle
+        val snapshot = handle?.currentProgressState()
+        applyPartialMkvProgressState(snapshot)
+        scope.launch {
+            partialMkvPollerJob?.cancel()
+            partialMkvPollerJob = null
+            if (handle == null) return@launch
+            partialMkvPollerJob = scope.launch(Dispatchers.IO) {
+                while (isActive && activePartialMkvHandle === handle) {
+                    val refreshed = runCatching { handle.refreshOnIo() }.getOrNull()
+                    if (activePartialMkvHandle !== handle) break
+                    applyPartialMkvProgressState(refreshed)
+                    if (refreshed != null && !refreshed.isPartialFile) {
+                        // Download completed 100%; stop background polling cleanly
+                        break
+                    }
+                    delay(2_000L)
+                }
+            }
+        }
+    }
+
+    private fun clearPartialMkvTrackingState() {
+        partialMkvPollerJob?.cancel()
+        partialMkvPollerJob = null
+        val prev = activePartialMkvHandle
+        activePartialMkvHandle = null
+        runCatching { prev?.close() }
+        _partialDownloadedTimeMs.value = null
+        _partialSafeMaxSeekMs.value = null
     }
 
     private fun isNetworkSource(
@@ -2695,6 +2755,7 @@ class PlayerEngineManager(
         prefSubCode: String,
         currentGlobalSettings: NocturneGlobalSettings
     ) {
+        clearPartialMkvTrackingState()
         val mediaSource = buildMediaSourceForVideo(video, streamQuality, detectedMimeType)
         if (mediaSource != null) {
             player.setMediaSource(mediaSource, startPosMs)
@@ -3744,18 +3805,43 @@ class PlayerEngineManager(
         return targetPositionMs
     }
 
+    /**
+     * When playing a partially downloaded local MKV/WebM via [PartialMkvSeekMap], clamps any seek
+     * target beyond the currently downloaded safe frontier so scrubbing, tapping, or double-tap
+     * skipping past what is on disk lands cleanly at the latest downloaded Cluster instead of EOF.
+     * For all normal completed videos this is a zero-cost pass-through.
+     */
+    fun clampSeekTargetForPartialDownloadMs(targetPositionMs: Long): Long {
+        val liveState = activePartialMkvHandle?.currentProgressState()
+        val safeMax = when {
+            liveState != null && liveState.isPartialFile -> liveState.safeMaxSeekTimeMs
+            liveState != null && !liveState.isPartialFile -> return targetPositionMs
+            else -> _partialSafeMaxSeekMs.value ?: return targetPositionMs
+        }
+        return targetPositionMs.coerceIn(0L, safeMax.coerceAtLeast(0L))
+    }
+
+    fun resolveEffectiveSeekTargetMs(targetPositionMs: Long): Long {
+        val partialClamped = clampSeekTargetForPartialDownloadMs(targetPositionMs)
+        return resolveAbLoopSeekTargetMs(partialClamped)
+    }
+
     private fun clampLiveScrubPositionMs(posMs: Long): Long {
         val dur = _durationMs.value.takeIf { it > 0L }
             ?: _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
             ?: 0L
-        if (dur <= 0L) return posMs.coerceAtLeast(0L)
-        val safeMaxMs = (dur - 1_000L).coerceAtLeast(0L)
-        return posMs.coerceIn(0L, safeMaxMs)
+        val bounded = if (dur > 0L) {
+            val safeMaxMs = (dur - 1_000L).coerceAtLeast(0L)
+            posMs.coerceIn(0L, safeMaxMs)
+        } else {
+            posMs.coerceAtLeast(0L)
+        }
+        return clampSeekTargetForPartialDownloadMs(bounded)
     }
 
     private fun dispatchScrubSeek(targetMs: Long) {
         if (!isUserScrubbing || isPreviewCardScrubActive) return
-        val clamped = resolveAbLoopSeekTargetMs(clampLiveScrubPositionMs(targetMs))
+        val clamped = resolveEffectiveSeekTargetMs(clampLiveScrubPositionMs(targetMs))
         if (isScrubSeekInFlight) {
             pendingScrubSeekMs = clamped
             return
@@ -3907,7 +3993,7 @@ class PlayerEngineManager(
             }
         }
         if (initialPosMs != null) {
-            val resolvedInitial = resolveAbLoopSeekTargetMs(initialPosMs)
+            val resolvedInitial = resolveEffectiveSeekTargetMs(initialPosMs)
             if (isPreviewCardScrubActive) {
                 seekPreviewExtractor.requestFrame(resolvedInitial)
             } else if (player != null) {
@@ -3917,7 +4003,7 @@ class PlayerEngineManager(
     }
 
     fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean = true) {
-        val resolvedTarget = resolveAbLoopSeekTargetMs(targetPosMs)
+        val resolvedTarget = resolveEffectiveSeekTargetMs(targetPosMs)
         if (!isUserScrubbing) {
             beginScrubbing(if (shouldHardwareSeek) resolvedTarget else null)
             return
@@ -3961,7 +4047,7 @@ class PlayerEngineManager(
             if (dur > 0L) finalPosMs.coerceIn(0L, dur) else finalPosMs.coerceAtLeast(0L)
         }
         val abActive = isAbLoopBoundsActive()
-        val clamped = resolveAbLoopSeekTargetMs(bounded)
+        val clamped = resolveEffectiveSeekTargetMs(bounded)
 
         if (player != null) {
             if (wasPreviewCardMode) {
@@ -4059,7 +4145,7 @@ class PlayerEngineManager(
         val dur = _durationMs.value
         val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
         val abActive = isAbLoopBoundsActive()
-        val clamped = resolveAbLoopSeekTargetMs(bounded)
+        val clamped = resolveEffectiveSeekTargetMs(bounded)
         _currentPositionMs.value = clamped
         updateActiveSubtitleCue(clamped)
 
@@ -5984,8 +6070,12 @@ class PlayerEngineManager(
     private fun updateTelemetrySnapshot(player: ExoPlayer) {
         val runtime = Runtime.getRuntime()
         val usedMb = ((runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)).toInt().coerceAtLeast(24)
+        val effectiveBufferedPos = maxOf(
+            player.bufferedPosition,
+            _partialDownloadedTimeMs.value ?: 0L
+        )
         _liveTelemetry.value = _liveTelemetry.value.copy(
-            bufferedDurationMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L),
+            bufferedDurationMs = (effectiveBufferedPos - player.currentPosition).coerceAtLeast(0L),
             ramAllocatedMb = usedMb
         )
     }
@@ -6065,7 +6155,11 @@ class PlayerEngineManager(
         }
 
         val bufferedAheadMs = if (player != null) {
-            (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+            val effectiveBufferedPos = maxOf(
+                player.bufferedPosition,
+                _partialDownloadedTimeMs.value ?: 0L
+            )
+            (effectiveBufferedPos - player.currentPosition).coerceAtLeast(0L)
         } else {
             0L
         }
@@ -6623,6 +6717,7 @@ class PlayerEngineManager(
         playWhenReadyBeforeScrub = null
         pendingRestorePostScrubSeekParams = false
         stopPositionPolling()
+        clearPartialMkvTrackingState()
         stopExternalAudioFallback()
         lastAppliedPauseOnAudioFocusLoss = null
         lastAppliedPreferredAudioLang = null

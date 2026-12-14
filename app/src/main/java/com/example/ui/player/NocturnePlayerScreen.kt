@@ -699,6 +699,7 @@ fun NocturnePlayerScreen(
     val currentBookmarks by viewModel.currentVideoBookmarks.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
     val pendingResumePromptPosMs by playerEngine.pendingResumePromptPositionMs.collectAsState()
+    val partialDownloadedTimeMs by playerEngine.partialDownloadedTimeMs.collectAsState()
     val isPlayingFromVault by viewModel.isPlayingFromVault.collectAsState()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
@@ -955,7 +956,7 @@ fun NocturnePlayerScreen(
 
     val lockTimelineSeek: (Long) -> Unit = { rawTarget ->
         val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
-        val clamped = playerEngine.resolveAbLoopSeekTargetMs(rawTarget.coerceIn(0L, safeMax))
+        val clamped = playerEngine.resolveEffectiveSeekTargetMs(rawTarget.coerceIn(0L, safeMax))
         scrubPreviewPositionMsState.longValue = clamped
         timelineClock.positionMs = clamped
         timelineClock.pendingSeekTargetMs = clamped
@@ -966,7 +967,7 @@ fun NocturnePlayerScreen(
     // Shows the Floating Seek Preview Card (Direct-to-Surface TextureView) when useSeekPreviewCard is ON,
     // or falls back to live scrubbing when useSeekPreviewCard is OFF.
     val handleSeekBarScrubStart: (Long) -> Unit = { startMs ->
-        val resolvedStartMs = playerEngine.resolveAbLoopSeekTargetMs(startMs)
+        val resolvedStartMs = playerEngine.resolveEffectiveSeekTargetMs(startMs)
         val preDragPosMs = (playerEngine.exoPlayerFlow.value?.currentPosition?.takeIf { it >= 0L }
             ?: timelineClock.positionMs).coerceAtLeast(0L)
         dragStartPosMs = preDragPosMs
@@ -1020,7 +1021,7 @@ fun NocturnePlayerScreen(
         playerEngine.beginSeekBarScrubbing(resolvedStartMs)
     }
     val handleSeekBarScrubMove: (Long) -> Unit = { targetMs ->
-        val resolvedTargetMs = playerEngine.resolveAbLoopSeekTargetMs(targetMs)
+        val resolvedTargetMs = playerEngine.resolveEffectiveSeekTargetMs(targetMs)
         if (!isSeekBarScrubbing) {
             isSeekBarScrubbing = true
         }
@@ -1042,7 +1043,7 @@ fun NocturnePlayerScreen(
                 } else {
                     finalMs.coerceIn(0L, safeMax)
                 }
-                val commitMs = playerEngine.resolveAbLoopSeekTargetMs(boundedCommitMs)
+                val commitMs = playerEngine.resolveEffectiveSeekTargetMs(boundedCommitMs)
                 lockTimelineSeek(commitMs)
             }
             playerEngine.endSeekBarScrubbing(finalMs, canceled = canceled)
@@ -1056,7 +1057,7 @@ fun NocturnePlayerScreen(
     // NEVER shows the Floating Seek Preview Card and NEVER opens SeekPreviewExtractor / TextureView.
     // Performs fast, smooth LIVE FULL-SCREEN Media3 scrubbing with centered timestamp + delta pill.
     val handleHorizontalSwipeScrubStart: (Long) -> Unit = { initialPos ->
-        val resolvedInitialPos = playerEngine.resolveAbLoopSeekTargetMs(initialPos.coerceAtLeast(0L))
+        val resolvedInitialPos = playerEngine.resolveEffectiveSeekTargetMs(initialPos.coerceAtLeast(0L))
         dragStartPosMs = resolvedInitialPos
         frozenPlayStateDuringScrub = playerEngine.exoPlayerFlow.value?.playWhenReady ?: isEffectivelyPlaying
         isSeekBarScrubbing = false
@@ -1065,7 +1066,7 @@ fun NocturnePlayerScreen(
         playerEngine.beginHorizontalSwipeScrubbing(resolvedInitialPos)
     }
     val handleHorizontalSwipeScrubMove: (Long, Boolean) -> Unit = { targetPos, shouldHardwareSeek ->
-        val resolvedTargetPos = playerEngine.resolveAbLoopSeekTargetMs(targetPos)
+        val resolvedTargetPos = playerEngine.resolveEffectiveSeekTargetMs(targetPos)
         if (!isHorizontalSwipeSeeking) {
             isHorizontalSwipeSeeking = true
         }
@@ -1080,7 +1081,7 @@ fun NocturnePlayerScreen(
         isHorizontalSwipeSeeking = false
         if (wasSwiping) {
             val safeMax = maxOf(durationMs, timelineClock.durationMs, 1L)
-            val resolvedFinal = playerEngine.resolveAbLoopSeekTargetMs(finalPos.coerceIn(0L, safeMax))
+            val resolvedFinal = playerEngine.resolveEffectiveSeekTargetMs(finalPos.coerceIn(0L, safeMax))
             lockTimelineSeek(resolvedFinal)
             playerEngine.endHorizontalSwipeScrubbing(resolvedFinal, canceled = false)
         } else if (engineScrubbing) {
@@ -2940,7 +2941,7 @@ fun NocturnePlayerScreen(
                 handleHorizontalSwipeScrubEnd(finalPos)
             },
             resolveSeekTargetMs = { target ->
-                playerEngine.resolveAbLoopSeekTargetMs(target)
+                playerEngine.resolveEffectiveSeekTargetMs(target)
             },
             onVolumeChange = { vol -> playerEngine.setVirtualVolume(vol) },
             onBrightnessChange = { bright ->
@@ -4048,6 +4049,7 @@ fun NocturnePlayerScreen(
                     isUserScrubbing = isAnyScrubbing,
                     scrubPreviewPositionMsState = scrubPreviewPositionMsState,
                     fallbackDurationMs = durationMs,
+                    bufferedPositionMs = partialDownloadedTimeMs,
                     calibrationOffsetMs = calibrationOffsetMs,
                     sliderTheme = globalSettings.playerSliderTheme,
                     isPlaying = displayedIsPlaying,
@@ -4128,13 +4130,13 @@ fun NocturnePlayerScreen(
                         handleSeekBarScrubEnd(finalMs, canceled)
                     },
                     onSeekTo = { targetMs ->
-                        val resolvedTargetMs = playerEngine.resolveAbLoopSeekTargetMs(targetMs)
+                        val resolvedTargetMs = playerEngine.resolveEffectiveSeekTargetMs(targetMs)
                         lockTimelineSeek(resolvedTargetMs)
                         playerEngine.seekTo(resolvedTargetMs, preferPreviousSync = false)
                         controlsInteractionNonce++
                     },
                     resolveSeekTargetMs = { targetMs ->
-                        playerEngine.resolveAbLoopSeekTargetMs(targetMs)
+                        playerEngine.resolveEffectiveSeekTargetMs(targetMs)
                     }
                 )
 
@@ -5480,6 +5482,7 @@ fun IsolatedBottomTimelineBar(
     isUserScrubbing: Boolean,
     scrubPreviewPositionMsState: androidx.compose.runtime.LongState,
     fallbackDurationMs: Long,
+    bufferedPositionMs: Long? = null,
     calibrationOffsetMs: Long,
     sliderTheme: PlayerSliderTheme,
     isPlaying: Boolean,
@@ -5541,6 +5544,7 @@ fun IsolatedBottomTimelineBar(
             OnyxCapsuleTimelineScrubber(
                 currentPositionMs = activePositionMs,
                 durationMs = safeDur,
+                bufferedPositionMs = bufferedPositionMs,
                 sliderTheme = sliderTheme,
                 isPlaying = isPlaying,
                 playedTrackColor = playedTrackColor,
@@ -6589,6 +6593,7 @@ internal fun adaptiveTimelinePollIntervalMs(refreshRateHz: Float): Long {
 private fun OnyxCapsuleTimelineScrubber(
     currentPositionMs: Long,
     durationMs: Long,
+    bufferedPositionMs: Long? = null,
     sliderTheme: PlayerSliderTheme = PlayerSliderTheme.DEFAULT,
     isPlaying: Boolean = false,
     playedTrackColor: Color,
@@ -6750,6 +6755,13 @@ private fun OnyxCapsuleTimelineScrubber(
             val totalW = size.width.coerceAtLeast(1f)
             val thumbX = (totalW * displayFraction).coerceIn(0f, totalW)
             val unplayedColor = Color.White.copy(alpha = 0.24f)
+            val bufferedColor = Color.White.copy(alpha = 0.46f)
+            val bufferedX = if (bufferedPositionMs != null && bufferedPositionMs > 0L && safeDur > 1L) {
+                (totalW * (bufferedPositionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f))
+                    .coerceIn(0f, totalW)
+            } else {
+                0f
+            }
 
             when (sliderTheme) {
                 PlayerSliderTheme.DEFAULT -> {
@@ -6760,6 +6772,14 @@ private fun OnyxCapsuleTimelineScrubber(
                         size = Size(totalW, trackH),
                         cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
                     )
+                    if (bufferedX > thumbX) {
+                        drawRoundRect(
+                            color = bufferedColor,
+                            topLeft = Offset(0f, centerY - trackH / 2f),
+                            size = Size(bufferedX, trackH),
+                            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                        )
+                    }
                     if (thumbX > 0f) {
                         drawRoundRect(
                             color = playedTrackColor,
@@ -6802,6 +6822,15 @@ private fun OnyxCapsuleTimelineScrubber(
                             strokeWidth = strokeW,
                             cap = StrokeCap.Round
                         )
+                        if (bufferedX > thumbX) {
+                            drawLine(
+                                color = bufferedColor,
+                                start = Offset(thumbX, centerY),
+                                end = Offset(bufferedX, centerY),
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round
+                            )
+                        }
                         drawCircle(
                             color = Color.White.copy(alpha = 0.55f),
                             radius = 2.dp.toPx(),
@@ -6848,6 +6877,14 @@ private fun OnyxCapsuleTimelineScrubber(
                         size = Size(totalW, barH),
                         cornerRadius = CornerRadius(barH / 2f, barH / 2f)
                     )
+                    if (bufferedX > thumbX) {
+                        drawRoundRect(
+                            color = bufferedColor,
+                            topLeft = Offset(0f, centerY - barH / 2f),
+                            size = Size(bufferedX.coerceAtLeast(barH), barH),
+                            cornerRadius = CornerRadius(barH / 2f, barH / 2f)
+                        )
+                    }
                     if (thumbX > 0f) {
                         drawRoundRect(
                             color = playedTrackColor,
@@ -6871,6 +6908,15 @@ private fun OnyxCapsuleTimelineScrubber(
                             strokeWidth = 2.5.dp.toPx(),
                             cap = StrokeCap.Round
                         )
+                        if (bufferedX > thumbX) {
+                            drawLine(
+                                color = bufferedColor,
+                                start = Offset(thumbX, centerY),
+                                end = Offset(bufferedX, centerY),
+                                strokeWidth = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
                     }
 
                     if (thumbX > 1f) {
@@ -6931,6 +6977,15 @@ private fun OnyxCapsuleTimelineScrubber(
                             strokeWidth = trackH,
                             cap = StrokeCap.Round
                         )
+                        if (bufferedX > unplayedStart) {
+                            drawLine(
+                                color = bufferedColor,
+                                start = Offset(unplayedStart, centerY),
+                                end = Offset(bufferedX, centerY),
+                                strokeWidth = trackH,
+                                cap = StrokeCap.Round
+                            )
+                        }
                     }
 
                     // Hollow circular target-ring thumb (14dp diameter, 3dp stroke width, dark inner core)
@@ -6964,13 +7019,35 @@ private fun OnyxCapsuleTimelineScrubber(
                                 cap = StrokeCap.Butt
                             )
                         } else if (x >= thumbX) {
-                            drawLine(
-                                color = unplayedColor,
-                                start = Offset(x, centerY),
-                                end = Offset(segEnd, centerY),
-                                strokeWidth = trackH,
-                                cap = StrokeCap.Butt
-                            )
+                            val segColor = if (bufferedX > thumbX && segEnd <= bufferedX) {
+                                bufferedColor
+                            } else {
+                                unplayedColor
+                            }
+                            if (bufferedX > x && bufferedX < segEnd) {
+                                drawLine(
+                                    color = bufferedColor,
+                                    start = Offset(x, centerY),
+                                    end = Offset(bufferedX, centerY),
+                                    strokeWidth = trackH,
+                                    cap = StrokeCap.Butt
+                                )
+                                drawLine(
+                                    color = unplayedColor,
+                                    start = Offset(bufferedX, centerY),
+                                    end = Offset(segEnd, centerY),
+                                    strokeWidth = trackH,
+                                    cap = StrokeCap.Butt
+                                )
+                            } else {
+                                drawLine(
+                                    color = segColor,
+                                    start = Offset(x, centerY),
+                                    end = Offset(segEnd, centerY),
+                                    strokeWidth = trackH,
+                                    cap = StrokeCap.Butt
+                                )
+                            }
                         } else {
                             drawLine(
                                 color = playedTrackColor,
@@ -6979,8 +7056,13 @@ private fun OnyxCapsuleTimelineScrubber(
                                 strokeWidth = trackH,
                                 cap = StrokeCap.Butt
                             )
+                            val remColor = if (bufferedX > thumbX && segEnd <= bufferedX) {
+                                bufferedColor
+                            } else {
+                                unplayedColor
+                            }
                             drawLine(
-                                color = unplayedColor,
+                                color = remColor,
                                 start = Offset(thumbX, centerY),
                                 end = Offset(segEnd, centerY),
                                 strokeWidth = trackH,
@@ -7011,6 +7093,15 @@ private fun OnyxCapsuleTimelineScrubber(
                         strokeWidth = filamentH,
                         cap = StrokeCap.Round
                     )
+                    if (bufferedX > thumbX) {
+                        drawLine(
+                            color = bufferedColor,
+                            start = Offset(thumbX, centerY),
+                            end = Offset(bufferedX, centerY),
+                            strokeWidth = filamentH,
+                            cap = StrokeCap.Round
+                        )
+                    }
                     if (thumbX > 0f) {
                         // Soft accent halo glow along played path
                         drawLine(
