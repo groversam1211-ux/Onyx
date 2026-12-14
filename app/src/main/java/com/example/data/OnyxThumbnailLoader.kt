@@ -31,6 +31,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 internal fun computeOnyxThumbMemoryCacheKb(maxMemoryBytes: Long, percent: Int, minKb: Int, maxKb: Int): Int {
     val maxMemoryKb = (maxMemoryBytes / 1024L).toInt().coerceAtLeast(1)
@@ -43,9 +44,12 @@ internal fun computeOnyxThumbMemoryCacheKb(maxMemoryBytes: Long, percent: Int, m
  * Dedicated multi-tier video thumbnail engine for Onyx.
  *
  * - Strictly unique cache keys per file + size + lastModified + normalized target resolution (zero mix-ups).
- * - Hard concurrency cap via Dispatchers.IO.limitedParallelism(4) + per-key in-flight deduplication.
+ * - Two-lane IO dispatcher architecture:
+ *   - Fast Disk Lane (`Dispatchers.IO.limitedParallelism(6)`): exclusively reads cached `.webp` files into RAM.
+ *   - Slow Extraction Lane (`Dispatchers.IO.limitedParallelism(3)`): `MediaMetadataRetriever` / `ContentResolver`
+ *     frame extraction for uncached videos, never blocking fast disk reads.
  * - Layer 1 (RAM): 25% heap (32–96 MB) LruCache for public videos; completely separate RAM-only LruCache for Private Vault.
- * - Layer 2 (Disk): bounded 40 MB LRU WebP cache in context.cacheDir/onyx_thumb_cache_v3 for public videos ONLY.
+ * - Layer 2 (Disk): OS-wipe-resistant 45 MB LRU WebP cache in `context.noBackupFilesDir/onyx_thumbs_v3` for public videos ONLY.
  *   Private Vault thumbnails NEVER touch disk storage and are wiped immediately when Vault closes/locks.
  * - 4-step fallback extraction chain (Disk -> ContentResolver.loadThumbnail with >= 400 px width check ->
  *   480x1080 MediaMetadataRetriever with URI/PFD/path + safeTimeUs + -1L keyframe retry ->
@@ -63,12 +67,13 @@ object OnyxThumbnailLoader {
     private const val MEDIASTORE_MIN_VALID_WIDTH_PX = 400
     private const val MEDIASTORE_MIN_VALID_HEIGHT_PX = 220
 
-    private const val DISK_CACHE_DIR_NAME = "onyx_thumb_cache_v3"
-    private const val LEGACY_DISK_CACHE_DIR_NAME = "onyx_thumb_cache"
+    private const val DISK_CACHE_DIR_NAME = "onyx_thumbs_v3"
+    private const val LEGACY_CACHE_DIR_V3 = "onyx_thumb_cache_v3"
+    private const val LEGACY_CACHE_DIR_V1 = "onyx_thumb_cache"
     private const val DISK_CACHE_VERSION_PREFIX = "v3_"
-    private const val MAX_DISK_CACHE_BYTES = 40L * 1024L * 1024L
-    private const val TARGET_DISK_TRIM_BYTES = 30L * 1024L * 1024L
-    private const val DISK_PRUNE_INTERVAL = 24
+    private const val MAX_DISK_CACHE_BYTES = 45L * 1024L * 1024L
+    private const val TARGET_DISK_TRIM_BYTES = 35L * 1024L * 1024L
+    private const val DISK_PRUNE_INTERVAL = 16
     private const val DISK_WEBP_QUALITY = 85
 
     private class CachedThumb(
@@ -77,7 +82,10 @@ object OnyxThumbnailLoader {
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(4)
+    private val fastDiskDispatcher = Dispatchers.IO.limitedParallelism(6)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val slowExtractDispatcher = Dispatchers.IO.limitedParallelism(3)
 
     private val publicCacheSizeKb: Int = computeOnyxThumbMemoryCacheKb(
         maxMemoryBytes = Runtime.getRuntime().maxMemory(),
@@ -137,8 +145,14 @@ object OnyxThumbnailLoader {
     }
 
     private val inFlightLoads = ConcurrentHashMap<String, CompletableDeferred<CachedThumb?>>()
+    private val cachedDiskFilenames = ConcurrentHashMap.newKeySet<String>()
     private val diskWriteCounter = AtomicInteger(0)
-    private val legacyCacheCleaned = AtomicBoolean(false)
+    private val estimatedDiskCacheBytes = AtomicLong(0L)
+    private val isPruneRunning = AtomicBoolean(false)
+    private val diskInitLock = Any()
+
+    @Volatile
+    private var isDiskIndexPopulated: Boolean = false
 
     @Volatile
     private var diskCacheDir: File? = null
@@ -242,25 +256,25 @@ object OnyxThumbnailLoader {
     }
 
     /**
-     * Pre-warms up to 12 non-Vault folder thumbnails from disk cache into RAM in parallel on IO
-     * the moment a folder is opened so evicted folder items are already in RAM on Frame 0.
+     * Startup and visible-item pre-warm helper for non-Vault videos ONLY.
+     * Runs on the Fast Disk Lane to decode already-cached `.webp` files in `onyx_thumbs_v3`
+     * into the RAM LruCache in parallel, skipping uncached items so startup never triggers
+     * heavy video frame extraction.
      */
-    suspend fun prewarmFromDiskToRam(
+    suspend fun prewarmVisibleFromDisk(
         context: Context,
-        videos: List<VideoItem>,
+        items: List<VideoItem>,
         widthPx: Int = DEFAULT_WIDTH_PX,
         heightPx: Int = DEFAULT_HEIGHT_PX
     ) {
-        if (videos.isEmpty()) return
+        if (items.isEmpty()) return
         val appContext = context.applicationContext
         val safeW = widthPx.coerceIn(64, 1440)
         val safeH = heightPx.coerceIn(64, 1440)
-        val targets = videos.take(12)
-        withContext(decodeDispatcher) {
-            val dir = diskCacheDir ?: ensureDiskCacheDir(appContext)?.also { diskCacheDir = it }
-                ?: return@withContext
+        withContext(fastDiskDispatcher) {
+            val dir = ensureDiskCacheDir(appContext) ?: return@withContext
             coroutineScope {
-                for (video in targets) {
+                for (video in items) {
                     if (isVaultVideo(video)) continue
                     val uriStr = video.uri.toString()
                     if (uriStr.startsWith("http://", ignoreCase = true) ||
@@ -271,6 +285,8 @@ object OnyxThumbnailLoader {
                     }
                     val thumbKey = thumbKeyFor(video, safeW, safeH)
                     if (publicMemoryCache.get(thumbKey) != null) continue
+                    val fileName = diskFileNameForKey(thumbKey)
+                    if (!cachedDiskFilenames.contains(fileName)) continue
                     launch {
                         if (publicMemoryCache.get(thumbKey) != null) return@launch
                         val diskBmp = readFromDiskCache(appContext, thumbKey, dir) ?: return@launch
@@ -290,6 +306,19 @@ object OnyxThumbnailLoader {
                 }
             }
         }
+    }
+
+    /**
+     * Pre-warms up to 12 non-Vault folder thumbnails from disk cache into RAM in parallel on
+     * the Fast Disk Lane the moment a folder is opened so evicted folder items are already in RAM on Frame 0.
+     */
+    suspend fun prewarmFromDiskToRam(
+        context: Context,
+        videos: List<VideoItem>,
+        widthPx: Int = DEFAULT_WIDTH_PX,
+        heightPx: Int = DEFAULT_HEIGHT_PX
+    ) {
+        prewarmVisibleFromDisk(context, videos.take(12), widthPx, heightPx)
     }
 
     private suspend fun loadCachedThumb(
@@ -328,17 +357,28 @@ object OnyxThumbnailLoader {
             }
 
             return try {
-                val decoded: CachedThumb? = withContext(decodeDispatcher) {
-                    // Re-check RAM after acquiring a limitedParallelism(4) slot
+                // Fast Disk Lane (limitedParallelism(6)): public library videos ONLY (Vault NEVER touches disk)
+                if (!isVault) {
+                    val fastHit: CachedThumb? = withContext(fastDiskDispatcher) {
+                        memCache.get(thumbKey)?.let { return@withContext it }
+                        readFromDiskCache(appContext, thumbKey)?.let { diskBmp ->
+                            val cached = CachedThumb(diskBmp, diskBmp.asImageBitmap())
+                            activePublicKeys.add(thumbKey)
+                            publicMemoryCache.put(thumbKey, cached)
+                            cached
+                        }
+                    }
+                    if (fastHit != null) {
+                        newDeferred.complete(fastHit)
+                        return fastHit
+                    }
+                }
+
+                // Slow Extraction Lane (limitedParallelism(3)): cold video frame decode
+                val decoded: CachedThumb? = withContext(slowExtractDispatcher) {
                     memCache.get(thumbKey)?.let { return@withContext it }
 
-                    // Layer 2 (Disk): public library videos ONLY (Vault NEVER reads or writes disk cache)
                     if (!isVault) {
-                        if (diskCacheDir == null) {
-                            diskCacheDir = ensureDiskCacheDir(appContext)
-                        } else {
-                            cleanupLegacyDiskCacheOnce(appContext, diskCacheDir)
-                        }
                         readFromDiskCache(appContext, thumbKey)?.let { diskBmp ->
                             val cached = CachedThumb(diskBmp, diskBmp.asImageBitmap())
                             activePublicKeys.add(thumbKey)
@@ -884,30 +924,49 @@ object OnyxThumbnailLoader {
     }
 
     private fun ensureDiskCacheDir(context: Context): File? {
-        return try {
-            val dir = File(context.cacheDir, DISK_CACHE_DIR_NAME)
-            if (!dir.exists()) {
-                dir.mkdirs()
+        diskCacheDir?.let { existing ->
+            if (isDiskIndexPopulated && existing.exists() && existing.isDirectory) {
+                return existing
             }
-            cleanupLegacyDiskCacheOnce(context, dir)
-            if (dir.exists() && dir.isDirectory) dir else null
-        } catch (_: Throwable) {
-            null
+        }
+        return synchronized(diskInitLock) {
+            try {
+                val baseDir = context.noBackupFilesDir ?: context.filesDir
+                val dir = File(baseDir, DISK_CACHE_DIR_NAME)
+                if (!dir.exists()) {
+                    dir.mkdirs()
+                }
+                diskCacheDir = dir
+                if (!isDiskIndexPopulated) {
+                    cleanupLegacyCacheDirs(context, dir)
+                    populateDiskFilenameIndex(dir)
+                    isDiskIndexPopulated = true
+                }
+                if (dir.exists() && dir.isDirectory) dir else null
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
-    private fun cleanupLegacyDiskCacheOnce(context: Context, currentDir: File?) {
-        if (!legacyCacheCleaned.compareAndSet(false, true)) return
+    private fun cleanupLegacyCacheDirs(context: Context, currentDir: File?) {
         try {
-            val legacyDir = File(context.cacheDir, LEGACY_DISK_CACHE_DIR_NAME)
-            if (legacyDir.exists()) {
-                legacyDir.deleteRecursively()
+            val legacyV1 = File(context.cacheDir, LEGACY_CACHE_DIR_V1)
+            if (legacyV1.exists()) {
+                legacyV1.deleteRecursively()
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val legacyV3 = File(context.cacheDir, LEGACY_CACHE_DIR_V3)
+            if (legacyV3.exists()) {
+                legacyV3.deleteRecursively()
             }
         } catch (_: Throwable) {
         }
         try {
             currentDir?.listFiles()?.forEach { file ->
-                if (file.isFile && !file.name.startsWith(DISK_CACHE_VERSION_PREFIX) && !file.name.endsWith(".tmp")) {
+                if (file.isFile && (!file.name.startsWith(DISK_CACHE_VERSION_PREFIX) || file.name.endsWith(".tmp"))) {
                     file.delete()
                 }
             }
@@ -915,8 +974,26 @@ object OnyxThumbnailLoader {
         }
     }
 
+    private fun populateDiskFilenameIndex(dir: File) {
+        var totalBytes = 0L
+        try {
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.startsWith(DISK_CACHE_VERSION_PREFIX) && file.name.endsWith(".webp") && file.length() > 0L) {
+                    cachedDiskFilenames.add(file.name)
+                    totalBytes += file.length()
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        estimatedDiskCacheBytes.set(totalBytes)
+    }
+
+    private fun diskFileNameForKey(thumbKey: String): String {
+        return "$DISK_CACHE_VERSION_PREFIX${sha256Hex(thumbKey)}.webp"
+    }
+
     private fun diskFileForKey(dir: File, thumbKey: String): File {
-        return File(dir, "$DISK_CACHE_VERSION_PREFIX${sha256Hex(thumbKey)}.webp")
+        return File(dir, diskFileNameForKey(thumbKey))
     }
 
     private fun sha256Hex(input: String): String {
@@ -933,9 +1010,14 @@ object OnyxThumbnailLoader {
     private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
     private fun readFromDiskCache(context: Context, thumbKey: String, resolvedDir: File? = null): Bitmap? {
-        val dir = resolvedDir ?: diskCacheDir ?: ensureDiskCacheDir(context)?.also { diskCacheDir = it } ?: return null
-        val file = diskFileForKey(dir, thumbKey)
-        if (!file.exists() || !file.isFile || file.length() <= 0L) return null
+        val dir = resolvedDir ?: ensureDiskCacheDir(context) ?: return null
+        val fileName = diskFileNameForKey(thumbKey)
+        if (!cachedDiskFilenames.contains(fileName)) return null
+        val file = File(dir, fileName)
+        if (!file.exists() || !file.isFile || file.length() <= 0L) {
+            cachedDiskFilenames.remove(fileName)
+            return null
+        }
         return try {
             val decodeOpts = BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -957,6 +1039,7 @@ object OnyxThumbnailLoader {
                     } catch (_: Throwable) {
                     }
                 }
+                cachedDiskFilenames.remove(fileName)
                 file.delete()
                 null
             }
@@ -966,9 +1049,11 @@ object OnyxThumbnailLoader {
     }
 
     private fun writeToDiskCache(context: Context, thumbKey: String, bitmap: Bitmap) {
-        val dir = diskCacheDir ?: ensureDiskCacheDir(context)?.also { diskCacheDir = it } ?: return
-        val targetFile = diskFileForKey(dir, thumbKey)
-        val tmpFile = File(dir, "${targetFile.name}.${Thread.currentThread().id}.tmp")
+        val dir = ensureDiskCacheDir(context) ?: return
+        val fileName = diskFileNameForKey(thumbKey)
+        val targetFile = File(dir, fileName)
+        val tmpFile = File(dir, "$fileName.${Thread.currentThread().id}.tmp")
+        var writtenBytes = 0L
         try {
             val compressFormat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Bitmap.CompressFormat.WEBP_LOSSY
@@ -980,11 +1065,16 @@ object OnyxThumbnailLoader {
                 bitmap.compress(compressFormat, DISK_WEBP_QUALITY, fos)
                 fos.flush()
             }
-            if (tmpFile.length() > 0L) {
-                if (targetFile.exists()) {
+            val tmpLen = tmpFile.length()
+            if (tmpLen > 0L) {
+                val prevLen = if (targetFile.exists()) targetFile.length() else 0L
+                if (prevLen > 0L) {
                     targetFile.delete()
                 }
-                if (!tmpFile.renameTo(targetFile)) {
+                if (tmpFile.renameTo(targetFile)) {
+                    cachedDiskFilenames.add(fileName)
+                    writtenBytes = tmpLen - prevLen
+                } else {
                     tmpFile.delete()
                 }
             } else {
@@ -997,18 +1087,26 @@ object OnyxThumbnailLoader {
             }
         }
 
-        if (diskWriteCounter.incrementAndGet() % DISK_PRUNE_INTERVAL == 0) {
+        val currentEst = if (writtenBytes != 0L) {
+            estimatedDiskCacheBytes.addAndGet(writtenBytes)
+        } else {
+            estimatedDiskCacheBytes.get()
+        }
+        val writeCount = diskWriteCounter.incrementAndGet()
+        if (currentEst > MAX_DISK_CACHE_BYTES || writeCount % DISK_PRUNE_INTERVAL == 0) {
             pruneDiskCacheIfNeeded(dir)
         }
     }
 
     private fun pruneDiskCacheIfNeeded(dir: File) {
+        if (!isPruneRunning.compareAndSet(false, true)) return
         try {
-            val files = dir.listFiles()?.filter { it.isFile } ?: return
+            val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".webp") } ?: return
             var totalBytes = 0L
             for (file in files) {
                 totalBytes += file.length()
             }
+            estimatedDiskCacheBytes.set(totalBytes)
             if (totalBytes <= MAX_DISK_CACHE_BYTES) return
 
             val oldestFirst = files.sortedBy { it.lastModified() }
@@ -1016,10 +1114,14 @@ object OnyxThumbnailLoader {
                 if (totalBytes <= TARGET_DISK_TRIM_BYTES) break
                 val len = file.length()
                 if (file.delete()) {
+                    cachedDiskFilenames.remove(file.name)
                     totalBytes -= len
                 }
             }
+            estimatedDiskCacheBytes.set(totalBytes.coerceAtLeast(0L))
         } catch (_: Throwable) {
+        } finally {
+            isPruneRunning.set(false)
         }
     }
 
@@ -1052,9 +1154,11 @@ object OnyxThumbnailLoader {
         for (key in matchingPublic) {
             publicMemoryCache.remove(key)
             activePublicKeys.remove(key)
+            val fileName = diskFileNameForKey(key)
+            cachedDiskFilenames.remove(fileName)
             if (dir != null) {
                 try {
-                    diskFileForKey(dir, key).delete()
+                    File(dir, fileName).delete()
                 } catch (_: Throwable) {
                 }
             }

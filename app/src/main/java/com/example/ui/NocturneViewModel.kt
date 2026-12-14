@@ -496,6 +496,7 @@ class NocturneViewModel @JvmOverloads constructor(
     private var mediaStoreDebounceJob: Job? = null
     private var emptyFolderExitJob: Job? = null
     private var folderPrewarmJob: Job? = null
+    private var hasPrewarmedStartupFolders: Boolean = false
     private var lastSwipeRemovalElapsedMs: Long = 0L
     private val pendingSecondaryRemovalIdentifiers = linkedSetOf<String>()
     private var deferredSecondaryPublicSyncJob: Job? = null
@@ -1340,6 +1341,22 @@ class NocturneViewModel @JvmOverloads constructor(
                 previousFoldersByBucket[folder.bucketId]?.takeIf { it == folder } ?: folder
             }
         _folders.value = sortedFolders
+        if (sortedFolders.isNotEmpty() && !hasPrewarmedStartupFolders) {
+            hasPrewarmedStartupFolders = true
+            val previewVideos = sortedFolders
+                .take(16)
+                .flatMap { it.videos.take(3) }
+                .distinctBy { it.uri.toString() }
+                .take(40)
+            if (previewVideos.isNotEmpty()) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    com.example.data.OnyxThumbnailLoader.prewarmVisibleFromDisk(
+                        context = getApplication(),
+                        items = previewVideos
+                    )
+                }
+            }
+        }
 
         // Point 2B: Pre-build O(1) folder lookup maps preserving current folder sort order
         val byBucket = HashMap<String, List<VideoItem>>(sortedFolders.size)
