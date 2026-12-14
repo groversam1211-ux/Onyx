@@ -1,23 +1,24 @@
 {
   "enabled": true,
-  "id": "release-v1.2.0",
+  "id": "release-v1.3.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
-  "latestVersionName": "1.2.0",
-  "latestVersionCode": 4,
-  "title": "Onyx v1.2.0 is Here",
-  "message": "A flagship smoothness, gesture, and reliability upgrade with customizable swipe actions, 1:1 Predictive Back, and a brand-new thumbnail engine.",
+  "latestVersionName": "1.3.0",
+  "latestVersionCode": 5,
+  "title": "Onyx v1.3.0 is Here",
+  "message": "A major upgrade featuring the instant 0-byte 4 KB Private Vault engine, 2-tab Library Hub, live Display & Color controls, and unified compact player popups.",
   "changelog": [
-    "Customizable List Swipe Gestures for Videos, Folders, History & Vault",
-    "Hidden Folders Manager with 1-swipe hide, instant Undo & Unhide",
-    "1:1 finger-tracked Predictive Back with synced FAB crossfades",
-    "60–144Hz fluidity pass, instant 3-dot menus & new OnyxThumbnailLoader",
-    "Fixed A–B Loop bounds, Vault 4K WEBM thumbnails & empty-folder flash"
+    "Instant 0-byte 4 KB Private Vault engine (zero duplicate storage even for 19 GB+ movies)",
+    "New 2-tab Library Hub (Favorites & Custom Playlists)",
+    "Live Display & Color engine (Contrast, Saturation, Brightness, Warmth & Video Geometry)",
+    "Unified compact monochrome player popups (Sleep Timer with 90m/120m/Custom, Playback Speed, Network Stream, Customize HUD)",
+    "Hardened Network Streaming + full external player ACTION_VIEW intent support",
+    "Razor-sharp instant thumbnails (zero portrait blur, zero folder-open blink) & unified zero-ghost list swipes"
   ],
   "apkUrls": {
-    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.2.0/Onyx-v1.2.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.2.0/Onyx-v1.2.0-armeabi-v7a.apk",
-    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.2.0/Onyx-v1.2.0-universal.apk"
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.3.0/Onyx-v1.3.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.3.0/Onyx-v1.3.0-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.3.0/Onyx-v1.3.0-universal.apk"
   },
   "actionText": "",
   "actionUrl": "",
