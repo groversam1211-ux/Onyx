@@ -121,6 +121,61 @@ fun PlayerFloatingSideTile(
     headerTrailingContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    if (LocalIsPortraitPlayerBottomSheet.current) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(
+                    if (useLazyContainer) Modifier else Modifier.verticalScroll(rememberScrollState())
+                )
+        ) {
+            if (title.isNotEmpty() || headerTrailingContent != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Text(
+                        text = title,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        headerTrailingContent?.invoke()
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .testTag("close_right_drawer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close Overlay",
+                                tint = Color.White.copy(alpha = 0.78f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            content()
+        }
+        return
+    }
+
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val widthFraction = if (isPortrait) 0.78f else 0.46f

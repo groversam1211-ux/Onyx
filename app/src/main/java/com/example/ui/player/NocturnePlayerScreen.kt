@@ -3830,22 +3830,35 @@ fun NocturnePlayerScreen(
                 AnimatedVisibility(visible = showAbControls || abPointAMs != null) {
                     val isPointASet = abPointAMs != null
                     val isPointBSet = abPointBMs != null
+                    val isAbPortrait = !isLandscape
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isAbPortrait) 6.dp else 8.dp),
                         modifier = Modifier
                             .padding(top = 8.dp, start = 6.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .background(
+                                if (isAbPortrait) Color(0xFF0E0E0E).copy(alpha = 0.88f)
+                                else Color.Black.copy(alpha = 0.72f)
+                            )
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = if (isAbPortrait) 0.14f else 0.16f),
+                                CircleShape
+                            )
+                            .padding(
+                                horizontal = if (isAbPortrait) 10.dp else 12.dp,
+                                vertical = if (isAbPortrait) 5.dp else 6.dp
+                            )
                     ) {
                         Text(
                             text = "A-B Loop:",
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.85f)
+                            fontSize = if (isAbPortrait) 11.sp else 12.sp,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Box(
                             modifier = Modifier
@@ -3859,14 +3872,16 @@ fun NocturnePlayerScreen(
                                     shape = CircleShape
                                 )
                                 .clickable { playerEngine.setAbPointA() }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .padding(horizontal = if (isAbPortrait) 8.dp else 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = abPointAMs?.let { "A: ${formatDuration(it)}" } ?: "Set A",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = if (isPointASet) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 11.sp,
-                                color = if (isPointASet) Color.Black else Color.White
+                                fontSize = if (isAbPortrait) 10.5.sp else 11.sp,
+                                color = if (isPointASet) Color.Black else Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Box(
@@ -3881,14 +3896,16 @@ fun NocturnePlayerScreen(
                                     shape = CircleShape
                                 )
                                 .clickable { playerEngine.setAbPointB() }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .padding(horizontal = if (isAbPortrait) 8.dp else 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = abPointBMs?.let { "B: ${formatDuration(it)}" } ?: "Set B",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = if (isPointBSet) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 11.sp,
-                                color = if (isPointBSet) Color.Black else Color.White
+                                fontSize = if (isAbPortrait) 10.5.sp else 11.sp,
+                                color = if (isPointBSet) Color.Black else Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Box(
@@ -3904,13 +3921,15 @@ fun NocturnePlayerScreen(
                                     playerEngine.clearAbRepeat(showToast = true)
                                     showAbControls = false
                                 }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .padding(horizontal = if (isAbPortrait) 8.dp else 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "Clear",
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                color = Color.White
+                                fontSize = if (isAbPortrait) 10.5.sp else 11.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -4561,33 +4580,9 @@ fun NocturnePlayerScreen(
             )
         }
 
-        // 8. RIGHT-SIDE UNIFIED 80%-HEIGHT FLOATING GLASS TILE DRAWERS (SECTION 6)
-        AnimatedVisibility(
-            visible = activeRightDrawer != ActiveRightDrawer.NONE && !isLocked && !isSystemPipMode,
-            enter = slideInHorizontally(
-                initialOffsetX = { it },
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-            ) + fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)),
-            exit = slideOutHorizontally(
-                targetOffsetX = { it },
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-            ) + fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .zIndex(20f)
-                .graphicsLayer {
-                    compositingStrategy = CompositingStrategy.ModulateAlpha
-                }
-        ) {
-            SwipeToDismissRightDrawerContainer(
-                activeDrawer = activeRightDrawer,
-                menuDismissSensitivity = gestureConfig.menuDismissSensitivity,
-                onDismiss = {
-                    activeRightDrawer = ActiveRightDrawer.NONE
-                    lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                }
-            ) {
-            when (activeRightDrawer) {
+        // 8. PLAYER SIDE DRAWERS (LANDSCAPE — UNTOUCHED) vs. SLEEK BOTTOM SHEETS (PORTRAIT ONLY)
+        val renderActiveDrawerContent: @Composable (ActiveRightDrawer) -> Unit = { drawerToRender ->
+            when (drawerToRender) {
                 ActiveRightDrawer.AUDIO_TRACK -> {
                     AudioTrackRightDrawer(
                         tracks = audioTracks,
@@ -4896,6 +4891,56 @@ fun NocturnePlayerScreen(
 
                 ActiveRightDrawer.NONE -> {}
             }
+        }
+
+        if (isLandscape) {
+            // LANDSCAPE: Exact existing right-side floating glass tile drawers (100% untouched)
+            AnimatedVisibility(
+                visible = activeRightDrawer != ActiveRightDrawer.NONE && !isLocked && !isSystemPipMode,
+                enter = slideInHorizontally(
+                    initialOffsetX = { it },
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                ) + fadeIn(spring(dampingRatio = 0.82f, stiffness = 380f)),
+                exit = slideOutHorizontally(
+                    targetOffsetX = { it },
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                ) + fadeOut(spring(dampingRatio = 0.82f, stiffness = 380f)),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .zIndex(20f)
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
+            ) {
+                SwipeToDismissRightDrawerContainer(
+                    activeDrawer = activeRightDrawer,
+                    menuDismissSensitivity = gestureConfig.menuDismissSensitivity,
+                    onDismiss = {
+                        activeRightDrawer = ActiveRightDrawer.NONE
+                        lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                    }
+                ) {
+                    renderActiveDrawerContent(activeRightDrawer)
+                }
+            }
+        } else {
+            // PORTRAIT ONLY: Sleek full-width bottom sheets
+            PortraitPlayerBottomSheet(
+                visible = activeRightDrawer != ActiveRightDrawer.NONE && !isLocked && !isSystemPipMode,
+                activeDrawer = activeRightDrawer,
+                maxHeightFraction = portraitBottomSheetHeightFraction(activeRightDrawer),
+                dimBackdrop = activeRightDrawer != ActiveRightDrawer.DISPLAY_SETTINGS,
+                menuDismissSensitivity = gestureConfig.menuDismissSensitivity,
+                onDismiss = {
+                    isComparingOriginalColor = false
+                    activeRightDrawer = ActiveRightDrawer.NONE
+                    lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(20f)
+            ) { drawerToRender ->
+                renderActiveDrawerContent(drawerToRender)
             }
         }
 
@@ -8016,6 +8061,7 @@ private fun CenteredCustomizeHudModalCard(
     onCancel: () -> Unit,
     onApply: () -> Unit
 ) {
+    val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     val haptics = LocalHapticFeedback.current
     val draftOnScreenHudTools = remember(draftSlots) {
         HudSlotPosition.entries
@@ -8057,23 +8103,37 @@ private fun CenteredCustomizeHudModalCard(
         modalPages.getOrNull(pagerState.currentPage)?.toSet().orEmpty()
     )
     val staticInteractionSource = remember { MutableInteractionSource() }
+    val cardShape = RoundedCornerShape(if (isPortrait) 20.dp else 24.dp)
+    val cardBgColor = if (isPortrait) Color(0xFF0E0E0E).copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.88f)
+    val cardBorderColor = Color.White.copy(alpha = if (isPortrait) 0.14f else 0.16f)
 
     Box(
         modifier = Modifier
-            .width(370.dp)
+            .then(
+                if (isPortrait) {
+                    Modifier
+                        .fillMaxWidth(0.88f)
+                        .widthIn(max = 344.dp)
+                } else {
+                    Modifier.width(370.dp)
+                }
+            )
             .wrapContentHeight()
             .onGloballyPositioned { coords ->
                 modalBoundsInRoot = coords.boundsInRoot()
             }
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color.Black.copy(alpha = 0.88f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+            .clip(cardShape)
+            .background(cardBgColor)
+            .border(1.dp, cardBorderColor, cardShape)
             .clickable(
                 interactionSource = staticInteractionSource,
                 indication = null,
                 onClick = {} // Consume taps without any ripple, glow, or brightness shift
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(
+                horizontal = if (isPortrait) 12.dp else 16.dp,
+                vertical = if (isPortrait) 11.dp else 12.dp
+            )
             .testTag("centered_customize_hud_modal")
     ) {
         Column(
@@ -8085,7 +8145,7 @@ private fun CenteredCustomizeHudModalCard(
                 text = "Tap or hold 0.5s & drag to reorder or add to HUD",
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Medium,
-                fontSize = 11.sp,
+                fontSize = if (isPortrait) 10.5.sp else 11.sp,
                 color = Color.White.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
@@ -8095,7 +8155,7 @@ private fun CenteredCustomizeHudModalCard(
                     .padding(horizontal = 2.dp)
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 6.dp else 8.dp))
 
             // Spec 7: Unified parent-level pointer tracking on the 2-row grid Box so reordering or dragging across cells NEVER freezes
             Box(
@@ -8221,14 +8281,14 @@ private fun CenteredCustomizeHudModalCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .wrapContentHeight()
-                        .padding(horizontal = 14.dp)
+                        .padding(horizontal = if (isPortrait) 12.dp else 14.dp)
                         .testTag("customize_hud_two_row_scroller")
                 ) { pageIndex ->
                     val pageItems = modalPages.getOrElse(pageIndex) { emptyList() }
                     val topRowItems = pageItems.take(4)
                     val bottomRowItems = pageItems.drop(4)
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isPortrait) 6.dp else 8.dp),
                         horizontalAlignment = Alignment.Start,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -8248,6 +8308,7 @@ private fun CenteredCustomizeHudModalCard(
                                         item = item,
                                         isPlacedOnHud = isPlacedOnHud,
                                         isBeingDragged = activelyDraggedCellItem == item,
+                                        isCompactPortrait = isPortrait,
                                         activeDecoderBadge = activeDecoderBadge,
                                         playbackSpeed = playbackSpeed,
                                         loopMode = loopMode,
@@ -8277,6 +8338,7 @@ private fun CenteredCustomizeHudModalCard(
                                             item = item,
                                             isPlacedOnHud = isPlacedOnHud,
                                             isBeingDragged = activelyDraggedCellItem == item,
+                                            isCompactPortrait = isPortrait,
                                             activeDecoderBadge = activeDecoderBadge,
                                             playbackSpeed = playbackSpeed,
                                             loopMode = loopMode,
@@ -8292,7 +8354,7 @@ private fun CenteredCustomizeHudModalCard(
                                 }
                             }
                         } else {
-                            Spacer(modifier = Modifier.height(54.dp))
+                            Spacer(modifier = Modifier.height(if (isPortrait) 50.dp else 54.dp))
                         }
                     }
                 }
@@ -8334,11 +8396,12 @@ private fun CenteredCustomizeHudModalCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 8.dp else 10.dp))
 
             // Bottom Action Row with full stadium monochrome pills (Cancel / Apply)
+            val actionButtonHeight = if (isPortrait) 34.dp else 36.dp
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 8.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -8346,7 +8409,7 @@ private fun CenteredCustomizeHudModalCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(actionButtonHeight)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.08f))
                         .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
@@ -8357,7 +8420,7 @@ private fun CenteredCustomizeHudModalCard(
                         text = "Cancel",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
+                        fontSize = if (isPortrait) 11.5.sp else 12.sp,
                         color = Color.White,
                         maxLines = 1,
                         softWrap = false
@@ -8368,7 +8431,7 @@ private fun CenteredCustomizeHudModalCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(actionButtonHeight)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
                         .clickable(onClick = onApply)
@@ -8378,7 +8441,7 @@ private fun CenteredCustomizeHudModalCard(
                         text = "Apply",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
+                        fontSize = if (isPortrait) 11.5.sp else 12.sp,
                         color = Color.Black,
                         maxLines = 1,
                         softWrap = false
@@ -8394,6 +8457,7 @@ private fun CustomizeHudGridCell(
     item: QuickActionItem,
     isPlacedOnHud: Boolean,
     isBeingDragged: Boolean = false,
+    isCompactPortrait: Boolean = false,
     activeDecoderBadge: String,
     playbackSpeed: Float,
     loopMode: LoopMode,
@@ -8401,6 +8465,9 @@ private fun CustomizeHudGridCell(
     onCellBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val outerBoxSize = if (isCompactPortrait) 36.dp else 38.dp
+    val circleSize = if (isCompactPortrait) 34.dp else 36.dp
+    val iconSize = if (isCompactPortrait) 15.dp else 16.dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -8414,13 +8481,13 @@ private fun CustomizeHudGridCell(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(38.dp)
+            modifier = Modifier.size(outerBoxSize)
         ) {
-            // 36dp Monochrome Pill Circle Icon
+            // Monochrome Pill Circle Icon
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(circleSize)
                     .clip(CircleShape)
                     .background(
                         if (isPlacedOnHud) Color.White.copy(alpha = 0.14f)
@@ -8438,7 +8505,7 @@ private fun CustomizeHudGridCell(
                             text = activeDecoderBadge,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 9.5.sp,
+                            fontSize = if (isCompactPortrait) 9.sp else 9.5.sp,
                             color = Color.White,
                             maxLines = 1,
                             softWrap = false
@@ -8449,7 +8516,7 @@ private fun CustomizeHudGridCell(
                             text = formatSpeedLabel(playbackSpeed),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 9.5.sp,
+                            fontSize = if (isCompactPortrait) 9.sp else 9.5.sp,
                             color = Color.White,
                             maxLines = 1,
                             softWrap = false
@@ -8461,7 +8528,7 @@ private fun CustomizeHudGridCell(
                             loopMode = loopMode,
                             isMuted = isMuted,
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(iconSize)
                         )
                     }
                 }
@@ -8506,13 +8573,13 @@ private fun CustomizeHudGridCell(
             }
         }
 
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(if (isCompactPortrait) 2.dp else 3.dp))
 
         Text(
             text = customizeGridLabel(item),
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 10.sp,
+            fontSize = if (isCompactPortrait) 9.5.sp else 10.sp,
             color = if (isPlacedOnHud) Color.White else Color.White.copy(alpha = 0.82f),
             maxLines = 1,
             softWrap = false,

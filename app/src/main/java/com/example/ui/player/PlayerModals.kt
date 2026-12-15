@@ -67,8 +67,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import android.content.res.Configuration
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -77,6 +79,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -122,13 +125,17 @@ fun PlaybackSpeedDialog(
     modifier: Modifier = Modifier
 ) {
     // 12 preset speeds arranged in a compact 4-column x 3-row grid
+    val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     val speedRows = PLAYBACK_SPEED_PRESETS.chunked(4)
     val latestOnSpeedChange by rememberUpdatedState(onSpeedChange)
     val density = LocalDensity.current
     val clampedSpeed = currentSpeed.coerceIn(0.10f, 5.00f)
     val speedFraction = ((clampedSpeed - 0.10f) / 4.90f).coerceIn(0f, 1f)
-    val trackStrokePx = with(density) { 4.dp.toPx() }
-    val thumbRadiusPx = with(density) { 7.dp.toPx() }
+    val trackStrokePx = with(density) { (if (isPortrait) 3.5.dp else 4.dp).toPx() }
+    val thumbRadiusPx = with(density) { (if (isPortrait) 6.5.dp else 7.dp).toPx() }
+    val cardShape = RoundedCornerShape(if (isPortrait) 20.dp else 24.dp)
+    val cardBgColor = if (isPortrait) Color(0xFF0E0E0E).copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.88f)
+    val cardBorderColor = Color.White.copy(alpha = if (isPortrait) 0.14f else 0.16f)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -142,17 +149,28 @@ fun PlaybackSpeedDialog(
     ) {
         Column(
             modifier = Modifier
-                .width(370.dp)
+                .then(
+                    if (isPortrait) {
+                        Modifier
+                            .fillMaxWidth(0.86f)
+                            .widthIn(max = 336.dp)
+                    } else {
+                        Modifier.width(370.dp)
+                    }
+                )
                 .wrapContentHeight()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color.Black.copy(alpha = 0.88f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                .clip(cardShape)
+                .background(cardBgColor)
+                .border(1.dp, cardBorderColor, cardShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(
+                    horizontal = if (isPortrait) 14.dp else 20.dp,
+                    vertical = if (isPortrait) 12.dp else 14.dp
+                )
                 .testTag("playback_speed_dialog")
         ) {
             Row(
@@ -168,20 +186,20 @@ fun PlaybackSpeedDialog(
                         imageVector = Icons.Default.Speed,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isPortrait) 17.dp else 18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(if (isPortrait) 7.dp else 8.dp))
                     Text(
                         text = "Playback Speed",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                        fontSize = if (isPortrait) 15.sp else 16.sp,
                         color = Color.White,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(if (isPortrait) 6.dp else 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -189,20 +207,20 @@ fun PlaybackSpeedDialog(
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.12f))
                             .border(0.8.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .padding(horizontal = if (isPortrait) 7.dp else 8.dp, vertical = 2.dp)
                             .testTag("playback_speed_badge")
                     ) {
                         Text(
                             text = formatSpeedLabel(currentSpeed),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
+                            fontSize = if (isPortrait) 11.5.sp else 12.sp,
                             color = Color.White.copy(alpha = 0.92f),
                             maxLines = 1,
                             softWrap = false
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(if (isPortrait) 6.dp else 8.dp))
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
@@ -213,18 +231,18 @@ fun PlaybackSpeedDialog(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close Playback Speed",
                             tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isPortrait) 17.dp else 18.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 4.dp else 6.dp))
 
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
+                    .height(if (isPortrait) 24.dp else 28.dp)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -289,7 +307,7 @@ fun PlaybackSpeedDialog(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 6.dp else 8.dp))
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -297,7 +315,7 @@ fun PlaybackSpeedDialog(
             ) {
                 speedRows.forEach { rowPresets ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 7.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -344,11 +362,17 @@ fun PlayerNetworkStreamDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     val clipboardManager = LocalClipboardManager.current
     var streamUrl by remember { mutableStateOf("") }
     var streamTitle by remember { mutableStateOf("") }
     var isTitleFocused by remember { mutableStateOf(false) }
     var isUrlFocused by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(if (isPortrait) 20.dp else 24.dp)
+    val cardBgColor = if (isPortrait) Color(0xFF0E0E0E).copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.88f)
+    val cardBorderColor = Color.White.copy(alpha = if (isPortrait) 0.14f else 0.16f)
+    val inputHeight = if (isPortrait) 38.dp else 40.dp
+    val actionHeight = if (isPortrait) 36.dp else 38.dp
 
     Box(
         contentAlignment = Alignment.Center,
@@ -363,17 +387,28 @@ fun PlayerNetworkStreamDialog(
     ) {
         Column(
             modifier = Modifier
-                .width(370.dp)
+                .then(
+                    if (isPortrait) {
+                        Modifier
+                            .fillMaxWidth(0.86f)
+                            .widthIn(max = 336.dp)
+                    } else {
+                        Modifier.width(370.dp)
+                    }
+                )
                 .wrapContentHeight()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color.Black.copy(alpha = 0.88f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                .clip(cardShape)
+                .background(cardBgColor)
+                .border(1.dp, cardBorderColor, cardShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(
+                    horizontal = if (isPortrait) 14.dp else 20.dp,
+                    vertical = if (isPortrait) 14.dp else 16.dp
+                )
                 .testTag("player_network_stream_dialog")
         ) {
             Row(
@@ -389,14 +424,14 @@ fun PlayerNetworkStreamDialog(
                         imageVector = Icons.Default.Link,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isPortrait) 17.dp else 18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(if (isPortrait) 7.dp else 8.dp))
                     Text(
                         text = "Network Stream",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 16.sp,
+                        fontSize = if (isPortrait) 15.sp else 16.sp,
                         color = Color.White,
                         maxLines = 1,
                         softWrap = false,
@@ -414,18 +449,18 @@ fun PlayerNetworkStreamDialog(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close Network Stream",
                         tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isPortrait) 17.dp else 18.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 10.dp else 12.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(40.dp)
+                    .height(inputHeight)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.White.copy(alpha = 0.08f))
                     .border(
@@ -466,13 +501,13 @@ fun PlayerNetworkStreamDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 7.dp else 8.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(40.dp)
+                    .height(inputHeight)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.White.copy(alpha = 0.08f))
                     .border(
@@ -530,10 +565,10 @@ fun PlayerNetworkStreamDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 10.dp else 12.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 8.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -541,7 +576,7 @@ fun PlayerNetworkStreamDialog(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .height(actionHeight)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = 0.08f))
                         .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
@@ -563,7 +598,7 @@ fun PlayerNetworkStreamDialog(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .height(actionHeight)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
                         .clickable {
@@ -609,6 +644,7 @@ fun SleepTimerDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     val standardPresets = remember { setOf(15, 30, 45, 60, 90, 120) }
     val rowOneMinutes = remember { listOf(15, 30, 45) }
     val rowTwoMinutes = remember { listOf(60, 90, 120) }
@@ -641,6 +677,15 @@ fun SleepTimerDialog(
         mutableIntStateOf(initial)
     }
 
+    val cardShape = RoundedCornerShape(if (isPortrait) 20.dp else 24.dp)
+    val cardBgColor = if (isPortrait) Color(0xFF0E0E0E).copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.88f)
+    val cardBorderColor = Color.White.copy(alpha = if (isPortrait) 0.14f else 0.16f)
+    val gridPillHeight = if (isPortrait) 36.dp else 40.dp
+    val endOfVideoPillHeight = if (isPortrait) 38.dp else 40.dp
+    val stepperButtonHeight = if (isPortrait) 34.dp else 36.dp
+    val rowVerticalGap = if (isPortrait) 7.dp else 8.dp
+    val rowHorizontalGap = if (isPortrait) 7.dp else 8.dp
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -653,17 +698,25 @@ fun SleepTimerDialog(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 320.dp, max = 370.dp)
+                .then(
+                    if (isPortrait) {
+                        Modifier
+                            .fillMaxWidth(0.86f)
+                            .widthIn(max = 336.dp)
+                    } else {
+                        Modifier.widthIn(min = 320.dp, max = 370.dp)
+                    }
+                )
                 .wrapContentHeight()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color.Black.copy(alpha = 0.88f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                .clip(cardShape)
+                .background(cardBgColor)
+                .border(1.dp, cardBorderColor, cardShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .padding(20.dp)
+                .padding(if (isPortrait) 14.dp else 20.dp)
                 .testTag("sleep_timer_dialog")
         ) {
             Row(
@@ -679,34 +732,37 @@ fun SleepTimerDialog(
                         imageVector = Icons.Default.Timer,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(if (isPortrait) 18.dp else 20.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(if (isPortrait) 8.dp else 10.dp))
                     Text(
                         text = "Sleep Timer",
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
+                        fontSize = if (isPortrait) 15.sp else 18.sp,
                         color = Color.White,
                         maxLines = 1,
                         softWrap = false
                     )
                     if (hasTimedTimer && remainingSec != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(if (isPortrait) 7.dp else 8.dp))
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.12f))
                                 .border(0.8.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(
+                                    horizontal = if (isPortrait) 7.dp else 8.dp,
+                                    vertical = if (isPortrait) 2.dp else 3.dp
+                                )
                                 .testTag("sleep_timer_countdown_badge")
                         ) {
                             Text(
                                 text = formatDuration(remainingSec * 1000L),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.5.sp,
+                                fontSize = if (isPortrait) 11.sp else 11.5.sp,
                                 color = Color.White.copy(alpha = 0.92f),
                                 maxLines = 1,
                                 softWrap = false
@@ -714,27 +770,27 @@ fun SleepTimerDialog(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(if (isPortrait) 6.dp else 8.dp))
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(if (isPortrait) 26.dp else 28.dp)
                         .testTag("sleep_timer_close_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close Sleep Timer",
                         tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isPortrait) 17.dp else 18.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (isPortrait) 12.dp else 16.dp))
 
             // Row 1: Off, 15m, 30m, 45m
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(rowHorizontalGap),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -742,6 +798,7 @@ fun SleepTimerDialog(
                     label = "Off",
                     selected = isOffSelected,
                     fontFamily = SpaceGroteskFontFamily,
+                    pillHeight = gridPillHeight,
                     onClick = {
                         lastChosenSleepPresetMinutes = null
                         onSelectMinutes(null, false)
@@ -757,6 +814,7 @@ fun SleepTimerDialog(
                         label = "${mins}m",
                         selected = activePresetMinutes == mins,
                         fontFamily = JetBrainsMonoFontFamily,
+                        pillHeight = gridPillHeight,
                         onClick = {
                             lastChosenSleepPresetMinutes = mins
                             onSelectMinutes(mins, false)
@@ -769,11 +827,11 @@ fun SleepTimerDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(rowVerticalGap))
 
             // Row 2: 60m, 90m, 120m, Custom
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(rowHorizontalGap),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -782,6 +840,7 @@ fun SleepTimerDialog(
                         label = "${mins}m",
                         selected = activePresetMinutes == mins,
                         fontFamily = JetBrainsMonoFontFamily,
+                        pillHeight = gridPillHeight,
                         onClick = {
                             lastChosenSleepPresetMinutes = mins
                             onSelectMinutes(mins, false)
@@ -797,6 +856,7 @@ fun SleepTimerDialog(
                     label = "Custom",
                     selected = showCustomStepper || isCustomTimerActive,
                     fontFamily = SpaceGroteskFontFamily,
+                    pillHeight = gridPillHeight,
                     onClick = { showCustomStepper = !showCustomStepper },
                     modifier = Modifier
                         .weight(1f)
@@ -812,14 +872,17 @@ fun SleepTimerDialog(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 6.dp else 8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
+                        .padding(top = rowVerticalGap)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color.White.copy(alpha = 0.06f))
                         .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(
+                            horizontal = if (isPortrait) 8.dp else 10.dp,
+                            vertical = if (isPortrait) 6.dp else 8.dp
+                        )
                         .testTag("sleep_timer_custom_stepper")
                 ) {
                     val canDecrement = customMinutes > 5
@@ -828,7 +891,7 @@ fun SleepTimerDialog(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(stepperButtonHeight)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = if (canDecrement) 0.10f else 0.04f))
                             .border(
@@ -839,7 +902,7 @@ fun SleepTimerDialog(
                             .clickable(enabled = canDecrement) {
                                 customMinutes = (customMinutes - 5).coerceAtLeast(5)
                             }
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = if (isPortrait) 10.dp else 12.dp)
                             .testTag("sleep_timer_custom_minus_button")
                     ) {
                         Text(
@@ -857,7 +920,7 @@ fun SleepTimerDialog(
                         text = "${customMinutes}m",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = if (isPortrait) 13.sp else 14.sp,
                         color = Color.White,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
@@ -870,7 +933,7 @@ fun SleepTimerDialog(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(stepperButtonHeight)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = if (canIncrement) 0.10f else 0.04f))
                             .border(
@@ -881,7 +944,7 @@ fun SleepTimerDialog(
                             .clickable(enabled = canIncrement) {
                                 customMinutes = (customMinutes + 5).coerceAtMost(360)
                             }
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = if (isPortrait) 10.dp else 12.dp)
                             .testTag("sleep_timer_custom_plus_button")
                     ) {
                         Text(
@@ -898,7 +961,7 @@ fun SleepTimerDialog(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(stepperButtonHeight)
                             .clip(CircleShape)
                             .background(Color.White)
                             .clickable {
@@ -908,7 +971,7 @@ fun SleepTimerDialog(
                                 onSelectMinutes(target, false)
                                 onDismiss()
                             }
-                            .padding(horizontal = 14.dp)
+                            .padding(horizontal = if (isPortrait) 12.dp else 14.dp)
                             .testTag("sleep_timer_custom_set_button")
                     ) {
                         Text(
@@ -924,13 +987,14 @@ fun SleepTimerDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(rowVerticalGap))
 
             // Row 3: Full-width End of Video pill
             OnyxSleepTimerPill(
                 label = "End of Video",
                 selected = sleepAtEnd,
                 fontFamily = SpaceGroteskFontFamily,
+                pillHeight = endOfVideoPillHeight,
                 onClick = {
                     lastChosenSleepPresetMinutes = null
                     onSelectMinutes(null, true)
@@ -950,12 +1014,13 @@ private fun OnyxSleepTimerPill(
     selected: Boolean,
     fontFamily: FontFamily,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pillHeight: Dp = 40.dp
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(40.dp)
+            .height(pillHeight)
             .clip(CircleShape)
             .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f))
             .border(

@@ -84,6 +84,7 @@ fun OnyxEqualizerDrawer(
 ) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val isPortraitBottomSheet = LocalIsPortraitPlayerBottomSheet.current
 
     val eqContentAlpha by animateFloatAsState(
         targetValue = if (enabled) 1f else 0.38f,
@@ -128,7 +129,7 @@ fun OnyxEqualizerDrawer(
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(eqContentAlpha)
-                .padding(bottom = if (isPortrait) 18.dp else 10.dp)
+                .padding(bottom = if (isPortraitBottomSheet) 12.dp else if (isPortrait) 18.dp else 10.dp)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
@@ -178,15 +179,25 @@ fun OnyxEqualizerDrawer(
             }
         }
 
-        // 2. Zero-Scroll 5-Band Vertical Graphic EQ (landscape-friendly, aligned shared 0 dB center line)
+        // 2. Zero-Scroll 5-Band Vertical Graphic EQ
+        // Portrait bottom sheet adds +4.dp horizontal inset on top of the sheet's 16.dp (= 20.dp left/right)
+        // so outer 60Hz / 14kHz sliders stay well clear of Android's edge-back gesture zone.
+        val neutralLabelColor = if (isPortraitBottomSheet) {
+            Color.White.copy(alpha = 0.80f)
+        } else {
+            Color.White.copy(alpha = 0.68f)
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (isPortrait) {
-                        Modifier.height(248.dp)
-                    } else {
-                        Modifier.weight(1f)
+                    when {
+                        isPortraitBottomSheet -> Modifier
+                            .padding(horizontal = 4.dp)
+                            .weight(1f)
+                        isPortrait -> Modifier.height(248.dp)
+                        else -> Modifier.weight(1f)
                     }
                 )
                 .alpha(eqContentAlpha)
@@ -205,7 +216,7 @@ fun OnyxEqualizerDrawer(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = if (isBoostedOrCut) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 11.sp,
-                        color = if (isBoostedOrCut) Color.White else Color.White.copy(alpha = 0.68f),
+                        color = if (isBoostedOrCut) Color.White else neutralLabelColor,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
@@ -223,7 +234,7 @@ fun OnyxEqualizerDrawer(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val centerY = size.height * 0.5f
                     drawLine(
-                        color = Color.White.copy(alpha = 0.16f),
+                        color = Color.White.copy(alpha = 0.18f),
                         start = Offset(0f, centerY),
                         end = Offset(size.width, centerY),
                         strokeWidth = 1.dp.toPx()
@@ -257,7 +268,7 @@ fun OnyxEqualizerDrawer(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = neutralLabelColor,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
@@ -267,21 +278,27 @@ fun OnyxEqualizerDrawer(
             }
         }
 
-        if (isPortrait) {
+        if (isPortraitBottomSheet) {
+            Spacer(modifier = Modifier.height(14.dp))
+        } else if (isPortrait) {
             Spacer(modifier = Modifier.height(20.dp))
         } else {
             Spacer(modifier = Modifier.height(10.dp))
         }
 
         // 3. Compact Bottom Enhancements Row (side-by-side in landscape, stacked in portrait)
-        val enhancementsModifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = 6.dp)
+        val enhancementsModifier = if (isPortraitBottomSheet) {
+            Modifier.fillMaxWidth()
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 6.dp)
+        }
 
         if (isPortrait) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isPortraitBottomSheet) 12.dp else 14.dp),
                 modifier = enhancementsModifier
             ) {
                 OnyxHorizontalBoostSlider(
