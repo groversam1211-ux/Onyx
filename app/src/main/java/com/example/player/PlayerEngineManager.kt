@@ -3609,6 +3609,12 @@ class PlayerEngineManager(
         }
     }
 
+    fun dismissGlassToast() {
+        toastDismissJob?.cancel()
+        toastDismissJob = null
+        _toastMessage.value = null
+    }
+
     fun confirmResumeFromPrompt() {
         val pos = _pendingResumePromptPositionMs.value ?: return
         _pendingResumePromptPositionMs.value = null

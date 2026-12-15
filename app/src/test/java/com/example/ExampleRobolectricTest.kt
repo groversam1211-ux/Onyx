@@ -253,7 +253,6 @@ class ExampleRobolectricTest {
             showScreenLockButton = false,
             rememberBrightnessAcrossSessions = true,
             fastKeyframeScrubbing = false,
-            quickZoomEnabled = true,
             resumeMode = ResumeMode.ASK_EVERY_TIME,
             hwPlusLocalDefault = true,
             hwPlusNetworkDefault = false,

@@ -2728,7 +2728,6 @@ private fun PlayerSettingsSubScreen(
                 "player_seek_preview_card",
                 "player_fast_keyframe",
                 "player_double_tap_back",
-                "player_quick_zoom",
                 "player_show_chapters",
                 "player_gesture_sensitivity",
                 "player_gestures_hub",
@@ -2891,17 +2890,6 @@ private fun PlayerSettingsSubScreen(
                     isHighlighted = highlightedSettingId == "player_double_tap_back",
                     onCheckedChange = onToggleDoubleTapBack,
                     testTag = "setting_double_tap_back"
-                )
-                SettingsCheckboxRow(
-                    title = "Quick zoom",
-                    subtitle = "Temporarily zoom and pan into the video while touching & holding",
-                    checked = settings.quickZoomEnabled,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "player_quick_zoom",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(quickZoomEnabled = checked) }
-                    },
-                    testTag = "setting_quick_zoom"
                 )
                 SettingsCheckboxRow(
                     title = "Show Chapters on Player",
@@ -7741,14 +7729,6 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
         keywords = listOf("double tap", "back", "exit", "close", "accidental", "confirm")
-    ),
-    SettingsSearchItem(
-        id = "player_quick_zoom",
-        title = "Quick zoom",
-        subtitle = "Temporarily zoom and pan into the video while touching & holding",
-        breadcrumb = "Settings › Player & Gestures",
-        category = SettingsCategory.PLAYER,
-        keywords = listOf("quick zoom", "zoom", "pan", "pinch", "magnify")
     ),
     SettingsSearchItem(
         id = "player_show_chapters",

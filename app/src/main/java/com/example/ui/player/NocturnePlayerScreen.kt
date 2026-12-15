@@ -781,6 +781,8 @@ fun NocturnePlayerScreen(
     var activeRightDrawer by remember { mutableStateOf(ActiveRightDrawer.NONE) }
     var showNetworkStreamDialog by remember { mutableStateOf(false) }
     var lastBackPressTimeMs by remember { mutableLongStateOf(0L) }
+    var showBackExitPrompt by remember { mutableStateOf(false) }
+    var backExitPromptJob by remember { mutableStateOf<Job?>(null) }
     var lastHudHiddenTimeMs by remember { mutableLongStateOf(0L) }
     // Point 4.1: Track lastOverlayDismissRealtimeMs to enforce 350ms double-tap cooldown after closing any menu
     var lastOverlayDismissRealtimeMs by remember { mutableLongStateOf(0L) }
@@ -1518,9 +1520,18 @@ fun NocturnePlayerScreen(
         }
     }
 
+    val clearBackExitPrompt: () -> Unit = {
+        backExitPromptJob?.cancel()
+        backExitPromptJob = null
+        showBackExitPrompt = false
+        lastBackPressTimeMs = 0L
+    }
+
     val handleExitPlayer: () -> Unit = {
-        // Point 2.2: Frame 0 instant exit — clear scrubbing state, restore system bars & silence audio (<1ms),
-        // then trigger navigation back immediately before any stop/clear or async disk I/O runs.
+        // Point 2.2: Frame 0 instant exit — clear back-exit prompt, active player toasts, scrubbing state,
+        // restore system bars & silence audio (<1ms), then trigger navigation back cleanly.
+        clearBackExitPrompt()
+        playerEngine.dismissGlassToast()
         isSeekBarScrubbing = false
         isHorizontalSwipeSeeking = false
         isTouchingSeekbar = false
@@ -1600,6 +1611,8 @@ fun NocturnePlayerScreen(
     BackHandler(enabled = true) {
         when {
             isPlayingFromVault && isVaultPinConfigured && !isVaultUnlocked -> {
+                clearBackExitPrompt()
+                playerEngine.dismissGlassToast()
                 restoreSystemBrightness()
                 viewModel.exitVaultPinLockToHome()
             }
@@ -1628,10 +1641,17 @@ fun NocturnePlayerScreen(
                 val now = android.os.SystemClock.elapsedRealtime()
                 val systemBarJustSwiped = !isHudVisible || (now - lastHudHiddenTimeMs < 2_200L)
                 if (!gestureConfig.doubleTapBackToExit || systemBarJustSwiped || (now - lastBackPressTimeMs <= 2_500L)) {
+                    clearBackExitPrompt()
+                    playerEngine.dismissGlassToast()
                     handleExitPlayer()
                 } else {
                     lastBackPressTimeMs = now
-                    playerEngine.showGlassToast("Press back again to exit", isCritical = true)
+                    showBackExitPrompt = true
+                    backExitPromptJob?.cancel()
+                    backExitPromptJob = uiScope.launch {
+                        delay(1_800L)
+                        showBackExitPrompt = false
+                    }
                 }
             }
         }
@@ -1788,6 +1808,8 @@ fun NocturnePlayerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            clearBackExitPrompt()
+            playerEngine.dismissGlassToast()
             isSeekBarScrubbing = false
             isHorizontalSwipeSeeking = false
             isTouchingSeekbar = false
@@ -2725,7 +2747,6 @@ fun NocturnePlayerScreen(
             gestureConfig = gestureConfig,
             playerControlsTheme = globalSettings.playerControlsTheme,
             accentColor = onyxTheme.cinemaSafeAccent,
-            quickZoomEnabled = globalSettings.quickZoomEnabled,
             viewportWidthPx = videoViewportWf,
             viewportHeightPx = videoViewportHf,
             videoDisplayWidthPx = videoDisplayW,
@@ -5172,8 +5193,13 @@ fun NocturnePlayerScreen(
         }
 
         // 9. POINT 2: UNIFIED ABOVE-SLIDER IN-PLAYER NOTIFICATION PILL (zIndex = 15f — cleanly overlaps subtitles at exact same line)
+        val activePlayerNotificationText = if (showBackExitPrompt) {
+            "Press back again to exit"
+        } else {
+            toastMessage
+        }
         AnimatedVisibility(
-            visible = toastMessage != null && !isSystemPipMode,
+            visible = activePlayerNotificationText != null && !isSystemPipMode,
             enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
             exit = fadeOut(tween(180)),
             modifier = Modifier
@@ -5191,7 +5217,7 @@ fun NocturnePlayerScreen(
                 verticalPadding = 6.dp
             ) { pillTokens ->
                 Text(
-                    text = toastMessage ?: "",
+                    text = activePlayerNotificationText ?: "",
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,

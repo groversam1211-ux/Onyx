@@ -3234,6 +3234,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun closeFullScreenPlayer() {
+        playerEngine.dismissGlassToast()
         val lastVid = playerEngine.currentVideo.value
         if (lastVid?.isExternalIntent == true || _isExternalIntentSession.value) {
             closeExternalIntentSession()

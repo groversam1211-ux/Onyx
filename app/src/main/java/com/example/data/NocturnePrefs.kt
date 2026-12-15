@@ -1458,7 +1458,6 @@ class NocturnePrefs(context: Context) {
                 rememberBrightnessAcrossSessions = prefs.getBoolean("onyx_rem_state_screen_brightness", false),
                 fastKeyframeScrubbing = prefs.getBoolean("stage3_set_fast_scrub", true),
                 useSeekPreviewCard = prefs.getBoolean("onyx_use_seek_preview_card", true),
-                quickZoomEnabled = prefs.getBoolean("stage3_set_quick_zoom", true),
                 showChaptersOnPlayer = prefs.getBoolean("onyx_show_chapters_on_player", true),
                 resumeMode = ResumeMode.entries.find { it.name == resumeRaw } ?: ResumeMode.RESUME_AUTOMATICALLY,
                 enabledAspectRatios = savedAspectRatios,
@@ -1585,7 +1584,6 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("onyx_rem_state_audio_track", rem.audioTrack)
                 .putBoolean("stage3_set_fast_scrub", value.fastKeyframeScrubbing)
                 .putBoolean("onyx_use_seek_preview_card", value.useSeekPreviewCard)
-                .putBoolean("stage3_set_quick_zoom", value.quickZoomEnabled)
                 .putBoolean("onyx_show_chapters_on_player", value.showChaptersOnPlayer)
                 .putString("stage3_set_resume_mode", value.resumeMode.name)
                 .putStringSet("onyx_enabled_aspect_ratios_v2", safeAspectSet)

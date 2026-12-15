@@ -140,7 +140,6 @@ fun CrossScreenGestureLayer(
     gestureConfig: GestureCustomizationConfig,
     playerControlsTheme: PlayerControlsTheme = PlayerControlsTheme.DEFAULT_ONYX_CLASSIC,
     accentColor: Color = Color.White,
-    quickZoomEnabled: Boolean = true,
     viewportWidthPx: Float = 0f,
     viewportHeightPx: Float = 0f,
     videoDisplayWidthPx: Float = 0f,
@@ -183,7 +182,6 @@ fun CrossScreenGestureLayer(
     val virtualBrightState by rememberUpdatedState(virtualBrightness)
     val isBoostState by rememberUpdatedState(isBoostEnabled)
     val configState by rememberUpdatedState(gestureConfig)
-    val quickZoomState by rememberUpdatedState(quickZoomEnabled)
     val viewportWidthPxState by rememberUpdatedState(viewportWidthPx)
     val viewportHeightPxState by rememberUpdatedState(viewportHeightPx)
     val videoDisplayWidthPxState by rememberUpdatedState(videoDisplayWidthPx)

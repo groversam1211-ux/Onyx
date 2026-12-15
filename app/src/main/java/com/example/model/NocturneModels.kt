@@ -917,7 +917,6 @@ data class NocturneGlobalSettings(
     val rememberBrightnessAcrossSessions: Boolean = false,
     val fastKeyframeScrubbing: Boolean = true,
     val useSeekPreviewCard: Boolean = true,
-    val quickZoomEnabled: Boolean = true,
     val showChaptersOnPlayer: Boolean = true,
     val resumeMode: ResumeMode = ResumeMode.RESUME_AUTOMATICALLY,
     val enabledAspectRatios: Set<String> = DEFAULT_ASPECT_RATIOS,
