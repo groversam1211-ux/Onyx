@@ -531,8 +531,10 @@ fun NocturneSettingsScreen(
                         hiddenFolderPaths = globalSettings.hiddenFolderPaths
                     ).size
                 }
+                val showHiddenFolders by viewModel.showHiddenFolders.collectAsState()
                 ListSettingsSubScreen(
                     settings = globalSettings,
+                    showHiddenFolders = showHiddenFolders,
                     discoveredFoldersCount = allDiscoveredFolders.size,
                     hiddenFoldersCount = hiddenFoldersTotalCount,
                     accentColor = accentColor,
@@ -2465,6 +2467,7 @@ private fun PlayerSliderThemePreviewCard(
 @Composable
 private fun ListSettingsSubScreen(
     settings: NocturneGlobalSettings,
+    showHiddenFolders: Boolean = settings.showHiddenFolders,
     discoveredFoldersCount: Int,
     hiddenFoldersCount: Int,
     accentColor: Color,
@@ -2682,7 +2685,7 @@ private fun ListSettingsSubScreen(
                 SettingsCheckboxRow(
                     title = "Show hidden folders",
                     subtitle = "Include folders starting with a dot (.)",
-                    checked = settings.showHiddenFolders,
+                    checked = showHiddenFolders,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "list_show_hidden_folders",
                     onCheckedChange = onToggleShowHiddenFolders,

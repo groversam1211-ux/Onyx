@@ -596,30 +596,31 @@ fun NocturneLibraryScreen(
 
         // Screen-layer FAB state (exact bottom clearance above floating bottom nav pill in all glass styles)
         val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
-        val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
-            val uriStr = video.uri.toString()
-            !video.isExternalIntent &&
-                !video.isSampleStream &&
-                !uriStr.startsWith("http://", ignoreCase = true) &&
-                !uriStr.startsWith("https://", ignoreCase = true) &&
-                !OnyxVaultHeaderLock.isVaultPath(uriStr) &&
-                video.bucketId != "network_stream_transient" &&
-                uriStr !in viewModel.lockedVaultUris.value &&
-                (globalSettings.showHiddenFolders || !com.example.data.VideoLibraryScanner.isInsideDotFolderPath(video.path))
-        }
-        val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
-        val canShowResumeFab = globalSettings.showFloatingResumeMiniBar &&
-            resumeTarget != null &&
-            !isPlayerOpen &&
-            !isMultiSelectActive &&
-            !isFolderMultiSelectActive &&
-            !isInAppPipActive
         val canShowSettingsSearchFab = !isPlayerOpen &&
             !isInAppPipActive &&
             !isSettingsSearchOpen
         val fabBottomClearance = if (hasFloatingGlassBottomBar) 94.dp else 0.dp
 
         val renderResumeFabOverlay: @Composable BoxScope.() -> Unit = {
+            val showHiddenFoldersForResume by viewModel.showHiddenFolders.collectAsState()
+            val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
+                val uriStr = video.uri.toString()
+                !video.isExternalIntent &&
+                    !video.isSampleStream &&
+                    !uriStr.startsWith("http://", ignoreCase = true) &&
+                    !uriStr.startsWith("https://", ignoreCase = true) &&
+                    !OnyxVaultHeaderLock.isVaultPath(uriStr) &&
+                    video.bucketId != "network_stream_transient" &&
+                    uriStr !in viewModel.lockedVaultUris.value &&
+                    (showHiddenFoldersForResume || !com.example.data.VideoLibraryScanner.isInsideDotFolderPath(video.path))
+            }
+            val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
+            val canShowResumeFab = globalSettings.showFloatingResumeMiniBar &&
+                resumeTarget != null &&
+                !isPlayerOpen &&
+                !isMultiSelectActive &&
+                !isFolderMultiSelectActive &&
+                !isInAppPipActive
             if (canShowResumeFab && resumeTarget != null) {
                 OnyxLiveResumeFabHost(
                     viewModel = viewModel,
@@ -1710,6 +1711,7 @@ fun NocturneLibraryScreen(
 
         // 5. SHEETS & DIALOGS
         if (showSortAndViewSheet) {
+            val showHiddenFoldersInSheet by viewModel.showHiddenFolders.collectAsState()
             OnyxSortAndViewBottomSheet(
                 currentViewMode = viewMode,
                 currentLayoutMode = layoutMode,
@@ -1718,6 +1720,7 @@ fun NocturneLibraryScreen(
                 currentSortField = sortField,
                 currentSortOrder = sortOrder,
                 globalSettings = globalSettings,
+                showHiddenFolders = showHiddenFoldersInSheet,
                 isInsideFolder = (activeTab == BottomTab.HOME && selectedFolder != null),
                 onApplyViewSort = { vm, lm, sf, so ->
                     viewModel.applyViewSortConfig(vm, lm, sf, so)
@@ -3556,21 +3559,29 @@ private fun OnyxHomeTabContent(
                         }
                         items(visibleFolders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                            OnyxGlassPocketFolderCard(
-                                folder = folder,
-                                globalSettings = globalSettings,
-                                style = pocketStyle,
-                                isSelected = isFolderSelected,
-                                isMultiSelectMode = isFolderSelectMode,
-                                onClick = {
-                                    if (isFolderSelectMode) {
-                                        onToggleSelectFolder(folder.bucketId)
-                                    } else {
-                                        onOpenFolder(folder)
-                                    }
-                                },
-                                onLongClick = { onFolderLongClick(folder) }
-                            )
+                            Box(
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = OnyxSwipeFadeInSpec,
+                                    fadeOutSpec = OnyxSwipeFadeOutSpec,
+                                    placementSpec = OnyxSwipePlacementSpec
+                                )
+                            ) {
+                                OnyxGlassPocketFolderCard(
+                                    folder = folder,
+                                    globalSettings = globalSettings,
+                                    style = pocketStyle,
+                                    isSelected = isFolderSelected,
+                                    isMultiSelectMode = isFolderSelectMode,
+                                    onClick = {
+                                        if (isFolderSelectMode) {
+                                            onToggleSelectFolder(folder.bucketId)
+                                        } else {
+                                            onOpenFolder(folder)
+                                        }
+                                    },
+                                    onLongClick = { onFolderLongClick(folder) }
+                                )
+                            }
                         }
                     }
                 }

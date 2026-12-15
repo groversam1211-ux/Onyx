@@ -136,6 +136,7 @@ fun OnyxSortAndViewBottomSheet(
     currentSortField: SortField,
     currentSortOrder: SortOrder,
     globalSettings: NocturneGlobalSettings,
+    showHiddenFolders: Boolean = globalSettings.showHiddenFolders,
     isInsideFolder: Boolean = false,
     onApplyViewSort: (ViewMode, LayoutMode, SortField, SortOrder) -> Unit,
     onSelectFolderViewMode: (FolderViewMode) -> Unit = {},
@@ -690,7 +691,7 @@ fun OnyxSortAndViewBottomSheet(
                         .clip(visibilityCardShape)
                         .background(onyxTheme.glassElevatedColor)
                         .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, visibilityCardShape)
-                        .clickable { onToggleShowHiddenFolders(!globalSettings.showHiddenFolders) }
+                        .clickable { onToggleShowHiddenFolders(!showHiddenFolders) }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("sort_sheet_show_hidden_folders_row")
                 ) {
@@ -723,7 +724,7 @@ fun OnyxSortAndViewBottomSheet(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     com.example.ui.components.OnyxSwitch(
-                        checked = globalSettings.showHiddenFolders,
+                        checked = showHiddenFolders,
                         onCheckedChange = onToggleShowHiddenFolders,
                         modifier = Modifier.testTag("sort_sheet_show_hidden_folders_switch")
                     )

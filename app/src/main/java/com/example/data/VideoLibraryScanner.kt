@@ -38,6 +38,8 @@ import com.example.model.SortOrder
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -324,21 +326,33 @@ class VideoLibraryScanner(
             )
         }
 
-        // 3. Optional bounded filesystem scan for dot-prefixed hidden folders (ZERO overhead when OFF)
-        if (globalSettings.showHiddenFolders && hasHiddenFolderScanPermission()) {
-            val hiddenVideos = scanHiddenDotFolders(
-                existingVideos = results,
-                enabledExts = enabledExts,
-                deletedUris = deletedUris,
-                vaultHiddenUris = vaultHiddenUris,
-                newThresholdSec = newThresholdSec
-            )
-            if (hiddenVideos.isNotEmpty()) {
-                results.addAll(hiddenVideos)
-            }
-        }
-
         results
+    }
+
+    /**
+     * Strictly read-only, cancellable, bounded filesystem scan targeting ONLY dot-prefixed
+     * hidden folders across mounted external storage volumes.
+     *
+     * - Never touches MediaStore or modifies/creates/deletes any file or directory.
+     * - Hard-excludes Onyx Private Vault directories (`.OnyxVault`, `.onyx_vault`, canonical paths,
+     *   and nested temp/staging/locked entries) BEFORE calling `listFiles()` or descending.
+     * - Pre-caches canonical paths on Dispatchers.IO so downstream Flow `combine` deduplication
+     *   runs purely in memory with zero main-thread or Composable filesystem I/O.
+     */
+    suspend fun scanHiddenDotFoldersOnly(
+        existingVideos: List<VideoItem>,
+        enabledExts: Set<String> = prefs.globalSettings.enabledFileExtensions,
+        newThresholdSec: Long = prefs.globalSettings.newTagPeriod.durationSeconds
+    ): List<VideoItem> = withContext(Dispatchers.IO) {
+        if (!hasHiddenFolderScanPermission()) return@withContext emptyList()
+        currentCoroutineContext().ensureActive()
+        scanHiddenDotFolders(
+            existingVideos = existingVideos,
+            enabledExts = enabledExts,
+            deletedUris = prefs.deletedVideoUris,
+            vaultHiddenUris = prefs.vaultHiddenUris,
+            newThresholdSec = newThresholdSec
+        )
     }
 
     private fun hasHiddenFolderScanPermission(): Boolean {
@@ -386,7 +400,7 @@ class VideoLibraryScanner(
         return rootsByCanonical.values.toList()
     }
 
-    private fun scanHiddenDotFolders(
+    private suspend fun scanHiddenDotFolders(
         existingVideos: List<VideoItem>,
         enabledExts: Set<String>,
         deletedUris: Set<String>,
@@ -402,34 +416,39 @@ class VideoLibraryScanner(
             .toSet()
             .ifEmpty { NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS }
 
-        // Strict deduplication set built from MediaStore + custom local entries
+        // Strict deduplication set built from MediaStore + custom local entries (canonicalized on IO)
         val seenKeys = HashSet<String>(existingVideos.size * 3 + 32)
         existingVideos.forEach { video ->
             seenKeys.add(video.uri.toString())
             if (video.path.isNotBlank()) {
                 seenKeys.add(video.path)
-                val canonical = canonicalOrNull(File(video.path))
+                val canonical = resolveAndCacheCanonicalPath(video.path)
                 if (canonical != null) {
                     seenKeys.add(canonical)
                 }
             }
         }
 
-        // Strict Vault exclusion boundaries (Private Vault videos MUST NEVER leak outside Vault)
-        val blockedVaultDirs = buildList {
-            canonicalOrNull(OnyxVaultHeaderLock.primaryVaultDir())?.let { add(it.trimEnd('/')) }
-            canonicalOrNull(OnyxVaultHeaderLock.legacyVaultDir(context))?.let { add(it.trimEnd('/')) }
-        }
+        // Strict Vault exclusion boundaries (Private Vault videos & staging files MUST NEVER be listed or exposed)
+        val primaryVaultFile = OnyxVaultHeaderLock.primaryVaultDir()
+        val legacyVaultFile = OnyxVaultHeaderLock.legacyVaultDir(context)
+        val blockedVaultDirs = LinkedHashSet<String>().apply {
+            add(primaryVaultFile.absolutePath.trimEnd('/'))
+            canonicalOrNull(primaryVaultFile)?.let { add(it.trimEnd('/')) }
+            add(legacyVaultFile.absolutePath.trimEnd('/'))
+            canonicalOrNull(legacyVaultFile)?.let { add(it.trimEnd('/')) }
+        }.filter { it.isNotBlank() }
+
         val vaultEntryKeys = HashSet<String>()
         prefs.getVaultMediaEntries().forEach { entry ->
             if (entry.originalUriString.isNotBlank()) vaultEntryKeys.add(entry.originalUriString)
             if (entry.originalPath.isNotBlank()) {
                 vaultEntryKeys.add(entry.originalPath)
-                canonicalOrNull(File(entry.originalPath))?.let { vaultEntryKeys.add(it) }
+                resolveAndCacheCanonicalPath(entry.originalPath)?.let { vaultEntryKeys.add(it) }
             }
             if (entry.vaultFilePath.isNotBlank()) {
                 vaultEntryKeys.add(entry.vaultFilePath)
-                canonicalOrNull(File(entry.vaultFilePath))?.let { vaultEntryKeys.add(it) }
+                resolveAndCacheCanonicalPath(entry.vaultFilePath)?.let { vaultEntryKeys.add(it) }
             }
         }
 
@@ -437,13 +456,21 @@ class VideoLibraryScanner(
         val visitedCanonicalDirs = HashSet<String>(256)
         var inlineProbeCount = 0
 
-        fun isVaultDirectory(dir: File, canonicalPath: String): Boolean {
+        fun isVaultDirectoryFast(dir: File): Boolean {
             val nameLower = dir.name.lowercase(Locale.US)
             if (nameLower == ".onyxvault" || nameLower == ".onyx_vault") return true
-            if (OnyxVaultHeaderLock.isVaultPath(dir.absolutePath) || OnyxVaultHeaderLock.isVaultPath(canonicalPath)) {
-                return true
+            val absNormalized = dir.absolutePath.replace('\\', '/').trimEnd('/')
+            if (hasVaultPathSegment(absNormalized)) return true
+            return blockedVaultDirs.any { vaultDir ->
+                absNormalized.equals(vaultDir, ignoreCase = true) ||
+                    absNormalized.startsWith("$vaultDir/", ignoreCase = true)
             }
-            val normalized = canonicalPath.trimEnd('/')
+        }
+
+        fun isVaultDirectoryCanonical(dir: File, canonicalPath: String): Boolean {
+            if (isVaultDirectoryFast(dir)) return true
+            val normalized = canonicalPath.replace('\\', '/').trimEnd('/')
+            if (hasVaultPathSegment(normalized)) return true
             return blockedVaultDirs.any { vaultDir ->
                 normalized.equals(vaultDir, ignoreCase = true) ||
                     normalized.startsWith("$vaultDir/", ignoreCase = true)
@@ -451,7 +478,8 @@ class VideoLibraryScanner(
         }
 
         fun isExcludedDirectory(dir: File, parentDirNameLower: String, canonicalPath: String): Boolean {
-            if (isVaultDirectory(dir, canonicalPath)) return true
+            // Vault exclusion is ALWAYS evaluated first, before any directory listing or descent
+            if (isVaultDirectoryCanonical(dir, canonicalPath)) return true
             val nameLower = dir.name.lowercase(Locale.US)
             if (nameLower in EXCLUDED_DIR_NAMES) return true
             if (EXCLUDED_DIR_PREFIXES.any { nameLower.startsWith(it) }) return true
@@ -461,8 +489,11 @@ class VideoLibraryScanner(
             return false
         }
 
-        fun traverse(dir: File, depth: Int, insideDotFolder: Boolean, parentDirNameLower: String) {
+        suspend fun traverse(dir: File, depth: Int, insideDotFolder: Boolean, parentDirNameLower: String) {
+            currentCoroutineContext().ensureActive()
             if (depth > MAX_HIDDEN_SCAN_DEPTH) return
+            // Pre-canonical & pre-listFiles Vault guard
+            if (depth > 0 && isVaultDirectoryFast(dir)) return
             val canonicalDir = canonicalOrNull(dir) ?: return
             if (depth > 0 && isExcludedDirectory(dir, parentDirNameLower, canonicalDir)) return
             if (!visitedCanonicalDirs.add(canonicalDir)) return
@@ -477,8 +508,18 @@ class VideoLibraryScanner(
 
             val currentNameLower = dir.name.lowercase(Locale.US)
             for (child in children) {
+                currentCoroutineContext().ensureActive()
                 if (child.isDirectory) {
                     if (depth >= MAX_HIDDEN_SCAN_DEPTH) continue
+                    // Reject Vault and known system directories BEFORE descending
+                    if (isVaultDirectoryFast(child)) continue
+                    val childNameLower = child.name.lowercase(Locale.US)
+                    if (childNameLower in EXCLUDED_DIR_NAMES ||
+                        EXCLUDED_DIR_PREFIXES.any { childNameLower.startsWith(it) } ||
+                        (currentNameLower == "android" && childNameLower in ANDROID_RESTRICTED_SUBDIRS)
+                    ) {
+                        continue
+                    }
                     val childInsideDot = insideDotFolder || child.name.startsWith(".")
                     traverse(
                         dir = child,
@@ -490,7 +531,11 @@ class VideoLibraryScanner(
                     val fileName = child.name
                     if (fileName.isBlank()) continue
                     val fileNameLower = fileName.lowercase(Locale.US)
-                    if (fileNameLower.endsWith(OnyxVaultHeaderLock.VAULT_FILE_EXTENSION)) continue
+                    if (fileNameLower.endsWith(OnyxVaultHeaderLock.VAULT_FILE_EXTENSION) ||
+                        fileNameLower.endsWith(".tmp")
+                    ) {
+                        continue
+                    }
                     if (fileNameLower.startsWith("._") ||
                         fileNameLower.startsWith(".trashed") ||
                         fileNameLower.startsWith(".thumbdata")
@@ -511,12 +556,19 @@ class VideoLibraryScanner(
                     if (sizeBytes <= 0L || !child.canRead()) continue
 
                     val absPath = child.absolutePath
-                    val canonicalFile = canonicalOrNull(child) ?: absPath
+                    val canonicalFile = resolveAndCacheCanonicalPath(absPath) ?: absPath
                     val fileUri = Uri.fromFile(child)
                     val fileUriStr = fileUri.toString()
 
                     // Strict Vault, deleted, and canonical deduplication checks
-                    if (OnyxVaultHeaderLock.isVaultPath(absPath) || OnyxVaultHeaderLock.isVaultPath(canonicalFile)) {
+                    if (hasVaultPathSegment(absPath) || hasVaultPathSegment(canonicalFile)) {
+                        continue
+                    }
+                    if (blockedVaultDirs.any { vaultDir ->
+                            canonicalFile.startsWith("$vaultDir/", ignoreCase = true) ||
+                                absPath.startsWith("$vaultDir/", ignoreCase = true)
+                        }
+                    ) {
                         continue
                     }
                     if (fileUriStr in deletedUris || absPath in deletedUris || canonicalFile in deletedUris) {
@@ -745,6 +797,72 @@ class VideoLibraryScanner(
         )
 
         private val probedMetaCache = ConcurrentHashMap<String, ProbedVideoMeta>()
+        private val canonicalPathCache = ConcurrentHashMap<String, String>()
+
+        /**
+         * Resolves and caches [File.canonicalPath] strictly on a background IO thread.
+         */
+        internal fun resolveAndCacheCanonicalPath(path: String): String? {
+            if (path.isBlank()) return null
+            canonicalPathCache[path]?.let { return it }
+            val resolved = canonicalOrNull(File(path)) ?: return null
+            canonicalPathCache[path] = resolved
+            return resolved
+        }
+
+        /**
+         * Pure in-memory merge + canonical deduplication used by Flow `combine(...)`.
+         * Never performs disk I/O (uses canonical paths pre-resolved on Dispatchers.IO).
+         */
+        fun mergeAndDeduplicateVideos(
+            normalVideos: List<VideoItem>,
+            hiddenVideos: List<VideoItem>,
+            showHiddenFolders: Boolean
+        ): List<VideoItem> {
+            if (!showHiddenFolders || hiddenVideos.isEmpty()) return normalVideos
+            val merged = ArrayList<VideoItem>(normalVideos.size + hiddenVideos.size)
+            val seenKeys = HashSet<String>((normalVideos.size + hiddenVideos.size) * 2 + 16)
+
+            for (video in normalVideos) {
+                merged.add(video)
+                seenKeys.add(video.uri.toString())
+                if (video.path.isNotBlank()) {
+                    val normalizedPath = video.path.replace('\\', '/')
+                    seenKeys.add(normalizedPath)
+                    canonicalPathCache[video.path]?.let { seenKeys.add(it) }
+                }
+            }
+
+            for (hidden in hiddenVideos) {
+                val uriStr = hidden.uri.toString()
+                val rawPath = hidden.path
+                if (hasVaultPathSegment(rawPath) || hasVaultPathSegment(uriStr)) continue
+                val normalizedPath = rawPath.replace('\\', '/')
+                val cachedCanonical = if (rawPath.isNotBlank()) canonicalPathCache[rawPath] else null
+                if (cachedCanonical != null && hasVaultPathSegment(cachedCanonical)) continue
+
+                if (uriStr in seenKeys) continue
+                if (normalizedPath.isNotBlank() && normalizedPath in seenKeys) continue
+                if (cachedCanonical != null && cachedCanonical in seenKeys) continue
+
+                merged.add(hidden)
+                seenKeys.add(uriStr)
+                if (normalizedPath.isNotBlank()) seenKeys.add(normalizedPath)
+                if (cachedCanonical != null) seenKeys.add(cachedCanonical)
+            }
+
+            return merged
+        }
+
+        fun hasVaultPathSegment(pathOrUri: String?): Boolean {
+            if (pathOrUri.isNullOrBlank()) return false
+            if (OnyxVaultHeaderLock.isVaultPath(pathOrUri)) return true
+            val normalized = pathOrUri.replace('\\', '/')
+            return normalized.split('/').any { segment ->
+                segment.equals(OnyxVaultHeaderLock.PRIMARY_VAULT_DIR_NAME, ignoreCase = true) ||
+                    segment.equals(OnyxVaultHeaderLock.LEGACY_VAULT_DIR_NAME, ignoreCase = true)
+            }
+        }
 
         fun isInsideDotFolderPath(path: String?): Boolean {
             if (path.isNullOrBlank()) return false

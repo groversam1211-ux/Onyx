@@ -1584,6 +1584,10 @@ class NocturnePrefs(context: Context) {
                 .apply()
         }
 
+    fun setShowHiddenFoldersPref(enabled: Boolean) {
+        prefs.edit().putBoolean("show_hidden_folders", enabled).apply()
+    }
+
     var favoriteStreamUris: Set<String>
         get() = prefs.getStringSet("stage3_favorite_stream_uris", emptySet())?.toSet() ?: emptySet()
         set(value) {

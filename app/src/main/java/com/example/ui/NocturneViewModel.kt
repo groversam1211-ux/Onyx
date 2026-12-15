@@ -86,9 +86,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -466,7 +469,13 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _isInitialScanComplete = MutableStateFlow(false)
     val isInitialScanCompleteFlow: StateFlow<Boolean> = _isInitialScanComplete.asStateFlow()
 
-    // Unfiltered raw scanned list (includes vault items & hidden folders for management screens)
+    // Separate source flows merged reactively with _showHiddenFoldersFlow via combine(...)
+    private val _normalVideosFlow = MutableStateFlow<List<VideoItem>>(emptyList())
+    private val _hiddenVideosFlow = MutableStateFlow<List<VideoItem>>(emptyList())
+    private val _showHiddenFoldersFlow = MutableStateFlow(prefs.globalSettings.showHiddenFolders)
+    val showHiddenFolders: StateFlow<Boolean> = _showHiddenFoldersFlow.asStateFlow()
+
+    // Merged active raw list kept in sync by the reactive combine pipeline
     private val _rawScannedVideos = MutableStateFlow<List<VideoItem>>(emptyList())
 
     // Public visible videos (excludes locked Vault items and hidden folders)
@@ -752,6 +761,8 @@ class NocturneViewModel @JvmOverloads constructor(
     @Volatile
     private var pendingEnableHiddenFoldersAfterPermission: Boolean = false
 
+    private var hiddenFolderScanJob: Job? = null
+    private var hiddenPrefPersistJob: Job? = null
     private var hiddenMetadataEnrichJob: Job? = null
 
     private var vaultBackgroundedAtMs: Long = 0L
@@ -776,16 +787,22 @@ class NocturneViewModel @JvmOverloads constructor(
     private fun commitPendingSplashScanIfReady() {
         val pending = pendingSplashScannedVideos ?: return
         pendingSplashScannedVideos = null
-        _rawScannedVideos.value = pending
         _customStreamEntries.value = prefs.getCustomStreams()
-        applySortingAndGrouping(pending)
+        _normalVideosFlow.value = pending
+        refreshVaultVideosList(pending)
+        val mergedNow = VideoLibraryScanner.mergeAndDeduplicateVideos(
+            normalVideos = pending,
+            hiddenVideos = _hiddenVideosFlow.value,
+            showHiddenFolders = _showHiddenFoldersFlow.value
+        )
+        commitPublicLibrarySnapshot(computePublicLibrarySnapshot(mergedNow))
         _isScanning.value = false
         if (_hasStoragePermission.value) {
             isInitialScanComplete = true
             _isInitialScanComplete.value = true
         }
-        if (_globalSettings.value.showHiddenFolders) {
-            enrichHiddenFileMetadataInBackground(pending)
+        if (_showHiddenFoldersFlow.value) {
+            launchHiddenFoldersScan(delayMs = 0L)
         }
     }
 
@@ -808,8 +825,19 @@ class NocturneViewModel @JvmOverloads constructor(
         if (!enabled) {
             pendingEnableHiddenFoldersAfterPermission = false
             _showHiddenFoldersPermissionDialog.value = false
-            if (_globalSettings.value.showHiddenFolders) {
-                updateGlobalSettings { it.copy(showHiddenFolders = false) }
+            // Cancel any in-flight hidden-folder scan or metadata enrichment immediately
+            hiddenFolderScanJob?.cancel()
+            hiddenFolderScanJob = null
+            hiddenMetadataEnrichJob?.cancel()
+            hiddenMetadataEnrichJob = null
+            if (_showHiddenFoldersFlow.value) {
+                // Optimistic in-memory flip (< 0.01ms on Main) -> Switch animates smoothly with zero root recomposition,
+                // and combine() hides dot-folders on the very next frame (0ms lag).
+                _showHiddenFoldersFlow.value = false
+                hiddenPrefPersistJob?.cancel()
+                hiddenPrefPersistJob = viewModelScope.launch(Dispatchers.IO) {
+                    prefs.setShowHiddenFoldersPref(false)
+                }
             }
             return
         }
@@ -829,8 +857,41 @@ class NocturneViewModel @JvmOverloads constructor(
 
         pendingEnableHiddenFoldersAfterPermission = false
         _showHiddenFoldersPermissionDialog.value = false
-        if (!_globalSettings.value.showHiddenFolders) {
-            updateGlobalSettings { it.copy(showHiddenFolders = true) }
+        // Optimistic in-memory flip (< 0.01ms on Main) so Switch thumb animates smoothly with zero root recomposition.
+        // If _hiddenVideosFlow already holds cached results from this session, combine() reveals them immediately.
+        _showHiddenFoldersFlow.value = true
+        hiddenPrefPersistJob?.cancel()
+        hiddenPrefPersistJob = viewModelScope.launch(Dispatchers.IO) {
+            prefs.setShowHiddenFoldersPref(true)
+        }
+        // Delay heavy filesystem traversal ~190ms so the 180ms OnyxSwitch thumb animation & sheet ripple finish cleanly
+        launchHiddenFoldersScan(delayMs = 190L)
+    }
+
+    private fun launchHiddenFoldersScan(delayMs: Long) {
+        hiddenFolderScanJob?.cancel()
+        hiddenMetadataEnrichJob?.cancel()
+        hiddenMetadataEnrichJob = null
+        hiddenFolderScanJob = viewModelScope.launch(Dispatchers.IO) {
+            if (delayMs > 0L) {
+                delay(delayMs)
+            }
+            ensureActive()
+            if (!_showHiddenFoldersFlow.value) return@launch
+            val normalSnapshot = _normalVideosFlow.value
+            val settingsSnapshot = _globalSettings.value
+            val scannedHidden = scanner.scanHiddenDotFoldersOnly(
+                existingVideos = normalSnapshot,
+                enabledExts = settingsSnapshot.enabledFileExtensions,
+                newThresholdSec = settingsSnapshot.newTagPeriod.durationSeconds
+            )
+            ensureActive()
+            if (!_showHiddenFoldersFlow.value) return@launch
+            val mergedHidden = mergeScannedVideosPreservingUnchanged(_hiddenVideosFlow.value, scannedHidden)
+            if (mergedHidden != _hiddenVideosFlow.value) {
+                _hiddenVideosFlow.value = mergedHidden
+            }
+            enrichHiddenFileMetadataInBackground(mergedHidden)
         }
     }
 
@@ -897,6 +958,32 @@ class NocturneViewModel @JvmOverloads constructor(
                             _dynamicCinemaColorArgb.value = extracted
                         }
                     }
+                }
+            }
+            // Reactive merge pipeline combining normalVideosFlow, hiddenVideosFlow, and showHiddenFoldersFlow.
+            // Runs canonical deduplication, grouping, and sorting on Dispatchers.Default so toggling
+            // show_hidden_folders never reloads MediaStore, never blocks Main, and never touches Private Vault.
+            viewModelScope.launch {
+                combine(
+                    _normalVideosFlow,
+                    _hiddenVideosFlow,
+                    _showHiddenFoldersFlow
+                ) { normalVideos, hiddenVideos, showHidden ->
+                    Triple(normalVideos, hiddenVideos, showHidden)
+                }.collectLatest { (normalVideos, hiddenVideos, showHidden) ->
+                    if (isSplashVisible) return@collectLatest
+                    if (normalVideos.isEmpty() && hiddenVideos.isEmpty() && !isInitialScanComplete) {
+                        return@collectLatest
+                    }
+                    val snapshot = withContext(Dispatchers.Default) {
+                        val mergedRaw = VideoLibraryScanner.mergeAndDeduplicateVideos(
+                            normalVideos = normalVideos,
+                            hiddenVideos = hiddenVideos,
+                            showHiddenFolders = showHidden
+                        )
+                        computePublicLibrarySnapshot(mergedRaw)
+                    }
+                    commitPublicLibrarySnapshot(snapshot)
                 }
             }
             if (initialGranted) {
@@ -1042,17 +1129,12 @@ class NocturneViewModel @JvmOverloads constructor(
             pendingEnableHiddenFoldersAfterPermission = false
             val hasAllFilesAccess = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
             if (hasAllFilesAccess) {
-                _showHiddenFoldersPermissionDialog.value = false
-                if (!_globalSettings.value.showHiddenFolders) {
-                    updateGlobalSettings { it.copy(showHiddenFolders = true) }
-                } else {
-                    refreshLibrary()
-                }
+                setShowHiddenFolders(true)
                 return
             }
         }
 
-        if (granted && (!prev || _rawScannedVideos.value.isEmpty() || !isInitialScanComplete)) {
+        if (granted && (!prev || _normalVideosFlow.value.isEmpty() || !isInitialScanComplete)) {
             _isScanning.value = true
             refreshLibrary()
         } else if (granted && prev && prevPartial != nowPartial) {
@@ -1130,7 +1212,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun refreshLibrary() {
-        if (_rawScannedVideos.value.isEmpty() && !isSplashVisible) {
+        if (_normalVideosFlow.value.isEmpty() && !isSplashVisible) {
             _isScanning.value = true
         }
         viewModelScope.launch {
@@ -1138,22 +1220,31 @@ class NocturneViewModel @JvmOverloads constructor(
             _hasStoragePermission.value = granted
             hasCheckedPermissions = true
             _hasCheckedPermissions.value = true
-            val scanned = withContext(Dispatchers.IO) {
+            val scannedNormal = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
             if (isSplashVisible) {
-                pendingSplashScannedVideos = scanned
+                pendingSplashScannedVideos = scannedNormal
             } else {
-                _rawScannedVideos.value = scanned
                 _customStreamEntries.value = prefs.getCustomStreams()
-                applySortingAndGrouping(scanned)
+                _normalVideosFlow.value = scannedNormal
+                refreshVaultVideosList(scannedNormal)
+                val mergedNow = withContext(Dispatchers.Default) {
+                    val merged = VideoLibraryScanner.mergeAndDeduplicateVideos(
+                        normalVideos = scannedNormal,
+                        hiddenVideos = _hiddenVideosFlow.value,
+                        showHiddenFolders = _showHiddenFoldersFlow.value
+                    )
+                    computePublicLibrarySnapshot(merged)
+                }
+                commitPublicLibrarySnapshot(mergedNow)
                 _isScanning.value = false
                 if (granted) {
                     isInitialScanComplete = true
                     _isInitialScanComplete.value = true
                 }
-                if (_globalSettings.value.showHiddenFolders) {
-                    enrichHiddenFileMetadataInBackground(scanned)
+                if (_showHiddenFoldersFlow.value) {
+                    launchHiddenFoldersScan(delayMs = 0L)
                 }
             }
         }
@@ -1164,26 +1255,35 @@ class NocturneViewModel @JvmOverloads constructor(
             _isRefreshing.value = true
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
-            val scanned = withContext(Dispatchers.IO) {
+            val scannedNormal = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
-            _rawScannedVideos.value = scanned
             _customStreamEntries.value = prefs.getCustomStreams()
-            applySortingAndGrouping(scanned)
+            _normalVideosFlow.value = scannedNormal
+            refreshVaultVideosList(scannedNormal)
+            val mergedNow = withContext(Dispatchers.Default) {
+                val merged = VideoLibraryScanner.mergeAndDeduplicateVideos(
+                    normalVideos = scannedNormal,
+                    hiddenVideos = _hiddenVideosFlow.value,
+                    showHiddenFolders = _showHiddenFoldersFlow.value
+                )
+                computePublicLibrarySnapshot(merged)
+            }
+            commitPublicLibrarySnapshot(mergedNow)
             if (granted) {
                 isInitialScanComplete = true
                 _isInitialScanComplete.value = true
             }
-            if (_globalSettings.value.showHiddenFolders) {
-                enrichHiddenFileMetadataInBackground(scanned)
+            if (_showHiddenFoldersFlow.value) {
+                launchHiddenFoldersScan(delayMs = 0L)
             }
             delay(180L)
             _isRefreshing.value = false
         }
     }
 
-    private fun enrichHiddenFileMetadataInBackground(scanned: List<VideoItem>) {
-        val candidates = scanned.filter {
+    private fun enrichHiddenFileMetadataInBackground(scannedHidden: List<VideoItem>) {
+        val candidates = scannedHidden.filter {
             it.uri.scheme == "file" &&
                 it.path.isNotBlank() &&
                 (it.durationMs <= 0L || it.width <= 0 || it.height <= 0)
@@ -1193,7 +1293,8 @@ class NocturneViewModel @JvmOverloads constructor(
         hiddenMetadataEnrichJob = viewModelScope.launch(Dispatchers.IO) {
             val batch = HashMap<String, VideoItem>(16)
             for (video in candidates) {
-                if (!_globalSettings.value.showHiddenFolders) break
+                ensureActive()
+                if (!_showHiddenFoldersFlow.value) break
                 val enriched = scanner.probeFileVideoMetadata(video)
                 if (enriched != null) {
                     batch[video.uri.toString()] = enriched
@@ -1201,24 +1302,20 @@ class NocturneViewModel @JvmOverloads constructor(
                 if (batch.size >= 15) {
                     val snapshot = HashMap(batch)
                     batch.clear()
-                    withContext(Dispatchers.Main) {
-                        applyEnrichedHiddenMetadataBatch(snapshot)
-                    }
-                }
-            }
-            if (batch.isNotEmpty() && _globalSettings.value.showHiddenFolders) {
-                val snapshot = HashMap(batch)
-                withContext(Dispatchers.Main) {
                     applyEnrichedHiddenMetadataBatch(snapshot)
                 }
+            }
+            if (batch.isNotEmpty() && _showHiddenFoldersFlow.value) {
+                val snapshot = HashMap(batch)
+                applyEnrichedHiddenMetadataBatch(snapshot)
             }
         }
     }
 
     private fun applyEnrichedHiddenMetadataBatch(enrichedByUri: Map<String, VideoItem>) {
-        if (enrichedByUri.isEmpty() || !_globalSettings.value.showHiddenFolders) return
+        if (enrichedByUri.isEmpty() || !_showHiddenFoldersFlow.value) return
         var changed = false
-        val updatedRaw = _rawScannedVideos.value.map { existing ->
+        val updatedHidden = _hiddenVideosFlow.value.map { existing ->
             val enriched = enrichedByUri[existing.uri.toString()]
             if (enriched != null &&
                 (existing.durationMs != enriched.durationMs ||
@@ -1237,8 +1334,7 @@ class NocturneViewModel @JvmOverloads constructor(
             }
         }
         if (changed) {
-            _rawScannedVideos.value = updatedRaw
-            applySortingAndGrouping(updatedRaw)
+            _hiddenVideosFlow.value = updatedHidden
         }
     }
 
@@ -1260,13 +1356,13 @@ class NocturneViewModel @JvmOverloads constructor(
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
             if (!granted) return@launch
-            val scanned = withContext(Dispatchers.IO) {
+            val scannedNormal = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
-            val merged = mergeScannedVideosPreservingUnchanged(_rawScannedVideos.value, scanned)
-            if (merged != _rawScannedVideos.value) {
-                _rawScannedVideos.value = merged
-                applySortingAndGrouping(merged, deferEmptyFolderExit = true)
+            val merged = mergeScannedVideosPreservingUnchanged(_normalVideosFlow.value, scannedNormal)
+            if (merged != _normalVideosFlow.value) {
+                _normalVideosFlow.value = merged
+                refreshVaultVideosList(merged)
             }
         }
     }
@@ -1280,22 +1376,22 @@ class NocturneViewModel @JvmOverloads constructor(
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
             if (!granted) return@launch
-            val scanned = withContext(Dispatchers.IO) {
+            val scannedNormal = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
             }
-            val merged = mergeScannedVideosPreservingUnchanged(_rawScannedVideos.value, scanned)
-            if (merged != _rawScannedVideos.value) {
-                _rawScannedVideos.value = merged
-                applySortingAndGrouping(merged, deferEmptyFolderExit = true)
+            val merged = mergeScannedVideosPreservingUnchanged(_normalVideosFlow.value, scannedNormal)
+            if (merged != _normalVideosFlow.value) {
+                _normalVideosFlow.value = merged
+                refreshVaultVideosList(merged)
             }
         }
     }
 
-    private fun refreshSavedMetadataOnItems() {
-        val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
-        val updatedRaw = _rawScannedVideos.value.map { video ->
-            val saved = prefs.getVideoProgress(video.uri.toString())
-            val customTitle = prefs.getCustomVideoTitle(video.uri.toString()) ?: video.title
+    private fun patchSavedMetadata(videos: List<VideoItem>, thresholdSec: Long): List<VideoItem> {
+        return videos.map { video ->
+            val uriStr = video.uri.toString()
+            val saved = prefs.getVideoProgress(uriStr)
+            val customTitle = prefs.getCustomVideoTitle(uriStr) ?: video.title
             if (saved != null) {
                 video.copy(
                     title = customTitle,
@@ -1317,66 +1413,64 @@ class NocturneViewModel @JvmOverloads constructor(
                 )
             }
         }
-        _rawScannedVideos.value = updatedRaw
-        applySortingAndGrouping(updatedRaw)
+    }
+
+    private fun refreshSavedMetadataOnItems() {
+        val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
+        val updatedNormal = patchSavedMetadata(_normalVideosFlow.value, thresholdSec)
+        val updatedHidden = patchSavedMetadata(_hiddenVideosFlow.value, thresholdSec)
+        _normalVideosFlow.value = updatedNormal
+        _hiddenVideosFlow.value = updatedHidden
+        val mergedRaw = VideoLibraryScanner.mergeAndDeduplicateVideos(
+            normalVideos = updatedNormal,
+            hiddenVideos = updatedHidden,
+            showHiddenFolders = _showHiddenFoldersFlow.value
+        )
+        applySortingAndGrouping(mergedRaw)
         _totalWatchedMinutes.value = (prefs.totalWatchedMs / 60_000L).toInt()
         _totalPlaysCount.value = prefs.totalPlaysCount
     }
 
     private suspend fun refreshSavedMetadataOnItemsAsync() {
         val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
-        val rawSnapshot = _rawScannedVideos.value
-        val updatedRaw = withContext(Dispatchers.Default) {
-            rawSnapshot.map { video ->
-                val uriStr = video.uri.toString()
-                val saved = prefs.getVideoProgress(uriStr)
-                val customTitle = prefs.getCustomVideoTitle(uriStr) ?: video.title
-                if (saved != null) {
-                    video.copy(
-                        title = customTitle,
-                        lastPositionMs = saved.positionMs,
-                        durationMs = if (saved.durationMs > 0L) saved.durationMs else video.durationMs,
-                        watchCount = saved.watchCount,
-                        lastPlayedTimestamp = saved.lastPlayedTimestamp,
-                        explicitWatched = saved.explicitWatched,
-                        newThresholdSeconds = thresholdSec
-                    )
-                } else {
-                    video.copy(
-                        title = customTitle,
-                        lastPositionMs = 0L,
-                        watchCount = 0,
-                        lastPlayedTimestamp = 0L,
-                        explicitWatched = null,
-                        newThresholdSeconds = thresholdSec
-                    )
-                }
-            }
+        val normalSnapshot = _normalVideosFlow.value
+        val hiddenSnapshot = _hiddenVideosFlow.value
+        val (updatedNormal, updatedHidden) = withContext(Dispatchers.Default) {
+            patchSavedMetadata(normalSnapshot, thresholdSec) to patchSavedMetadata(hiddenSnapshot, thresholdSec)
         }
-        _rawScannedVideos.value = updatedRaw
-        applySortingAndGrouping(updatedRaw)
+        _normalVideosFlow.value = updatedNormal
+        _hiddenVideosFlow.value = updatedHidden
+        val mergedRaw = withContext(Dispatchers.Default) {
+            VideoLibraryScanner.mergeAndDeduplicateVideos(
+                normalVideos = updatedNormal,
+                hiddenVideos = updatedHidden,
+                showHiddenFolders = _showHiddenFoldersFlow.value
+            )
+        }
+        applySortingAndGrouping(mergedRaw)
         _totalWatchedMinutes.value = (prefs.totalWatchedMs / 60_000L).toInt()
         _totalPlaysCount.value = prefs.totalPlaysCount
     }
 
-    private fun applySortingAndGrouping(
-        rawVideos: List<VideoItem>,
-        deferEmptyFolderExit: Boolean = false
-    ) {
+    private data class PublicLibrarySnapshot(
+        val mergedRaw: List<VideoItem>,
+        val allDiscoveredFolders: List<VideoFolder>,
+        val sortedPublicVideos: List<VideoItem>,
+        val sortedFolders: List<VideoFolder>,
+        val byBucket: Map<String, List<VideoItem>>,
+        val byParent: Map<String, List<VideoItem>>,
+        val byName: Map<String, List<VideoItem>>,
+        val lastPlayedVideo: VideoItem?
+    )
+
+    private fun refreshVaultVideosList(rawVideos: List<VideoItem>) {
         val vaultSet = _lockedVaultUris.value
         val vaultEntries = prefs.getVaultMediaEntries()
         val vaultOriginalUris = vaultEntries.map { it.originalUriString }.toSet()
         val vaultOriginalPaths = vaultEntries.mapNotNull { it.originalPath.takeIf { p -> p.isNotBlank() } }.toSet()
-        val hiddenBuckets = _globalSettings.value.hiddenFolderBucketIds
-        val hiddenPathsNormalized = _globalSettings.value.hiddenFolderPaths
-            .map { it.trim().trimEnd('/').lowercase(Locale.US) }
-            .filter { it.isNotEmpty() }
-            .toSet()
         val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
 
-        val normalizedRaw = rawVideos.map { it.copy(newThresholdSeconds = thresholdSec) }
-
-        // 1. Build Private Vault videos from relocated `.onyx_vault` entries + any matching raw items
+        // Build Private Vault videos from relocated `.OnyxVault` / `.onyx_vault` entries + any matching raw items
         val relocatedVaultItems = vaultEntries.map { entry ->
             val vaultFile = File(entry.vaultFilePath)
             val playUri = if (vaultFile.exists()) {
@@ -1419,75 +1513,81 @@ class NocturneViewModel @JvmOverloads constructor(
                 newThresholdSeconds = thresholdSec
             )
         }
-        val extraLockedFromRaw = normalizedRaw.filter { video ->
+        val extraLockedFromRaw = rawVideos.filter { video ->
             val u = video.uri.toString()
             (u in vaultSet || video.path in vaultSet) && u !in vaultOriginalUris && video.path !in vaultOriginalPaths
-        }
+        }.map { it.copy(newThresholdSeconds = thresholdSec) }
         val combinedVaultItems = (relocatedVaultItems + extraLockedFromRaw)
             .distinctBy { it.uri.toString() }
         _vaultVideos.value = scanner.sortVideos(combinedVaultItems, _sortField.value, _sortOrder.value)
+    }
 
-        // 2. Build all non-vault folders for the Settings Folder Whitelist screen (strictly excluding vault items)
+    /**
+     * Pure read-only computation of public Folders, All Videos, lookup maps, and Resume target.
+     * Safe to run on Dispatchers.Default; NEVER mutates Private Vault state.
+     */
+    private fun computePublicLibrarySnapshot(rawVideos: List<VideoItem>): PublicLibrarySnapshot {
+        val vaultSet = _lockedVaultUris.value
+        val vaultEntries = prefs.getVaultMediaEntries()
+        val vaultOriginalUris = vaultEntries.map { it.originalUriString }.toSet()
+        val vaultOriginalPaths = vaultEntries.mapNotNull { it.originalPath.takeIf { p -> p.isNotBlank() } }.toSet()
+        val settings = _globalSettings.value
+        val sortField = _sortField.value
+        val sortOrder = _sortOrder.value
+        val hiddenBuckets = settings.hiddenFolderBucketIds
+        val hiddenPathsNormalized = settings.hiddenFolderPaths
+            .map { it.trim().trimEnd('/').lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val thresholdSec = settings.newTagPeriod.durationSeconds
+        val normalizedRaw = rawVideos.map {
+            if (it.newThresholdSeconds == thresholdSec) it else it.copy(newThresholdSeconds = thresholdSec)
+        }
+
+        // Strictly exclude Private Vault items from all public library surfaces
         val nonVaultVideos = normalizedRaw.filterNot { video ->
             val u = video.uri.toString()
             u in vaultSet ||
                 video.path in vaultSet ||
                 u in vaultOriginalUris ||
                 video.path in vaultOriginalPaths ||
-                OnyxVaultHeaderLock.isVaultPath(video.path)
+                VideoLibraryScanner.hasVaultPathSegment(video.path) ||
+                VideoLibraryScanner.hasVaultPathSegment(u)
         }
         val lastUri = prefs.lastPlayedUri
-        val highlightLast = _globalSettings.value.highlightLastMediaInFolder
+        val highlightLast = settings.highlightLastMediaInFolder
         val allGroupedFolders = scanner.groupIntoFolders(
             videos = nonVaultVideos,
             lastPlayedUri = if (highlightLast) lastUri else null
         ).filter { it.videos.isNotEmpty() }
-        _allDiscoveredFolders.value = scanner.sortFolders(allGroupedFolders, _sortField.value, _sortOrder.value)
+        val sortedDiscoveredFolders = scanner.sortFolders(allGroupedFolders, sortField, sortOrder)
 
-        // 3. Filter public videos by hidden folders and enabled extensions
-        val enabledExts = _globalSettings.value.enabledFileExtensions
+        val enabledExts = settings.enabledFileExtensions
         val publicVideos = nonVaultVideos.filter { video ->
             val parentPath = video.path
                 .takeIf { it.isNotBlank() }
-                ?.let { File(it).parent?.trim()?.trimEnd('/')?.lowercase(Locale.US) }
+                ?.substringBeforeLast('/', missingDelimiterValue = "")
+                ?.trim()
+                ?.trimEnd('/')
+                ?.lowercase(Locale.US)
+                ?.takeIf { it.isNotEmpty() }
             val folderHiddenByPath = parentPath != null && parentPath in hiddenPathsNormalized
             val folderAllowed = video.bucketId !in hiddenBuckets && !folderHiddenByPath
             val extAllowed = enabledExts.isEmpty() || video.extension in enabledExts
             folderAllowed && extAllowed
         }
-        val sortedPublic = scanner.sortVideos(publicVideos, _sortField.value, _sortOrder.value)
-        _allVideos.value = sortedPublic
+        val sortedPublic = scanner.sortVideos(publicVideos, sortField, sortOrder)
 
-        // Spec 7.1: If a folder has 0 visible videos remaining after moving its videos to the Vault, hide that folder.
-        // Preserve exact existing VideoFolder references for all unaffected folders so Home rows & thumbnails never re-bind or blink.
         val previousFoldersByBucket = _folders.value.associateBy { it.bucketId }
         val publicFolders = scanner.groupIntoFolders(
             videos = sortedPublic,
             lastPlayedUri = if (highlightLast) lastUri else null
         ).filter { it.videos.isNotEmpty() }
-        val sortedFolders = scanner.sortFolders(publicFolders, _sortField.value, _sortOrder.value)
+        val sortedFolders = scanner.sortFolders(publicFolders, sortField, sortOrder)
             .map { folder ->
                 previousFoldersByBucket[folder.bucketId]?.takeIf { it == folder } ?: folder
             }
-        _folders.value = sortedFolders
-        if (sortedFolders.isNotEmpty() && !hasPrewarmedStartupFolders) {
-            hasPrewarmedStartupFolders = true
-            val previewVideos = sortedFolders
-                .take(16)
-                .flatMap { it.videos.take(3) }
-                .distinctBy { it.uri.toString() }
-                .take(40)
-            if (previewVideos.isNotEmpty()) {
-                viewModelScope.launch(Dispatchers.IO) {
-                    com.example.data.OnyxThumbnailLoader.prewarmVisibleFromDisk(
-                        context = getApplication(),
-                        items = previewVideos
-                    )
-                }
-            }
-        }
 
-        // Point 2B: Pre-build O(1) folder lookup maps preserving current folder sort order
         val byBucket = HashMap<String, List<VideoItem>>(sortedFolders.size)
         val byParent = HashMap<String, List<VideoItem>>(sortedFolders.size)
         val byName = HashMap<String, List<VideoItem>>(sortedFolders.size)
@@ -1502,7 +1602,10 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             val firstParent = folderVideos.firstOrNull()?.path
                 ?.takeIf { it.isNotBlank() }
-                ?.let { File(it).parent?.trim()?.trimEnd('/')?.lowercase(Locale.US) }
+                ?.substringBeforeLast('/', missingDelimiterValue = "")
+                ?.trim()
+                ?.trimEnd('/')
+                ?.lowercase(Locale.US)
             if (!firstParent.isNullOrBlank()) {
                 byParent[firstParent] = folderVideos
             }
@@ -1511,9 +1614,77 @@ class NocturneViewModel @JvmOverloads constructor(
                 byName[normalizedName] = folderVideos
             }
         }
-        folderVideosByBucketId = byBucket
-        folderVideosByParentPath = byParent
-        folderVideosByName = byName
+
+        val localPublicCandidates = sortedPublic.filter { video ->
+            val u = video.uri.toString()
+            !video.isSampleStream &&
+                !u.startsWith("http://", ignoreCase = true) &&
+                !u.startsWith("https://", ignoreCase = true) &&
+                !VideoLibraryScanner.hasVaultPathSegment(u) &&
+                u !in vaultSet &&
+                u !in vaultOriginalUris
+        }
+        val preferredLocalUri = prefs.lastPublicLocalVideoUri ?: lastUri
+        val foundLast = if (
+            preferredLocalUri != null &&
+            preferredLocalUri !in vaultSet &&
+            preferredLocalUri !in vaultOriginalUris &&
+            !preferredLocalUri.startsWith("http", ignoreCase = true) &&
+            !VideoLibraryScanner.hasVaultPathSegment(preferredLocalUri)
+        ) {
+            localPublicCandidates.find { it.uri.toString() == preferredLocalUri }
+                ?: localPublicCandidates.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
+        } else {
+            localPublicCandidates.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
+        }
+        val resolvedLastPlayed = foundLast ?: if (suppressUnwatchedResumeFallback) null else localPublicCandidates.firstOrNull()
+
+        return PublicLibrarySnapshot(
+            mergedRaw = normalizedRaw,
+            allDiscoveredFolders = sortedDiscoveredFolders,
+            sortedPublicVideos = sortedPublic,
+            sortedFolders = sortedFolders,
+            byBucket = byBucket,
+            byParent = byParent,
+            byName = byName,
+            lastPlayedVideo = resolvedLastPlayed
+        )
+    }
+
+    private fun commitPublicLibrarySnapshot(snapshot: PublicLibrarySnapshot) {
+        if (_rawScannedVideos.value != snapshot.mergedRaw) {
+            _rawScannedVideos.value = snapshot.mergedRaw
+        }
+        if (_allDiscoveredFolders.value != snapshot.allDiscoveredFolders) {
+            _allDiscoveredFolders.value = snapshot.allDiscoveredFolders
+        }
+        if (_allVideos.value != snapshot.sortedPublicVideos) {
+            _allVideos.value = snapshot.sortedPublicVideos
+        }
+        if (_folders.value != snapshot.sortedFolders) {
+            _folders.value = snapshot.sortedFolders
+        }
+
+        if (snapshot.sortedFolders.isNotEmpty() && !hasPrewarmedStartupFolders) {
+            hasPrewarmedStartupFolders = true
+            val previewVideos = snapshot.sortedFolders
+                .take(16)
+                .flatMap { it.videos.take(3) }
+                .distinctBy { it.uri.toString() }
+                .take(40)
+            if (previewVideos.isNotEmpty()) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    com.example.data.OnyxThumbnailLoader.prewarmVisibleFromDisk(
+                        context = getApplication(),
+                        items = previewVideos
+                    )
+                }
+            }
+        }
+
+        folderVideosByBucketId = snapshot.byBucket
+        folderVideosByParentPath = snapshot.byParent
+        folderVideosByName = snapshot.byName
 
         if (_isPlayerFullScreenOpen.value && playerEngine.playlistQueue.value.size <= 1) {
             playerEngine.currentVideo.value?.let { activeVid ->
@@ -1525,43 +1696,29 @@ class NocturneViewModel @JvmOverloads constructor(
         }
 
         _selectedFolder.value?.let { currentFolder ->
-            val updatedFolder = sortedFolders.find { it.bucketId == currentFolder.bucketId }
+            val updatedFolder = snapshot.sortedFolders.find { it.bucketId == currentFolder.bucketId }
             emptyFolderExitJob?.cancel()
             emptyFolderExitJob = null
             if (updatedFolder != null && updatedFolder.videos.isNotEmpty()) {
-                _selectedFolder.value = updatedFolder
+                if (_selectedFolder.value != updatedFolder) {
+                    _selectedFolder.value = updatedFolder
+                }
             } else {
-                // Close emptied folder immediately so OnyxOverlayTransition begins its exact smooth
-                // fade-out back to Home without ever flashing an empty-folder state.
                 _selectedFolder.value = null
             }
         }
 
-        // Point 5: Floating Resume Play Button strictly targets public local videos (never Network Streams or Vault items)
-        val localPublicCandidates = sortedPublic.filter { video ->
-            val u = video.uri.toString()
-            !video.isSampleStream &&
-                !u.startsWith("http://", ignoreCase = true) &&
-                !u.startsWith("https://", ignoreCase = true) &&
-                !OnyxVaultHeaderLock.isVaultPath(u) &&
-                u !in vaultSet &&
-                u !in vaultOriginalUris &&
-                (video.path.isBlank() || File(video.path).exists())
+        if (_lastPlayedVideo.value != snapshot.lastPlayedVideo) {
+            _lastPlayedVideo.value = snapshot.lastPlayedVideo
         }
-        val preferredLocalUri = prefs.lastPublicLocalVideoUri ?: lastUri
-        val foundLast = if (
-            preferredLocalUri != null &&
-            preferredLocalUri !in vaultSet &&
-            preferredLocalUri !in vaultOriginalUris &&
-            !preferredLocalUri.startsWith("http", ignoreCase = true) &&
-            !OnyxVaultHeaderLock.isVaultPath(preferredLocalUri)
-        ) {
-            localPublicCandidates.find { it.uri.toString() == preferredLocalUri }
-                ?: localPublicCandidates.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
-        } else {
-            localPublicCandidates.filter { it.lastPlayedTimestamp > 0L }.maxByOrNull { it.lastPlayedTimestamp }
-        }
-        _lastPlayedVideo.value = foundLast ?: if (suppressUnwatchedResumeFallback) null else localPublicCandidates.firstOrNull()
+    }
+
+    private fun applySortingAndGrouping(
+        rawVideos: List<VideoItem>,
+        deferEmptyFolderExit: Boolean = false
+    ) {
+        refreshVaultVideosList(rawVideos)
+        commitPublicLibrarySnapshot(computePublicLibrarySnapshot(rawVideos))
     }
 
     fun applyViewSortConfig(
@@ -3115,6 +3272,14 @@ class NocturneViewModel @JvmOverloads constructor(
         if (clearResumeFabIfNone && promotedLastPlayed == null) {
             suppressUnwatchedResumeFallback = true
         }
+        val filteredNormal = _normalVideosFlow.value.filterNot { it.uri.toString() in deadUris }
+        if (filteredNormal.size != _normalVideosFlow.value.size) {
+            _normalVideosFlow.value = filteredNormal
+        }
+        val filteredHidden = _hiddenVideosFlow.value.filterNot { it.uri.toString() in deadUris }
+        if (filteredHidden.size != _hiddenVideosFlow.value.size) {
+            _hiddenVideosFlow.value = filteredHidden
+        }
         val filteredRaw = _rawScannedVideos.value.filterNot { it.uri.toString() in deadUris }
         _rawScannedVideos.value = filteredRaw
         applySortingAndGrouping(filteredRaw)
@@ -3514,7 +3679,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
         clearMultiSelection()
         if (renamedFileOnDisk) {
-            refreshLibrary()
+            launchHiddenFoldersScan(delayMs = 0L)
         } else {
             refreshSavedMetadataOnItems()
         }
@@ -3590,6 +3755,14 @@ class NocturneViewModel @JvmOverloads constructor(
                 (video.path.isNotBlank() && video.path in batch)
         }
 
+        val updatedNormal = _normalVideosFlow.value.filterNot(::isRemoved)
+        if (updatedNormal.size != _normalVideosFlow.value.size) {
+            _normalVideosFlow.value = updatedNormal
+        }
+        val updatedHidden = _hiddenVideosFlow.value.filterNot(::isRemoved)
+        if (updatedHidden.size != _hiddenVideosFlow.value.size) {
+            _hiddenVideosFlow.value = updatedHidden
+        }
         val updatedRaw = _rawScannedVideos.value.filterNot(::isRemoved)
         if (updatedRaw.size != _rawScannedVideos.value.size) {
             _rawScannedVideos.value = updatedRaw
@@ -3714,6 +3887,8 @@ class NocturneViewModel @JvmOverloads constructor(
             )
         }
 
+        _normalVideosFlow.value = _normalVideosFlow.value.map(::patch)
+        _hiddenVideosFlow.value = _hiddenVideosFlow.value.map(::patch)
         _rawScannedVideos.value = _rawScannedVideos.value.map(::patch)
         _folders.value = _folders.value.map { folder ->
             if (folder.videos.any { it.uri.toString() in patchMap }) {
@@ -4442,6 +4617,14 @@ class NocturneViewModel @JvmOverloads constructor(
 
             withContext(Dispatchers.Main) {
                 if (succeededVideos.isNotEmpty()) {
+                    _normalVideosFlow.value = _normalVideosFlow.value.filterNot { video ->
+                        video.uri.toString() in succeededSet ||
+                            (video.path.isNotBlank() && video.path in succeededSet)
+                    }
+                    _hiddenVideosFlow.value = _hiddenVideosFlow.value.filterNot { video ->
+                        video.uri.toString() in succeededSet ||
+                            (video.path.isNotBlank() && video.path in succeededSet)
+                    }
                     _rawScannedVideos.value = _rawScannedVideos.value.filterNot { video ->
                         video.uri.toString() in succeededSet ||
                             (video.path.isNotBlank() && video.path in succeededSet)
@@ -5195,6 +5378,9 @@ class NocturneViewModel @JvmOverloads constructor(
         if (sanitizedBottomTabs != updated.bottomNavTabs) {
             updated = updated.copy(bottomNavTabs = sanitizedBottomTabs)
         }
+        if (updated.showHiddenFolders != _showHiddenFoldersFlow.value) {
+            updated = updated.copy(showHiddenFolders = _showHiddenFoldersFlow.value)
+        }
         _globalSettings.value = updated
         prefs.globalSettings = updated
         if (_activeTab.value !in sanitizedBottomTabs) {
@@ -5239,23 +5425,9 @@ class NocturneViewModel @JvmOverloads constructor(
             playerEngine.applyRememberStateConfig(rem)
         }
 
-        if (prev.showHiddenFolders && !updated.showHiddenFolders) {
-            hiddenMetadataEnrichJob?.cancel()
-            hiddenMetadataEnrichJob = null
-            // Instantly hide scanned dot-folder videos on Main without waiting for IO scan
-            val strippedRaw = _rawScannedVideos.value.filterNot { video ->
-                video.uri.scheme == "file" && VideoLibraryScanner.isInsideDotFolderPath(video.path)
-            }
-            if (strippedRaw.size != _rawScannedVideos.value.size) {
-                _rawScannedVideos.value = strippedRaw
-                applySortingAndGrouping(strippedRaw)
-            }
-        }
-
         if (
             prev.hiddenFolderBucketIds != updated.hiddenFolderBucketIds ||
             prev.hiddenFolderPaths != updated.hiddenFolderPaths ||
-            prev.showHiddenFolders != updated.showHiddenFolders ||
             prev.enabledFileExtensions != updated.enabledFileExtensions ||
             prev.newTagPeriod != updated.newTagPeriod ||
             prev.highlightLastMediaInFolder != updated.highlightLastMediaInFolder
@@ -5263,7 +5435,6 @@ class NocturneViewModel @JvmOverloads constructor(
             val sinceSwipeMs = SystemClock.elapsedRealtime() - lastSwipeRemovalElapsedMs
             if (
                 sinceSwipeMs in 0L..420L &&
-                prev.showHiddenFolders == updated.showHiddenFolders &&
                 prev.enabledFileExtensions == updated.enabledFileExtensions &&
                 prev.newTagPeriod == updated.newTagPeriod &&
                 prev.highlightLastMediaInFolder == updated.highlightLastMediaInFolder
@@ -5440,6 +5611,11 @@ class NocturneViewModel @JvmOverloads constructor(
         _videoDisplaySettings.value = prefs.videoDisplaySettings
         _gestureConfig.value = prefs.gestureConfig
         _globalSettings.value = prefs.globalSettings
+        _showHiddenFoldersFlow.value = prefs.globalSettings.showHiddenFolders
+        if (!prefs.globalSettings.showHiddenFolders) {
+            hiddenFolderScanJob?.cancel()
+            hiddenMetadataEnrichJob?.cancel()
+        }
         _pinnedRibbonItems.value = loadPinnedQuickActions()
         _hudSlotAssignments.value = prefs.getHudSlotAssignments()
         playerEngine.switchDecoder(DecoderMode.HW_PLUS)
@@ -5480,6 +5656,11 @@ class NocturneViewModel @JvmOverloads constructor(
     private fun reloadAllStateAfterBackupImport(includeHistory: Boolean) {
         val refreshedGlobal = prefs.globalSettings
         _globalSettings.value = refreshedGlobal
+        _showHiddenFoldersFlow.value = refreshedGlobal.showHiddenFolders
+        if (!refreshedGlobal.showHiddenFolders) {
+            hiddenFolderScanJob?.cancel()
+            hiddenMetadataEnrichJob?.cancel()
+        }
         _viewMode.value = prefs.viewMode
         _layoutMode.value = prefs.layoutMode
         _folderViewMode.value = prefs.folderViewMode
