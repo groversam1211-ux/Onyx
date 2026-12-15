@@ -37,6 +37,7 @@ import com.example.data.ExternalFallbackPosition
 import com.example.data.NetworkStreamResolver
 import com.example.data.NocturneBackupManager
 import com.example.data.NocturnePrefs
+import com.example.data.OnyxHiddenFolderCache
 import com.example.data.OnyxVaultHeaderLock
 import com.example.data.OnyxVideoMetadataCache
 import com.example.data.ParsedOnyxBackup
@@ -1011,26 +1012,171 @@ class NocturneViewModel @JvmOverloads constructor(
         hiddenMetadataEnrichJob?.cancel()
         hiddenMetadataEnrichJob = null
         hiddenFolderScanJob = viewModelScope.launch(Dispatchers.IO) {
+            ensureActive()
+            if (!_showHiddenFoldersFlow.value) return@launch
+
+            // Step 1 (<20ms): If in-memory hidden list is empty, immediately hydrate valid
+            // on-disk entries from the persistent JSON cache so hidden folders appear right away.
+            if (_hiddenVideosFlow.value.isEmpty()) {
+                val settingsSnapshot = _globalSettings.value
+                val cachedHidden = scanner.loadCachedHiddenVideos(
+                    existingVideos = _normalVideosFlow.value,
+                    enabledExts = settingsSnapshot.enabledFileExtensions,
+                    newThresholdSec = settingsSnapshot.newTagPeriod.durationSeconds
+                )
+                ensureActive()
+                if (cachedHidden.isNotEmpty() && _showHiddenFoldersFlow.value && _hiddenVideosFlow.value.isEmpty()) {
+                    _hiddenVideosFlow.value = cachedHidden
+                }
+            }
+
+            // Wait for switch animation / sheet ripple to finish before starting filesystem traversal
             if (delayMs > 0L) {
                 delay(delayMs)
             }
             ensureActive()
             if (!_showHiddenFoldersFlow.value) return@launch
+
             val normalSnapshot = _normalVideosFlow.value
             val settingsSnapshot = _globalSettings.value
-            val scannedHidden = scanner.scanHiddenDotFoldersOnly(
+            val scannedHidden = scanner.scanHiddenDotFoldersProgressive(
                 existingVideos = normalSnapshot,
                 enabledExts = settingsSnapshot.enabledFileExtensions,
-                newThresholdSec = settingsSnapshot.newTagPeriod.durationSeconds
+                newThresholdSec = settingsSnapshot.newTagPeriod.durationSeconds,
+                onPhase1Complete = { phase1Videos ->
+                    ensureActive()
+                    if (!_showHiddenFoldersFlow.value || phase1Videos.isEmpty()) {
+                        return@scanHiddenDotFoldersProgressive
+                    }
+                    val current = _hiddenVideosFlow.value
+                    if (current.isEmpty()) {
+                        _hiddenVideosFlow.value = phase1Videos
+                    } else {
+                        val (mergedPhase1, changed) = mergeHiddenPhase1PreservingExisting(current, phase1Videos)
+                        if (changed) {
+                            _hiddenVideosFlow.value = mergedPhase1
+                        }
+                    }
+                }
             )
             ensureActive()
             if (!_showHiddenFoldersFlow.value) return@launch
-            val mergedHidden = mergeScannedVideosPreservingUnchanged(_hiddenVideosFlow.value, scannedHidden)
-            if (mergedHidden != _hiddenVideosFlow.value) {
-                _hiddenVideosFlow.value = mergedHidden
+
+            val currentBeforeReconcile = _hiddenVideosFlow.value
+            val reconciled = reconcileHiddenVideosAuthoritative(currentBeforeReconcile, scannedHidden)
+            if (hasHiddenVideoListChanged(currentBeforeReconcile, reconciled)) {
+                _hiddenVideosFlow.value = reconciled
             }
-            enrichHiddenFileMetadataInBackground(mergedHidden)
+            // Persist authoritative reconciled snapshot (including any carried-over durations)
+            OnyxHiddenFolderCache.saveEntries(getApplication(), reconciled)
+            enrichHiddenFileMetadataInBackground(reconciled)
         }
+    }
+
+    private fun mergeHiddenPhase1PreservingExisting(
+        existing: List<VideoItem>,
+        phase1: List<VideoItem>
+    ): Pair<List<VideoItem>, Boolean> {
+        val phase1ByPath = HashMap<String, VideoItem>(phase1.size)
+        for (item in phase1) {
+            phase1ByPath[item.path] = item
+        }
+        val merged = ArrayList<VideoItem>(existing.size + phase1.size)
+        val seenPaths = HashSet<String>(existing.size + phase1.size)
+        var changed = false
+
+        for (prev in existing) {
+            seenPaths.add(prev.path)
+            val fresh = phase1ByPath[prev.path]
+            if (fresh != null) {
+                val resolved = carryOverHiddenMetadata(prev, fresh)
+                if (hasHiddenVideoEntryChanged(prev, resolved)) {
+                    changed = true
+                    merged.add(resolved)
+                } else {
+                    merged.add(prev)
+                }
+            } else {
+                // Keep deeper cached entries until Phase 2 finishes its full authoritative pass
+                merged.add(prev)
+            }
+        }
+
+        for (fresh in phase1) {
+            if (seenPaths.add(fresh.path)) {
+                merged.add(fresh)
+                changed = true
+            }
+        }
+
+        return merged to changed
+    }
+
+    private fun reconcileHiddenVideosAuthoritative(
+        previous: List<VideoItem>,
+        scanned: List<VideoItem>
+    ): List<VideoItem> {
+        if (previous.isEmpty()) return scanned
+        val previousByPath = HashMap<String, VideoItem>(previous.size)
+        for (item in previous) {
+            previousByPath[item.path] = item
+        }
+        return scanned.map { fresh ->
+            val prev = previousByPath[fresh.path]
+            if (prev != null) {
+                val resolved = carryOverHiddenMetadata(prev, fresh)
+                if (prev == resolved) prev else resolved
+            } else {
+                fresh
+            }
+        }
+    }
+
+    private fun carryOverHiddenMetadata(previous: VideoItem, fresh: VideoItem): VideoItem {
+        val sameFileVersion = previous.sizeBytes == fresh.sizeBytes &&
+            previous.dateModifiedSec == fresh.dateModifiedSec
+        if (!sameFileVersion) return fresh
+
+        val durationMs = fresh.durationMs.takeIf { it > 0L } ?: previous.durationMs
+        val width = fresh.width.takeIf { it > 0 } ?: previous.width
+        val height = fresh.height.takeIf { it > 0 } ?: previous.height
+        val frameRate = if (fresh.width > 0 && fresh.height > 0) fresh.frameRate else previous.frameRate
+        return if (durationMs == fresh.durationMs && width == fresh.width && height == fresh.height && frameRate == fresh.frameRate) {
+            fresh
+        } else {
+            fresh.copy(
+                durationMs = durationMs,
+                width = width,
+                height = height,
+                frameRate = frameRate
+            )
+        }
+    }
+
+    private fun hasHiddenVideoEntryChanged(a: VideoItem, b: VideoItem): Boolean {
+        return a.uri != b.uri ||
+            a.path != b.path ||
+            a.sizeBytes != b.sizeBytes ||
+            a.dateModifiedSec != b.dateModifiedSec ||
+            a.durationMs != b.durationMs ||
+            a.width != b.width ||
+            a.height != b.height ||
+            a.title != b.title ||
+            a.bucketId != b.bucketId ||
+            a.bucketName != b.bucketName
+    }
+
+    private fun hasHiddenVideoListChanged(previous: List<VideoItem>, next: List<VideoItem>): Boolean {
+        if (previous.size != next.size) return true
+        val prevByPath = HashMap<String, VideoItem>(previous.size)
+        for (item in previous) {
+            prevByPath[item.path] = item
+        }
+        for (item in next) {
+            val prev = prevByPath[item.path] ?: return true
+            if (hasHiddenVideoEntryChanged(prev, item)) return true
+        }
+        return false
     }
 
     fun checkUpfrontStoragePermissionsOnStartup() {
@@ -1058,6 +1204,17 @@ class NocturneViewModel @JvmOverloads constructor(
             _hasCheckedPermissions.value = true
             registerMediaStoreObserver()
             viewModelScope.launch(Dispatchers.IO) {
+                if (initialGranted && _showHiddenFoldersFlow.value && _hiddenVideosFlow.value.isEmpty()) {
+                    val settingsSnapshot = _globalSettings.value
+                    val cachedHidden = scanner.loadCachedHiddenVideos(
+                        existingVideos = _normalVideosFlow.value,
+                        enabledExts = settingsSnapshot.enabledFileExtensions,
+                        newThresholdSec = settingsSnapshot.newTagPeriod.durationSeconds
+                    )
+                    if (cachedHidden.isNotEmpty() && _showHiddenFoldersFlow.value && _hiddenVideosFlow.value.isEmpty()) {
+                        _hiddenVideosFlow.value = cachedHidden
+                    }
+                }
                 cleanupLegacyOnyxRestoreFolders(application)
                 OnyxVaultHeaderLock.sweepLeftoverTempFiles(application)
                 OnyxVaultHeaderLock.syncRegistry(prefs.getVaultMediaEntries())
@@ -1437,35 +1594,42 @@ class NocturneViewModel @JvmOverloads constructor(
         if (candidates.isEmpty()) return
         hiddenMetadataEnrichJob?.cancel()
         hiddenMetadataEnrichJob = viewModelScope.launch(Dispatchers.IO) {
-            val chunks = candidates.chunked(6)
-            for (chunk in chunks) {
-                ensureActive()
-                if (!_showHiddenFoldersFlow.value) break
-                val probedList = coroutineScope {
-                    chunk.map { video ->
-                        async(metadataProbeDispatcher) {
-                            if (!_showHiddenFoldersFlow.value) null
-                            else scanner.probeFileVideoMetadata(video)
+            var anyBatchUpdated = false
+            try {
+                val chunks = candidates.chunked(6)
+                for (chunk in chunks) {
+                    ensureActive()
+                    if (!_showHiddenFoldersFlow.value) break
+                    val probedList = coroutineScope {
+                        chunk.map { video ->
+                            async(metadataProbeDispatcher) {
+                                if (!_showHiddenFoldersFlow.value) null
+                                else scanner.probeFileVideoMetadata(video)
+                            }
+                        }.awaitAll()
+                    }
+                    ensureActive()
+                    if (!_showHiddenFoldersFlow.value) break
+                    val batch = HashMap<String, VideoItem>(chunk.size)
+                    for (enriched in probedList) {
+                        if (enriched != null) {
+                            batch[enriched.uri.toString()] = enriched
                         }
-                    }.awaitAll()
-                }
-                ensureActive()
-                if (!_showHiddenFoldersFlow.value) break
-                val batch = HashMap<String, VideoItem>(chunk.size)
-                for (enriched in probedList) {
-                    if (enriched != null) {
-                        batch[enriched.uri.toString()] = enriched
+                    }
+                    if (batch.isNotEmpty() && applyEnrichedHiddenMetadataBatch(batch)) {
+                        anyBatchUpdated = true
                     }
                 }
-                if (batch.isNotEmpty()) {
-                    applyEnrichedHiddenMetadataBatch(batch)
+            } finally {
+                if (anyBatchUpdated && _hiddenVideosFlow.value.isNotEmpty()) {
+                    OnyxHiddenFolderCache.saveEntries(getApplication(), _hiddenVideosFlow.value)
                 }
             }
         }
     }
 
-    private fun applyEnrichedHiddenMetadataBatch(enrichedByUri: Map<String, VideoItem>) {
-        if (enrichedByUri.isEmpty() || !_showHiddenFoldersFlow.value) return
+    private fun applyEnrichedHiddenMetadataBatch(enrichedByUri: Map<String, VideoItem>): Boolean {
+        if (enrichedByUri.isEmpty() || !_showHiddenFoldersFlow.value) return false
         var changed = false
         val updatedHidden = _hiddenVideosFlow.value.map { existing ->
             val enriched = enrichedByUri[existing.uri.toString()]
@@ -1488,6 +1652,7 @@ class NocturneViewModel @JvmOverloads constructor(
         if (changed) {
             _hiddenVideosFlow.value = updatedHidden
         }
+        return changed
     }
 
     private fun enrichVaultMetadataInBackground(
