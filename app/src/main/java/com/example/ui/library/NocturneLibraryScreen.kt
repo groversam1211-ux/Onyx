@@ -338,6 +338,7 @@ fun NocturneLibraryScreen(
     val isInAppPipActive by viewModel.isInAppPipActive.collectAsState()
     val showManageStoragePermissionDialog by viewModel.showManageStoragePermissionDialog.collectAsState()
     val showVaultAllFilesAccessDialog by viewModel.showVaultAllFilesAccessDialog.collectAsState()
+    val showHiddenFoldersPermissionDialog by viewModel.showHiddenFoldersPermissionDialog.collectAsState()
     val isPlayerFullScreenOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
     val activeUpdateNotice by viewModel.activeUpdateNotice.collectAsState()
     val updateDownloadState by viewModel.updateDownloadState.collectAsState()
@@ -603,7 +604,8 @@ fun NocturneLibraryScreen(
                 !uriStr.startsWith("https://", ignoreCase = true) &&
                 !OnyxVaultHeaderLock.isVaultPath(uriStr) &&
                 video.bucketId != "network_stream_transient" &&
-                uriStr !in viewModel.lockedVaultUris.value
+                uriStr !in viewModel.lockedVaultUris.value &&
+                (globalSettings.showHiddenFolders || !com.example.data.VideoLibraryScanner.isInsideDotFolderPath(video.path))
         }
         val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
         val canShowResumeFab = globalSettings.showFloatingResumeMiniBar &&
@@ -1729,6 +1731,9 @@ fun NocturneLibraryScreen(
                 onUpdateMetadataSettings = { transform ->
                     viewModel.updateGlobalSettings(transform)
                 },
+                onToggleShowHiddenFolders = { enabled ->
+                    viewModel.setShowHiddenFolders(enabled)
+                },
                 onDismiss = { showSortAndViewSheet = false }
             )
         }
@@ -1912,6 +1917,92 @@ fun NocturneLibraryScreen(
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.testTag("vault_all_files_grant_button")
+                        ) {
+                            Text(
+                                text = "Grant Access",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showHiddenFoldersPermissionDialog) {
+            val dialogShape = RoundedCornerShape(24.dp)
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { viewModel.dismissHiddenFoldersPermissionDialog(clearPending = true) }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(dialogShape)
+                        .background(onyxTheme.modalSurfaceColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, dialogShape)
+                        .padding(22.dp)
+                        .testTag("hidden_folders_all_files_access_dialog")
+                ) {
+                    Text(
+                        text = "All Files Access Required",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "To scan and play videos inside hidden dot-folders (like .movies or .personal), Onyx needs All Files Access. Private Vault videos always stay locked and hidden.",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { viewModel.dismissHiddenFoldersPermissionDialog(clearPending = true) },
+                            modifier = Modifier.testTag("hidden_folders_all_files_cancel_button")
+                        ) {
+                            Text(
+                                text = "Cancel",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                color = TextSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                viewModel.dismissHiddenFoldersPermissionDialog(clearPending = false)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    try {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {
+                                        try {
+                                            val fallbackIntent = Intent(
+                                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(fallbackIntent)
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = com.example.ui.theme.contrastContentColor(accentColor)
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.testTag("hidden_folders_all_files_grant_button")
                         ) {
                             Text(
                                 text = "Grant Access",

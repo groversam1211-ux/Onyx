@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewHeadline
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -107,6 +109,7 @@ import com.example.model.VideoItem
 import com.example.model.ViewMode
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
+import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneCoral
@@ -138,6 +141,7 @@ fun OnyxSortAndViewBottomSheet(
     onSelectFolderViewMode: (FolderViewMode) -> Unit = {},
     onUpdateFolderLayoutStyles: ((FolderLayoutStyles) -> FolderLayoutStyles) -> Unit = {},
     onUpdateMetadataSettings: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
+    onToggleShowHiddenFolders: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -664,6 +668,65 @@ fun OnyxSortAndViewBottomSheet(
                             )
                         }
                     }
+                }
+            }
+
+            if (!isInsideFolder) {
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = "VISIBILITY",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val visibilityCardShape = RoundedCornerShape(14.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
+                        .clip(visibilityCardShape)
+                        .background(onyxTheme.glassElevatedColor)
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, visibilityCardShape)
+                        .clickable { onToggleShowHiddenFolders(!globalSettings.showHiddenFolders) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("sort_sheet_show_hidden_folders_row")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.VisibilityOff,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Show hidden folders",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Include folders starting with a dot (.)",
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.5.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    com.example.ui.components.OnyxSwitch(
+                        checked = globalSettings.showHiddenFolders,
+                        onCheckedChange = onToggleShowHiddenFolders,
+                        modifier = Modifier.testTag("sort_sheet_show_hidden_folders_switch")
+                    )
                 }
             }
 

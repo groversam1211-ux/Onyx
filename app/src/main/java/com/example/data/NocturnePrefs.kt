@@ -1392,6 +1392,7 @@ class NocturnePrefs(context: Context) {
                 newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
                 hiddenFolderBucketIds = hiddenFolders,
                 hiddenFolderPaths = hiddenFolderPaths,
+                showHiddenFolders = prefs.getBoolean("show_hidden_folders", false),
                 listSwipeGesturesEnabled = prefs.getBoolean("onyx_list_swipe_gestures_enabled", true),
                 videoSwipeRightAction = ListSwipeAction.fromStorageName(
                     swipeRightRaw,
@@ -1519,6 +1520,7 @@ class NocturnePrefs(context: Context) {
                 .putString("stage3_set_new_tag", value.newTagPeriod.name)
                 .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
                 .putStringSet("onyx_hidden_folder_paths_v1", value.hiddenFolderPaths)
+                .putBoolean("show_hidden_folders", value.showHiddenFolders)
                 .putBoolean("onyx_list_swipe_gestures_enabled", value.listSwipeGesturesEnabled)
                 .putString("onyx_video_swipe_right_action", value.videoSwipeRightAction.name)
                 .putString("onyx_video_swipe_left_action", value.videoSwipeLeftAction.name)

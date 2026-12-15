@@ -539,6 +539,7 @@ fun NocturneSettingsScreen(
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
+                    onToggleShowHiddenFolders = { enabled -> viewModel.setShowHiddenFolders(enabled) },
                     onOpenFolderWhitelist = { showFolderScanDialog = true },
                     onOpenFileExtensions = { showExtensionsDialog = true }
                 )
@@ -2470,6 +2471,7 @@ private fun ListSettingsSubScreen(
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
+    onToggleShowHiddenFolders: (Boolean) -> Unit,
     onOpenFolderWhitelist: () -> Unit,
     onOpenFileExtensions: () -> Unit
 ) {
@@ -2478,7 +2480,7 @@ private fun ListSettingsSubScreen(
         val targetIndex = when (highlightedSettingId) {
             "list_last_media", "list_scroll_last", "list_select_thumbnail", "list_floating_resume" -> 0
             "list_new_period" -> 1
-            "list_scan_folders", "list_scan_extensions" -> 2
+            "list_scan_folders", "list_scan_extensions", "list_show_hidden_folders" -> 2
             else -> null
         }
         if (targetIndex != null) {
@@ -2674,6 +2676,18 @@ private fun ListSettingsSubScreen(
                     }
                     Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                SettingsCheckboxRow(
+                    title = "Show hidden folders",
+                    subtitle = "Include folders starting with a dot (.)",
+                    checked = settings.showHiddenFolders,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "list_show_hidden_folders",
+                    onCheckedChange = onToggleShowHiddenFolders,
+                    testTag = "setting_show_hidden_folders"
+                )
             }
         }
     }
@@ -7658,6 +7672,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         category = SettingsCategory.LIST,
         keywords = listOf("scan", "extensions", "mkv", "mp4", "avi", "mov", "webm", "format", "files"),
         dialog = SettingsSearchDialog.FILE_EXTENSIONS
+    ),
+    SettingsSearchItem(
+        id = "list_show_hidden_folders",
+        title = "Show hidden folders",
+        subtitle = "Include folders starting with a dot (.) in library scans",
+        breadcrumb = "Settings › List & Scanner",
+        category = SettingsCategory.LIST,
+        keywords = listOf("hidden", "dot", "folders", "invisible", "scan", "visibility", "nomedia", "secret")
     ),
 
     // ── PLAYER & GESTURES ────────────────────────────────────────────────────

@@ -746,6 +746,14 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _showVaultAllFilesAccessDialog = MutableStateFlow(false)
     val showVaultAllFilesAccessDialog: StateFlow<Boolean> = _showVaultAllFilesAccessDialog.asStateFlow()
 
+    private val _showHiddenFoldersPermissionDialog = MutableStateFlow(false)
+    val showHiddenFoldersPermissionDialog: StateFlow<Boolean> = _showHiddenFoldersPermissionDialog.asStateFlow()
+
+    @Volatile
+    private var pendingEnableHiddenFoldersAfterPermission: Boolean = false
+
+    private var hiddenMetadataEnrichJob: Job? = null
+
     private var vaultBackgroundedAtMs: Long = 0L
 
     // Point 3.1: Defer committing MediaStore scan lists to Compose state while splash animation is active
@@ -776,6 +784,9 @@ class NocturneViewModel @JvmOverloads constructor(
             isInitialScanComplete = true
             _isInitialScanComplete.value = true
         }
+        if (_globalSettings.value.showHiddenFolders) {
+            enrichHiddenFileMetadataInBackground(pending)
+        }
     }
 
     fun dismissManageStoragePermissionDialog() {
@@ -784,6 +795,43 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun dismissVaultAllFilesAccessDialog() {
         _showVaultAllFilesAccessDialog.value = false
+    }
+
+    fun dismissHiddenFoldersPermissionDialog(clearPending: Boolean = true) {
+        _showHiddenFoldersPermissionDialog.value = false
+        if (clearPending) {
+            pendingEnableHiddenFoldersAfterPermission = false
+        }
+    }
+
+    fun setShowHiddenFolders(enabled: Boolean) {
+        if (!enabled) {
+            pendingEnableHiddenFoldersAfterPermission = false
+            _showHiddenFoldersPermissionDialog.value = false
+            if (_globalSettings.value.showHiddenFolders) {
+                updateGlobalSettings { it.copy(showHiddenFolders = false) }
+            }
+            return
+        }
+
+        // Android 11+ (API 30+): scanning dot-prefixed hidden folders requires All Files Access
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            pendingEnableHiddenFoldersAfterPermission = true
+            _showHiddenFoldersPermissionDialog.value = true
+            return
+        }
+
+        // Android 7-10: relies on existing READ_EXTERNAL_STORAGE permission
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !checkVideoPermission(getApplication())) {
+            playerEngine.showGlassToast("Storage permission required to scan hidden folders")
+            return
+        }
+
+        pendingEnableHiddenFoldersAfterPermission = false
+        _showHiddenFoldersPermissionDialog.value = false
+        if (!_globalSettings.value.showHiddenFolders) {
+            updateGlobalSettings { it.copy(showHiddenFolders = true) }
+        }
     }
 
     fun checkUpfrontStoragePermissionsOnStartup() {
@@ -990,6 +1038,20 @@ class NocturneViewModel @JvmOverloads constructor(
             return
         }
 
+        if (pendingEnableHiddenFoldersAfterPermission) {
+            pendingEnableHiddenFoldersAfterPermission = false
+            val hasAllFilesAccess = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+            if (hasAllFilesAccess) {
+                _showHiddenFoldersPermissionDialog.value = false
+                if (!_globalSettings.value.showHiddenFolders) {
+                    updateGlobalSettings { it.copy(showHiddenFolders = true) }
+                } else {
+                    refreshLibrary()
+                }
+                return
+            }
+        }
+
         if (granted && (!prev || _rawScannedVideos.value.isEmpty() || !isInitialScanComplete)) {
             _isScanning.value = true
             refreshLibrary()
@@ -1090,6 +1152,9 @@ class NocturneViewModel @JvmOverloads constructor(
                     isInitialScanComplete = true
                     _isInitialScanComplete.value = true
                 }
+                if (_globalSettings.value.showHiddenFolders) {
+                    enrichHiddenFileMetadataInBackground(scanned)
+                }
             }
         }
     }
@@ -1109,8 +1174,71 @@ class NocturneViewModel @JvmOverloads constructor(
                 isInitialScanComplete = true
                 _isInitialScanComplete.value = true
             }
+            if (_globalSettings.value.showHiddenFolders) {
+                enrichHiddenFileMetadataInBackground(scanned)
+            }
             delay(180L)
             _isRefreshing.value = false
+        }
+    }
+
+    private fun enrichHiddenFileMetadataInBackground(scanned: List<VideoItem>) {
+        val candidates = scanned.filter {
+            it.uri.scheme == "file" &&
+                it.path.isNotBlank() &&
+                (it.durationMs <= 0L || it.width <= 0 || it.height <= 0)
+        }
+        if (candidates.isEmpty()) return
+        hiddenMetadataEnrichJob?.cancel()
+        hiddenMetadataEnrichJob = viewModelScope.launch(Dispatchers.IO) {
+            val batch = HashMap<String, VideoItem>(16)
+            for (video in candidates) {
+                if (!_globalSettings.value.showHiddenFolders) break
+                val enriched = scanner.probeFileVideoMetadata(video)
+                if (enriched != null) {
+                    batch[video.uri.toString()] = enriched
+                }
+                if (batch.size >= 15) {
+                    val snapshot = HashMap(batch)
+                    batch.clear()
+                    withContext(Dispatchers.Main) {
+                        applyEnrichedHiddenMetadataBatch(snapshot)
+                    }
+                }
+            }
+            if (batch.isNotEmpty() && _globalSettings.value.showHiddenFolders) {
+                val snapshot = HashMap(batch)
+                withContext(Dispatchers.Main) {
+                    applyEnrichedHiddenMetadataBatch(snapshot)
+                }
+            }
+        }
+    }
+
+    private fun applyEnrichedHiddenMetadataBatch(enrichedByUri: Map<String, VideoItem>) {
+        if (enrichedByUri.isEmpty() || !_globalSettings.value.showHiddenFolders) return
+        var changed = false
+        val updatedRaw = _rawScannedVideos.value.map { existing ->
+            val enriched = enrichedByUri[existing.uri.toString()]
+            if (enriched != null &&
+                (existing.durationMs != enriched.durationMs ||
+                    existing.width != enriched.width ||
+                    existing.height != enriched.height)
+            ) {
+                changed = true
+                existing.copy(
+                    durationMs = enriched.durationMs.takeIf { it > 0L } ?: existing.durationMs,
+                    width = enriched.width.takeIf { it > 0 } ?: existing.width,
+                    height = enriched.height.takeIf { it > 0 } ?: existing.height,
+                    frameRate = enriched.frameRate
+                )
+            } else {
+                existing
+            }
+        }
+        if (changed) {
+            _rawScannedVideos.value = updatedRaw
+            applySortingAndGrouping(updatedRaw)
         }
     }
 
@@ -3322,6 +3450,7 @@ class NocturneViewModel @JvmOverloads constructor(
 
         val ext = video.extension.ifBlank { "mp4" }
         val newDisplayName = if (trimmed.endsWith(".$ext", ignoreCase = true)) trimmed else "$cleanTitle.$ext"
+        var renamedFileOnDisk = false
         try {
             if (video.uri.scheme == "content") {
                 val values = ContentValues().apply {
@@ -3329,6 +3458,43 @@ class NocturneViewModel @JvmOverloads constructor(
                     put(MediaStore.Video.Media.TITLE, cleanTitle)
                 }
                 getApplication<Application>().contentResolver.update(video.uri, values, null, null)
+            } else if (video.uri.scheme == "file" && video.path.isNotBlank()) {
+                val srcFile = File(video.path)
+                val parentDir = srcFile.parentFile
+                if (srcFile.exists() && parentDir != null) {
+                    val sanitizedName = newDisplayName.replace('/', '_').replace('\\', '_')
+                    val targetFile = File(parentDir, sanitizedName)
+                    if (targetFile.absolutePath != srcFile.absolutePath && !targetFile.exists() && srcFile.renameTo(targetFile)) {
+                        renamedFileOnDisk = true
+                        val oldUriStr = video.uri.toString()
+                        val newUri = Uri.fromFile(targetFile)
+                        val newUriStr = newUri.toString()
+                        prefs.setCustomVideoTitle(newUriStr, cleanTitle)
+                        prefs.getVideoProgress(oldUriStr)?.let { prevProg ->
+                            prefs.saveVideoProgress(
+                                uri = newUri,
+                                title = cleanTitle,
+                                folderName = video.bucketName,
+                                positionMs = prevProg.positionMs,
+                                durationMs = prevProg.durationMs,
+                                incrementPlayCount = false,
+                                displayName = targetFile.name,
+                                sizeBytes = targetFile.length()
+                            )
+                        }
+                        if (oldUriStr in _favoriteVideoUris.value) {
+                            val nextFavs = LinkedHashSet(_favoriteVideoUris.value)
+                            nextFavs.remove(oldUriStr)
+                            nextFavs.add(newUriStr)
+                            prefs.favoriteVideoUris = nextFavs
+                            _favoriteVideoUris.value = nextFavs
+                        }
+                        if (prefs.lastPublicLocalVideoUri == oldUriStr) {
+                            prefs.lastPublicLocalVideoUri = newUriStr
+                        }
+                        com.example.data.OnyxThumbnailLoader.evictVideo(video)
+                    }
+                }
             }
         } catch (secEx: SecurityException) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
@@ -3347,7 +3513,11 @@ class NocturneViewModel @JvmOverloads constructor(
         }
 
         clearMultiSelection()
-        refreshSavedMetadataOnItems()
+        if (renamedFileOnDisk) {
+            refreshLibrary()
+        } else {
+            refreshSavedMetadataOnItems()
+        }
         playerEngine.showGlassToast("Renamed to \"$cleanTitle\"")
     }
 
@@ -5069,9 +5239,23 @@ class NocturneViewModel @JvmOverloads constructor(
             playerEngine.applyRememberStateConfig(rem)
         }
 
+        if (prev.showHiddenFolders && !updated.showHiddenFolders) {
+            hiddenMetadataEnrichJob?.cancel()
+            hiddenMetadataEnrichJob = null
+            // Instantly hide scanned dot-folder videos on Main without waiting for IO scan
+            val strippedRaw = _rawScannedVideos.value.filterNot { video ->
+                video.uri.scheme == "file" && VideoLibraryScanner.isInsideDotFolderPath(video.path)
+            }
+            if (strippedRaw.size != _rawScannedVideos.value.size) {
+                _rawScannedVideos.value = strippedRaw
+                applySortingAndGrouping(strippedRaw)
+            }
+        }
+
         if (
             prev.hiddenFolderBucketIds != updated.hiddenFolderBucketIds ||
             prev.hiddenFolderPaths != updated.hiddenFolderPaths ||
+            prev.showHiddenFolders != updated.showHiddenFolders ||
             prev.enabledFileExtensions != updated.enabledFileExtensions ||
             prev.newTagPeriod != updated.newTagPeriod ||
             prev.highlightLastMediaInFolder != updated.highlightLastMediaInFolder
@@ -5079,6 +5263,7 @@ class NocturneViewModel @JvmOverloads constructor(
             val sinceSwipeMs = SystemClock.elapsedRealtime() - lastSwipeRemovalElapsedMs
             if (
                 sinceSwipeMs in 0L..420L &&
+                prev.showHiddenFolders == updated.showHiddenFolders &&
                 prev.enabledFileExtensions == updated.enabledFileExtensions &&
                 prev.newTagPeriod == updated.newTagPeriod &&
                 prev.highlightLastMediaInFolder == updated.highlightLastMediaInFolder

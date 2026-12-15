@@ -887,6 +887,7 @@ data class NocturneGlobalSettings(
     val newTagPeriod: NewTagPeriod = NewTagPeriod.DAYS_7,
     val hiddenFolderBucketIds: Set<String> = emptySet(),
     val hiddenFolderPaths: Set<String> = emptySet(),
+    val showHiddenFolders: Boolean = false,
     val listSwipeGesturesEnabled: Boolean = true,
     val videoSwipeRightAction: ListSwipeAction = ListSwipeAction.MOVE_TO_VAULT,
     val videoSwipeLeftAction: ListSwipeAction = ListSwipeAction.DELETE,

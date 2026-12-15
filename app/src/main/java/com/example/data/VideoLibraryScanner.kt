@@ -1,13 +1,18 @@
 package com.example.data
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -27,6 +32,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.NocturneGlobalSettings
 import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.VideoFolder
@@ -34,6 +40,9 @@ import com.example.model.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 internal fun computeThumbnailCacheSizeKb(maxMemoryBytes: Long): Int {
     return computeOnyxThumbMemoryCacheKb(
@@ -315,7 +324,480 @@ class VideoLibraryScanner(
             )
         }
 
+        // 3. Optional bounded filesystem scan for dot-prefixed hidden folders (ZERO overhead when OFF)
+        if (globalSettings.showHiddenFolders && hasHiddenFolderScanPermission()) {
+            val hiddenVideos = scanHiddenDotFolders(
+                existingVideos = results,
+                enabledExts = enabledExts,
+                deletedUris = deletedUris,
+                vaultHiddenUris = vaultHiddenUris,
+                newThresholdSec = newThresholdSec
+            )
+            if (hiddenVideos.isNotEmpty()) {
+                results.addAll(hiddenVideos)
+            }
+        }
+
         results
+    }
+
+    private fun hasHiddenFolderScanPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun resolveExternalStorageRoots(): List<File> {
+        val rootsByCanonical = LinkedHashMap<String, File>()
+        fun addRoot(candidate: File?) {
+            if (candidate == null) return
+            try {
+                if (!candidate.exists() || !candidate.isDirectory || !candidate.canRead()) return
+                val canonical = canonicalOrAbsolute(candidate)
+                if (canonical.isNotBlank() && !rootsByCanonical.containsKey(canonical)) {
+                    rootsByCanonical[canonical] = candidate
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        try {
+            addRoot(Environment.getExternalStorageDirectory())
+        } catch (_: Exception) {
+        }
+
+        try {
+            context.getExternalFilesDirs(null)?.forEach { appDir ->
+                val path = appDir?.absolutePath ?: return@forEach
+                val markerIdx = path.indexOf("/Android/data/", ignoreCase = true)
+                if (markerIdx > 0) {
+                    val rootPath = path.substring(0, markerIdx)
+                    addRoot(File(rootPath))
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        return rootsByCanonical.values.toList()
+    }
+
+    private fun scanHiddenDotFolders(
+        existingVideos: List<VideoItem>,
+        enabledExts: Set<String>,
+        deletedUris: Set<String>,
+        vaultHiddenUris: Set<String>,
+        newThresholdSec: Long
+    ): List<VideoItem> {
+        val roots = resolveExternalStorageRoots()
+        if (roots.isEmpty()) return emptyList()
+
+        val effectiveExts = enabledExts
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+            .ifEmpty { NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS }
+
+        // Strict deduplication set built from MediaStore + custom local entries
+        val seenKeys = HashSet<String>(existingVideos.size * 3 + 32)
+        existingVideos.forEach { video ->
+            seenKeys.add(video.uri.toString())
+            if (video.path.isNotBlank()) {
+                seenKeys.add(video.path)
+                val canonical = canonicalOrNull(File(video.path))
+                if (canonical != null) {
+                    seenKeys.add(canonical)
+                }
+            }
+        }
+
+        // Strict Vault exclusion boundaries (Private Vault videos MUST NEVER leak outside Vault)
+        val blockedVaultDirs = buildList {
+            canonicalOrNull(OnyxVaultHeaderLock.primaryVaultDir())?.let { add(it.trimEnd('/')) }
+            canonicalOrNull(OnyxVaultHeaderLock.legacyVaultDir(context))?.let { add(it.trimEnd('/')) }
+        }
+        val vaultEntryKeys = HashSet<String>()
+        prefs.getVaultMediaEntries().forEach { entry ->
+            if (entry.originalUriString.isNotBlank()) vaultEntryKeys.add(entry.originalUriString)
+            if (entry.originalPath.isNotBlank()) {
+                vaultEntryKeys.add(entry.originalPath)
+                canonicalOrNull(File(entry.originalPath))?.let { vaultEntryKeys.add(it) }
+            }
+            if (entry.vaultFilePath.isNotBlank()) {
+                vaultEntryKeys.add(entry.vaultFilePath)
+                canonicalOrNull(File(entry.vaultFilePath))?.let { vaultEntryKeys.add(it) }
+            }
+        }
+
+        val discovered = mutableListOf<VideoItem>()
+        val visitedCanonicalDirs = HashSet<String>(256)
+        var inlineProbeCount = 0
+
+        fun isVaultDirectory(dir: File, canonicalPath: String): Boolean {
+            val nameLower = dir.name.lowercase(Locale.US)
+            if (nameLower == ".onyxvault" || nameLower == ".onyx_vault") return true
+            if (OnyxVaultHeaderLock.isVaultPath(dir.absolutePath) || OnyxVaultHeaderLock.isVaultPath(canonicalPath)) {
+                return true
+            }
+            val normalized = canonicalPath.trimEnd('/')
+            return blockedVaultDirs.any { vaultDir ->
+                normalized.equals(vaultDir, ignoreCase = true) ||
+                    normalized.startsWith("$vaultDir/", ignoreCase = true)
+            }
+        }
+
+        fun isExcludedDirectory(dir: File, parentDirNameLower: String, canonicalPath: String): Boolean {
+            if (isVaultDirectory(dir, canonicalPath)) return true
+            val nameLower = dir.name.lowercase(Locale.US)
+            if (nameLower in EXCLUDED_DIR_NAMES) return true
+            if (EXCLUDED_DIR_PREFIXES.any { nameLower.startsWith(it) }) return true
+            if (parentDirNameLower == "android" && nameLower in ANDROID_RESTRICTED_SUBDIRS) {
+                return true
+            }
+            return false
+        }
+
+        fun traverse(dir: File, depth: Int, insideDotFolder: Boolean, parentDirNameLower: String) {
+            if (depth > MAX_HIDDEN_SCAN_DEPTH) return
+            val canonicalDir = canonicalOrNull(dir) ?: return
+            if (depth > 0 && isExcludedDirectory(dir, parentDirNameLower, canonicalDir)) return
+            if (!visitedCanonicalDirs.add(canonicalDir)) return
+
+            val children = try {
+                dir.listFiles()
+            } catch (_: SecurityException) {
+                null
+            } catch (_: Exception) {
+                null
+            } ?: return
+
+            val currentNameLower = dir.name.lowercase(Locale.US)
+            for (child in children) {
+                if (child.isDirectory) {
+                    if (depth >= MAX_HIDDEN_SCAN_DEPTH) continue
+                    val childInsideDot = insideDotFolder || child.name.startsWith(".")
+                    traverse(
+                        dir = child,
+                        depth = depth + 1,
+                        insideDotFolder = childInsideDot,
+                        parentDirNameLower = currentNameLower
+                    )
+                } else if (insideDotFolder && child.isFile) {
+                    val fileName = child.name
+                    if (fileName.isBlank()) continue
+                    val fileNameLower = fileName.lowercase(Locale.US)
+                    if (fileNameLower.endsWith(OnyxVaultHeaderLock.VAULT_FILE_EXTENSION)) continue
+                    if (fileNameLower.startsWith("._") ||
+                        fileNameLower.startsWith(".trashed") ||
+                        fileNameLower.startsWith(".thumbdata")
+                    ) {
+                        continue
+                    }
+
+                    val dotIndex = fileName.lastIndexOf('.')
+                    if (dotIndex <= 0 || dotIndex >= fileName.lastIndex) continue
+                    val ext = fileName.substring(dotIndex + 1).lowercase(Locale.US)
+                    if (ext !in effectiveExts) continue
+
+                    val sizeBytes = try {
+                        child.length()
+                    } catch (_: Exception) {
+                        0L
+                    }
+                    if (sizeBytes <= 0L || !child.canRead()) continue
+
+                    val absPath = child.absolutePath
+                    val canonicalFile = canonicalOrNull(child) ?: absPath
+                    val fileUri = Uri.fromFile(child)
+                    val fileUriStr = fileUri.toString()
+
+                    // Strict Vault, deleted, and canonical deduplication checks
+                    if (OnyxVaultHeaderLock.isVaultPath(absPath) || OnyxVaultHeaderLock.isVaultPath(canonicalFile)) {
+                        continue
+                    }
+                    if (fileUriStr in deletedUris || absPath in deletedUris || canonicalFile in deletedUris) {
+                        continue
+                    }
+                    if (fileUriStr in vaultHiddenUris || absPath in vaultHiddenUris || canonicalFile in vaultHiddenUris) {
+                        continue
+                    }
+                    if (fileUriStr in vaultEntryKeys || absPath in vaultEntryKeys || canonicalFile in vaultEntryKeys) {
+                        continue
+                    }
+                    if (fileUriStr in seenKeys || absPath in seenKeys || canonicalFile in seenKeys) {
+                        continue
+                    }
+
+                    seenKeys.add(fileUriStr)
+                    seenKeys.add(absPath)
+                    seenKeys.add(canonicalFile)
+
+                    val lastModifiedMs = try {
+                        child.lastModified().coerceAtLeast(0L)
+                    } catch (_: Exception) {
+                        0L
+                    }
+                    val lastModifiedSec = lastModifiedMs / 1000L
+
+                    val cachedMeta = probedMetaCache[canonicalFile]?.takeIf {
+                        it.sizeBytes == sizeBytes && it.lastModifiedMs == lastModifiedMs
+                    }
+                    val resolvedMeta = cachedMeta ?: if (inlineProbeCount < MAX_INLINE_METADATA_PROBES) {
+                        inlineProbeCount++
+                        probeVideoMetadata(child, sizeBytes, lastModifiedMs)?.also {
+                            probedMetaCache[canonicalFile] = it
+                        }
+                    } else {
+                        null
+                    }
+
+                    val saved = prefs.getVideoProgress(fileUriStr)
+                    val defaultTitle = fileName.substring(0, dotIndex).ifBlank { fileName }
+                    val title = prefs.getCustomVideoTitle(fileUriStr) ?: defaultTitle
+                    val parentDir = child.parentFile
+                    val bucketName = parentDir?.name?.takeIf { it.isNotBlank() } ?: "Hidden"
+                    val canonicalParent = parentDir?.let { canonicalOrNull(it) } ?: canonicalDir
+                    val bucketId = "hidden_dir_${fnv1a64Hex(canonicalParent.lowercase(Locale.US))}"
+                    val stableId = -((fnv1a64(canonicalFile) and Long.MAX_VALUE).coerceAtLeast(1L))
+                    val durationMs = resolvedMeta?.durationMs?.takeIf { it > 0L }
+                        ?: saved?.durationMs?.takeIf { it > 0L }
+                        ?: 0L
+
+                    discovered.add(
+                        VideoItem(
+                            id = stableId,
+                            uri = fileUri,
+                            title = title,
+                            displayName = fileName,
+                            durationMs = durationMs,
+                            sizeBytes = sizeBytes,
+                            dateAddedSec = lastModifiedSec,
+                            dateModifiedSec = lastModifiedSec,
+                            width = resolvedMeta?.width ?: 0,
+                            height = resolvedMeta?.height ?: 0,
+                            frameRate = resolvedMeta?.frameRate ?: 60f,
+                            bucketId = bucketId,
+                            bucketName = bucketName,
+                            path = absPath,
+                            mimeType = mimeTypeForExtension(ext),
+                            lastPositionMs = saved?.positionMs ?: 0L,
+                            watchCount = saved?.watchCount ?: 0,
+                            lastPlayedTimestamp = saved?.lastPlayedTimestamp ?: 0L,
+                            isSampleStream = false,
+                            explicitWatched = saved?.explicitWatched,
+                            newThresholdSeconds = newThresholdSec
+                        )
+                    )
+                }
+            }
+        }
+
+        roots.forEach { root ->
+            traverse(
+                dir = root,
+                depth = 0,
+                insideDotFolder = false,
+                parentDirNameLower = ""
+            )
+        }
+
+        return discovered
+    }
+
+    suspend fun probeFileVideoMetadata(video: VideoItem): VideoItem? = withContext(Dispatchers.IO) {
+        if (video.uri.scheme != "file" || video.path.isBlank()) return@withContext null
+        val file = File(video.path)
+        if (!file.exists() || !file.isFile || !file.canRead()) return@withContext null
+        val sizeBytes = file.length().coerceAtLeast(0L)
+        if (sizeBytes <= 0L) return@withContext null
+        val lastModifiedMs = file.lastModified().coerceAtLeast(0L)
+        val canonical = canonicalOrNull(file) ?: file.absolutePath
+        val meta = probedMetaCache[canonical]?.takeIf {
+            it.sizeBytes == sizeBytes && it.lastModifiedMs == lastModifiedMs
+        } ?: probeVideoMetadata(file, sizeBytes, lastModifiedMs)?.also {
+            probedMetaCache[canonical] = it
+        } ?: return@withContext null
+
+        val nextDuration = meta.durationMs.takeIf { it > 0L } ?: video.durationMs
+        val nextWidth = meta.width.takeIf { it > 0 } ?: video.width
+        val nextHeight = meta.height.takeIf { it > 0 } ?: video.height
+        if (nextDuration == video.durationMs && nextWidth == video.width && nextHeight == video.height) {
+            return@withContext null
+        }
+        video.copy(
+            durationMs = nextDuration,
+            width = nextWidth,
+            height = nextHeight,
+            frameRate = meta.frameRate.takeIf { it > 0f } ?: video.frameRate
+        )
+    }
+
+    private fun probeVideoMetadata(
+        file: File,
+        sizeBytes: Long,
+        lastModifiedMs: Long
+    ): ProbedVideoMeta? {
+        val retriever = MediaMetadataRetriever()
+        var fis: FileInputStream? = null
+        return try {
+            var sourceSet = try {
+                val stream = FileInputStream(file)
+                fis = stream
+                retriever.setDataSource(stream.fd)
+                true
+            } catch (_: Throwable) {
+                try {
+                    fis?.close()
+                } catch (_: Throwable) {
+                }
+                fis = null
+                false
+            }
+            if (!sourceSet) {
+                sourceSet = try {
+                    retriever.setDataSource(file.absolutePath)
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            if (!sourceSet) return null
+
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+            val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            val (width, height) = if (rotation == 90 || rotation == 270) rawH to rawW else rawW to rawH
+            val fps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
+                    ?.toFloatOrNull()?.takeIf { it in 1f..240f } ?: 60f
+            } else {
+                60f
+            }
+            ProbedVideoMeta(
+                sizeBytes = sizeBytes,
+                lastModifiedMs = lastModifiedMs,
+                durationMs = durationMs,
+                width = width,
+                height = height,
+                frameRate = fps
+            )
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                fis?.close()
+            } catch (_: Throwable) {
+            }
+            try {
+                retriever.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    companion object {
+        private const val MAX_HIDDEN_SCAN_DEPTH = 8
+        private const val MAX_INLINE_METADATA_PROBES = 30
+
+        private val ANDROID_RESTRICTED_SUBDIRS: Set<String> = setOf("data", "obb", "media")
+
+        private val EXCLUDED_DIR_NAMES: Set<String> = setOf(
+            ".onyxvault",
+            ".onyx_vault",
+            ".thumbnails",
+            ".trash",
+            ".recyclebin",
+            ".recycle",
+            ".cache",
+            ".temp",
+            ".tmp",
+            ".exo",
+            ".okhttp",
+            "lost+found",
+            ".android_secure",
+            ".spotlight-v100",
+            ".fseventsd",
+            ".trashes",
+            ".temporaryitems"
+        )
+
+        private val EXCLUDED_DIR_PREFIXES: List<String> = listOf(
+            ".thumbdata",
+            ".trashed"
+        )
+
+        private data class ProbedVideoMeta(
+            val sizeBytes: Long,
+            val lastModifiedMs: Long,
+            val durationMs: Long,
+            val width: Int,
+            val height: Int,
+            val frameRate: Float
+        )
+
+        private val probedMetaCache = ConcurrentHashMap<String, ProbedVideoMeta>()
+
+        fun isInsideDotFolderPath(path: String?): Boolean {
+            if (path.isNullOrBlank()) return false
+            val normalized = path.replace('\\', '/')
+            val parentPath = normalized.substringBeforeLast('/', missingDelimiterValue = "")
+            if (parentPath.isBlank()) return false
+            return parentPath.split('/').any { segment ->
+                segment.length > 1 && segment.startsWith(".") && segment != ".."
+            }
+        }
+
+        private fun canonicalOrNull(file: File): String? {
+            return try {
+                file.canonicalPath
+            } catch (_: Exception) {
+                try {
+                    file.absolutePath
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+
+        private fun canonicalOrAbsolute(file: File): String {
+            return canonicalOrNull(file).orEmpty()
+        }
+
+        private fun fnv1a64(input: String): Long {
+            var hash = -3750763034362895579L
+            for (ch in input) {
+                hash = (hash xor ch.code.toLong()) * 1099511628211L
+            }
+            return hash
+        }
+
+        private fun fnv1a64Hex(input: String): String {
+            return java.lang.Long.toHexString(fnv1a64(input))
+        }
+
+        private fun mimeTypeForExtension(ext: String): String {
+            val lower = ext.lowercase(Locale.US)
+            return when (lower) {
+                "mkv" -> "video/x-matroska"
+                "mp4", "m4v" -> "video/mp4"
+                "webm" -> "video/webm"
+                "avi" -> "video/x-msvideo"
+                "mov" -> "video/quicktime"
+                "flv" -> "video/x-flv"
+                "ts", "m2ts", "mts" -> "video/mp2t"
+                "3gp" -> "video/3gpp"
+                else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(lower) ?: "video/*"
+            }
+        }
     }
 
     suspend fun importPickedVideo(uri: Uri, folderName: String = "Picked Videos"): VideoItem? = withContext(Dispatchers.IO) {
