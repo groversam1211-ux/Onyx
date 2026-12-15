@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
@@ -222,7 +221,7 @@ fun MorePowerGridRightDrawer(
             PowerGridItem(
                 id = "audio_boost",
                 label = "Audio Boost",
-                icon = Icons.Default.FastForward,
+                icon = AudioBoostIcon,
                 onClick = onOpenAudioBoost
             ),
             PowerGridItem(
