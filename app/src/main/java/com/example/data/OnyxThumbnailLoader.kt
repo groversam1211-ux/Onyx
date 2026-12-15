@@ -48,33 +48,33 @@ internal fun computeOnyxThumbMemoryCacheKb(maxMemoryBytes: Long, percent: Int, m
  *   - Fast Disk Lane (`Dispatchers.IO.limitedParallelism(6)`): exclusively reads cached `.webp` files into RAM.
  *   - Slow Extraction Lane (`Dispatchers.IO.limitedParallelism(3)`): `MediaMetadataRetriever` / `ContentResolver`
  *     frame extraction for uncached videos, never blocking fast disk reads.
- * - Layer 1 (RAM): 25% heap (32–96 MB) LruCache for public videos; completely separate RAM-only LruCache for Private Vault.
- * - Layer 2 (Disk): OS-wipe-resistant 45 MB LRU WebP cache in `context.noBackupFilesDir/onyx_thumbs_v3` for public videos ONLY.
+ * - Layer 1 (RAM): 25% heap (32–96 MB) LruCache of RGB_565 thumbnails (~2x item capacity vs ARGB_8888)
+ *   for public videos; completely separate RAM-only LruCache for Private Vault.
+ * - Layer 2 (Disk): OS-wipe-resistant 120 MB LRU WebP cache in `context.noBackupFilesDir/onyx_thumbs_v3` for public videos ONLY.
  *   Private Vault thumbnails NEVER touch disk storage and are wiped immediately when Vault closes/locks.
- * - 4-step fallback extraction chain (Disk -> ContentResolver.loadThumbnail with >= 400 px width check ->
- *   480x1080 MediaMetadataRetriever with URI/PFD/path + safeTimeUs + -1L keyframe retry ->
- *   ThumbnailUtils.createVideoThumbnail) + ARGB_8888 + portrait 4:3 center-crop + 1 transient retry.
+ * - Strict bounded target-resolution buckets (`240x160` deck back cards, `320x240` list/grid cards,
+ *   `480x270` cinema banners) with fast keyframe (`OPTION_CLOSEST_SYNC`) extraction and RGB_565 bitmaps.
  * - Never caches null / failed decodes or placeholder bitmaps.
  */
 object OnyxThumbnailLoader {
-    const val DEFAULT_WIDTH_PX: Int = 480
-    const val DEFAULT_HEIGHT_PX: Int = 270
+    const val DEFAULT_WIDTH_PX: Int = 320
+    const val DEFAULT_HEIGHT_PX: Int = 240
 
-    private const val SHARP_DECODE_WIDTH_PX = 480
-    private const val PORTRAIT_DECODE_MAX_HEIGHT_PX = 1080
-    private const val MEDIASTORE_PORTRAIT_REQ_WIDTH_PX = 480
-    private const val MEDIASTORE_PORTRAIT_REQ_HEIGHT_PX = 1080
-    private const val MEDIASTORE_MIN_VALID_WIDTH_PX = 400
-    private const val MEDIASTORE_MIN_VALID_HEIGHT_PX = 220
+    private const val BUCKET_SMALL_W: Int = 240
+    private const val BUCKET_SMALL_H: Int = 160
+    private const val BUCKET_MEDIUM_W: Int = 320
+    private const val BUCKET_MEDIUM_H: Int = 240
+    private const val BUCKET_LARGE_W: Int = 480
+    private const val BUCKET_LARGE_H: Int = 270
 
     private const val DISK_CACHE_DIR_NAME = "onyx_thumbs_v3"
     private const val LEGACY_CACHE_DIR_V3 = "onyx_thumb_cache_v3"
     private const val LEGACY_CACHE_DIR_V1 = "onyx_thumb_cache"
     private const val DISK_CACHE_VERSION_PREFIX = "v3_"
-    private const val MAX_DISK_CACHE_BYTES = 45L * 1024L * 1024L
-    private const val TARGET_DISK_TRIM_BYTES = 35L * 1024L * 1024L
-    private const val DISK_PRUNE_INTERVAL = 16
-    private const val DISK_WEBP_QUALITY = 85
+    private const val MAX_DISK_CACHE_BYTES = 120L * 1024L * 1024L
+    private const val TARGET_DISK_TRIM_BYTES = 95L * 1024L * 1024L
+    private const val DISK_PRUNE_INTERVAL = 20
+    private const val DISK_WEBP_QUALITY = 82
 
     private class CachedThumb(
         val bitmap: Bitmap,
@@ -162,18 +162,37 @@ object OnyxThumbnailLoader {
             OnyxVaultHeaderLock.isVaultPath(video.uri.toString())
     }
 
+    private fun normalizeBucketWidth(widthPx: Int): Int {
+        val clamped = widthPx.coerceIn(64, 1440)
+        return when {
+            clamped <= 260 -> BUCKET_SMALL_W
+            clamped <= 360 -> BUCKET_MEDIUM_W
+            else -> BUCKET_LARGE_W
+        }
+    }
+
+    private fun normalizeBucketHeight(widthPx: Int, heightPx: Int): Int {
+        val clampedW = widthPx.coerceIn(64, 1440)
+        val clampedH = heightPx.coerceIn(64, 1440)
+        return when {
+            clampedW <= 260 && clampedH <= 180 -> BUCKET_SMALL_H
+            clampedW <= 360 && clampedH <= 260 -> BUCKET_MEDIUM_H
+            else -> BUCKET_LARGE_H
+        }
+    }
+
     /**
-     * Strictly unique cache key per file + size + lastModified + normalized target dimensions
-     * so folder preview decks and inside-folder lists share the exact same RAM/disk entry.
+     * Strictly unique cache key per file + size + lastModified + normalized target resolution bucket
+     * so folder preview decks, list rows, and grids share RAM/disk entries while staying strictly downsampled.
      */
     fun thumbKeyFor(
         video: VideoItem,
         widthPx: Int = DEFAULT_WIDTH_PX,
         heightPx: Int = DEFAULT_HEIGHT_PX
     ): String {
-        val normW = maxOf(widthPx.coerceIn(64, 1440), DEFAULT_WIDTH_PX)
-        val normH = maxOf(heightPx.coerceIn(64, 1440), DEFAULT_HEIGHT_PX)
-        val uriStr = video.uri.toString()
+        val normW = normalizeBucketWidth(widthPx)
+        val normH = normalizeBucketHeight(widthPx, heightPx)
+        val uriStr = video.uriString
         val uriOrPath = if (video.path.isNotBlank() && video.path != uriStr) {
             "${video.path}|$uriStr"
         } else {
@@ -457,24 +476,29 @@ object OnyxThumbnailLoader {
             uriString.startsWith("rtsp://", ignoreCase = true)
         if (isRemoteUrl) return null
 
-        val decodeWidthPx = maxOf(widthPx, SHARP_DECODE_WIDTH_PX)
-        val decodePortraitHeightPx = maxOf(heightPx, PORTRAIT_DECODE_MAX_HEIGHT_PX)
+        val decodeWidthPx = normalizeBucketWidth(widthPx)
+        val decodeHeightPx = normalizeBucketHeight(widthPx, heightPx)
+        // Allow enough vertical room for tall portrait videos before center-cropping to crisp 4:3,
+        // without over-decoding 480x1080 frames for small 240x160 / 320x240 thumbnails.
+        val decodePortraitHeightPx = (decodeWidthPx * 2).coerceAtLeast(decodeHeightPx)
+        val minValidWidthPx = (decodeWidthPx * 0.72f).toInt().coerceAtLeast(160)
+        val minValidHeightPx = (decodeHeightPx * 0.65f).toInt().coerceAtLeast(110)
         var extracted: Bitmap? = null
 
         // Step 1: API 29+ ContentResolver.loadThumbnail (local content:// URIs only, never Vault).
-        // Reject tiny blurry MediaStore micro-thumbnails (< 400 px wide) common on tall portrait videos.
+        // Reject tiny blurry MediaStore micro-thumbnails below proportional target sharpness.
         if (!isVault && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isLocalContentUri) {
             val mediaStoreBmp = try {
                 context.contentResolver.loadThumbnail(
                     video.uri,
-                    Size(MEDIASTORE_PORTRAIT_REQ_WIDTH_PX, MEDIASTORE_PORTRAIT_REQ_HEIGHT_PX),
+                    Size(decodeWidthPx, decodePortraitHeightPx),
                     null
                 )
             } catch (_: Throwable) {
                 null
             }
             if (mediaStoreBmp != null &&
-                (mediaStoreBmp.width < MEDIASTORE_MIN_VALID_WIDTH_PX || mediaStoreBmp.height < MEDIASTORE_MIN_VALID_HEIGHT_PX)
+                (mediaStoreBmp.width < minValidWidthPx || mediaStoreBmp.height < minValidHeightPx)
             ) {
                 if (!mediaStoreBmp.isRecycled) {
                     try {
@@ -483,11 +507,11 @@ object OnyxThumbnailLoader {
                     }
                 }
             } else if (mediaStoreBmp != null) {
-                extracted = acceptNonBlank(ensureArgb8888SoftwareBitmap(mediaStoreBmp))
+                extracted = acceptNonBlank(ensureRgb565SoftwareBitmap(mediaStoreBmp))
             }
         }
 
-        // Step 2: MediaMetadataRetriever with safe FileDescriptor / URI / path + 480x1080 crisp 1:1 decode
+        // Step 2: MediaMetadataRetriever with safe FileDescriptor / URI / path + fast keyframe scaled decode
         if (extracted == null) {
             extracted = extractViaMediaMetadataRetriever(
                 context = context,
@@ -505,9 +529,9 @@ object OnyxThumbnailLoader {
         if (extracted == null && !isHeaderLockedVault) {
             extracted = extractViaThumbnailUtils(
                 video = video,
-                widthPx = MEDIASTORE_PORTRAIT_REQ_WIDTH_PX,
-                heightPx = MEDIASTORE_PORTRAIT_REQ_HEIGHT_PX
-            )?.let { acceptNonBlank(ensureArgb8888SoftwareBitmap(it)) }
+                widthPx = decodeWidthPx,
+                heightPx = decodePortraitHeightPx
+            )?.let { acceptNonBlank(ensureRgb565SoftwareBitmap(it)) }
         }
 
         return extracted?.let { finalizeDecodedBitmap(it, decodeWidthPx, decodePortraitHeightPx) }
@@ -585,7 +609,7 @@ object OnyxThumbnailLoader {
         } catch (_: Throwable) {
             null
         } ?: return null
-        val normalized = ensureArgb8888SoftwareBitmap(raw)
+        val normalized = ensureRgb565SoftwareBitmap(raw)
         return acceptNonBlank(normalized)
     }
 
@@ -849,13 +873,17 @@ object OnyxThumbnailLoader {
         return null
     }
 
-    private fun ensureArgb8888SoftwareBitmap(source: Bitmap): Bitmap {
+    /**
+     * Converts decoded video frames to software [Bitmap.Config.RGB_565] (2 bytes/px vs 4 bytes/px
+     * for ARGB_8888). Video frames are opaque, so RGB_565 halves thumbnail RAM usage and doubles
+     * RAM cache capacity with faster GPU texture uploads during 120Hz/144Hz scrolling.
+     */
+    private fun ensureRgb565SoftwareBitmap(source: Bitmap): Bitmap {
         if (source.isRecycled) return source
-        val needsConvert = source.config != Bitmap.Config.ARGB_8888 ||
-            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && source.config == Bitmap.Config.HARDWARE)
-        if (!needsConvert) return source
+        val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && source.config == Bitmap.Config.HARDWARE
+        if (source.config == Bitmap.Config.RGB_565 && !isHardware) return source
         return try {
-            val converted = source.copy(Bitmap.Config.ARGB_8888, false)
+            val converted = source.copy(Bitmap.Config.RGB_565, false)
             if (converted != null) {
                 if (converted !== source && !source.isRecycled) {
                     try {
@@ -864,6 +892,15 @@ object OnyxThumbnailLoader {
                     }
                 }
                 converted
+            } else if (isHardware) {
+                val fallback = source.copy(Bitmap.Config.ARGB_8888, false)
+                if (fallback != null && fallback !== source && !source.isRecycled) {
+                    try {
+                        source.recycle()
+                    } catch (_: Throwable) {
+                    }
+                }
+                fallback ?: source
             } else {
                 source
             }
@@ -874,11 +911,10 @@ object OnyxThumbnailLoader {
 
     private fun finalizeDecodedBitmap(source: Bitmap, maxWidthPx: Int, maxHeightPx: Int): Bitmap? {
         var bmp = downscaleIfNeeded(source, maxWidthPx, maxHeightPx)
-        bmp = ensureArgb8888SoftwareBitmap(bmp)
+        bmp = ensureRgb565SoftwareBitmap(bmp)
 
         // Smart center-crop tall portrait frames (e.g. 9:20 Reels / screen recordings) to a crisp 4:3
-        // landscape crop (480x360) so 2-column grids and list rows stay 1:1 sharp with ~44% less RAM
-        // per thumbnail. Landscape bitmaps (width >= height) stay uncropped.
+        // landscape crop so grids and list rows stay 1:1 sharp with minimal RAM per thumbnail.
         if (!bmp.isRecycled && bmp.width > 0 && bmp.height > bmp.width * 0.9f) {
             val w = bmp.width
             val h = bmp.height
@@ -893,7 +929,7 @@ object OnyxThumbnailLoader {
                         } catch (_: Throwable) {
                         }
                     }
-                    ensureArgb8888SoftwareBitmap(cropped)
+                    ensureRgb565SoftwareBitmap(cropped)
                 } catch (_: Throwable) {
                     bmp
                 }
@@ -1020,10 +1056,10 @@ object OnyxThumbnailLoader {
         }
         return try {
             val decodeOpts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
-                ?.let { ensureArgb8888SoftwareBitmap(it) }
+                ?.let { ensureRgb565SoftwareBitmap(it) }
             if (decoded != null && decoded.width > 0 && decoded.height > 0 && !isBitmapBlankOrBlack(decoded)) {
                 decoded.prepareToDraw()
                 // Touch lastModified to maintain LRU recency without blocking

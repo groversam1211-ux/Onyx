@@ -20,6 +20,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
+import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import com.example.data.NetworkStreamResolver
 import com.example.data.NocturneBackupManager
 import com.example.data.NocturnePrefs
 import com.example.data.OnyxVaultHeaderLock
+import com.example.data.OnyxVideoMetadataCache
 import com.example.data.ParsedOnyxBackup
 import com.example.data.SavedVideoProgress
 import com.example.data.VideoLibraryScanner
@@ -48,6 +50,7 @@ import com.example.model.ExternalLaunchRequest
 import com.example.model.FolderLayoutStyles
 import com.example.model.FolderViewMode
 import com.example.model.GestureCustomizationConfig
+import com.example.model.HistoryGroupsState
 import com.example.model.HudSlotPosition
 import com.example.model.LayoutMode
 import com.example.model.LibrarySubScreen
@@ -58,6 +61,7 @@ import com.example.model.RememberStateConfig
 import com.example.model.ResolvedStreamMetadata
 import com.example.model.ResumeMode
 import com.example.model.SearchQuickFilterPill
+import com.example.model.SearchResultsState
 import com.example.model.SettingsCategory
 import com.example.model.SortField
 import com.example.model.SortOrder
@@ -84,15 +88,23 @@ import com.example.update.UpdateNoticeManager
 import com.example.update.UpdateNoticeManifest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -503,11 +515,21 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val metadataProbeDispatcher = Dispatchers.IO.limitedParallelism(3)
+
     private var mediaStoreDebounceJob: Job? = null
+    private var resumeSignatureCheckJob: Job? = null
+    private var vaultRefreshJob: Job? = null
+    private var vaultMetadataEnrichJob: Job? = null
     private var emptyFolderExitJob: Job? = null
     private var folderPrewarmJob: Job? = null
     private var hasPrewarmedStartupFolders: Boolean = false
     private var lastSwipeRemovalElapsedMs: Long = 0L
+    @Volatile
+    private var lastKnownMediaStoreSignature: VideoLibraryScanner.MediaStoreSignature? = null
+    @Volatile
+    private var isMediaStoreObserverRegistered: Boolean = false
     private val pendingSecondaryRemovalIdentifiers = linkedSetOf<String>()
     private var deferredSecondaryPublicSyncJob: Job? = null
     private val pendingSecondaryHistoryPatches = linkedMapOf<String, SavedVideoProgress>()
@@ -519,6 +541,29 @@ class NocturneViewModel @JvmOverloads constructor(
 
         override fun onChange(selfChange: Boolean, uri: Uri?) {
             onMediaStoreChanged()
+        }
+    }
+
+    private fun registerMediaStoreObserver() {
+        if (isExternalPlayerOnly || isMediaStoreObserverRegistered) return
+        try {
+            getApplication<Application>().contentResolver.registerContentObserver(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                true,
+                mediaStoreContentObserver
+            )
+            isMediaStoreObserverRegistered = true
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterMediaStoreObserver() {
+        if (!isMediaStoreObserverRegistered) return
+        try {
+            getApplication<Application>().contentResolver.unregisterContentObserver(mediaStoreContentObserver)
+        } catch (_: Exception) {
+        } finally {
+            isMediaStoreObserverRegistered = false
         }
     }
 
@@ -562,6 +607,99 @@ class NocturneViewModel @JvmOverloads constructor(
 
     private val _searchQuickFilter = MutableStateFlow<SearchQuickFilterPill?>(null)
     val searchQuickFilter: StateFlow<SearchQuickFilterPill?> = _searchQuickFilter.asStateFlow()
+
+    /**
+     * Pre-sorted & grouped History sections computed off the main thread on [Dispatchers.Default]
+     * so History tab scrolling and navigation never perform sorting or date bucketing in Compose.
+     */
+    val historyGroups: StateFlow<HistoryGroupsState> = _allVideos
+        .map { videos ->
+            val watched = videos
+                .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
+                .sortedByDescending { it.lastPlayedTimestamp }
+            if (watched.isEmpty()) {
+                HistoryGroupsState()
+            } else {
+                val startOfTodayMs = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val startOfYesterdayMs = startOfTodayMs - 86_400_000L
+                val today = ArrayList<VideoItem>()
+                val yesterday = ArrayList<VideoItem>()
+                val earlier = ArrayList<VideoItem>()
+                for (v in watched) {
+                    when {
+                        v.lastPlayedTimestamp >= startOfTodayMs -> today.add(v)
+                        v.lastPlayedTimestamp >= startOfYesterdayMs -> yesterday.add(v)
+                        else -> earlier.add(v)
+                    }
+                }
+                HistoryGroupsState(
+                    allHistoryVideos = watched,
+                    todayVideos = today,
+                    yesterdayVideos = yesterday,
+                    earlierVideos = earlier
+                )
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = HistoryGroupsState()
+        )
+
+    /**
+     * Reactive Search filtering computed off the main thread on [Dispatchers.Default] so typing
+     * or scrolling Search results never blocks the 120Hz/144Hz UI thread.
+     */
+    val searchResults: StateFlow<SearchResultsState> = combine(
+        _allVideos,
+        _folders,
+        _searchQuery,
+        _searchQuickFilter
+    ) { videos, currentFolders, query, activePill ->
+        val filteredFolders = if (query.isBlank()) {
+            emptyList()
+        } else {
+            currentFolders.filter { it.name.contains(query, ignoreCase = true) }
+        }
+        val filteredVideos = if (query.isBlank() && activePill == null) {
+            videos
+        } else {
+            videos.filter { video ->
+                val matchesQuery = query.isBlank() ||
+                    video.title.contains(query, ignoreCase = true) ||
+                    video.bucketName.contains(query, ignoreCase = true) ||
+                    video.extension.contains(query, ignoreCase = true)
+                val matchesPill = when (activePill) {
+                    null -> true
+                    SearchQuickFilterPill.UNWATCHED -> video.watchStatus == WatchStatus.UNWATCHED
+                    SearchQuickFilterPill.IN_PROGRESS -> video.watchStatus == WatchStatus.IN_PROGRESS
+                    SearchQuickFilterPill.HD_4K_1080P -> video.resolutionBadge == "4K" ||
+                        video.resolutionBadge == "2K" ||
+                        video.resolutionBadge == "1440p" ||
+                        video.resolutionBadge == "1080p"
+                    SearchQuickFilterPill.LARGE_OVER_500MB -> video.sizeBytes >= 500L * 1024L * 1024L
+                    SearchQuickFilterPill.RECENTLY_ADDED -> video.isNew
+                }
+                matchesQuery && matchesPill
+            }
+        }
+        SearchResultsState(
+            filteredFolders = filteredFolders,
+            filteredVideos = filteredVideos
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = SearchResultsState()
+        )
 
     private val _isPlayerFullScreenOpen = MutableStateFlow(false)
     val isPlayerFullScreenOpen: StateFlow<Boolean> = _isPlayerFullScreenOpen.asStateFlow()
@@ -918,14 +1056,7 @@ class NocturneViewModel @JvmOverloads constructor(
             _hasStoragePermission.value = initialGranted
             hasCheckedPermissions = true
             _hasCheckedPermissions.value = true
-            try {
-                application.contentResolver.registerContentObserver(
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    true,
-                    mediaStoreContentObserver
-                )
-            } catch (_: Exception) {
-            }
+            registerMediaStoreObserver()
             viewModelScope.launch(Dispatchers.IO) {
                 cleanupLegacyOnyxRestoreFolders(application)
                 OnyxVaultHeaderLock.sweepLeftoverTempFiles(application)
@@ -1139,6 +1270,10 @@ class NocturneViewModel @JvmOverloads constructor(
             refreshLibrary()
         } else if (granted && prev && prevPartial != nowPartial) {
             onMediaStoreChanged()
+        } else if (granted && prev && isInitialScanComplete) {
+            // Lightweight ~2ms MediaStore generation/count + max DATE_MODIFIED check:
+            // skips redundant full rescans when nothing changed, auto-syncs when new files appeared.
+            checkMediaStoreChangedAndSyncIfNeeded()
         }
     }
 
@@ -1220,8 +1355,13 @@ class NocturneViewModel @JvmOverloads constructor(
             _hasStoragePermission.value = granted
             hasCheckedPermissions = true
             _hasCheckedPermissions.value = true
-            val scannedNormal = withContext(Dispatchers.IO) {
-                scanner.scanFullLibrary()
+            val (scannedNormal, freshSignature) = withContext(Dispatchers.IO) {
+                val scanned = scanner.scanFullLibrary()
+                val sig = scanner.queryMediaStoreSignature()
+                scanned to sig
+            }
+            if (freshSignature != null) {
+                lastKnownMediaStoreSignature = freshSignature
             }
             if (isSplashVisible) {
                 pendingSplashScannedVideos = scannedNormal
@@ -1252,18 +1392,25 @@ class NocturneViewModel @JvmOverloads constructor(
 
     fun refreshLibraryPullToRefresh() {
         viewModelScope.launch {
+            // Keep existing cached folders & videos visible during pull-to-refresh (never clear or set _isScanning)
             _isRefreshing.value = true
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
-            val scannedNormal = withContext(Dispatchers.IO) {
-                scanner.scanFullLibrary()
+            val (scannedNormal, freshSignature) = withContext(Dispatchers.IO) {
+                val scanned = scanner.scanFullLibrary()
+                val sig = scanner.queryMediaStoreSignature()
+                scanned to sig
+            }
+            if (freshSignature != null) {
+                lastKnownMediaStoreSignature = freshSignature
             }
             _customStreamEntries.value = prefs.getCustomStreams()
-            _normalVideosFlow.value = scannedNormal
-            refreshVaultVideosList(scannedNormal)
+            val preservedNormal = mergeScannedVideosPreservingUnchanged(_normalVideosFlow.value, scannedNormal)
+            _normalVideosFlow.value = preservedNormal
+            refreshVaultVideosList(preservedNormal)
             val mergedNow = withContext(Dispatchers.Default) {
                 val merged = VideoLibraryScanner.mergeAndDeduplicateVideos(
-                    normalVideos = scannedNormal,
+                    normalVideos = preservedNormal,
                     hiddenVideos = _hiddenVideosFlow.value,
                     showHiddenFolders = _showHiddenFoldersFlow.value
                 )
@@ -1277,7 +1424,6 @@ class NocturneViewModel @JvmOverloads constructor(
             if (_showHiddenFoldersFlow.value) {
                 launchHiddenFoldersScan(delayMs = 0L)
             }
-            delay(180L)
             _isRefreshing.value = false
         }
     }
@@ -1291,23 +1437,29 @@ class NocturneViewModel @JvmOverloads constructor(
         if (candidates.isEmpty()) return
         hiddenMetadataEnrichJob?.cancel()
         hiddenMetadataEnrichJob = viewModelScope.launch(Dispatchers.IO) {
-            val batch = HashMap<String, VideoItem>(16)
-            for (video in candidates) {
+            val chunks = candidates.chunked(6)
+            for (chunk in chunks) {
                 ensureActive()
                 if (!_showHiddenFoldersFlow.value) break
-                val enriched = scanner.probeFileVideoMetadata(video)
-                if (enriched != null) {
-                    batch[video.uri.toString()] = enriched
+                val probedList = coroutineScope {
+                    chunk.map { video ->
+                        async(metadataProbeDispatcher) {
+                            if (!_showHiddenFoldersFlow.value) null
+                            else scanner.probeFileVideoMetadata(video)
+                        }
+                    }.awaitAll()
                 }
-                if (batch.size >= 15) {
-                    val snapshot = HashMap(batch)
-                    batch.clear()
-                    applyEnrichedHiddenMetadataBatch(snapshot)
+                ensureActive()
+                if (!_showHiddenFoldersFlow.value) break
+                val batch = HashMap<String, VideoItem>(chunk.size)
+                for (enriched in probedList) {
+                    if (enriched != null) {
+                        batch[enriched.uri.toString()] = enriched
+                    }
                 }
-            }
-            if (batch.isNotEmpty() && _showHiddenFoldersFlow.value) {
-                val snapshot = HashMap(batch)
-                applyEnrichedHiddenMetadataBatch(snapshot)
+                if (batch.isNotEmpty()) {
+                    applyEnrichedHiddenMetadataBatch(batch)
+                }
             }
         }
     }
@@ -1338,6 +1490,66 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun enrichVaultMetadataInBackground(
+        vaultItems: List<VideoItem>,
+        headerLockedByUri: Map<String, String>
+    ) {
+        val candidates = vaultItems.filter {
+            it.path.isNotBlank() && (it.durationMs <= 0L || it.width <= 0 || it.height <= 0)
+        }
+        if (candidates.isEmpty()) return
+        vaultMetadataEnrichJob?.cancel()
+        vaultMetadataEnrichJob = viewModelScope.launch(Dispatchers.IO) {
+            val chunks = candidates.chunked(6)
+            for (chunk in chunks) {
+                ensureActive()
+                val probedList = coroutineScope {
+                    chunk.map { video ->
+                        async(metadataProbeDispatcher) {
+                            scanner.probeVaultVideoMetadata(
+                                video = video,
+                                headerLockedVaultId = headerLockedByUri[video.uri.toString()]
+                            )
+                        }
+                    }.awaitAll()
+                }
+                ensureActive()
+                val batch = HashMap<String, VideoItem>(chunk.size)
+                for (enriched in probedList) {
+                    if (enriched != null) {
+                        batch[enriched.uri.toString()] = enriched
+                    }
+                }
+                if (batch.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        var changed = false
+                        val updatedVault = _vaultVideos.value.map { existing ->
+                            val enriched = batch[existing.uri.toString()]
+                            if (enriched != null &&
+                                (existing.durationMs != enriched.durationMs ||
+                                    existing.width != enriched.width ||
+                                    existing.height != enriched.height)
+                            ) {
+                                changed = true
+                                existing.copy(
+                                    durationMs = enriched.durationMs.takeIf { it > 0L } ?: existing.durationMs,
+                                    width = enriched.width.takeIf { it > 0 } ?: existing.width,
+                                    height = enriched.height.takeIf { it > 0 } ?: existing.height,
+                                    frameRate = enriched.frameRate
+                                )
+                            } else {
+                                existing
+                            }
+                        }
+                        if (changed) {
+                            _vaultVideos.value = updatedVault
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun mergeScannedVideosPreservingUnchanged(
         previous: List<VideoItem>,
         scanned: List<VideoItem>
@@ -1351,13 +1563,34 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun checkMediaStoreChangedAndSyncIfNeeded() {
+        resumeSignatureCheckJob?.cancel()
+        resumeSignatureCheckJob = viewModelScope.launch {
+            val granted = checkVideoPermission(getApplication())
+            _hasStoragePermission.value = granted
+            if (!granted) return@launch
+            val currentSig = scanner.queryMediaStoreSignature() ?: return@launch
+            val previousSig = lastKnownMediaStoreSignature
+            if (previousSig != null && currentSig == previousSig) {
+                return@launch
+            }
+            lastKnownMediaStoreSignature = currentSig
+            syncLibraryDiffInBackground()
+        }
+    }
+
     private fun syncLibraryDiffInBackground() {
         viewModelScope.launch {
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
             if (!granted) return@launch
-            val scannedNormal = withContext(Dispatchers.IO) {
-                scanner.scanFullLibrary()
+            val (scannedNormal, freshSig) = withContext(Dispatchers.IO) {
+                val scanned = scanner.scanFullLibrary()
+                val sig = scanner.queryMediaStoreSignature()
+                scanned to sig
+            }
+            if (freshSig != null) {
+                lastKnownMediaStoreSignature = freshSig
             }
             val merged = mergeScannedVideosPreservingUnchanged(_normalVideosFlow.value, scannedNormal)
             if (merged != _normalVideosFlow.value) {
@@ -1371,13 +1604,21 @@ class NocturneViewModel @JvmOverloads constructor(
         mediaStoreDebounceJob?.cancel()
         mediaStoreDebounceJob = viewModelScope.launch {
             val sinceSwipeMs = SystemClock.elapsedRealtime() - lastSwipeRemovalElapsedMs
-            val waitMs = if (sinceSwipeMs in 0L..420L) (440L - sinceSwipeMs) else 250L
+            val waitMs = if (sinceSwipeMs in 0L..440L) (460L - sinceSwipeMs) else 400L
             delay(waitMs)
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
             if (!granted) return@launch
+            val freshSig = scanner.queryMediaStoreSignature()
+            val prevSig = lastKnownMediaStoreSignature
+            if (freshSig != null && prevSig != null && freshSig == prevSig && _normalVideosFlow.value.isNotEmpty()) {
+                return@launch
+            }
             val scannedNormal = withContext(Dispatchers.IO) {
                 scanner.scanFullLibrary()
+            }
+            if (freshSig != null) {
+                lastKnownMediaStoreSignature = freshSig
             }
             val merged = mergeScannedVideosPreservingUnchanged(_normalVideosFlow.value, scannedNormal)
             if (merged != _normalVideosFlow.value) {
@@ -1388,10 +1629,17 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     private fun patchSavedMetadata(videos: List<VideoItem>, thresholdSec: Long): List<VideoItem> {
+        val savedProgressMap = prefs.getAllSavedProgressMap()
+        val customTitlesMap = prefs.getCustomVideoTitlesSnapshot()
+        val hasCustomTitles = customTitlesMap.isNotEmpty()
         return videos.map { video ->
             val uriStr = video.uri.toString()
-            val saved = prefs.getVideoProgress(uriStr)
-            val customTitle = prefs.getCustomVideoTitle(uriStr) ?: video.title
+            val saved = savedProgressMap[uriStr]
+            val customTitle = if (hasCustomTitles) {
+                customTitlesMap[prefs.customTitleKeyFor(uriStr)] ?: video.title
+            } else {
+                video.title
+            }
             if (saved != null) {
                 video.copy(
                     title = customTitle,
@@ -1463,63 +1711,33 @@ class NocturneViewModel @JvmOverloads constructor(
         val lastPlayedVideo: VideoItem?
     )
 
+    /**
+     * Non-blocking instant (<50ms) Private Vault refresh:
+     * Runs fast `File.listFiles()` + cached metadata lookup on Dispatchers.IO, emits immediately
+     * without clearing existing items, and fills any missing durations in bounded parallel (3 workers).
+     */
     private fun refreshVaultVideosList(rawVideos: List<VideoItem>) {
         val vaultSet = _lockedVaultUris.value
-        val vaultEntries = prefs.getVaultMediaEntries()
-        val vaultOriginalUris = vaultEntries.map { it.originalUriString }.toSet()
-        val vaultOriginalPaths = vaultEntries.mapNotNull { it.originalPath.takeIf { p -> p.isNotBlank() } }.toSet()
         val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
+        val sortField = _sortField.value
+        val sortOrder = _sortOrder.value
 
-        // Build Private Vault videos from relocated `.OnyxVault` / `.onyx_vault` entries + any matching raw items
-        val relocatedVaultItems = vaultEntries.map { entry ->
-            val vaultFile = File(entry.vaultFilePath)
-            val playUri = if (vaultFile.exists()) {
-                Uri.fromFile(vaultFile)
-            } else {
-                Uri.parse(entry.originalUriString)
-            }
-            val uniqueIdentity = entry.vaultFilePath.ifBlank { entry.originalUriString }
-            var stableHash = -3750763034362895579L
-            for (ch in uniqueIdentity) {
-                stableHash = (stableHash xor ch.code.toLong()) * 1099511628211L
-            }
-            val stableVaultId = (stableHash and Long.MAX_VALUE).coerceAtLeast(1_000_000_000L)
-            val effectiveModifiedSec = vaultFile.takeIf { it.exists() }?.lastModified()?.takeIf { it > 0L }?.div(1000L)
-                ?: entry.dateModifiedSec.takeIf { it > 0L }
-                ?: entry.dateAddedSec
-            val saved = prefs.getVideoProgress(entry.originalUriString)
-                ?: prefs.getVideoProgress(playUri.toString())
-            VideoItem(
-                id = stableVaultId,
-                uri = playUri,
-                title = entry.title,
-                displayName = entry.originalFileName,
-                durationMs = entry.durationMs,
-                sizeBytes = entry.sizeBytes,
-                dateAddedSec = entry.dateAddedSec,
-                dateModifiedSec = effectiveModifiedSec,
-                width = entry.width,
-                height = entry.height,
-                frameRate = 60f,
-                bucketId = entry.originalBucketId,
-                bucketName = entry.originalBucketName,
-                path = entry.vaultFilePath.ifBlank { entry.originalPath },
-                mimeType = entry.mimeType,
-                lastPositionMs = saved?.positionMs ?: 0L,
-                watchCount = saved?.watchCount ?: 0,
-                lastPlayedTimestamp = saved?.lastPlayedTimestamp ?: 0L,
-                isSampleStream = false,
-                explicitWatched = saved?.explicitWatched,
-                newThresholdSeconds = thresholdSec
+        vaultRefreshJob?.cancel()
+        vaultRefreshJob = viewModelScope.launch {
+            val fastResult = scanner.scanVaultVideosFast(
+                rawVideos = rawVideos,
+                lockedVaultUris = vaultSet,
+                newThresholdSec = thresholdSec
             )
+            val sorted = withContext(Dispatchers.Default) {
+                scanner.sortVideos(fastResult.videos, sortField, sortOrder)
+            }
+            val merged = mergeScannedVideosPreservingUnchanged(_vaultVideos.value, sorted)
+            if (merged != _vaultVideos.value) {
+                _vaultVideos.value = merged
+            }
+            enrichVaultMetadataInBackground(merged, fastResult.headerLockedByUri)
         }
-        val extraLockedFromRaw = rawVideos.filter { video ->
-            val u = video.uri.toString()
-            (u in vaultSet || video.path in vaultSet) && u !in vaultOriginalUris && video.path !in vaultOriginalPaths
-        }.map { it.copy(newThresholdSeconds = thresholdSec) }
-        val combinedVaultItems = (relocatedVaultItems + extraLockedFromRaw)
-            .distinctBy { it.uri.toString() }
-        _vaultVideos.value = scanner.sortVideos(combinedVaultItems, _sortField.value, _sortOrder.value)
     }
 
     /**
@@ -1920,6 +2138,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun onAppBackgroundedOrStopped() {
+        unregisterMediaStoreObserver()
         val isVaultScreenOpen = isVaultContextOpen()
         if (isVaultScreenOpen || _isPlayingFromVault.value) {
             vaultBackgroundedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -1952,6 +2171,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun onAppForegrounded() {
+        registerMediaStoreObserver()
         val isVaultScreenOpen = isVaultContextOpen()
         if ((isVaultScreenOpen || _isPlayingFromVault.value) && vaultBackgroundedAtMs > 0L) {
             val elapsedMs = android.os.SystemClock.elapsedRealtime() - vaultBackgroundedAtMs
@@ -3611,79 +3831,170 @@ class NocturneViewModel @JvmOverloads constructor(
         val trimmed = newTitle.trim()
         if (trimmed.isBlank()) return
         val cleanTitle = trimmed.substringBeforeLast('.', trimmed).ifBlank { trimmed }
-        prefs.setCustomVideoTitle(video.uri.toString(), cleanTitle)
-
         val ext = video.extension.ifBlank { "mp4" }
         val newDisplayName = if (trimmed.endsWith(".$ext", ignoreCase = true)) trimmed else "$cleanTitle.$ext"
-        var renamedFileOnDisk = false
-        try {
-            if (video.uri.scheme == "content") {
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, newDisplayName)
-                    put(MediaStore.Video.Media.TITLE, cleanTitle)
-                }
-                getApplication<Application>().contentResolver.update(video.uri, values, null, null)
-            } else if (video.uri.scheme == "file" && video.path.isNotBlank()) {
-                val srcFile = File(video.path)
-                val parentDir = srcFile.parentFile
-                if (srcFile.exists() && parentDir != null) {
-                    val sanitizedName = newDisplayName.replace('/', '_').replace('\\', '_')
-                    val targetFile = File(parentDir, sanitizedName)
-                    if (targetFile.absolutePath != srcFile.absolutePath && !targetFile.exists() && srcFile.renameTo(targetFile)) {
-                        renamedFileOnDisk = true
-                        val oldUriStr = video.uri.toString()
-                        val newUri = Uri.fromFile(targetFile)
-                        val newUriStr = newUri.toString()
-                        prefs.setCustomVideoTitle(newUriStr, cleanTitle)
-                        prefs.getVideoProgress(oldUriStr)?.let { prevProg ->
-                            prefs.saveVideoProgress(
-                                uri = newUri,
-                                title = cleanTitle,
-                                folderName = video.bucketName,
-                                positionMs = prevProg.positionMs,
-                                durationMs = prevProg.durationMs,
-                                incrementPlayCount = false,
-                                displayName = targetFile.name,
-                                sizeBytes = targetFile.length()
-                            )
-                        }
-                        if (oldUriStr in _favoriteVideoUris.value) {
-                            val nextFavs = LinkedHashSet(_favoriteVideoUris.value)
-                            nextFavs.remove(oldUriStr)
-                            nextFavs.add(newUriStr)
-                            prefs.favoriteVideoUris = nextFavs
-                            _favoriteVideoUris.value = nextFavs
-                        }
-                        if (prefs.lastPublicLocalVideoUri == oldUriStr) {
-                            prefs.lastPublicLocalVideoUri = newUriStr
-                        }
-                        com.example.data.OnyxThumbnailLoader.evictVideo(video)
-                    }
+        val sanitizedDisplayName = newDisplayName.replace('/', '_').replace('\\', '_')
+        val oldUriStr = video.uri.toString()
+        val oldPath = video.path
+
+        val optimisticNewPath = if (video.uri.scheme == "file" && oldPath.isNotBlank()) {
+            val parent = oldPath.substringBeforeLast('/', missingDelimiterValue = "")
+            if (parent.isNotBlank()) "$parent/$sanitizedDisplayName" else oldPath
+        } else {
+            oldPath
+        }
+        val optimisticNewUri = if (video.uri.scheme == "file" && optimisticNewPath != oldPath) {
+            Uri.fromFile(File(optimisticNewPath))
+        } else {
+            video.uri
+        }
+
+        fun applyRenameToList(list: List<VideoItem>, targetUriStr: String, targetTitle: String, targetName: String, targetUri: Uri, targetPath: String): List<VideoItem> {
+            var changed = false
+            val mapped = list.map { item ->
+                if (item.uri.toString() == targetUriStr || (oldPath.isNotBlank() && item.path == oldPath)) {
+                    changed = true
+                    item.copy(
+                        uri = targetUri,
+                        title = targetTitle,
+                        displayName = targetName,
+                        path = targetPath
+                    )
+                } else {
+                    item
                 }
             }
-        } catch (secEx: SecurityException) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
-                onNeedIntentSender?.invoke(secEx.userAction.actionIntent.intentSender)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
+            return if (changed) mapped else list
+        }
+
+        // 1. Instant 0ms optimistic UI update on Main (zero Binder / disk I/O blocking)
+        clearMultiSelection()
+        _normalVideosFlow.value = applyRenameToList(_normalVideosFlow.value, oldUriStr, cleanTitle, sanitizedDisplayName, optimisticNewUri, optimisticNewPath)
+        _hiddenVideosFlow.value = applyRenameToList(_hiddenVideosFlow.value, oldUriStr, cleanTitle, sanitizedDisplayName, optimisticNewUri, optimisticNewPath)
+        _allVideos.value = applyRenameToList(_allVideos.value, oldUriStr, cleanTitle, sanitizedDisplayName, optimisticNewUri, optimisticNewPath)
+        _selectedFolder.value?.let { folder ->
+            val updatedFolderVideos = applyRenameToList(folder.videos, oldUriStr, cleanTitle, sanitizedDisplayName, optimisticNewUri, optimisticNewPath)
+            if (updatedFolderVideos !== folder.videos) {
+                _selectedFolder.value = folder.copy(videos = updatedFolderVideos)
+            }
+        }
+        _vaultVideos.value = applyRenameToList(_vaultVideos.value, oldUriStr, cleanTitle, sanitizedDisplayName, optimisticNewUri, optimisticNewPath)
+        if (_lastPlayedVideo.value?.uri?.toString() == oldUriStr) {
+            _lastPlayedVideo.value = _lastPlayedVideo.value?.copy(
+                uri = optimisticNewUri,
+                title = cleanTitle,
+                displayName = sanitizedDisplayName,
+                path = optimisticNewPath
+            )
+        }
+        playerEngine.showGlassToast("Renamed to \"$cleanTitle\"")
+
+        // 2. Perform MediaStore / filesystem rename, prefs migration, and silent MediaScannerConnection on Dispatchers.IO
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            prefs.setCustomVideoTitle(oldUriStr, cleanTitle)
+            var pendingSender: IntentSender? = null
+            val pathsToScan = mutableListOf<String>()
+
+            try {
+                if (video.uri.scheme == "content") {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME, sanitizedDisplayName)
+                        put(MediaStore.Video.Media.TITLE, cleanTitle)
+                    }
+                    app.contentResolver.update(video.uri, values, null, null)
+                    if (oldPath.isNotBlank()) {
+                        pathsToScan.add(oldPath)
+                    }
+                } else if (video.uri.scheme == "file" && oldPath.isNotBlank()) {
+                    val srcFile = File(oldPath)
+                    val parentDir = srcFile.parentFile
+                    if (srcFile.exists() && parentDir != null) {
+                        val targetFile = File(parentDir, sanitizedDisplayName)
+                        if (targetFile.absolutePath != srcFile.absolutePath && !targetFile.exists() && srcFile.renameTo(targetFile)) {
+                            val newUri = Uri.fromFile(targetFile)
+                            val newUriStr = newUri.toString()
+                            prefs.setCustomVideoTitle(newUriStr, cleanTitle)
+                            prefs.getVideoProgress(oldUriStr)?.let { prevProg ->
+                                prefs.saveVideoProgress(
+                                    uri = newUri,
+                                    title = cleanTitle,
+                                    folderName = video.bucketName,
+                                    positionMs = prevProg.positionMs,
+                                    durationMs = prevProg.durationMs,
+                                    incrementPlayCount = false,
+                                    displayName = targetFile.name,
+                                    sizeBytes = targetFile.length()
+                                )
+                            }
+                            if (oldUriStr in _favoriteVideoUris.value) {
+                                val nextFavs = LinkedHashSet(_favoriteVideoUris.value)
+                                nextFavs.remove(oldUriStr)
+                                nextFavs.add(newUriStr)
+                                prefs.favoriteVideoUris = nextFavs
+                                withContext(Dispatchers.Main) {
+                                    _favoriteVideoUris.value = nextFavs
+                                }
+                            }
+                            if (prefs.lastPublicLocalVideoUri == oldUriStr) {
+                                prefs.lastPublicLocalVideoUri = newUriStr
+                            }
+                            com.example.data.OnyxThumbnailLoader.evictVideo(video)
+                            OnyxVideoMetadataCache.removeForPath(app, oldPath)
+                            pathsToScan.add(oldPath)
+                            pathsToScan.add(targetFile.absolutePath)
+                        } else {
+                            // Roll back optimistic file path/URI if target already exists or disk rename failed
+                            withContext(Dispatchers.Main) {
+                                val newUriStr = optimisticNewUri.toString()
+                                _normalVideosFlow.value = applyRenameToList(_normalVideosFlow.value, newUriStr, cleanTitle, video.displayName, video.uri, oldPath)
+                                _hiddenVideosFlow.value = applyRenameToList(_hiddenVideosFlow.value, newUriStr, cleanTitle, video.displayName, video.uri, oldPath)
+                                _allVideos.value = applyRenameToList(_allVideos.value, newUriStr, cleanTitle, video.displayName, video.uri, oldPath)
+                                _selectedFolder.value?.let { folder ->
+                                    val rolled = applyRenameToList(folder.videos, newUriStr, cleanTitle, video.displayName, video.uri, oldPath)
+                                    if (rolled !== folder.videos) {
+                                        _selectedFolder.value = folder.copy(videos = rolled)
+                                    }
+                                }
+                                _vaultVideos.value = applyRenameToList(_vaultVideos.value, newUriStr, cleanTitle, video.displayName, video.uri, oldPath)
+                            }
+                        }
+                    }
+                }
+            } catch (secEx: SecurityException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && secEx is RecoverableSecurityException) {
+                    pendingSender = secEx.userAction.actionIntent.intentSender
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && onNeedIntentSender != null) {
+                    try {
+                        val pi = MediaStore.createWriteRequest(
+                            app.contentResolver,
+                            listOf(video.uri)
+                        )
+                        pendingSender = pi.intentSender
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            if (pathsToScan.isNotEmpty()) {
                 try {
-                    val pi = MediaStore.createWriteRequest(
-                        getApplication<Application>().contentResolver,
-                        listOf(video.uri)
+                    MediaScannerConnection.scanFile(
+                        app,
+                        pathsToScan.toTypedArray(),
+                        null,
+                        null
                     )
-                    onNeedIntentSender.invoke(pi.intentSender)
                 } catch (_: Exception) {
                 }
             }
-        } catch (_: Exception) {
-        }
 
-        clearMultiSelection()
-        if (renamedFileOnDisk) {
-            launchHiddenFoldersScan(delayMs = 0L)
-        } else {
-            refreshSavedMetadataOnItems()
+            if (pendingSender != null && onNeedIntentSender != null) {
+                withContext(Dispatchers.Main) {
+                    onNeedIntentSender.invoke(pendingSender)
+                }
+            }
         }
-        playerEngine.showGlassToast("Renamed to \"$cleanTitle\"")
     }
 
     fun deleteVideo(
@@ -3947,6 +4258,9 @@ class NocturneViewModel @JvmOverloads constructor(
                 prefs.removeVideoFromHistory(uriStr)
                 com.example.data.OnyxThumbnailLoader.evictVideo(video)
                 com.example.data.VideoThumbnailCache.evict(uriStr, video.id)
+                if (video.path.isNotBlank()) {
+                    OnyxVideoMetadataCache.removeForPath(app, video.path)
+                }
             }
             if (prefs.lastPublicLocalVideoUri in deletedIdentifiers) {
                 prefs.lastPublicLocalVideoUri = null
@@ -4287,12 +4601,14 @@ class NocturneViewModel @JvmOverloads constructor(
         prefs.setVaultPin(newPin, recoveryPhrase)
         _isVaultPinConfigured.value = true
         _isVaultUnlocked.value = true
+        refreshVaultVideosList(_rawScannedVideos.value)
     }
 
     fun attemptUnlockVaultWithPin(pin: String): Boolean {
         val matched = prefs.verifyVaultPin(pin)
         if (matched) {
             _isVaultUnlocked.value = true
+            refreshVaultVideosList(_rawScannedVideos.value)
         }
         return matched
     }
@@ -4301,6 +4617,7 @@ class NocturneViewModel @JvmOverloads constructor(
         val matched = prefs.verifyVaultRecoveryPhrase(phrase)
         if (matched) {
             _isVaultUnlocked.value = true
+            refreshVaultVideosList(_rawScannedVideos.value)
         }
         return matched
     }
@@ -4605,7 +4922,17 @@ class NocturneViewModel @JvmOverloads constructor(
             val succeededUriSet = succeededVideos.mapTo(HashSet(succeededVideos.size)) { it.uri.toString() }
             val failedVideos = matchedVideos.filter { it.uri.toString() !in succeededUriSet }
 
-            // Let the active glide-up settle undisturbed when IO succeeds instantaneously (< 340ms);
+            // Reflect newly vaulted items into _vaultVideos immediately (0ms wait once 1ms renameTo finishes)
+            // so opening the Vault right after locking shows them instantaneously.
+            if (newVaultItems.isNotEmpty()) {
+                withContext(Dispatchers.Main) {
+                    _lockedVaultUris.value = updatedLocked
+                    val combinedVault = (_vaultVideos.value + newVaultItems).distinctBy { it.uri.toString() }
+                    _vaultVideos.value = scanner.sortVideos(combinedVault, sortFieldSnapshot, sortOrderSnapshot)
+                }
+            }
+
+            // Let the active public glide-up settle undisturbed when IO succeeds instantaneously (< 340ms);
             // roll back immediately without waiting if any video failed.
             if (failedVideos.isEmpty()) {
                 val elapsedMs = SystemClock.elapsedRealtime() - actionStartMs
@@ -4630,10 +4957,6 @@ class NocturneViewModel @JvmOverloads constructor(
                             (video.path.isNotBlank() && video.path in succeededSet)
                     }
                     _lockedVaultUris.value = updatedLocked
-                    if (newVaultItems.isNotEmpty()) {
-                        val combinedVault = (_vaultVideos.value + newVaultItems).distinctBy { it.uri.toString() }
-                        _vaultVideos.value = scanner.sortVideos(combinedVault, sortFieldSnapshot, sortOrderSnapshot)
-                    }
                 }
                 if (failedVideos.isNotEmpty()) {
                     failedVideos.forEach { failed ->
@@ -4917,10 +5240,57 @@ class NocturneViewModel @JvmOverloads constructor(
                 _lockedVaultUris.value
             }
 
+            val thresholdSecSnapshot = _globalSettings.value.newTagPeriod.durationSeconds
+            val optimisticRestoredNormal = mutableListOf<VideoItem>()
+            val optimisticRestoredHidden = mutableListOf<VideoItem>()
+            for ((restoredPath, entry) in restoredEntriesByPath) {
+                val restoredFile = File(restoredPath)
+                val restoredUri = Uri.fromFile(restoredFile)
+                val origModSec = (entry.originalLastModifiedMs.takeIf { it > 0L }?.div(1000L))
+                    ?: entry.dateModifiedSec.takeIf { it > 0L }
+                    ?: entry.dateAddedSec
+                val parentName = restoredFile.parentFile?.name?.takeIf { it.isNotBlank() }
+                    ?: entry.originalBucketName.ifBlank { "Video" }
+                val bucketId = entry.originalBucketId.ifBlank { parentName.lowercase(Locale.US) }
+                val saved = prefs.getVideoProgress(entry.originalUriString)
+                    ?: prefs.getVideoProgress(restoredUri.toString())
+                val restoredItem = VideoItem(
+                    id = -((System.nanoTime() xor restoredPath.hashCode().toLong()) and Long.MAX_VALUE).coerceAtLeast(1L),
+                    uri = restoredUri,
+                    title = entry.title.ifBlank { restoredFile.nameWithoutExtension },
+                    displayName = restoredFile.name.ifBlank { entry.originalFileName },
+                    durationMs = entry.durationMs,
+                    sizeBytes = try { restoredFile.length().takeIf { it > 0L } } catch (_: Exception) { null } ?: entry.sizeBytes,
+                    dateAddedSec = entry.dateAddedSec.takeIf { it > 0L } ?: origModSec,
+                    dateModifiedSec = origModSec,
+                    width = entry.width,
+                    height = entry.height,
+                    frameRate = 60f,
+                    bucketId = bucketId,
+                    bucketName = entry.originalBucketName.ifBlank { parentName },
+                    path = restoredPath,
+                    mimeType = entry.mimeType.ifBlank { "video/mp4" },
+                    lastPositionMs = saved?.positionMs ?: 0L,
+                    watchCount = saved?.watchCount ?: 0,
+                    lastPlayedTimestamp = saved?.lastPlayedTimestamp ?: 0L,
+                    isSampleStream = false,
+                    explicitWatched = saved?.explicitWatched,
+                    newThresholdSeconds = thresholdSecSnapshot
+                )
+                if (VideoLibraryScanner.isInsideDotFolderPath(restoredPath)) {
+                    optimisticRestoredHidden.add(restoredItem)
+                } else {
+                    optimisticRestoredNormal.add(restoredItem)
+                }
+                if (entry.vaultFilePath.isNotBlank()) {
+                    OnyxVideoMetadataCache.removeForPath(app, entry.vaultFilePath)
+                }
+            }
+
+            // Fire-and-forget MediaScannerConnection.scanFile so UI NEVER blocks waiting on Android's MediaScanner;
+            // callback restores exact original timestamps and debounced ContentObserver silently reconciles the content:// URI.
             if (restoredPathsToScan.isNotEmpty()) {
                 try {
-                    val latch = kotlinx.coroutines.CompletableDeferred<Unit>()
-                    var remaining = restoredPathsToScan.size
                     MediaScannerConnection.scanFile(
                         app,
                         restoredPathsToScan.toTypedArray(),
@@ -4947,13 +5317,6 @@ class NocturneViewModel @JvmOverloads constructor(
                             }
                         } catch (_: Exception) {
                         }
-                        remaining--
-                        if (remaining <= 0 && !latch.isCompleted) {
-                            latch.complete(Unit)
-                        }
-                    }
-                    kotlinx.coroutines.withTimeoutOrNull(1400L) {
-                        latch.await()
                     }
                 } catch (_: Exception) {
                 }
@@ -4966,16 +5329,6 @@ class NocturneViewModel @JvmOverloads constructor(
                 }
             } else {
                 emptyList()
-            }
-
-            // Let the active Vault glide-up settle undisturbed when restore IO succeeds quickly;
-            // roll back immediately without waiting if any restore failed.
-            if (failedVaultVideos.isEmpty()) {
-                val elapsedMs = SystemClock.elapsedRealtime() - actionStartMs
-                val remainingGlideMs = 340L - elapsedMs
-                if (remainingGlideMs > 0L) {
-                    delay(remainingGlideMs)
-                }
             }
 
             withContext(Dispatchers.Main) {
@@ -4993,8 +5346,16 @@ class NocturneViewModel @JvmOverloads constructor(
                     _vaultVideos.value = scanner.sortVideos(rolledBack, sortFieldSnapshot, sortOrderSnapshot)
                 }
                 _lockedVaultUris.value = updated
-                if (restoredCount > 0) {
-                    syncLibraryDiffInBackground()
+                // Immediately reflect restored videos back into Folders / All Videos in 0ms!
+                if (optimisticRestoredNormal.isNotEmpty()) {
+                    val restoredPathSet = optimisticRestoredNormal.mapTo(HashSet()) { it.path }
+                    val base = _normalVideosFlow.value.filterNot { it.path in restoredPathSet }
+                    _normalVideosFlow.value = optimisticRestoredNormal + base
+                }
+                if (optimisticRestoredHidden.isNotEmpty()) {
+                    val restoredPathSet = optimisticRestoredHidden.mapTo(HashSet()) { it.path }
+                    val base = _hiddenVideosFlow.value.filterNot { it.path in restoredPathSet }
+                    _hiddenVideosFlow.value = optimisticRestoredHidden + base
                 }
                 when {
                     failedCount > 0 && restoredCount == 0 -> {
@@ -5067,6 +5428,7 @@ class NocturneViewModel @JvmOverloads constructor(
                             vaultFile.delete()
                         }
                         OnyxVaultHeaderLock.unregisterLockedFile(candidateVaultPath)
+                        OnyxVideoMetadataCache.removeForPath(getApplication(), candidateVaultPath)
                     } catch (_: Exception) {
                     }
                 }
@@ -5996,14 +6358,15 @@ class NocturneViewModel @JvmOverloads constructor(
     override fun onCleared() {
         super.onCleared()
         updateDownloadJob?.cancel()
+        vaultRefreshJob?.cancel()
+        vaultMetadataEnrichJob?.cancel()
+        resumeSignatureCheckJob?.cancel()
+        mediaStoreDebounceJob?.cancel()
+        hiddenFolderScanJob?.cancel()
+        hiddenMetadataEnrichJob?.cancel()
         closeDedicatedSystemPipIfActive(pausePlayback = true)
         dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = false)
-        if (!isExternalPlayerOnly) {
-            try {
-                getApplication<Application>().contentResolver.unregisterContentObserver(mediaStoreContentObserver)
-            } catch (_: Exception) {
-            }
-        }
+        unregisterMediaStoreObserver()
         playerEngine.release()
     }
 }

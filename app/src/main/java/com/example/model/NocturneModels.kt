@@ -337,6 +337,7 @@ data class SavedVideoSubtitlePreference(
     val externalUri: String? = null
 )
 
+@Immutable
 data class SubtitleCustomization(
     val fontSizeSp: Float = 22f,
     val textColorHex: Long = SubtitleColorOption.PURE_WHITE.hexColor,
@@ -435,6 +436,7 @@ enum class VideoPicturePreset(
     }
 }
 
+@Immutable
 data class VideoDisplaySettings(
     val brightnessOffset: Float = 0f,     // -50f .. +50f
     val contrastPercent: Float = 100f,    // 50f .. 150f
@@ -499,6 +501,7 @@ data class VideoDisplaySettings(
     }
 }
 
+@Immutable
 data class VideoBookmark(
     val id: String,
     val videoUriString: String,
@@ -542,6 +545,7 @@ enum class HudAutoHideDelay(val label: String, val delayMs: Long) {
     NEVER("Never", Long.MAX_VALUE)
 }
 
+@Immutable
 data class GestureCustomizationConfig(
     val doubleTapSkipSec: Int = 10, // 5, 10, 15, 20, 30
     val centerDoubleTapAction: CenterDoubleTapAction = CenterDoubleTapAction.PLAY_PAUSE,
@@ -800,6 +804,7 @@ enum class AppUiTheme(val label: String, val subtitle: String) {
     OBSIDIAN_WIREFRAME("Obsidian Wireframe", "Zero-fill crisp silver outlines")
 }
 
+@Immutable
 data class RememberStateConfig(
     // 4 ON BY DEFAULT:
     val loopMode: Boolean = true,
@@ -1076,6 +1081,7 @@ object OnyxMediaLanguages {
     }
 }
 
+@Immutable
 data class VaultMediaEntry(
     val originalUriString: String,
     val originalFileName: String,
@@ -1140,6 +1146,7 @@ enum class LibrarySubScreen {
     SEARCH
 }
 
+@Immutable
 data class LiveDecoderTelemetry(
     val fps: Float = 60f,
     val droppedFrames: Int = 0,
@@ -1150,6 +1157,7 @@ data class LiveDecoderTelemetry(
     val ramAllocatedMb: Int = 68
 )
 
+@Immutable
 data class PlayerStatsSnapshot(
     val videoCodecLabel: String = "--",
     val videoResolution: String = "--",
@@ -1168,6 +1176,7 @@ data class PlayerStatsSnapshot(
     val bufferedAheadMs: Long = 0L
 )
 
+@Immutable
 data class VideoChapter(
     val index: Int,
     val title: String,
@@ -1212,6 +1221,10 @@ data class VideoItem(
     val isExternalIntent: Boolean = false,
     val matchedInternalUriString: String? = null
 ) {
+    val uriString: String = uri.toString()
+
+    val stableItemKey: String = "$uriString|$path"
+
     val resolutionPixels: Int = width * height
 
     val resolutionBadge: String = formatResolutionBadge(width, height)
@@ -1223,6 +1236,24 @@ data class VideoItem(
     val formattedDuration: String = if (durationMs > 0L) formatDuration(durationMs) else ""
 
     val formattedSize: String = if (sizeBytes > 0L) formatFileSize(sizeBytes) else ""
+
+    val defaultMetadataLine: String = if (formattedSize.isNotEmpty()) {
+        "$resolutionBadge • $formattedSize • $extensionUppercase"
+    } else {
+        "$resolutionBadge • $extensionUppercase"
+    }
+
+    val vaultMetaLine: String = if (formattedSize.isNotEmpty()) {
+        "$resolutionBadge • $formattedSize"
+    } else {
+        "$resolutionBadge • Stream"
+    }
+
+    val watchedUpToLabel: String = if (formattedDuration.isNotEmpty()) {
+        "Watched up to ${formatDuration(lastPositionMs)} / $formattedDuration"
+    } else {
+        "Watched up to ${formatDuration(lastPositionMs)}"
+    }
 
     val progressFraction: Float = if (durationMs > 0L) {
         (lastPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -1236,12 +1267,11 @@ data class VideoItem(
         else -> WatchStatus.UNWATCHED
     }
 
-    val isNew: Boolean
-        get() {
-            if (newThresholdSeconds <= 0L) return false
-            val nowSec = System.currentTimeMillis() / 1000L
-            return (nowSec - dateModifiedSec) <= newThresholdSeconds
-        }
+    val isNew: Boolean = if (newThresholdSeconds <= 0L) {
+        false
+    } else {
+        ((System.currentTimeMillis() / 1000L) - dateModifiedSec) <= newThresholdSeconds
+    }
 }
 
 @Immutable
@@ -1256,9 +1286,19 @@ data class VideoFolder(
 
     val videoCountLabel: String = if (videoCount == 1) "1 video" else "$videoCount videos"
 
+    val compactVideoCountLabel: String = if (videoCount == 1) "1 vid" else "$videoCount vids"
+
     val totalSizeBytes: Long = videos.sumOf { it.sizeBytes }
 
     val formattedTotalSize: String = formatFileSize(totalSizeBytes)
+
+    val totalDurationMs: Long = videos.sumOf { it.durationMs }
+
+    val formattedTotalDuration: String = formatDuration(totalDurationMs)
+
+    val folderSubtitle: String = "$videoCountLabel • $formattedTotalSize"
+
+    val compactFolderSubtitle: String = "$compactVideoCountLabel • $formattedTotalSize"
 
     val newestModifiedSec: Long = videos.maxOfOrNull { it.dateModifiedSec } ?: 0L
 
@@ -1291,6 +1331,20 @@ data class VideoFolder(
         }
     }
 }
+
+@Immutable
+data class HistoryGroupsState(
+    val allHistoryVideos: List<VideoItem> = emptyList(),
+    val todayVideos: List<VideoItem> = emptyList(),
+    val yesterdayVideos: List<VideoItem> = emptyList(),
+    val earlierVideos: List<VideoItem> = emptyList()
+)
+
+@Immutable
+data class SearchResultsState(
+    val filteredFolders: List<VideoFolder> = emptyList(),
+    val filteredVideos: List<VideoItem> = emptyList()
+)
 
 @Immutable
 data class TrackItem(

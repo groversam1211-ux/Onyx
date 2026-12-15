@@ -103,6 +103,8 @@ class NocturnePrefs(context: Context) {
 
     internal fun onBackupRestored() {
         invalidateSavedProgressCache()
+        invalidateVaultMediaEntriesCache()
+        invalidateCustomVideoTitlesCache()
     }
 
     var defaultDecoderMode: DecoderMode
@@ -940,13 +942,36 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putBoolean("onyx_has_requested_video_permission_once", value).apply()
         }
 
+    @Volatile
+    private var cachedVaultMediaEntries: List<VaultMediaEntry>? = null
+
+    @Volatile
+    private var hasSyncedVaultHeaderRegistry: Boolean = false
+
+    private fun invalidateVaultMediaEntriesCache() {
+        cachedVaultMediaEntries = null
+        hasSyncedVaultHeaderRegistry = false
+    }
+
     fun getVaultMediaEntries(): List<VaultMediaEntry> {
+        cachedVaultMediaEntries?.let { cached ->
+            if (!hasSyncedVaultHeaderRegistry) {
+                OnyxVaultHeaderLock.syncRegistry(cached)
+                hasSyncedVaultHeaderRegistry = true
+            }
+            return cached
+        }
         val raw = prefs.getString("vault_items_json", null) ?: run {
             val metadataFile = java.io.File(appContext.filesDir, ".onyx_vault/vault_metadata.json")
             if (metadataFile.exists()) {
                 try { metadataFile.readText() } catch (_: Exception) { null }
             } else null
-        } ?: return emptyList()
+        }
+        if (raw == null) {
+            cachedVaultMediaEntries = emptyList()
+            hasSyncedVaultHeaderRegistry = true
+            return emptyList()
+        }
         val entries = try {
             val arr = JSONArray(raw)
             buildList {
@@ -984,11 +1009,14 @@ class NocturnePrefs(context: Context) {
         } catch (_: Exception) {
             emptyList()
         }
+        cachedVaultMediaEntries = entries
         OnyxVaultHeaderLock.syncRegistry(entries)
+        hasSyncedVaultHeaderRegistry = true
         return entries
     }
 
     fun saveVaultMediaEntries(entries: List<VaultMediaEntry>) {
+        cachedVaultMediaEntries = entries.toList()
         val arr = JSONArray()
         entries.forEach { item ->
             arr.put(
@@ -1017,6 +1045,7 @@ class NocturnePrefs(context: Context) {
         val jsonStr = arr.toString()
         prefs.edit().putString("vault_items_json", jsonStr).apply()
         OnyxVaultHeaderLock.syncRegistry(entries)
+        hasSyncedVaultHeaderRegistry = true
         try {
             val vaultDir = java.io.File(appContext.filesDir, ".onyx_vault").apply { mkdirs() }
             java.io.File(vaultDir, "vault_metadata.json").writeText(jsonStr)
@@ -1736,8 +1765,12 @@ class NocturnePrefs(context: Context) {
     @Volatile
     private var cachedAllSavedProgressEntries: List<SavedVideoProgress>? = null
 
+    @Volatile
+    private var cachedSavedProgressByUri: Map<String, SavedVideoProgress>? = null
+
     private fun invalidateSavedProgressCache() {
         cachedAllSavedProgressEntries = null
+        cachedSavedProgressByUri = null
     }
 
     fun saveVideoProgress(
@@ -1967,7 +2000,24 @@ class NocturnePrefs(context: Context) {
         }
         val immutable = result.toList()
         cachedAllSavedProgressEntries = immutable
+        val byUri = HashMap<String, SavedVideoProgress>(immutable.size * 2)
+        immutable.forEach { entry ->
+            if (entry.uriString.isNotBlank()) {
+                byUri[entry.uriString] = entry
+            }
+        }
+        cachedSavedProgressByUri = byUri
         return immutable
+    }
+
+    /**
+     * O(1) snapshot map of all persisted video watch progress keyed by URI string.
+     * Avoids per-row SharedPreferences + JSONObject parsing inside MediaStore scan loops.
+     */
+    fun getAllSavedProgressMap(): Map<String, SavedVideoProgress> {
+        cachedSavedProgressByUri?.let { return it }
+        getAllSavedVideoProgressEntries()
+        return cachedSavedProgressByUri ?: emptyMap()
     }
 
     fun setExplicitWatched(uri: Uri, watched: Boolean) {
@@ -2077,10 +2127,32 @@ class NocturnePrefs(context: Context) {
         invalidateSavedProgressCache()
     }
 
+    @Volatile
+    private var cachedCustomVideoTitles: Map<String, String>? = null
+
+    private fun invalidateCustomVideoTitlesCache() {
+        cachedCustomVideoTitles = null
+    }
+
+    fun getCustomVideoTitlesSnapshot(): Map<String, String> {
+        cachedCustomVideoTitles?.let { return it }
+        val result = HashMap<String, String>()
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith("onyx_custom_title_") && value is String && value.isNotBlank()) {
+                result[key] = value
+            }
+        }
+        cachedCustomVideoTitles = result
+        return result
+    }
+
+    fun customTitleKeyFor(uriString: String): String = "onyx_custom_title_${uriString.hashCode()}"
+
     fun setCustomVideoTitle(uriString: String, newTitle: String) {
         val cleaned = newTitle.trim()
         if (cleaned.isNotEmpty()) {
-            prefs.edit().putString("onyx_custom_title_${uriString.hashCode()}", cleaned).apply()
+            prefs.edit().putString(customTitleKeyFor(uriString), cleaned).apply()
+            invalidateCustomVideoTitlesCache()
             if (lastPlayedUri == uriString) {
                 lastPlayedTitle = cleaned
             }
@@ -2088,7 +2160,7 @@ class NocturnePrefs(context: Context) {
     }
 
     fun getCustomVideoTitle(uriString: String): String? {
-        return prefs.getString("onyx_custom_title_${uriString.hashCode()}", null)
+        return getCustomVideoTitlesSnapshot()[customTitleKeyFor(uriString)]
     }
 
     var deletedVideoUris: Set<String>

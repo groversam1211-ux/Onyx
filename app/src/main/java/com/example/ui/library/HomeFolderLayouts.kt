@@ -32,8 +32,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -197,22 +198,14 @@ private fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVi
 
 private fun formatFolderMetaSubtitle(
     folder: VideoFolder,
-    globalSettings: NocturneGlobalSettings,
+    showVideoCount: Boolean,
+    showTotalSize: Boolean,
     compactUnits: Boolean = false
-): String {
-    val parts = buildList {
-        if (globalSettings.showFolderVideoCount) {
-            if (compactUnits) {
-                add(if (folder.videoCount == 1) "1 vid" else "${folder.videoCount} vids")
-            } else {
-                add(folder.videoCountLabel)
-            }
-        }
-        if (globalSettings.showFolderTotalSize) {
-            add(folder.formattedTotalSize)
-        }
-    }
-    return parts.joinToString(" • ")
+): String = when {
+    showVideoCount && showTotalSize -> if (compactUnits) folder.compactFolderSubtitle else folder.folderSubtitle
+    showVideoCount -> if (compactUnits) folder.compactVideoCountLabel else folder.videoCountLabel
+    showTotalSize -> folder.formattedTotalSize
+    else -> ""
 }
 
 /**
@@ -252,17 +245,16 @@ private fun FolderGhostCardSurface(
             .clip(shape)
             .background(fillColor)
             .background(verticalSheenBrush)
+            .drawWithContent {
+                drawContent()
+                // Subtle luminous specular edge along the top rim (zero extra child Box)
+                drawRect(
+                    brush = topRimBrush,
+                    size = Size(size.width, 0.9.dp.toPx())
+                )
+            }
             .border(borderWidth, borderColor, shape)
-    ) {
-        // Subtle luminous specular edge along the top rim so the frosted sheet reads crisply in AMOLED/Dark/Light
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(0.9.dp)
-                .background(topRimBrush)
-        )
-    }
+    )
 }
 
 /**
@@ -320,12 +312,10 @@ fun FolderFilmDeckThumbnail(
                     targetHeightPx = 160,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.80f)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x36000000))
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Color(0x52000000))
+                        }
                 )
             }
         } else {
@@ -360,12 +350,10 @@ fun FolderFilmDeckThumbnail(
                     targetHeightPx = 160,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.92f)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x20000000))
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Color(0x2E000000))
+                        }
                 )
             }
         } else {
@@ -401,12 +389,12 @@ fun FolderFilmDeckThumbnail(
                     video = frontVideo,
                     targetWidthPx = 320,
                     targetHeightPx = 180,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(FilmDeckFrontVignetteBrush)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(FilmDeckFrontVignetteBrush)
+                        }
                 )
             }
 
@@ -588,15 +576,16 @@ fun OnyxGlassPocketFolderCard(
     val spec = remember(onyxTheme.isLightTheme, onyxTheme.baseThemeMode, onyxTheme.accentColor) {
         resolveFolderDeckVisualSpec(onyxTheme)
     }
-    val previewVideos = remember(folder.bucketId, folder.videoCount, folder.newestModifiedSec) {
-        folder.previewVideos
-    }
+    val previewVideos = folder.previewVideos
     val isThreeCol = style == GlassPocketsFolderStyle.THREE_COLUMN
     val isStacked = style == GlassPocketsFolderStyle.STACKED
 
-    val subtitleText = remember(folder.bucketId, folder.videoCount, folder.totalSizeBytes, globalSettings, isThreeCol) {
-        formatFolderMetaSubtitle(folder, globalSettings, compactUnits = isThreeCol)
-    }
+    val subtitleText = formatFolderMetaSubtitle(
+        folder = folder,
+        showVideoCount = globalSettings.showFolderVideoCount,
+        showTotalSize = globalSettings.showFolderTotalSize,
+        compactUnits = isThreeCol
+    )
 
     val frontVideo = previewVideos.firstOrNull()
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
@@ -691,8 +680,10 @@ fun OnyxGlassPocketFolderCard(
                         modifier = Modifier
                             .fillMaxWidth(0.66f)
                             .height(54.dp)
-                            .offset(x = (-11).dp, y = 0.dp)
-                            .graphicsLayer { rotationZ = -9.0f }
+                            .graphicsLayer {
+                                translationX = (-11).dp.toPx()
+                                rotationZ = -9.0f
+                            }
                     )
                     PocketDeckSlotCard(
                         video = secondVideo,
@@ -703,8 +694,10 @@ fun OnyxGlassPocketFolderCard(
                         modifier = Modifier
                             .fillMaxWidth(0.66f)
                             .height(54.dp)
-                            .offset(x = 11.dp, y = 0.dp)
-                            .graphicsLayer { rotationZ = 9.0f }
+                            .graphicsLayer {
+                                translationX = 11.dp.toPx()
+                                rotationZ = 9.0f
+                            }
                     )
                     PocketPrimaryFrontCard(
                         video = frontVideo,
@@ -730,8 +723,10 @@ fun OnyxGlassPocketFolderCard(
                         modifier = Modifier
                             .fillMaxWidth(0.65f)
                             .height(78.dp)
-                            .offset(x = (-20).dp, y = 0.dp)
-                            .graphicsLayer { rotationZ = -10.0f }
+                            .graphicsLayer {
+                                translationX = (-20).dp.toPx()
+                                rotationZ = -10.0f
+                            }
                     )
                     PocketDeckSlotCard(
                         video = secondVideo,
@@ -742,8 +737,10 @@ fun OnyxGlassPocketFolderCard(
                         modifier = Modifier
                             .fillMaxWidth(0.65f)
                             .height(78.dp)
-                            .offset(x = 20.dp, y = 0.dp)
-                            .graphicsLayer { rotationZ = 10.0f }
+                            .graphicsLayer {
+                                translationX = 20.dp.toPx()
+                                rotationZ = 10.0f
+                            }
                     )
                     PocketPrimaryFrontCard(
                         video = frontVideo,
@@ -891,13 +888,13 @@ private fun PocketPrimaryFrontCard(
                 video = video,
                 targetWidthPx = 320,
                 targetHeightPx = 180,
-                modifier = Modifier.fillMaxSize()
-            )
-            // Subtle top-right legibility vignette for floating status pills
-            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(PocketFrontVignetteBrush)
+                    .drawWithContent {
+                        drawContent()
+                        // Subtle top-right legibility vignette for floating status pills
+                        drawRect(PocketFrontVignetteBrush)
+                    }
             )
         }
     }
@@ -914,6 +911,7 @@ private fun PocketDeckSlotCard(
 ) {
     if (video != null) {
         val borderColor = if (isFarBack) spec.backFarBorderColor else spec.backMidBorderColor
+        val dimColor = if (dimAlpha > 0f) Color.Black.copy(alpha = dimAlpha) else Color.Unspecified
         Box(
             modifier = modifier
                 .clip(shape)
@@ -924,15 +922,15 @@ private fun PocketDeckSlotCard(
                 video = video,
                 targetWidthPx = 240,
                 targetHeightPx = 160,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        drawContent()
+                        if (dimColor != Color.Unspecified) {
+                            drawRect(dimColor)
+                        }
+                    }
             )
-            if (dimAlpha > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = dimAlpha))
-                )
-            }
         }
     } else {
         FolderGhostCardSurface(
@@ -965,12 +963,12 @@ fun OnyxCinemaBannerFolderCard(
     val spec = remember(onyxTheme.isLightTheme, onyxTheme.baseThemeMode, onyxTheme.accentColor) {
         resolveFolderDeckVisualSpec(onyxTheme)
     }
-    val previewVideos = remember(folder.bucketId, folder.videoCount, folder.newestModifiedSec) {
-        folder.previewVideos
-    }
-    val subtitleText = remember(folder.bucketId, folder.videoCount, folder.totalSizeBytes, globalSettings) {
-        formatFolderMetaSubtitle(folder, globalSettings)
-    }
+    val previewVideos = folder.previewVideos
+    val subtitleText = formatFolderMetaSubtitle(
+        folder = folder,
+        showVideoCount = globalSettings.showFolderVideoCount,
+        showTotalSize = globalSettings.showFolderTotalSize
+    )
 
     val rimStep = when (style) {
         CinemaCardsFolderStyle.STRIP -> 5.dp
@@ -1061,21 +1059,25 @@ fun OnyxCinemaBannerFolderCard(
                     video = primaryVideo,
                     targetWidthPx = 480,
                     targetHeightPx = 270,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            drawContent()
+                            // Smooth Apple TV-style readability scrim drawn in one pass (zero extra child Boxes)
+                            drawRect(CinemaBannerVerticalScrimBrush)
+                            drawRect(CinemaBannerHorizontalScrimBrush)
+                        }
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            drawRect(CinemaBannerVerticalScrimBrush)
+                            drawRect(CinemaBannerHorizontalScrimBrush)
+                        }
                 )
             }
-
-            // Smooth Apple TV-style readability scrim (bottom-left focus + subtle top-right pill support)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(CinemaBannerVerticalScrimBrush)
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(CinemaBannerHorizontalScrimBrush)
-            )
 
             if (isMultiSelectMode) {
                 FolderSelectionCheckboxBadge(
@@ -1190,12 +1192,10 @@ private fun StackedTopBannerRims(
                     targetHeightPx = 160,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.76f)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x42000000))
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Color(0x5C000000))
+                        }
                 )
             }
         } else {
@@ -1227,12 +1227,10 @@ private fun StackedTopBannerRims(
                     targetHeightPx = 160,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.90f)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x2A000000))
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Color(0x38000000))
+                        }
                 )
             }
         } else {

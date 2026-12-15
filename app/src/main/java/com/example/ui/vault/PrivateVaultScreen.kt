@@ -42,7 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import com.example.ui.components.rememberOnyxLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -395,7 +395,7 @@ fun PrivateVaultScreen(
                         listBaseBottomPadding
                     }
 
-                    val vaultListState = rememberLazyListState()
+                    val vaultListState = rememberOnyxLazyListState(prefetchItemCount = 4)
                     val vaultContext = LocalContext.current
                     val latestVaultVideos by rememberUpdatedState(visibleVaultVideos)
                     LaunchedEffect(vaultListState) {
@@ -409,11 +409,11 @@ fun PrivateVaultScreen(
                             .distinctUntilChanged()
                             .collectLatest { lastVisibleIdx ->
                                 if (lastVisibleIdx == null) return@collectLatest
-                                delay(80L)
+                                delay(70L)
                                 if (vaultListState.isScrollInProgress) return@collectLatest
                                 val currentList = latestVaultVideos
                                 if (lastVisibleIdx >= 0 && lastVisibleIdx + 1 < currentList.size) {
-                                    val endIdx = (lastVisibleIdx + 3).coerceAtMost(currentList.lastIndex)
+                                    val endIdx = (lastVisibleIdx + 4).coerceAtMost(currentList.lastIndex)
                                     val targets = currentList.subList(lastVisibleIdx + 1, endIdx + 1).toList()
                                     withContext(Dispatchers.IO) {
                                         targets.forEach { target ->
@@ -437,22 +437,14 @@ fun PrivateVaultScreen(
                     ) {
                         items(
                             items = visibleVaultVideos,
-                            key = { "${it.path.ifBlank { it.uri.toString() }}|${it.uri}" },
+                            key = { it.stableItemKey },
                             contentType = { "vault_video_row" }
                         ) { video ->
-                            val uriStr = remember(video.uri) { video.uri.toString() }
-                            val itemKey = remember(video.path, video.uri) {
-                                "${video.path.ifBlank { video.uri.toString() }}|${video.uri}"
-                            }
+                            val uriStr = video.uriString
+                            val itemKey = video.stableItemKey
                             val isSelected = uriStr in selectedVaultUris
                             val durationLabel = video.formattedDuration
-                            val metaLabel = remember(video.resolutionBadge, video.formattedSize) {
-                                if (video.formattedSize.isNotEmpty()) {
-                                    "${video.resolutionBadge} • ${video.formattedSize}"
-                                } else {
-                                    "${video.resolutionBadge} • Stream"
-                                }
-                            }
+                            val metaLabel = video.vaultMetaLine
                             val toggleSelection: () -> Unit = remember(uriStr, isSelected) {
                                 {
                                     selectedVaultUris = if (isSelected) {

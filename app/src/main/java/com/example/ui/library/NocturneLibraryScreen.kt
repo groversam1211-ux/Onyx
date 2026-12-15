@@ -233,11 +233,13 @@ import com.example.model.FolderLayoutStyles
 import com.example.model.FolderSwipeAction
 import com.example.model.FolderViewMode
 import com.example.model.GlassPocketsFolderStyle
+import com.example.model.HistoryGroupsState
 import com.example.model.LayoutMode
 import com.example.model.LibrarySubScreen
 import com.example.model.ListSwipeAction
 import com.example.model.NocturneGlobalSettings
 import com.example.model.SearchQuickFilterPill
+import com.example.model.SearchResultsState
 import com.example.model.SettingsCategory
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
@@ -254,6 +256,8 @@ import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.OnyxSwipeFadeInSpec
 import com.example.ui.components.OnyxSwipeFadeOutSpec
 import com.example.ui.components.OnyxSwipePlacementSpec
+import com.example.ui.components.rememberOnyxLazyGridState
+import com.example.ui.components.rememberOnyxLazyListState
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.playlists.AddVideosToPlaylistDialog
 import com.example.ui.playlists.VideoPlaylistsScreen
@@ -318,6 +322,8 @@ fun NocturneLibraryScreen(
     val sortOrder by viewModel.sortOrder.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchQuickFilter by viewModel.searchQuickFilter.collectAsState()
+    val historyGroups by viewModel.historyGroups.collectAsState()
+    val searchResults by viewModel.searchResults.collectAsState()
     val lastPlayedVideo by viewModel.lastPlayedVideo.collectAsState()
     val gestureConfig by viewModel.gestureConfig.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
@@ -540,8 +546,8 @@ fun NocturneLibraryScreen(
         }
     }
 
-    val homeFoldersListState = rememberLazyListState()
-    val homeFoldersGridState = rememberLazyGridState()
+    val homeFoldersListState = rememberOnyxLazyListState(prefetchItemCount = 3)
+    val homeFoldersGridState = rememberOnyxLazyGridState(prefetchLineCount = 2)
 
     val hasFloatingGlassBottomBar = onyxTheme.glassStyle.hasFloatingGlassBottomBar
     val hazeState = remember { HazeState() }
@@ -808,13 +814,8 @@ fun NocturneLibraryScreen(
                             }
 
                             BottomTab.HISTORY -> {
-                                val historyVideos = remember(allVideos) {
-                                    allVideos
-                                        .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
-                                        .sortedByDescending { it.lastPlayedTimestamp }
-                                }
                                 OnyxHistoryTabContent(
-                                    videos = historyVideos,
+                                    historyGroups = historyGroups,
                                     favoriteVideoUris = favoriteVideoUris,
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled &&
                                         globalSettings.swipeHistoryEnabled &&
@@ -839,7 +840,7 @@ fun NocturneLibraryScreen(
                                         }
                                     },
                                     onMoveToVault = { video ->
-                                        viewModel.moveVideosToPrivateVault(listOf(video.uri.toString()))
+                                        viewModel.moveVideosToPrivateVault(listOf(video.uriString))
                                     },
                                     onInspectVideo = { inspectedVideo = it },
                                     onClearAllHistory = { viewModel.clearWatchHistory() }
@@ -848,8 +849,7 @@ fun NocturneLibraryScreen(
 
                             BottomTab.SEARCH -> {
                                 OnyxSearchTabContent(
-                                    allVideos = allVideos,
-                                    folders = folders,
+                                    searchResults = searchResults,
                                     query = searchQuery,
                                     activePill = searchQuickFilter,
                                     globalSettings = globalSettings,
@@ -1361,8 +1361,7 @@ fun NocturneLibraryScreen(
                                     onMoreClick = { topOverflowMenuState.toggle() }
                                 )
                                 OnyxSearchTabContent(
-                                    allVideos = allVideos,
-                                    folders = folders,
+                                    searchResults = searchResults,
                                     query = searchQuery,
                                     activePill = searchQuickFilter,
                                     globalSettings = globalSettings,
@@ -1532,43 +1531,27 @@ fun NocturneLibraryScreen(
                     selectedFolder,
                     allVideos,
                     favoriteVideoUris,
-                    searchQuery,
-                    searchQuickFilter
+                    historyGroups,
+                    searchResults
                 ) {
                     when (activeTab) {
                         BottomTab.HOME -> selectedFolder?.videos ?: allVideos
                         BottomTab.ALL_VIDEOS -> allVideos
-                        BottomTab.FAVORITES -> allVideos.filter { it.uri.toString() in favoriteVideoUris }
-                        BottomTab.HISTORY -> allVideos
-                            .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
-                            .sortedByDescending { it.lastPlayedTimestamp }
-                        BottomTab.SEARCH -> allVideos.filter { video ->
-                            val matchesQuery = searchQuery.isBlank() ||
-                                video.title.contains(searchQuery, ignoreCase = true) ||
-                                video.bucketName.contains(searchQuery, ignoreCase = true) ||
-                                video.extension.contains(searchQuery, ignoreCase = true)
-                            val matchesPill = when (searchQuickFilter) {
-                                null -> true
-                                SearchQuickFilterPill.UNWATCHED -> video.watchStatus == WatchStatus.UNWATCHED
-                                SearchQuickFilterPill.IN_PROGRESS -> video.watchStatus == WatchStatus.IN_PROGRESS
-                                SearchQuickFilterPill.HD_4K_1080P -> video.resolutionBadge == "4K" || video.resolutionBadge == "1440p" || video.resolutionBadge == "1080p"
-                                SearchQuickFilterPill.LARGE_OVER_500MB -> video.sizeBytes >= 500L * 1024L * 1024L
-                                SearchQuickFilterPill.RECENTLY_ADDED -> video.isNew
-                            }
-                            matchesQuery && matchesPill
-                        }
+                        BottomTab.FAVORITES -> allVideos.filter { it.uriString in favoriteVideoUris }
+                        BottomTab.HISTORY -> historyGroups.allHistoryVideos
+                        BottomTab.SEARCH -> searchResults.filteredVideos
                         else -> selectedFolder?.videos ?: allVideos
                     }
                 }
                 val selectedItems = remember(contextVideos, allVideos, selectedVideoUris) {
-                    val source = (contextVideos + allVideos).distinctBy { it.uri.toString() }
-                    source.filter { it.uri.toString() in selectedVideoUris }
+                    val source = (contextVideos + allVideos).distinctBy { it.uriString }
+                    source.filter { it.uriString in selectedVideoUris }
                 }
                 val allSelected = contextVideos.isNotEmpty() &&
                     selectedVideoUris.size == contextVideos.size &&
-                    contextVideos.all { it.uri.toString() in selectedVideoUris }
+                    contextVideos.all { it.uriString in selectedVideoUris }
                 val allSelectedAreFavorites = selectedItems.isNotEmpty() &&
-                    selectedItems.all { it.uri.toString() in favoriteVideoUris }
+                    selectedItems.all { it.uriString in favoriteVideoUris }
 
                 MultiSelectBatchActionBar(
                     selectedCount = selectedVideoUris.size,
@@ -3173,8 +3156,8 @@ private fun OnyxInAppPipFloatingWindow(
 @Composable
 private fun OnyxHomeTabContent(
     folderSaveableStateHolder: SaveableStateHolder,
-    foldersListState: LazyListState = rememberLazyListState(),
-    foldersGridState: LazyGridState = rememberLazyGridState(),
+    foldersListState: LazyListState = rememberOnyxLazyListState(prefetchItemCount = 3),
+    foldersGridState: LazyGridState = rememberOnyxLazyGridState(prefetchLineCount = 2),
     isFolderBackEnabled: Boolean = true,
     isBlockedByOverlay: () -> Boolean = { false },
     onCloseFolder: () -> Unit = {},
@@ -3519,15 +3502,55 @@ private fun OnyxHomeTabContent(
                     folders.filterNot { it.bucketId in optimisticallyHiddenBucketIds }
                 }
             }
-            val handleSwipeHideFolder: (VideoFolder) -> Unit = { folder ->
-                optimisticallyHiddenBucketIds = optimisticallyHiddenBucketIds + folder.bucketId
-                onHideFolder(folder)
+            val handleSwipeHideFolder: (VideoFolder) -> Unit = remember(onHideFolder) {
+                { folder ->
+                    optimisticallyHiddenBucketIds = optimisticallyHiddenBucketIds + folder.bucketId
+                    onHideFolder(folder)
+                }
             }
+            val folderContext = LocalContext.current
+            val latestVisibleFolders by rememberUpdatedState(visibleFolders)
 
             when (folderViewMode) {
                 FolderViewMode.GLASS_POCKETS -> {
                     val pocketStyle = folderLayoutStyles.glassPockets
                     val isThreeCol = pocketStyle == GlassPocketsFolderStyle.THREE_COLUMN
+                    LaunchedEffect(foldersGridState) {
+                        snapshotFlow {
+                            if (foldersGridState.isScrollInProgress) {
+                                null
+                            } else {
+                                foldersGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                            }
+                        }
+                            .distinctUntilChanged()
+                            .collectLatest { lastVisibleItemIndex ->
+                                if (lastVisibleItemIndex == null) return@collectLatest
+                                delay(70L)
+                                if (foldersGridState.isScrollInProgress) return@collectLatest
+                                val lastFolderIdx = lastVisibleItemIndex - 1
+                                val currentFolders = latestVisibleFolders
+                                if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
+                                    val endIdx = (lastFolderIdx + 4).coerceAtMost(currentFolders.lastIndex)
+                                    val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
+                                    withContext(Dispatchers.IO) {
+                                        upcoming.forEach { folder ->
+                                            val previews = folder.previewVideos
+                                            previews.firstOrNull()?.let { front ->
+                                                if (OnyxThumbnailLoader.getFromMemory(front, 320, 240, isVault = false) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, 320, 240, isVault = false)
+                                                }
+                                            }
+                                            previews.getOrNull(1)?.let { mid ->
+                                                if (OnyxThumbnailLoader.getFromMemory(mid, 240, 160, isVault = false) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, mid, 240, 160, isVault = false)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                    }
                     LazyVerticalGrid(
                         state = foldersGridState,
                         columns = GridCells.Fixed(if (isThreeCol) 3 else 2),
@@ -3544,6 +3567,7 @@ private fun OnyxHomeTabContent(
                             .testTag("folders_glass_pockets_grid")
                     ) {
                         item(
+                            key = "folders_header_glass_pockets",
                             span = { GridItemSpan(maxLineSpan) },
                             contentType = "section_header"
                         ) {
@@ -3559,29 +3583,27 @@ private fun OnyxHomeTabContent(
                         }
                         items(visibleFolders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                            Box(
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = OnyxSwipeFadeInSpec,
-                                    fadeOutSpec = OnyxSwipeFadeOutSpec,
-                                    placementSpec = OnyxSwipePlacementSpec
-                                )
-                            ) {
-                                OnyxGlassPocketFolderCard(
-                                    folder = folder,
-                                    globalSettings = globalSettings,
-                                    style = pocketStyle,
-                                    isSelected = isFolderSelected,
-                                    isMultiSelectMode = isFolderSelectMode,
-                                    onClick = {
-                                        if (isFolderSelectMode) {
-                                            onToggleSelectFolder(folder.bucketId)
-                                        } else {
-                                            onOpenFolder(folder)
-                                        }
-                                    },
-                                    onLongClick = { onFolderLongClick(folder) }
-                                )
+                            val onCardClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
+                                {
+                                    if (isFolderSelectMode) {
+                                        onToggleSelectFolder(folder.bucketId)
+                                    } else {
+                                        onOpenFolder(folder)
+                                    }
+                                }
                             }
+                            val onCardLongClick = remember(folder, onFolderLongClick) {
+                                { onFolderLongClick(folder) }
+                            }
+                            OnyxGlassPocketFolderCard(
+                                folder = folder,
+                                globalSettings = globalSettings,
+                                style = pocketStyle,
+                                isSelected = isFolderSelected,
+                                isMultiSelectMode = isFolderSelectMode,
+                                onClick = onCardClick,
+                                onLongClick = onCardLongClick
+                            )
                         }
                     }
                 }
@@ -3592,6 +3614,36 @@ private fun OnyxHomeTabContent(
                         CinemaCardsFolderStyle.STRIP -> 10.dp
                         CinemaCardsFolderStyle.CINEMA -> 14.dp
                         CinemaCardsFolderStyle.POSTER -> 16.dp
+                    }
+                    LaunchedEffect(foldersListState) {
+                        snapshotFlow {
+                            if (foldersListState.isScrollInProgress) {
+                                null
+                            } else {
+                                foldersListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                            }
+                        }
+                            .distinctUntilChanged()
+                            .collectLatest { lastVisibleItemIndex ->
+                                if (lastVisibleItemIndex == null) return@collectLatest
+                                delay(70L)
+                                if (foldersListState.isScrollInProgress) return@collectLatest
+                                val lastFolderIdx = lastVisibleItemIndex - 1
+                                val currentFolders = latestVisibleFolders
+                                if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
+                                    val endIdx = (lastFolderIdx + 3).coerceAtMost(currentFolders.lastIndex)
+                                    val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
+                                    withContext(Dispatchers.IO) {
+                                        upcoming.forEach { folder ->
+                                            folder.previewVideos.firstOrNull()?.let { front ->
+                                                if (OnyxThumbnailLoader.getFromMemory(front, 480, 270, isVault = false) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, 480, 270, isVault = false)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                     }
                     LazyColumn(
                         state = foldersListState,
@@ -3606,7 +3658,7 @@ private fun OnyxHomeTabContent(
                             .fillMaxSize()
                             .testTag("folders_cinema_cards_list")
                     ) {
-                        item(contentType = "section_header") {
+                        item(key = "folders_header_cinema", contentType = "section_header") {
                             Text(
                                 text = "DEVICE FOLDERS",
                                 fontFamily = JetBrainsMonoFontFamily,
@@ -3619,22 +3671,52 @@ private fun OnyxHomeTabContent(
                         }
                         items(visibleFolders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                            val rightFolderAction = buildFolderSwipeAction(
-                                action = globalSettings.folderSwipeRightAction,
-                                folder = folder,
-                                onPlayFolder = onPlayFolder,
-                                onHideFolder = handleSwipeHideFolder,
-                                onMarkFolderWatched = onMarkFolderWatched,
-                                onInspectFolder = onInspectFolder
-                            )
-                            val leftFolderAction = buildFolderSwipeAction(
-                                action = globalSettings.folderSwipeLeftAction,
-                                folder = folder,
-                                onPlayFolder = onPlayFolder,
-                                onHideFolder = handleSwipeHideFolder,
-                                onMarkFolderWatched = onMarkFolderWatched,
-                                onInspectFolder = onInspectFolder
-                            )
+                            val rightFolderAction = remember(
+                                globalSettings.folderSwipeRightAction,
+                                folder,
+                                onPlayFolder,
+                                handleSwipeHideFolder,
+                                onMarkFolderWatched,
+                                onInspectFolder
+                            ) {
+                                buildFolderSwipeAction(
+                                    action = globalSettings.folderSwipeRightAction,
+                                    folder = folder,
+                                    onPlayFolder = onPlayFolder,
+                                    onHideFolder = handleSwipeHideFolder,
+                                    onMarkFolderWatched = onMarkFolderWatched,
+                                    onInspectFolder = onInspectFolder
+                                )
+                            }
+                            val leftFolderAction = remember(
+                                globalSettings.folderSwipeLeftAction,
+                                folder,
+                                onPlayFolder,
+                                handleSwipeHideFolder,
+                                onMarkFolderWatched,
+                                onInspectFolder
+                            ) {
+                                buildFolderSwipeAction(
+                                    action = globalSettings.folderSwipeLeftAction,
+                                    folder = folder,
+                                    onPlayFolder = onPlayFolder,
+                                    onHideFolder = handleSwipeHideFolder,
+                                    onMarkFolderWatched = onMarkFolderWatched,
+                                    onInspectFolder = onInspectFolder
+                                )
+                            }
+                            val onCardClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
+                                {
+                                    if (isFolderSelectMode) {
+                                        onToggleSelectFolder(folder.bucketId)
+                                    } else {
+                                        onOpenFolder(folder)
+                                    }
+                                }
+                            }
+                            val onCardLongClick = remember(folder, onFolderLongClick) {
+                                { onFolderLongClick(folder) }
+                            }
                             OnyxSwipeActionRow(
                                 enabled = globalSettings.listSwipeGesturesEnabled &&
                                     globalSettings.swipeHomeFoldersEnabled &&
@@ -3656,14 +3738,8 @@ private fun OnyxHomeTabContent(
                                     style = cinemaStyle,
                                     isSelected = isFolderSelected,
                                     isMultiSelectMode = isFolderSelectMode,
-                                    onClick = {
-                                        if (isFolderSelectMode) {
-                                            onToggleSelectFolder(folder.bucketId)
-                                        } else {
-                                            onOpenFolder(folder)
-                                        }
-                                    },
-                                    onLongClick = { onFolderLongClick(folder) }
+                                    onClick = onCardClick,
+                                    onLongClick = onCardLongClick
                                 )
                             }
                         }
@@ -3683,6 +3759,37 @@ private fun OnyxHomeTabContent(
                         cleanStyle == CleanListFolderStyle.SHOWCASE -> 16.dp + (onyxTheme.rowFolderThumbWidth * 1.24f).coerceIn(112.dp, 120.dp) + 15.dp
                         else -> 16.dp + onyxTheme.rowFolderThumbWidth + 14.dp
                     }
+                    LaunchedEffect(foldersListState, isTextOnlyCompact) {
+                        if (isTextOnlyCompact) return@LaunchedEffect
+                        snapshotFlow {
+                            if (foldersListState.isScrollInProgress) {
+                                null
+                            } else {
+                                foldersListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                            }
+                        }
+                            .distinctUntilChanged()
+                            .collectLatest { lastVisibleItemIndex ->
+                                if (lastVisibleItemIndex == null) return@collectLatest
+                                delay(70L)
+                                if (foldersListState.isScrollInProgress) return@collectLatest
+                                val lastFolderIdx = lastVisibleItemIndex - 1
+                                val currentFolders = latestVisibleFolders
+                                if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
+                                    val endIdx = (lastFolderIdx + 4).coerceAtMost(currentFolders.lastIndex)
+                                    val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
+                                    withContext(Dispatchers.IO) {
+                                        upcoming.forEach { folder ->
+                                            folder.latestVideo?.let { front ->
+                                                if (OnyxThumbnailLoader.getFromMemory(front, 320, 240, isVault = false) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, 320, 240, isVault = false)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                    }
                     LazyColumn(
                         state = foldersListState,
                         contentPadding = PaddingValues(bottom = folderBottomPadding),
@@ -3690,27 +3797,57 @@ private fun OnyxHomeTabContent(
                             .fillMaxSize()
                             .testTag("folders_list")
                     ) {
-                        item(contentType = "section_header") {
+                        item(key = "folders_header_list", contentType = "section_header") {
                             OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
                         }
                         items(visibleFolders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                            val rightFolderAction = buildFolderSwipeAction(
-                                action = globalSettings.folderSwipeRightAction,
-                                folder = folder,
-                                onPlayFolder = onPlayFolder,
-                                onHideFolder = handleSwipeHideFolder,
-                                onMarkFolderWatched = onMarkFolderWatched,
-                                onInspectFolder = onInspectFolder
-                            )
-                            val leftFolderAction = buildFolderSwipeAction(
-                                action = globalSettings.folderSwipeLeftAction,
-                                folder = folder,
-                                onPlayFolder = onPlayFolder,
-                                onHideFolder = handleSwipeHideFolder,
-                                onMarkFolderWatched = onMarkFolderWatched,
-                                onInspectFolder = onInspectFolder
-                            )
+                            val rightFolderAction = remember(
+                                globalSettings.folderSwipeRightAction,
+                                folder,
+                                onPlayFolder,
+                                handleSwipeHideFolder,
+                                onMarkFolderWatched,
+                                onInspectFolder
+                            ) {
+                                buildFolderSwipeAction(
+                                    action = globalSettings.folderSwipeRightAction,
+                                    folder = folder,
+                                    onPlayFolder = onPlayFolder,
+                                    onHideFolder = handleSwipeHideFolder,
+                                    onMarkFolderWatched = onMarkFolderWatched,
+                                    onInspectFolder = onInspectFolder
+                                )
+                            }
+                            val leftFolderAction = remember(
+                                globalSettings.folderSwipeLeftAction,
+                                folder,
+                                onPlayFolder,
+                                handleSwipeHideFolder,
+                                onMarkFolderWatched,
+                                onInspectFolder
+                            ) {
+                                buildFolderSwipeAction(
+                                    action = globalSettings.folderSwipeLeftAction,
+                                    folder = folder,
+                                    onPlayFolder = onPlayFolder,
+                                    onHideFolder = handleSwipeHideFolder,
+                                    onMarkFolderWatched = onMarkFolderWatched,
+                                    onInspectFolder = onInspectFolder
+                                )
+                            }
+                            val onRowClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
+                                {
+                                    if (isFolderSelectMode) {
+                                        onToggleSelectFolder(folder.bucketId)
+                                    } else {
+                                        onOpenFolder(folder)
+                                    }
+                                }
+                            }
+                            val onRowLongClick = remember(folder, onFolderLongClick) {
+                                { onFolderLongClick(folder) }
+                            }
                             Column(
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = OnyxSwipeFadeInSpec,
@@ -3735,14 +3872,8 @@ private fun OnyxHomeTabContent(
                                         globalSettings = globalSettings,
                                         isSelected = isFolderSelected,
                                         isMultiSelectMode = isFolderSelectMode,
-                                        onClick = {
-                                            if (isFolderSelectMode) {
-                                                onToggleSelectFolder(folder.bucketId)
-                                            } else {
-                                                onOpenFolder(folder)
-                                            }
-                                        },
-                                        onLongClick = { onFolderLongClick(folder) }
+                                        onClick = onRowClick,
+                                        onLongClick = onRowLongClick
                                     )
                                 }
                                 if (!isTextOnlyCompact) {
@@ -4059,19 +4190,18 @@ private fun OnyxBorderlessFolderRow(
     val previewUris = remember(previewVideos) { previewVideos.map { it.uri } }
 
     val subtitleText = remember(
-        folder.videoCount,
-        folder.totalSizeBytes,
+        folder.videoCountLabel,
+        folder.formattedTotalSize,
+        folder.folderSubtitle,
         globalSettings.showFolderVideoCount,
         globalSettings.showFolderTotalSize
     ) {
-        buildList {
-            if (globalSettings.showFolderVideoCount) {
-                add(if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos")
-            }
-            if (globalSettings.showFolderTotalSize) {
-                add(formatFileSize(folder.totalSizeBytes))
-            }
-        }.joinToString(" • ")
+        when {
+            globalSettings.showFolderVideoCount && globalSettings.showFolderTotalSize -> folder.folderSubtitle
+            globalSettings.showFolderVideoCount -> folder.videoCountLabel
+            globalSettings.showFolderTotalSize -> folder.formattedTotalSize
+            else -> ""
+        }
     }
 
     val isTextOnlyCompact = compact && compactListStyle == CompactListFolderStyle.TEXT_ONLY
@@ -4725,8 +4855,8 @@ private fun OnyxVideosCollectionContent(
         return
     }
 
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
+    val listState = rememberOnyxLazyListState(prefetchItemCount = 4)
+    val gridState = rememberOnyxLazyGridState(prefetchLineCount = 2)
     LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) {
             if (layoutMode == LayoutMode.GRID) {
@@ -4749,6 +4879,40 @@ private fun OnyxVideosCollectionContent(
         isSelectionBarActive = selectedVideoUris.isNotEmpty()
     )
     if (layoutMode == LayoutMode.GRID) {
+        val gridContext = LocalContext.current
+        val latestGridVideos by rememberUpdatedState(videos)
+        LaunchedEffect(gridState) {
+            snapshotFlow {
+                if (gridState.isScrollInProgress) {
+                    null
+                } else {
+                    gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                }
+            }
+                .distinctUntilChanged()
+                .collectLatest { lastVisibleIdx ->
+                    if (lastVisibleIdx == null) return@collectLatest
+                    delay(70L)
+                    if (gridState.isScrollInProgress) return@collectLatest
+                    val currentList = latestGridVideos
+                    if (lastVisibleIdx >= 0 && lastVisibleIdx + 1 < currentList.size) {
+                        val endIdx = (lastVisibleIdx + 4).coerceAtMost(currentList.lastIndex)
+                        val targets = currentList.subList(lastVisibleIdx + 1, endIdx + 1).toList()
+                        withContext(Dispatchers.IO) {
+                            targets.forEach { target ->
+                                if (OnyxThumbnailLoader.getFromMemory(target, isVault = false) == null) {
+                                    OnyxThumbnailLoader.loadThumbnail(
+                                        context = gridContext,
+                                        video = target,
+                                        isVault = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+        }
+        val isGridMultiSelect = selectedVideoUris.isNotEmpty()
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(2),
@@ -4764,37 +4928,53 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_grid")
         ) {
-            items(videos, key = { "${it.uri}|${it.path}" }, contentType = { "video_grid_card" }) { video ->
-                val uriStr = video.uri.toString()
+            items(videos, key = { it.stableItemKey }, contentType = { "video_grid_card" }) { video ->
+                val uriStr = video.uriString
+                val isSelected = uriStr in selectedVideoUris
+                val isFavorite = uriStr in favoriteVideoUris
+                val onCardClick = remember(video, uriStr, isGridMultiSelect, onToggleSelectVideo, onPlayVideo) {
+                    {
+                        if (isGridMultiSelect) {
+                            onToggleSelectVideo(uriStr)
+                        } else {
+                            onPlayVideo(video)
+                        }
+                    }
+                }
+                val onCardLongClick = remember(uriStr, onToggleSelectVideo) { { onToggleSelectVideo(uriStr) } }
+                val onThumbClick = remember(
+                    video,
+                    uriStr,
+                    isGridMultiSelect,
+                    globalSettings.selectThumbnailToMultiSelect,
+                    onToggleSelectVideo,
+                    onPlayVideo
+                ) {
+                    {
+                        if (globalSettings.selectThumbnailToMultiSelect || isGridMultiSelect) {
+                            onToggleSelectVideo(uriStr)
+                        } else {
+                            onPlayVideo(video)
+                        }
+                    }
+                }
                 OnyxCinemaGridCard(
                     video = video,
                     globalSettings = globalSettings,
-                    isSelected = uriStr in selectedVideoUris,
-                    isFavorite = uriStr in favoriteVideoUris,
-                    isMultiSelectMode = selectedVideoUris.isNotEmpty(),
-                    onClick = {
-                        if (selectedVideoUris.isNotEmpty()) {
-                            onToggleSelectVideo(uriStr)
-                        } else {
-                            onPlayVideo(video)
-                        }
-                    },
-                    onLongClick = { onToggleSelectVideo(uriStr) },
-                    onThumbnailClick = {
-                        if (globalSettings.selectThumbnailToMultiSelect || selectedVideoUris.isNotEmpty()) {
-                            onToggleSelectVideo(uriStr)
-                        } else {
-                            onPlayVideo(video)
-                        }
-                    },
-                    onPlay = { onPlayVideo(video) },
-                    onToggleFavorite = { onToggleFavorite(uriStr) },
-                    onAddToPlaylist = { onAddToPlaylist(uriStr) },
-                    onLockInVault = { onLockInVault(uriStr) },
-                    onToggleWatched = { onToggleWatched(video) },
-                    onRenameVideo = { onRenameVideo(video) },
-                    onDeleteVideo = { onDeleteVideo(video) },
-                    onInspectVideo = { onInspectVideo(video) }
+                    isSelected = isSelected,
+                    isFavorite = isFavorite,
+                    isMultiSelectMode = isGridMultiSelect,
+                    onClick = onCardClick,
+                    onLongClick = onCardLongClick,
+                    onThumbnailClick = onThumbClick,
+                    onPlay = remember(video, onPlayVideo) { { onPlayVideo(video) } },
+                    onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                    onAddToPlaylist = remember(uriStr, onAddToPlaylist) { { onAddToPlaylist(uriStr) } },
+                    onLockInVault = remember(uriStr, onLockInVault) { { onLockInVault(uriStr) } },
+                    onToggleWatched = remember(video, onToggleWatched) { { onToggleWatched(video) } },
+                    onRenameVideo = remember(video, onRenameVideo) { { onRenameVideo(video) } },
+                    onDeleteVideo = remember(video, onDeleteVideo) { { onDeleteVideo(video) } },
+                    onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                 )
             }
         }
@@ -4805,7 +4985,7 @@ private fun OnyxVideosCollectionContent(
         var optimisticallyRemovedKeys by remember { mutableStateOf(emptySet<String>()) }
         LaunchedEffect(videos) {
             if (optimisticallyRemovedKeys.isNotEmpty()) {
-                val liveKeys = videos.mapTo(HashSet(videos.size)) { "${it.uri}|${it.path}" }
+                val liveKeys = videos.mapTo(HashSet(videos.size)) { it.stableItemKey }
                 val stillPresent = optimisticallyRemovedKeys.filterTo(LinkedHashSet()) { it in liveKeys }
                 if (stillPresent.size != optimisticallyRemovedKeys.size) {
                     optimisticallyRemovedKeys = stillPresent
@@ -4822,7 +5002,7 @@ private fun OnyxVideosCollectionContent(
             if (optimisticallyRemovedKeys.isEmpty()) {
                 videos
             } else {
-                videos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedKeys }
+                videos.filterNot { it.stableItemKey in optimisticallyRemovedKeys }
             }
         }
         val latestVideos by rememberUpdatedState(visibleVideos)
@@ -4837,13 +5017,13 @@ private fun OnyxVideosCollectionContent(
                 .distinctUntilChanged()
                 .collectLatest { lastVisibleItemIndex ->
                     if (lastVisibleItemIndex == null) return@collectLatest
-                    delay(80L)
+                    delay(70L)
                     if (listState.isScrollInProgress) return@collectLatest
                     // Index 0 is the section_header item
                     val lastVideoIdx = lastVisibleItemIndex - 1
                     val currentList = latestVideos
                     if (lastVideoIdx >= 0 && lastVideoIdx + 1 < currentList.size) {
-                        val endIdx = (lastVideoIdx + 3).coerceAtMost(currentList.lastIndex)
+                        val endIdx = (lastVideoIdx + 4).coerceAtMost(currentList.lastIndex)
                         val targets = currentList.subList(lastVideoIdx + 1, endIdx + 1).toList()
                         withContext(Dispatchers.IO) {
                             targets.forEach { target ->
@@ -4860,6 +5040,8 @@ private fun OnyxVideosCollectionContent(
                 }
         }
         val canInstantVaultMove = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+        val isListMultiSelect = selectedVideoUris.isNotEmpty()
+        val onShareVideo = remember(rowContext) { { target: VideoItem -> shareVideoWithSystemSheet(rowContext, target) } }
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = videosBottomPadding),
@@ -4867,12 +5049,14 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_list")
         ) {
-            item(contentType = "section_header") {
+            item(key = "videos_section_header", contentType = "section_header") {
                 OnyxSectionOverlineHeader(title = sectionHeaderTitle)
             }
-            items(visibleVideos, key = { "${it.uri}|${it.path}" }, contentType = { "video_list_row" }) { video ->
-                val uriStr = remember(video.uri) { video.uri.toString() }
-                val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+            items(visibleVideos, key = { it.stableItemKey }, contentType = { "video_list_row" }) { video ->
+                val uriStr = video.uriString
+                val itemKey = video.stableItemKey
+                val isSelected = uriStr in selectedVideoUris
+                val isFavorite = uriStr in favoriteVideoUris
                 val handleSwipeLockInVault: (String) -> Unit = remember(itemKey, canInstantVaultMove, onLockInVault) {
                     { targetUri ->
                         if (canInstantVaultMove) {
@@ -4887,6 +5071,7 @@ private fun OnyxVideosCollectionContent(
                     canInstantVaultMove,
                     handleSwipeLockInVault,
                     onDeleteVideo,
+                    onShareVideo,
                     onRenameVideo,
                     onInspectVideo
                 ) {
@@ -4896,7 +5081,7 @@ private fun OnyxVideosCollectionContent(
                         canInstantVaultMove = canInstantVaultMove,
                         onLockInVault = handleSwipeLockInVault,
                         onDeleteVideo = onDeleteVideo,
-                        onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
+                        onShareVideo = onShareVideo,
                         onRenameVideo = onRenameVideo,
                         onInspectVideo = onInspectVideo
                     )
@@ -4907,6 +5092,7 @@ private fun OnyxVideosCollectionContent(
                     canInstantVaultMove,
                     handleSwipeLockInVault,
                     onDeleteVideo,
+                    onShareVideo,
                     onRenameVideo,
                     onInspectVideo
                 ) {
@@ -4916,10 +5102,36 @@ private fun OnyxVideosCollectionContent(
                         canInstantVaultMove = canInstantVaultMove,
                         onLockInVault = handleSwipeLockInVault,
                         onDeleteVideo = onDeleteVideo,
-                        onShareVideo = { shareVideoWithSystemSheet(rowContext, it) },
+                        onShareVideo = onShareVideo,
                         onRenameVideo = onRenameVideo,
                         onInspectVideo = onInspectVideo
                     )
+                }
+                val onRowClick = remember(video, uriStr, isListMultiSelect, onToggleSelectVideo, onPlayVideo) {
+                    {
+                        if (isListMultiSelect) {
+                            onToggleSelectVideo(uriStr)
+                        } else {
+                            onPlayVideo(video)
+                        }
+                    }
+                }
+                val onRowLongClick = remember(uriStr, onToggleSelectVideo) { { onToggleSelectVideo(uriStr) } }
+                val onRowThumbClick = remember(
+                    video,
+                    uriStr,
+                    isListMultiSelect,
+                    globalSettings.selectThumbnailToMultiSelect,
+                    onToggleSelectVideo,
+                    onPlayVideo
+                ) {
+                    {
+                        if (globalSettings.selectThumbnailToMultiSelect || isListMultiSelect) {
+                            onToggleSelectVideo(uriStr)
+                        } else {
+                            onPlayVideo(video)
+                        }
+                    }
                 }
                 Column(
                     modifier = Modifier.animateItem(
@@ -4937,32 +5149,20 @@ private fun OnyxVideosCollectionContent(
                             video = video,
                             compact = compact,
                             globalSettings = globalSettings,
-                            isSelected = uriStr in selectedVideoUris,
-                            isFavorite = uriStr in favoriteVideoUris,
-                            isMultiSelectMode = selectedVideoUris.isNotEmpty(),
-                            onClick = {
-                                if (selectedVideoUris.isNotEmpty()) {
-                                    onToggleSelectVideo(uriStr)
-                                } else {
-                                    onPlayVideo(video)
-                                }
-                            },
-                            onLongClick = { onToggleSelectVideo(uriStr) },
-                            onThumbnailClick = {
-                                if (globalSettings.selectThumbnailToMultiSelect || selectedVideoUris.isNotEmpty()) {
-                                    onToggleSelectVideo(uriStr)
-                                } else {
-                                    onPlayVideo(video)
-                                }
-                            },
-                            onPlay = { onPlayVideo(video) },
-                            onToggleFavorite = { onToggleFavorite(uriStr) },
-                            onAddToPlaylist = { onAddToPlaylist(uriStr) },
-                            onLockInVault = { onLockInVault(uriStr) },
-                            onToggleWatched = { onToggleWatched(video) },
-                            onRenameVideo = { onRenameVideo(video) },
-                            onDeleteVideo = { onDeleteVideo(video) },
-                            onInspectVideo = { onInspectVideo(video) }
+                            isSelected = isSelected,
+                            isFavorite = isFavorite,
+                            isMultiSelectMode = isListMultiSelect,
+                            onClick = onRowClick,
+                            onLongClick = onRowLongClick,
+                            onThumbnailClick = onRowThumbClick,
+                            onPlay = remember(video, onPlayVideo) { { onPlayVideo(video) } },
+                            onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                            onAddToPlaylist = remember(uriStr, onAddToPlaylist) { { onAddToPlaylist(uriStr) } },
+                            onLockInVault = remember(uriStr, onLockInVault) { { onLockInVault(uriStr) } },
+                            onToggleWatched = remember(video, onToggleWatched) { { onToggleWatched(video) } },
+                            onRenameVideo = remember(video, onRenameVideo) { { onRenameVideo(video) } },
+                            onDeleteVideo = remember(video, onDeleteVideo) { { onDeleteVideo(video) } },
+                            onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                         )
                     }
                     HorizontalDivider(
@@ -5114,20 +5314,28 @@ internal fun OnyxBorderlessVideoRow(
     val haptic = LocalHapticFeedback.current
     var showMenu by remember { mutableStateOf(false) }
 
-    val metadataLine = remember(
-        video.resolutionBadge,
-        video.formattedSize,
-        video.extensionUppercase,
-        video.bucketName,
-        globalSettings.showResolutionBadge,
-        globalSettings.showFileSize,
+    val metadataLine = if (
+        globalSettings.showResolutionBadge &&
+        globalSettings.showFileSize &&
         globalSettings.showFileExtension
     ) {
-        buildList {
-            if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
-            if (globalSettings.showFileSize && video.formattedSize.isNotEmpty()) add(video.formattedSize)
-            if (globalSettings.showFileExtension) add(video.extensionUppercase)
-        }.joinToString(" • ").ifEmpty { video.bucketName }
+        video.defaultMetadataLine
+    } else {
+        remember(
+            video.resolutionBadge,
+            video.formattedSize,
+            video.extensionUppercase,
+            video.bucketName,
+            globalSettings.showResolutionBadge,
+            globalSettings.showFileSize,
+            globalSettings.showFileExtension
+        ) {
+            buildList(3) {
+                if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
+                if (globalSettings.showFileSize && video.formattedSize.isNotEmpty()) add(video.formattedSize)
+                if (globalSettings.showFileExtension) add(video.extensionUppercase)
+            }.joinToString(" • ").ifEmpty { video.bucketName }
+        }
     }
     val durationLabel = video.formattedDuration
 
@@ -5354,19 +5562,27 @@ private fun OnyxCinemaGridCard(
             RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
         }
         val durationLabel = video.formattedDuration
-        val metaLine = remember(
-            video.resolutionBadge,
-            video.formattedSize,
-            video.extensionUppercase,
-            globalSettings.showResolutionBadge,
-            globalSettings.showFileSize,
+        val metaLine = if (
+            globalSettings.showResolutionBadge &&
+            globalSettings.showFileSize &&
             globalSettings.showFileExtension
         ) {
-            buildList {
-                if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
-                if (globalSettings.showFileSize && video.formattedSize.isNotEmpty()) add(video.formattedSize)
-                if (globalSettings.showFileExtension) add(video.extensionUppercase)
-            }.joinToString(" • ")
+            video.defaultMetadataLine
+        } else {
+            remember(
+                video.resolutionBadge,
+                video.formattedSize,
+                video.extensionUppercase,
+                globalSettings.showResolutionBadge,
+                globalSettings.showFileSize,
+                globalSettings.showFileExtension
+            ) {
+                buildList(3) {
+                    if (globalSettings.showResolutionBadge) add(video.resolutionBadge)
+                    if (globalSettings.showFileSize && video.formattedSize.isNotEmpty()) add(video.formattedSize)
+                    if (globalSettings.showFileExtension) add(video.extensionUppercase)
+                }.joinToString(" • ")
+            }
         }
         Box(
             modifier = Modifier
@@ -5636,7 +5852,7 @@ private fun VideoRowActionsDropdown(
 
 @Composable
 private fun OnyxHistoryTabContent(
-    videos: List<VideoItem>,
+    historyGroups: HistoryGroupsState,
     favoriteVideoUris: Set<String> = emptySet(),
     listSwipeGesturesEnabled: Boolean = true,
     scrollToTopTick: Int = 0,
@@ -5649,6 +5865,7 @@ private fun OnyxHistoryTabContent(
     onInspectVideo: (VideoItem) -> Unit,
     onClearAllHistory: () -> Unit
 ) {
+    val videos = historyGroups.allHistoryVideos
     if (videos.isEmpty()) {
         Box(
             contentAlignment = Alignment.Center,
@@ -5684,27 +5901,17 @@ private fun OnyxHistoryTabContent(
         return
     }
 
-    val historyListState = rememberLazyListState()
+    val historyListState = rememberOnyxLazyListState(prefetchItemCount = 4)
     LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) {
             historyListState.animateScrollToItem(0)
         }
     }
 
-    val startOfTodayMs = remember {
-        Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
-    val startOfYesterdayMs = startOfTodayMs - 86_400_000L
-
     var optimisticallyRemovedKeys by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(videos) {
         if (optimisticallyRemovedKeys.isNotEmpty()) {
-            val liveKeys = videos.mapTo(HashSet(videos.size)) { "${it.uri}|${it.path}" }
+            val liveKeys = videos.mapTo(HashSet(videos.size)) { it.stableItemKey }
             val stillPresent = optimisticallyRemovedKeys.filterTo(LinkedHashSet()) { it in liveKeys }
             if (stillPresent.size != optimisticallyRemovedKeys.size) {
                 optimisticallyRemovedKeys = stillPresent
@@ -5715,22 +5922,29 @@ private fun OnyxHistoryTabContent(
         if (optimisticallyRemovedKeys.isEmpty()) {
             videos
         } else {
-            videos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedKeys }
+            videos.filterNot { it.stableItemKey in optimisticallyRemovedKeys }
         }
     }
-
-    val (todayVideos, yesterdayVideos, earlierVideos) = remember(visibleHistoryVideos, startOfTodayMs) {
-        val today = ArrayList<VideoItem>()
-        val yesterday = ArrayList<VideoItem>()
-        val earlier = ArrayList<VideoItem>()
-        for (v in visibleHistoryVideos) {
-            when {
-                v.lastPlayedTimestamp >= startOfTodayMs -> today.add(v)
-                v.lastPlayedTimestamp >= startOfYesterdayMs -> yesterday.add(v)
-                else -> earlier.add(v)
-            }
+    val todayVideos = remember(historyGroups.todayVideos, optimisticallyRemovedKeys) {
+        if (optimisticallyRemovedKeys.isEmpty()) {
+            historyGroups.todayVideos
+        } else {
+            historyGroups.todayVideos.filterNot { it.stableItemKey in optimisticallyRemovedKeys }
         }
-        Triple(today, yesterday, earlier)
+    }
+    val yesterdayVideos = remember(historyGroups.yesterdayVideos, optimisticallyRemovedKeys) {
+        if (optimisticallyRemovedKeys.isEmpty()) {
+            historyGroups.yesterdayVideos
+        } else {
+            historyGroups.yesterdayVideos.filterNot { it.stableItemKey in optimisticallyRemovedKeys }
+        }
+    }
+    val earlierVideos = remember(historyGroups.earlierVideos, optimisticallyRemovedKeys) {
+        if (optimisticallyRemovedKeys.isEmpty()) {
+            historyGroups.earlierVideos
+        } else {
+            historyGroups.earlierVideos.filterNot { it.stableItemKey in optimisticallyRemovedKeys }
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -5792,13 +6006,13 @@ private fun OnyxHistoryTabContent(
                 .distinctUntilChanged()
                 .collectLatest { lastVisibleSlotIdx ->
                     if (lastVisibleSlotIdx == null) return@collectLatest
-                    delay(80L)
+                    delay(70L)
                     if (historyListState.isScrollInProgress) return@collectLatest
                     val slots = latestHistorySlots
                     if (lastVisibleSlotIdx >= 0 && lastVisibleSlotIdx + 1 < slots.size) {
-                        val targets = ArrayList<VideoItem>(3)
+                        val targets = ArrayList<VideoItem>(4)
                         var idx = lastVisibleSlotIdx + 1
-                        while (idx < slots.size && targets.size < 3) {
+                        while (idx < slots.size && targets.size < 4) {
                             slots[idx]?.let { targets.add(it) }
                             idx++
                         }
@@ -5827,9 +6041,9 @@ private fun OnyxHistoryTabContent(
         ) {
             if (todayVideos.isNotEmpty()) {
                 item(key = "history_hdr_today", contentType = "history_section_header") { HistorySectionHeader("Today") }
-                items(todayVideos, key = { "today_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
-                    val uriStr = remember(video.uri) { video.uri.toString() }
-                    val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                items(todayVideos, key = { "today_${it.stableItemKey}" }, contentType = { "history_video_row" }) { video ->
+                    val uriStr = video.uriString
+                    val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
                         OnyxSwipeAction(
                             label = "Restart",
@@ -5865,11 +6079,11 @@ private fun OnyxHistoryTabContent(
                             OnyxHistoryVideoRow(
                                 video = video,
                                 isFavorite = uriStr in favoriteVideoUris,
-                                onClick = { onPlayVideo(video, visibleHistoryVideos) },
-                                onToggleFavorite = { onToggleFavorite(uriStr) },
-                                onRemoveFromHistory = { onRemoveFromHistory(video) },
-                                onMoveToVault = { onMoveToVault(video) },
-                                onInspectVideo = { onInspectVideo(video) }
+                                onClick = remember(video, visibleHistoryVideos, onPlayVideo) { { onPlayVideo(video, visibleHistoryVideos) } },
+                                onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                                onRemoveFromHistory = remember(video, onRemoveFromHistory) { { onRemoveFromHistory(video) } },
+                                onMoveToVault = remember(video, onMoveToVault) { { onMoveToVault(video) } },
+                                onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                             )
                         }
                         HorizontalDivider(
@@ -5882,9 +6096,9 @@ private fun OnyxHistoryTabContent(
             }
             if (yesterdayVideos.isNotEmpty()) {
                 item(key = "history_hdr_yesterday", contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
-                items(yesterdayVideos, key = { "yesterday_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
-                    val uriStr = remember(video.uri) { video.uri.toString() }
-                    val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                items(yesterdayVideos, key = { "yesterday_${it.stableItemKey}" }, contentType = { "history_video_row" }) { video ->
+                    val uriStr = video.uriString
+                    val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
                         OnyxSwipeAction(
                             label = "Restart",
@@ -5920,11 +6134,11 @@ private fun OnyxHistoryTabContent(
                             OnyxHistoryVideoRow(
                                 video = video,
                                 isFavorite = uriStr in favoriteVideoUris,
-                                onClick = { onPlayVideo(video, visibleHistoryVideos) },
-                                onToggleFavorite = { onToggleFavorite(uriStr) },
-                                onRemoveFromHistory = { onRemoveFromHistory(video) },
-                                onMoveToVault = { onMoveToVault(video) },
-                                onInspectVideo = { onInspectVideo(video) }
+                                onClick = remember(video, visibleHistoryVideos, onPlayVideo) { { onPlayVideo(video, visibleHistoryVideos) } },
+                                onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                                onRemoveFromHistory = remember(video, onRemoveFromHistory) { { onRemoveFromHistory(video) } },
+                                onMoveToVault = remember(video, onMoveToVault) { { onMoveToVault(video) } },
+                                onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                             )
                         }
                         HorizontalDivider(
@@ -5937,9 +6151,9 @@ private fun OnyxHistoryTabContent(
             }
             if (earlierVideos.isNotEmpty()) {
                 item(key = "history_hdr_earlier", contentType = "history_section_header") { HistorySectionHeader("Earlier") }
-                items(earlierVideos, key = { "earlier_${it.uri}|${it.path}" }, contentType = { "history_video_row" }) { video ->
-                    val uriStr = remember(video.uri) { video.uri.toString() }
-                    val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+                items(earlierVideos, key = { "earlier_${it.stableItemKey}" }, contentType = { "history_video_row" }) { video ->
+                    val uriStr = video.uriString
+                    val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
                         OnyxSwipeAction(
                             label = "Restart",
@@ -5975,11 +6189,11 @@ private fun OnyxHistoryTabContent(
                             OnyxHistoryVideoRow(
                                 video = video,
                                 isFavorite = uriStr in favoriteVideoUris,
-                                onClick = { onPlayVideo(video, videos) },
-                                onToggleFavorite = { onToggleFavorite(uriStr) },
-                                onRemoveFromHistory = { onRemoveFromHistory(video) },
-                                onMoveToVault = { onMoveToVault(video) },
-                                onInspectVideo = { onInspectVideo(video) }
+                                onClick = remember(video, visibleHistoryVideos, onPlayVideo) { { onPlayVideo(video, visibleHistoryVideos) } },
+                                onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                                onRemoveFromHistory = remember(video, onRemoveFromHistory) { { onRemoveFromHistory(video) } },
+                                onMoveToVault = remember(video, onMoveToVault) { { onMoveToVault(video) } },
+                                onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                             )
                         }
                         HorizontalDivider(
@@ -6022,13 +6236,7 @@ private fun OnyxHistoryVideoRow(
         RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
     }
     val durationLabel = video.formattedDuration
-    val watchedSubtitle = remember(video.lastPositionMs, video.formattedDuration) {
-        if (video.formattedDuration.isNotEmpty()) {
-            "Watched up to ${formatDuration(video.lastPositionMs)} / ${video.formattedDuration}"
-        } else {
-            "Watched up to ${formatDuration(video.lastPositionMs)}"
-        }
-    }
+    val watchedSubtitle = video.watchedUpToLabel
     val thumbH = onyxTheme.rowThumbnailHeight
     val thumbW = onyxTheme.rowVideoThumbWidth
 
@@ -6194,8 +6402,7 @@ private fun OnyxHistoryVideoRow(
 
 @Composable
 private fun OnyxSearchTabContent(
-    allVideos: List<VideoItem>,
-    folders: List<VideoFolder>,
+    searchResults: SearchResultsState,
     query: String,
     activePill: SearchQuickFilterPill?,
     globalSettings: NocturneGlobalSettings,
@@ -6219,7 +6426,7 @@ private fun OnyxSearchTabContent(
     val onyxTheme = LocalOnyxThemeState.current
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val searchListState = rememberLazyListState()
+    val searchListState = rememberOnyxLazyListState(prefetchItemCount = 4)
     LaunchedEffect(Unit) {
         try {
             focusRequester.requestFocus()
@@ -6233,30 +6440,8 @@ private fun OnyxSearchTabContent(
         }
     }
 
-    val filteredFolders = remember(folders, query) {
-        if (query.isBlank()) emptyList()
-        else folders.filter { it.name.contains(query, ignoreCase = true) }
-    }
-
-    val filteredVideos = remember(allVideos, query, activePill) {
-        allVideos.filter { video ->
-            val matchesQuery = query.isBlank() ||
-                video.title.contains(query, ignoreCase = true) ||
-                video.bucketName.contains(query, ignoreCase = true) ||
-                video.extension.contains(query, ignoreCase = true)
-
-            val matchesPill = when (activePill) {
-                null -> true
-                SearchQuickFilterPill.UNWATCHED -> video.watchStatus == WatchStatus.UNWATCHED
-                SearchQuickFilterPill.IN_PROGRESS -> video.watchStatus == WatchStatus.IN_PROGRESS
-                SearchQuickFilterPill.HD_4K_1080P -> video.resolutionBadge == "4K" || video.resolutionBadge == "1440p" || video.resolutionBadge == "1080p"
-                SearchQuickFilterPill.LARGE_OVER_500MB -> video.sizeBytes >= 500L * 1024L * 1024L
-                SearchQuickFilterPill.RECENTLY_ADDED -> video.isNew
-            }
-
-            matchesQuery && matchesPill
-        }
-    }
+    val filteredFolders = searchResults.filteredFolders
+    val filteredVideos = searchResults.filteredVideos
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Instant-focus smoked-glass search bar
@@ -6342,7 +6527,7 @@ private fun OnyxSearchTabContent(
         var optimisticallyRemovedSearchKeys by remember { mutableStateOf(emptySet<String>()) }
         LaunchedEffect(filteredVideos) {
             if (optimisticallyRemovedSearchKeys.isNotEmpty()) {
-                val liveKeys = filteredVideos.mapTo(HashSet(filteredVideos.size)) { "${it.uri}|${it.path}" }
+                val liveKeys = filteredVideos.mapTo(HashSet(filteredVideos.size)) { it.stableItemKey }
                 val stillPresent = optimisticallyRemovedSearchKeys.filterTo(LinkedHashSet()) { it in liveKeys }
                 if (stillPresent.size != optimisticallyRemovedSearchKeys.size) {
                     optimisticallyRemovedSearchKeys = stillPresent
@@ -6359,8 +6544,46 @@ private fun OnyxSearchTabContent(
             if (optimisticallyRemovedSearchKeys.isEmpty()) {
                 filteredVideos
             } else {
-                filteredVideos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedSearchKeys }
+                filteredVideos.filterNot { it.stableItemKey in optimisticallyRemovedSearchKeys }
             }
+        }
+        val isSearchMultiSelect = selectedVideoUris.isNotEmpty()
+        val onSearchShareVideo = remember(searchRowContext) {
+            { target: VideoItem -> shareVideoWithSystemSheet(searchRowContext, target) }
+        }
+        val latestSearchVideos by rememberUpdatedState(visibleSearchVideos)
+        val searchFolderHeaderOffset = if (filteredFolders.isNotEmpty()) filteredFolders.size + 1 else 0
+        LaunchedEffect(searchListState, searchFolderHeaderOffset) {
+            snapshotFlow {
+                if (searchListState.isScrollInProgress) {
+                    null
+                } else {
+                    searchListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                }
+            }
+                .distinctUntilChanged()
+                .collectLatest { lastVisibleIdx ->
+                    if (lastVisibleIdx == null) return@collectLatest
+                    delay(70L)
+                    if (searchListState.isScrollInProgress) return@collectLatest
+                    val lastVideoIdx = lastVisibleIdx - searchFolderHeaderOffset - 1
+                    val currentList = latestSearchVideos
+                    if (lastVideoIdx >= 0 && lastVideoIdx + 1 < currentList.size) {
+                        val endIdx = (lastVideoIdx + 4).coerceAtMost(currentList.lastIndex)
+                        val targets = currentList.subList(lastVideoIdx + 1, endIdx + 1).toList()
+                        withContext(Dispatchers.IO) {
+                            targets.forEach { target ->
+                                if (OnyxThumbnailLoader.getFromMemory(target, isVault = false) == null) {
+                                    OnyxThumbnailLoader.loadThumbnail(
+                                        context = searchRowContext,
+                                        video = target,
+                                        isVault = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
         }
         LazyColumn(
             state = searchListState,
@@ -6368,15 +6591,15 @@ private fun OnyxSearchTabContent(
             modifier = Modifier.fillMaxSize()
         ) {
             if (filteredFolders.isNotEmpty()) {
-                item(contentType = "section_header") {
+                item(key = "search_folders_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "MATCHING FOLDERS")
                 }
                 items(filteredFolders, key = { "search_folder_${it.bucketId}" }, contentType = { "search_folder_row" }) { folder ->
                     OnyxBorderlessFolderRow(
                         folder = folder,
                         globalSettings = globalSettings,
-                        onClick = { onOpenFolder(folder) },
-                        onLongClick = { onFolderLongClick(folder) }
+                        onClick = remember(folder, onOpenFolder) { { onOpenFolder(folder) } },
+                        onLongClick = remember(folder, onFolderLongClick) { { onFolderLongClick(folder) } }
                     )
                     HorizontalDivider(
                         color = OnyxHairlineDivider,
@@ -6387,20 +6610,91 @@ private fun OnyxSearchTabContent(
             }
 
             if (visibleSearchVideos.isNotEmpty()) {
-                item(contentType = "section_header") {
+                item(key = "search_videos_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "MATCHING LOCAL VIDEOS")
                 }
             }
 
-            items(visibleSearchVideos, key = { "search_video_${it.uri}|${it.path}" }, contentType = { "search_video_row" }) { video ->
-                val uriStr = video.uri.toString()
-                val searchItemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
+            items(visibleSearchVideos, key = { "search_video_${it.stableItemKey}" }, contentType = { "search_video_row" }) { video ->
+                val uriStr = video.uriString
+                val searchItemKey = video.stableItemKey
+                val isSelected = uriStr in selectedVideoUris
+                val isFavorite = uriStr in favoriteVideoUris
                 val handleSearchSwipeLockInVault: (String) -> Unit = remember(searchItemKey, canInstantSearchVaultMove, onLockInVault) {
                     { targetUri ->
                         if (canInstantSearchVaultMove) {
                             optimisticallyRemovedSearchKeys = optimisticallyRemovedSearchKeys + searchItemKey
                         }
                         onLockInVault(targetUri)
+                    }
+                }
+                val startSwipeAction = remember(
+                    globalSettings.videoSwipeRightAction,
+                    video,
+                    canInstantSearchVaultMove,
+                    handleSearchSwipeLockInVault,
+                    onDeleteVideo,
+                    onSearchShareVideo,
+                    onRenameVideo,
+                    onInspectVideo
+                ) {
+                    buildVideoListSwipeAction(
+                        action = globalSettings.videoSwipeRightAction,
+                        video = video,
+                        canInstantVaultMove = canInstantSearchVaultMove,
+                        onLockInVault = handleSearchSwipeLockInVault,
+                        onDeleteVideo = onDeleteVideo,
+                        onShareVideo = onSearchShareVideo,
+                        onRenameVideo = onRenameVideo,
+                        onInspectVideo = onInspectVideo
+                    )
+                }
+                val endSwipeAction = remember(
+                    globalSettings.videoSwipeLeftAction,
+                    video,
+                    canInstantSearchVaultMove,
+                    handleSearchSwipeLockInVault,
+                    onDeleteVideo,
+                    onSearchShareVideo,
+                    onRenameVideo,
+                    onInspectVideo
+                ) {
+                    buildVideoListSwipeAction(
+                        action = globalSettings.videoSwipeLeftAction,
+                        video = video,
+                        canInstantVaultMove = canInstantSearchVaultMove,
+                        onLockInVault = handleSearchSwipeLockInVault,
+                        onDeleteVideo = onDeleteVideo,
+                        onShareVideo = onSearchShareVideo,
+                        onRenameVideo = onRenameVideo,
+                        onInspectVideo = onInspectVideo
+                    )
+                }
+                val onRowClick = remember(video, uriStr, isSearchMultiSelect, filteredVideos, onToggleSelectVideo, onPlayVideo) {
+                    {
+                        if (isSearchMultiSelect) {
+                            onToggleSelectVideo(uriStr)
+                        } else {
+                            onPlayVideo(video, filteredVideos)
+                        }
+                    }
+                }
+                val onRowLongClick = remember(uriStr, onToggleSelectVideo) { { onToggleSelectVideo(uriStr) } }
+                val onRowThumbClick = remember(
+                    video,
+                    uriStr,
+                    isSearchMultiSelect,
+                    globalSettings.selectThumbnailToMultiSelect,
+                    filteredVideos,
+                    onToggleSelectVideo,
+                    onPlayVideo
+                ) {
+                    {
+                        if (globalSettings.selectThumbnailToMultiSelect || isSearchMultiSelect) {
+                            onToggleSelectVideo(uriStr)
+                        } else {
+                            onPlayVideo(video, filteredVideos)
+                        }
                     }
                 }
                 Column(
@@ -6412,57 +6706,27 @@ private fun OnyxSearchTabContent(
                 ) {
                     OnyxSwipeActionRow(
                         enabled = searchSwipeEnabled,
-                        startAction = buildVideoListSwipeAction(
-                            action = globalSettings.videoSwipeRightAction,
-                            video = video,
-                            canInstantVaultMove = canInstantSearchVaultMove,
-                            onLockInVault = handleSearchSwipeLockInVault,
-                            onDeleteVideo = onDeleteVideo,
-                            onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
-                            onRenameVideo = onRenameVideo,
-                            onInspectVideo = onInspectVideo
-                        ),
-                        endAction = buildVideoListSwipeAction(
-                            action = globalSettings.videoSwipeLeftAction,
-                            video = video,
-                            canInstantVaultMove = canInstantSearchVaultMove,
-                            onLockInVault = handleSearchSwipeLockInVault,
-                            onDeleteVideo = onDeleteVideo,
-                            onShareVideo = { shareVideoWithSystemSheet(searchRowContext, it) },
-                            onRenameVideo = onRenameVideo,
-                            onInspectVideo = onInspectVideo
-                        )
+                        startAction = startSwipeAction,
+                        endAction = endSwipeAction
                     ) {
                         OnyxBorderlessVideoRow(
                             video = video,
                             compact = false,
                             globalSettings = globalSettings,
-                            isSelected = uriStr in selectedVideoUris,
-                            isFavorite = uriStr in favoriteVideoUris,
-                            isMultiSelectMode = selectedVideoUris.isNotEmpty(),
-                            onClick = {
-                                if (selectedVideoUris.isNotEmpty()) {
-                                    onToggleSelectVideo(uriStr)
-                                } else {
-                                    onPlayVideo(video, filteredVideos)
-                                }
-                            },
-                            onLongClick = { onToggleSelectVideo(uriStr) },
-                            onThumbnailClick = {
-                                if (globalSettings.selectThumbnailToMultiSelect || selectedVideoUris.isNotEmpty()) {
-                                    onToggleSelectVideo(uriStr)
-                                } else {
-                                    onPlayVideo(video, filteredVideos)
-                                }
-                            },
-                            onPlay = { onPlayVideo(video, filteredVideos) },
-                            onToggleFavorite = { onToggleFavorite(uriStr) },
-                            onAddToPlaylist = { onAddToPlaylist(uriStr) },
-                            onLockInVault = { onLockInVault(uriStr) },
-                            onToggleWatched = { onToggleWatched(video) },
-                            onRenameVideo = { onRenameVideo(video) },
-                            onDeleteVideo = { onDeleteVideo(video) },
-                            onInspectVideo = { onInspectVideo(video) }
+                            isSelected = isSelected,
+                            isFavorite = isFavorite,
+                            isMultiSelectMode = isSearchMultiSelect,
+                            onClick = onRowClick,
+                            onLongClick = onRowLongClick,
+                            onThumbnailClick = onRowThumbClick,
+                            onPlay = remember(video, filteredVideos, onPlayVideo) { { onPlayVideo(video, filteredVideos) } },
+                            onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                            onAddToPlaylist = remember(uriStr, onAddToPlaylist) { { onAddToPlaylist(uriStr) } },
+                            onLockInVault = remember(uriStr, onLockInVault) { { onLockInVault(uriStr) } },
+                            onToggleWatched = remember(video, onToggleWatched) { { onToggleWatched(video) } },
+                            onRenameVideo = remember(video, onRenameVideo) { { onRenameVideo(video) } },
+                            onDeleteVideo = remember(video, onDeleteVideo) { { onDeleteVideo(video) } },
+                            onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                         )
                     }
                     HorizontalDivider(
@@ -6925,10 +7189,9 @@ fun VideoAsyncThumbnail(
     isVault: Boolean = false
 ) {
     val context = LocalContext.current
-    val onyxTheme = LocalOnyxThemeState.current
     val isVaultItem = isVault || OnyxThumbnailLoader.isVaultVideo(video)
     val thumbKey = remember(
-        video.uri,
+        video.uriString,
         video.path,
         video.sizeBytes,
         video.dateModifiedSec,
@@ -6959,17 +7222,19 @@ fun VideoAsyncThumbnail(
 
     val currentBmp = thumb
     if (!startedCold && currentBmp != null) {
+        // Fast-path RAM cache hit: zero theme reads, zero animation, single GPU textured quad.
         Image(
             bitmap = currentBmp,
             contentDescription = video.title,
             contentScale = ContentScale.Crop,
-            filterQuality = FilterQuality.High,
+            filterQuality = FilterQuality.Medium,
             modifier = modifier
         )
     } else {
+        val onyxTheme = LocalOnyxThemeState.current
         val fadeAlpha by animateFloatAsState(
             targetValue = if (currentBmp != null) 1f else 0f,
-            animationSpec = tween(durationMillis = 120),
+            animationSpec = tween(durationMillis = 90),
             label = "onyx_thumb_fade"
         )
         val placeholderSurface = onyxTheme.glassElevatedColor
@@ -7000,7 +7265,7 @@ fun VideoAsyncThumbnail(
                     bitmap = currentBmp,
                     contentDescription = video.title,
                     contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.High,
+                    filterQuality = FilterQuality.Medium,
                     alpha = fadeAlpha,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -7099,7 +7364,7 @@ private fun OnyxFolderOptionsBottomSheet(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "$countLabel • ${formatFileSize(folder.totalSizeBytes)}",
+                        text = folder.folderSubtitle,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.5.sp,
                         color = TextSecondary,
@@ -7261,9 +7526,9 @@ private fun OnyxFolderPropertiesDialog(
 
             Spacer(modifier = Modifier.height(14.dp))
             FolderDetailLine("Folder", folder.name)
-            FolderDetailLine("Videos", countLabel)
-            FolderDetailLine("Total Size", formatFileSize(folder.totalSizeBytes))
-            FolderDetailLine("Duration", formatDuration(totalDurationMs))
+            FolderDetailLine("Videos", folder.videoCountLabel)
+            FolderDetailLine("Total Size", folder.formattedTotalSize)
+            FolderDetailLine("Duration", folder.formattedTotalDuration)
             FolderDetailLine("Location", folder.path)
         }
     }

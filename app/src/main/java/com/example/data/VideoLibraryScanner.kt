@@ -163,58 +163,121 @@ class VideoLibraryScanner(
     private val context: Context,
     private val prefs: NocturnePrefs
 ) {
+    data class MediaStoreSignature(
+        val generation: Long,
+        val count: Int,
+        val maxDateModified: Long,
+        val maxId: Long
+    )
+
+    data class FastVaultScanResult(
+        val videos: List<VideoItem>,
+        val headerLockedByUri: Map<String, String>
+    )
+
+    /**
+     * Ultra-lightweight (~1-3ms) MediaStore change probe comparing OS MediaStore generation
+     * (API 30+), video count, max DATE_MODIFIED, and max _ID so ON_RESUME skips redundant full
+     * rescans whenever nothing changed on disk.
+     */
+    suspend fun queryMediaStoreSignature(): MediaStoreSignature? = withContext(Dispatchers.IO) {
+        try {
+            val generation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL)
+                } catch (_: Exception) {
+                    -1L
+                }
+            } else {
+                -1L
+            }
+            var count = 0
+            var maxDateModified = 0L
+            var maxId = 0L
+            context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                SIGNATURE_PROJECTION,
+                NON_EMPTY_VIDEO_SELECTION,
+                null,
+                null
+            )?.use { cursor ->
+                count = cursor.count
+                val idCol = cursor.getColumnIndex(MediaStore.Video.Media._ID)
+                val modCol = cursor.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
+                while (cursor.moveToNext()) {
+                    if (idCol >= 0) {
+                        val id = cursor.getLong(idCol)
+                        if (id > maxId) maxId = id
+                    }
+                    if (modCol >= 0) {
+                        val mod = cursor.getLong(modCol)
+                        if (mod > maxDateModified) maxDateModified = mod
+                    }
+                }
+            } ?: return@withContext null
+
+            MediaStoreSignature(
+                generation = generation,
+                count = count,
+                maxDateModified = maxDateModified,
+                maxId = maxId
+            )
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun scanFullLibrary(): List<VideoItem> = withContext(Dispatchers.IO) {
-        val results = mutableListOf<VideoItem>()
         val globalSettings = prefs.globalSettings
         val newThresholdSec = globalSettings.newTagPeriod.durationSeconds
         val enabledExts = globalSettings.enabledFileExtensions
         val deletedUris = prefs.deletedVideoUris
         val vaultHiddenUris = prefs.vaultHiddenUris
+        val savedProgressMap = prefs.getAllSavedProgressMap()
+        val customTitlesMap = prefs.getCustomVideoTitlesSnapshot()
+        val hasCustomTitles = customTitlesMap.isNotEmpty()
+        val checkExtensions = enabledExts.isNotEmpty()
 
-        // Clean up any legacy demo file if present from older builds
-        try {
-            val legacyFile = File(context.filesDir, "nocturne_oled_120hz_demo.mp4")
-            if (legacyFile.exists()) {
-                legacyFile.delete()
+        // Clean up any legacy demo file at most once per process
+        if (!hasCheckedLegacyDemoFile) {
+            hasCheckedLegacyDemoFile = true
+            try {
+                val legacyFile = File(context.filesDir, "nocturne_oled_120hz_demo.mp4")
+                if (legacyFile.exists()) {
+                    legacyFile.delete()
+                }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
         }
 
-        // 1. Query Android MediaStore.Video.Media.EXTERNAL_CONTENT_URI for 100% real local videos
+        val results = ArrayList<VideoItem>(128)
+        val seenUriStrings = HashSet<String>(192)
+
+        // 1. Fast MediaStore query with strict minimal projection & SQL SIZE > 0 filter
+        // Zero File.exists(), zero File.canonicalPath, zero MediaMetadataRetriever, zero per-row JSON parsing!
         try {
-            val baseProjection = mutableListOf(
-                MediaStore.Video.Media._ID,
-                MediaStore.Video.Media.DISPLAY_NAME,
-                MediaStore.Video.Media.TITLE,
-                MediaStore.Video.Media.DURATION,
-                MediaStore.Video.Media.SIZE,
-                MediaStore.Video.Media.DATE_ADDED,
-                MediaStore.Video.Media.DATE_MODIFIED,
-                MediaStore.Video.Media.WIDTH,
-                MediaStore.Video.Media.HEIGHT,
-                MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
-                MediaStore.Video.Media.BUCKET_ID,
-                MediaStore.Video.Media.DATA,
-                MediaStore.Video.Media.MIME_TYPE
-            )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                baseProjection.add(MediaStore.Video.Media.RELATIVE_PATH)
+            val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MINIMAL_PROJECTION_Q_PLUS
+            } else {
+                MINIMAL_PROJECTION_LEGACY
             }
 
-            val sortOrderSql = "${MediaStore.Video.Media.DATE_MODIFIED} DESC"
             context.contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                baseProjection.toTypedArray(),
+                projection,
+                NON_EMPTY_VIDEO_SELECTION,
                 null,
-                null,
-                sortOrderSql
+                SORT_ORDER_DATE_MODIFIED_DESC
             )?.use { cursor ->
+                if (cursor.count > results.size) {
+                    results.ensureCapacity(cursor.count + 16)
+                }
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
-                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
                 val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
                 val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
-                val addedCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
                 val modCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
                 val widthCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
                 val heightCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
@@ -233,30 +296,39 @@ class VideoLibraryScanner(
                     if (uriString in deletedUris || uriString in vaultHiddenUris) continue
 
                     val displayName = cursor.getString(nameCol) ?: "Video_$id.mp4"
-                    val ext = displayName.substringAfterLast('.', "mp4").lowercase()
-                    if (enabledExts.isNotEmpty() && ext !in enabledExts) continue
+                    val dotIdx = displayName.lastIndexOf('.')
+                    val ext = if (dotIdx > 0 && dotIdx < displayName.lastIndex) {
+                        displayName.substring(dotIdx + 1).lowercase(Locale.US)
+                    } else {
+                        "mp4"
+                    }
+                    if (checkExtensions && ext !in enabledExts) continue
 
-                    val defaultTitle = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
-                        ?: displayName.substringBeforeLast('.')
-                    val title = prefs.getCustomVideoTitle(uriString) ?: defaultTitle
-                    val durationMs = cursor.getLong(durCol).coerceAtLeast(0L)
-                    val sizeBytes = cursor.getLong(sizeCol).coerceAtLeast(0L)
-                    val addedSec = cursor.getLong(addedCol)
-                    val modSec = cursor.getLong(modCol).takeIf { it > 0L } ?: addedSec
-                    val width = cursor.getInt(widthCol).takeIf { it > 0 } ?: 1920
-                    val height = cursor.getInt(heightCol).takeIf { it > 0 } ?: 1080
                     val relativePath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
                     val bucketName = cursor.getString(bucketNameCol)?.takeIf { it.isNotBlank() }
                         ?: relativePath?.trim('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
                         ?: "Internal Storage"
-                    val bucketId = cursor.getString(bucketIdCol) ?: bucketName.lowercase()
+                    val bucketId = cursor.getString(bucketIdCol) ?: bucketName.lowercase(Locale.US)
                     val path = cursor.getString(dataCol)
                         ?: if (!relativePath.isNullOrBlank()) "/storage/emulated/0/$relativePath$displayName"
                         else "/storage/emulated/0/$bucketName/$displayName"
                     if (OnyxVaultHeaderLock.isVaultPath(path) || path in vaultHiddenUris) continue
+
+                    val defaultTitle = if (dotIdx > 0) displayName.substring(0, dotIdx) else displayName
+                    val title = if (hasCustomTitles) {
+                        customTitlesMap[prefs.customTitleKeyFor(uriString)] ?: defaultTitle
+                    } else {
+                        defaultTitle
+                    }
+                    val durationMs = cursor.getLong(durCol).coerceAtLeast(0L)
+                    val sizeBytes = cursor.getLong(sizeCol).coerceAtLeast(0L)
+                    val modSec = cursor.getLong(modCol).coerceAtLeast(0L)
+                    val width = cursor.getInt(widthCol).takeIf { it > 0 } ?: 1920
+                    val height = cursor.getInt(heightCol).takeIf { it > 0 } ?: 1080
                     val mime = cursor.getString(mimeCol) ?: "video/mp4"
 
-                    val saved = prefs.getVideoProgress(uriString)
+                    val saved = savedProgressMap[uriString]
+                    seenUriStrings.add(uriString)
                     results.add(
                         VideoItem(
                             id = id,
@@ -265,7 +337,7 @@ class VideoLibraryScanner(
                             displayName = displayName,
                             durationMs = durationMs,
                             sizeBytes = sizeBytes,
-                            dateAddedSec = addedSec,
+                            dateAddedSec = modSec,
                             dateModifiedSec = modSec,
                             width = width,
                             height = height,
@@ -296,9 +368,13 @@ class VideoLibraryScanner(
                 entry.folderName.equals("URL Streams", ignoreCase = true)
             if (isNetworkUrl) return@forEachIndexed
             if (entry.uriString in deletedUris || entry.uriString in vaultHiddenUris || OnyxVaultHeaderLock.isVaultPath(entry.uriString)) return@forEachIndexed
-            if (results.any { it.uri.toString() == entry.uriString }) return@forEachIndexed
-            val saved = prefs.getVideoProgress(entry.uriString)
-            val customTitle = prefs.getCustomVideoTitle(entry.uriString) ?: entry.title
+            if (!seenUriStrings.add(entry.uriString)) return@forEachIndexed
+            val saved = savedProgressMap[entry.uriString]
+            val customTitle = if (hasCustomTitles) {
+                customTitlesMap[prefs.customTitleKeyFor(entry.uriString)] ?: entry.title
+            } else {
+                entry.title
+            }
             results.add(
                 VideoItem(
                     id = 800_000L + idx,
@@ -312,7 +388,7 @@ class VideoLibraryScanner(
                     width = entry.width,
                     height = entry.height,
                     frameRate = entry.frameRate,
-                    bucketId = entry.folderName.lowercase().replace(" ", "_"),
+                    bucketId = entry.folderName.lowercase(Locale.US).replace(" ", "_"),
                     bucketName = entry.folderName,
                     path = entry.uriString,
                     mimeType = "video/mp4",
@@ -330,14 +406,250 @@ class VideoLibraryScanner(
     }
 
     /**
+     * Instant (<50ms) Private Vault scanner built from fast `File.listFiles()` metadata, persisted
+     * [VaultMediaEntry] records, and [OnyxVideoMetadataCache] — NEVER runs `MediaMetadataRetriever`
+     * synchronously while opening or refreshing the Vault.
+     */
+    suspend fun scanVaultVideosFast(
+        rawVideos: List<VideoItem>,
+        lockedVaultUris: Set<String>,
+        newThresholdSec: Long
+    ): FastVaultScanResult = withContext(Dispatchers.IO) {
+        OnyxVideoMetadataCache.ensureLoaded(context)
+        val vaultEntries = prefs.getVaultMediaEntries()
+        val savedProgressMap = prefs.getAllSavedProgressMap()
+        val vaultOriginalUris = HashSet<String>(vaultEntries.size * 2 + 4)
+        val vaultOriginalPaths = HashSet<String>(vaultEntries.size * 2 + 4)
+        val headerLockedByUri = HashMap<String, String>(vaultEntries.size * 2 + 4)
+
+        // Single fast directory listing for both primary `.OnyxVault` and legacy `.onyx_vault`
+        val diskFilesByPath = HashMap<String, File>(vaultEntries.size * 2 + 16)
+        val primaryDir = OnyxVaultHeaderLock.primaryVaultDir()
+        val legacyDir = OnyxVaultHeaderLock.legacyVaultDir(context)
+        for (dir in listOf(primaryDir, legacyDir)) {
+            val children = try {
+                dir.listFiles()
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            for (child in children) {
+                if (!child.isFile) continue
+                val nameLower = child.name.lowercase(Locale.US)
+                if (nameLower == ".nomedia" || nameLower == "vault_metadata.json" || nameLower.endsWith(".tmp")) {
+                    continue
+                }
+                diskFilesByPath[child.absolutePath] = child
+            }
+        }
+
+        val items = ArrayList<VideoItem>(vaultEntries.size + 8)
+        val seenUris = HashSet<String>(vaultEntries.size * 2 + 16)
+
+        for (entry in vaultEntries) {
+            if (entry.originalUriString.isNotBlank()) vaultOriginalUris.add(entry.originalUriString)
+            if (entry.originalPath.isNotBlank()) vaultOriginalPaths.add(entry.originalPath)
+
+            val listedFile = entry.vaultFilePath.takeIf { it.isNotBlank() }?.let { diskFilesByPath[it] }
+            val vaultFile = listedFile ?: entry.vaultFilePath.takeIf { it.isNotBlank() }?.let { File(it) }
+            val hasDiskFile = listedFile != null || (vaultFile != null && vaultFile.exists())
+            val playUri = if (hasDiskFile && vaultFile != null) {
+                Uri.fromFile(vaultFile)
+            } else {
+                Uri.parse(entry.originalUriString)
+            }
+            val playUriStr = playUri.toString()
+            if (!seenUris.add(playUriStr)) continue
+
+            val effectivePath = entry.vaultFilePath.ifBlank { entry.originalPath }
+            val diskSize = if (hasDiskFile && vaultFile != null) {
+                try { vaultFile.length().takeIf { it > 0L } } catch (_: Exception) { null }
+            } else null
+            val effectiveSize = diskSize ?: entry.sizeBytes
+
+            val diskLastModMs = if (hasDiskFile && vaultFile != null) {
+                try { vaultFile.lastModified().takeIf { it > 0L } } catch (_: Exception) { null }
+            } else null
+            val effectiveModifiedSec = (diskLastModMs?.div(1000L))
+                ?: entry.dateModifiedSec.takeIf { it > 0L }
+                ?: entry.dateAddedSec
+
+            val cachedMeta = if (effectivePath.isNotBlank() && effectiveSize > 0L) {
+                OnyxVideoMetadataCache.get(
+                    path = effectivePath,
+                    sizeBytes = effectiveSize,
+                    lastModifiedMs = diskLastModMs ?: (effectiveModifiedSec * 1000L)
+                )
+            } else null
+
+            val resolvedDurationMs = entry.durationMs.takeIf { it > 0L }
+                ?: cachedMeta?.durationMs?.takeIf { it > 0L }
+                ?: 0L
+            val resolvedWidth = entry.width.takeIf { it > 0 }
+                ?: cachedMeta?.width?.takeIf { it > 0 }
+                ?: 0
+            val resolvedHeight = entry.height.takeIf { it > 0 }
+                ?: cachedMeta?.height?.takeIf { it > 0 }
+                ?: 0
+            val resolvedFps = cachedMeta?.frameRate ?: 60f
+
+            if (entry.isHeaderLocked && effectivePath.isNotBlank()) {
+                val vaultId = entry.id.ifBlank { File(effectivePath).nameWithoutExtension }
+                if (vaultId.isNotBlank()) {
+                    headerLockedByUri[playUriStr] = vaultId
+                }
+            }
+
+            val uniqueIdentity = effectivePath.ifBlank { entry.originalUriString }
+            val stableVaultId = (fnv1a64(uniqueIdentity) and Long.MAX_VALUE).coerceAtLeast(1_000_000_000L)
+            val saved = savedProgressMap[entry.originalUriString] ?: savedProgressMap[playUriStr]
+
+            items.add(
+                VideoItem(
+                    id = stableVaultId,
+                    uri = playUri,
+                    title = entry.title,
+                    displayName = entry.originalFileName,
+                    durationMs = resolvedDurationMs,
+                    sizeBytes = effectiveSize,
+                    dateAddedSec = entry.dateAddedSec,
+                    dateModifiedSec = effectiveModifiedSec,
+                    width = resolvedWidth,
+                    height = resolvedHeight,
+                    frameRate = resolvedFps,
+                    bucketId = entry.originalBucketId,
+                    bucketName = entry.originalBucketName,
+                    path = effectivePath,
+                    mimeType = entry.mimeType,
+                    lastPositionMs = saved?.positionMs ?: 0L,
+                    watchCount = saved?.watchCount ?: 0,
+                    lastPlayedTimestamp = saved?.lastPlayedTimestamp ?: 0L,
+                    isSampleStream = false,
+                    explicitWatched = saved?.explicitWatched,
+                    newThresholdSeconds = newThresholdSec
+                )
+            )
+        }
+
+        // Include any locked URI references still present in rawVideos without a relocated VaultMediaEntry
+        for (video in rawVideos) {
+            val u = video.uri.toString()
+            if ((u in lockedVaultUris || video.path in lockedVaultUris) &&
+                u !in vaultOriginalUris &&
+                video.path !in vaultOriginalPaths &&
+                seenUris.add(u)
+            ) {
+                items.add(
+                    if (video.newThresholdSeconds == newThresholdSec) video
+                    else video.copy(newThresholdSeconds = newThresholdSec)
+                )
+            }
+        }
+
+        FastVaultScanResult(
+            videos = items,
+            headerLockedByUri = headerLockedByUri
+        )
+    }
+
+    /**
+     * Probes missing duration/resolution for a single Private Vault video on a bounded IO thread
+     * (supports both 4 KB header-locked `.oxv` via RAM-only [OnyxVaultMediaDataSource] and
+     * legacy unscrambled files), and persists the result into [OnyxVideoMetadataCache].
+     */
+    suspend fun probeVaultVideoMetadata(
+        video: VideoItem,
+        headerLockedVaultId: String?
+    ): VideoItem? = withContext(Dispatchers.IO) {
+        if (video.path.isBlank()) return@withContext null
+        val file = File(video.path)
+        if (!file.exists() || !file.isFile || !file.canRead()) return@withContext null
+        val sizeBytes = file.length().coerceAtLeast(0L)
+        if (sizeBytes <= 0L) return@withContext null
+        val lastModifiedMs = file.lastModified().coerceAtLeast(0L)
+
+        OnyxVideoMetadataCache.ensureLoaded(context)
+        val cached = OnyxVideoMetadataCache.get(file.absolutePath, sizeBytes, lastModifiedMs)
+        val meta = if (cached != null && cached.durationMs > 0L && cached.width > 0 && cached.height > 0) {
+            ProbedVideoMeta(
+                sizeBytes = sizeBytes,
+                lastModifiedMs = lastModifiedMs,
+                durationMs = cached.durationMs,
+                width = cached.width,
+                height = cached.height,
+                frameRate = cached.frameRate
+            )
+        } else {
+            val resolvedLockId = headerLockedVaultId
+                ?: OnyxVaultHeaderLock.lookupHeaderLockedVaultId(video.uri, file.absolutePath)
+            probeVaultFileMetadata(file, sizeBytes, lastModifiedMs, resolvedLockId)?.also { probed ->
+                OnyxVideoMetadataCache.put(
+                    context = context,
+                    path = file.absolutePath,
+                    sizeBytes = sizeBytes,
+                    lastModifiedMs = lastModifiedMs,
+                    meta = CachedVideoMeta(
+                        durationMs = probed.durationMs,
+                        width = probed.width,
+                        height = probed.height,
+                        frameRate = probed.frameRate
+                    )
+                )
+            }
+        } ?: return@withContext null
+
+        val nextDuration = meta.durationMs.takeIf { it > 0L } ?: video.durationMs
+        val nextWidth = meta.width.takeIf { it > 0 } ?: video.width
+        val nextHeight = meta.height.takeIf { it > 0 } ?: video.height
+        if (nextDuration == video.durationMs && nextWidth == video.width && nextHeight == video.height) {
+            return@withContext null
+        }
+        video.copy(
+            durationMs = nextDuration,
+            width = nextWidth,
+            height = nextHeight,
+            frameRate = meta.frameRate.takeIf { it > 0f } ?: video.frameRate
+        )
+    }
+
+    private fun probeVaultFileMetadata(
+        file: File,
+        sizeBytes: Long,
+        lastModifiedMs: Long,
+        headerLockedVaultId: String?
+    ): ProbedVideoMeta? {
+        if (headerLockedVaultId.isNullOrBlank()) {
+            return probeVideoMetadata(file, sizeBytes, lastModifiedMs)
+        }
+        val retriever = MediaMetadataRetriever()
+        var vaultSource: OnyxVaultMediaDataSource? = null
+        return try {
+            val ds = OnyxVaultMediaDataSource(file, headerLockedVaultId)
+            vaultSource = ds
+            retriever.setDataSource(ds)
+            extractMetadataFromRetriever(retriever, sizeBytes, lastModifiedMs)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Throwable) {
+            }
+            try {
+                vaultSource?.close()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /**
      * Strictly read-only, cancellable, bounded filesystem scan targeting ONLY dot-prefixed
      * hidden folders across mounted external storage volumes.
      *
      * - Never touches MediaStore or modifies/creates/deletes any file or directory.
      * - Hard-excludes Onyx Private Vault directories (`.OnyxVault`, `.onyx_vault`, canonical paths,
      *   and nested temp/staging/locked entries) BEFORE calling `listFiles()` or descending.
-     * - Pre-caches canonical paths on Dispatchers.IO so downstream Flow `combine` deduplication
-     *   runs purely in memory with zero main-thread or Composable filesystem I/O.
+     * - Reads cached durations/resolutions from [OnyxVideoMetadataCache] in O(1) RAM with zero
+     *   inline `MediaMetadataRetriever` blocking; missing metadata is enriched in bounded parallel.
      */
     suspend fun scanHiddenDotFoldersOnly(
         existingVideos: List<VideoItem>,
@@ -345,6 +657,7 @@ class VideoLibraryScanner(
         newThresholdSec: Long = prefs.globalSettings.newTagPeriod.durationSeconds
     ): List<VideoItem> = withContext(Dispatchers.IO) {
         if (!hasHiddenFolderScanPermission()) return@withContext emptyList()
+        OnyxVideoMetadataCache.ensureLoaded(context)
         currentCoroutineContext().ensureActive()
         scanHiddenDotFolders(
             existingVideos = existingVideos,
@@ -452,9 +765,11 @@ class VideoLibraryScanner(
             }
         }
 
+        val savedProgressMap = prefs.getAllSavedProgressMap()
+        val customTitlesMap = prefs.getCustomVideoTitlesSnapshot()
+        val hasCustomTitles = customTitlesMap.isNotEmpty()
         val discovered = mutableListOf<VideoItem>()
         val visitedCanonicalDirs = HashSet<String>(256)
-        var inlineProbeCount = 0
 
         fun isVaultDirectoryFast(dir: File): Boolean {
             val nameLower = dir.name.lowercase(Locale.US)
@@ -595,21 +910,28 @@ class VideoLibraryScanner(
                     }
                     val lastModifiedSec = lastModifiedMs / 1000L
 
-                    val cachedMeta = probedMetaCache[canonicalFile]?.takeIf {
+                    val cachedPersistent = OnyxVideoMetadataCache.get(canonicalFile, sizeBytes, lastModifiedMs)
+                        ?: OnyxVideoMetadataCache.get(absPath, sizeBytes, lastModifiedMs)
+                    val resolvedMeta = cachedPersistent?.let {
+                        ProbedVideoMeta(
+                            sizeBytes = sizeBytes,
+                            lastModifiedMs = lastModifiedMs,
+                            durationMs = it.durationMs,
+                            width = it.width,
+                            height = it.height,
+                            frameRate = it.frameRate
+                        )
+                    } ?: probedMetaCache[canonicalFile]?.takeIf {
                         it.sizeBytes == sizeBytes && it.lastModifiedMs == lastModifiedMs
                     }
-                    val resolvedMeta = cachedMeta ?: if (inlineProbeCount < MAX_INLINE_METADATA_PROBES) {
-                        inlineProbeCount++
-                        probeVideoMetadata(child, sizeBytes, lastModifiedMs)?.also {
-                            probedMetaCache[canonicalFile] = it
-                        }
-                    } else {
-                        null
-                    }
 
-                    val saved = prefs.getVideoProgress(fileUriStr)
+                    val saved = savedProgressMap[fileUriStr]
                     val defaultTitle = fileName.substring(0, dotIndex).ifBlank { fileName }
-                    val title = prefs.getCustomVideoTitle(fileUriStr) ?: defaultTitle
+                    val title = if (hasCustomTitles) {
+                        customTitlesMap[prefs.customTitleKeyFor(fileUriStr)] ?: defaultTitle
+                    } else {
+                        defaultTitle
+                    }
                     val parentDir = child.parentFile
                     val bucketName = parentDir?.name?.takeIf { it.isNotBlank() } ?: "Hidden"
                     val canonicalParent = parentDir?.let { canonicalOrNull(it) } ?: canonicalDir
@@ -668,10 +990,36 @@ class VideoLibraryScanner(
         if (sizeBytes <= 0L) return@withContext null
         val lastModifiedMs = file.lastModified().coerceAtLeast(0L)
         val canonical = canonicalOrNull(file) ?: file.absolutePath
-        val meta = probedMetaCache[canonical]?.takeIf {
-            it.sizeBytes == sizeBytes && it.lastModifiedMs == lastModifiedMs
-        } ?: probeVideoMetadata(file, sizeBytes, lastModifiedMs)?.also {
-            probedMetaCache[canonical] = it
+        OnyxVideoMetadataCache.ensureLoaded(context)
+        val persistent = OnyxVideoMetadataCache.get(canonical, sizeBytes, lastModifiedMs)
+            ?: OnyxVideoMetadataCache.get(file.absolutePath, sizeBytes, lastModifiedMs)
+        val meta = if (persistent != null && persistent.durationMs > 0L && persistent.width > 0 && persistent.height > 0) {
+            ProbedVideoMeta(
+                sizeBytes = sizeBytes,
+                lastModifiedMs = lastModifiedMs,
+                durationMs = persistent.durationMs,
+                width = persistent.width,
+                height = persistent.height,
+                frameRate = persistent.frameRate
+            )
+        } else {
+            probedMetaCache[canonical]?.takeIf {
+                it.sizeBytes == sizeBytes && it.lastModifiedMs == lastModifiedMs
+            } ?: probeVideoMetadata(file, sizeBytes, lastModifiedMs)?.also { probed ->
+                probedMetaCache[canonical] = probed
+                OnyxVideoMetadataCache.put(
+                    context = context,
+                    path = canonical,
+                    sizeBytes = sizeBytes,
+                    lastModifiedMs = lastModifiedMs,
+                    meta = CachedVideoMeta(
+                        durationMs = probed.durationMs,
+                        width = probed.width,
+                        height = probed.height,
+                        frameRate = probed.frameRate
+                    )
+                )
+            }
         } ?: return@withContext null
 
         val nextDuration = meta.durationMs.takeIf { it > 0L } ?: video.durationMs
@@ -685,6 +1033,36 @@ class VideoLibraryScanner(
             width = nextWidth,
             height = nextHeight,
             frameRate = meta.frameRate.takeIf { it > 0f } ?: video.frameRate
+        )
+    }
+
+    private fun extractMetadataFromRetriever(
+        retriever: MediaMetadataRetriever,
+        sizeBytes: Long,
+        lastModifiedMs: Long
+    ): ProbedVideoMeta {
+        val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+            ?.toIntOrNull() ?: 0
+        val (width, height) = if (rotation == 90 || rotation == 270) rawH to rawW else rawW to rawH
+        val fps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
+                ?.toFloatOrNull()?.takeIf { it in 1f..240f } ?: 60f
+        } else {
+            60f
+        }
+        return ProbedVideoMeta(
+            sizeBytes = sizeBytes,
+            lastModifiedMs = lastModifiedMs,
+            durationMs = durationMs,
+            width = width,
+            height = height,
+            frameRate = fps
         )
     }
 
@@ -718,30 +1096,7 @@ class VideoLibraryScanner(
                 }
             }
             if (!sourceSet) return null
-
-            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-            val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-            val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
-                ?.toIntOrNull() ?: 0
-            val (width, height) = if (rotation == 90 || rotation == 270) rawH to rawW else rawW to rawH
-            val fps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
-                    ?.toFloatOrNull()?.takeIf { it in 1f..240f } ?: 60f
-            } else {
-                60f
-            }
-            ProbedVideoMeta(
-                sizeBytes = sizeBytes,
-                lastModifiedMs = lastModifiedMs,
-                durationMs = durationMs,
-                width = width,
-                height = height,
-                frameRate = fps
-            )
+            extractMetadataFromRetriever(retriever, sizeBytes, lastModifiedMs)
         } catch (_: Throwable) {
             null
         } finally {
@@ -758,7 +1113,45 @@ class VideoLibraryScanner(
 
     companion object {
         private const val MAX_HIDDEN_SCAN_DEPTH = 8
-        private const val MAX_INLINE_METADATA_PROBES = 30
+        private const val NON_EMPTY_VIDEO_SELECTION = "${MediaStore.Video.Media.SIZE} > 0"
+        private const val SORT_ORDER_DATE_MODIFIED_DESC = "${MediaStore.Video.Media.DATE_MODIFIED} DESC"
+
+        private val SIGNATURE_PROJECTION: Array<String> = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DATE_MODIFIED
+        )
+
+        private val MINIMAL_PROJECTION_LEGACY: Array<String> = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.DATA,
+            MediaStore.Video.Media.BUCKET_ID,
+            MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.DATE_MODIFIED,
+            MediaStore.Video.Media.WIDTH,
+            MediaStore.Video.Media.HEIGHT,
+            MediaStore.Video.Media.MIME_TYPE
+        )
+
+        private val MINIMAL_PROJECTION_Q_PLUS: Array<String> = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.DATA,
+            MediaStore.Video.Media.RELATIVE_PATH,
+            MediaStore.Video.Media.BUCKET_ID,
+            MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.DATE_MODIFIED,
+            MediaStore.Video.Media.WIDTH,
+            MediaStore.Video.Media.HEIGHT,
+            MediaStore.Video.Media.MIME_TYPE
+        )
+
+        @Volatile
+        private var hasCheckedLegacyDemoFile: Boolean = false
 
         private val ANDROID_RESTRICTED_SUBDIRS: Set<String> = setOf("data", "obb", "media")
 
