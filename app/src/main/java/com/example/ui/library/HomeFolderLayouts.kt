@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -828,7 +827,7 @@ fun OnyxGlassPocketFolderCard(
                     if (isPinned) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.Rounded.VerticalAlignTop,
+                            imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
                             tint = TextSecondary.copy(alpha = 0.78f),
                             modifier = Modifier.size(13.dp)
@@ -1149,7 +1148,7 @@ fun OnyxCinemaBannerFolderCard(
                     if (isPinned) {
                         Spacer(modifier = Modifier.width(5.dp))
                         Icon(
-                            imageVector = Icons.Rounded.VerticalAlignTop,
+                            imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
                             tint = Color.White.copy(alpha = 0.72f),
                             modifier = Modifier.size(13.dp)

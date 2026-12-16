@@ -127,7 +127,6 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -187,6 +186,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
@@ -195,6 +195,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -203,6 +204,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -4579,7 +4581,7 @@ private fun OnyxBorderlessFolderRow(
                     if (isPinned) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.Rounded.VerticalAlignTop,
+                            imageVector = OnyxPinTopIcon,
                             contentDescription = "Pinned",
                             tint = TextSecondary.copy(alpha = 0.78f),
                             modifier = Modifier.size(13.dp)
@@ -4808,7 +4810,7 @@ private fun OnyxCinemaFolderGridCard(
             if (isPinned) {
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = Icons.Rounded.VerticalAlignTop,
+                    imageVector = OnyxPinTopIcon,
                     contentDescription = "Pinned",
                     tint = TextSecondary.copy(alpha = 0.78f),
                     modifier = Modifier.size(13.dp)
@@ -6102,7 +6104,7 @@ private fun VideoRowActionsDropdown(
                 },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.VerticalAlignTop,
+                        imageVector = OnyxPinTopIcon,
                         contentDescription = null,
                         tint = TextPrimary,
                         modifier = Modifier.size(17.dp)
@@ -7138,19 +7140,7 @@ private fun MultiSelectBatchActionBar(
     onClearSelection: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val haptic = LocalHapticFeedback.current
     val canRename = selectedCount == 1
-
-    val toggleBgColor by animateColorAsState(
-        targetValue = if (allSelected) accentColor.copy(alpha = 0.22f) else Color.Transparent,
-        animationSpec = tween(160),
-        label = "SelectAllToggleBg"
-    )
-    val toggleBorderColor by animateColorAsState(
-        targetValue = if (allSelected) accentColor.copy(alpha = 0.55f) else Color.Transparent,
-        animationSpec = tween(160),
-        label = "SelectAllToggleBorder"
-    )
 
     Column(
         modifier = Modifier
@@ -7205,45 +7195,15 @@ private fun MultiSelectBatchActionBar(
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
                 )
                 // 1. Single Morphing Select All (DoneAll) / Deselect All (RemoveCircleOutline) Toggle
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleSelectAll()
-                    },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(toggleBgColor)
-                        .border(1.dp, toggleBorderColor, CircleShape)
-                        .testTag("batch_select_all_toggle_button")
-                ) {
-                    AnimatedContent(
-                        targetState = allSelected,
-                        transitionSpec = {
-                            (fadeIn(tween(160)) + scaleIn(
-                                initialScale = 0.8f,
-                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f)
-                            )).togetherWith(
-                                fadeOut(tween(160)) + scaleOut(
-                                    targetScale = 0.8f,
-                                    animationSpec = tween(160)
-                                )
-                            )
-                        },
-                        label = "SelectAllDeselectAllMorph"
-                    ) { isAllSelected ->
-                        Icon(
-                            imageVector = if (isAllSelected) {
-                                Icons.Rounded.RemoveCircleOutline
-                            } else {
-                                Icons.Rounded.DoneAll
-                            },
-                            contentDescription = if (isAllSelected) "Deselect all" else "Select all",
-                            tint = if (isAllSelected) accentColor else TextPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
+                OnyxSelectionSelectAllToggleButton(
+                    allSelected = allSelected,
+                    accentColor = accentColor,
+                    selectContentDescription = "Select all",
+                    deselectContentDescription = "Deselect all",
+                    animationLabel = "SelectAllDeselectAllMorph",
+                    testTag = "batch_select_all_toggle_button",
+                    onClick = onToggleSelectAll
+                )
 
                 // 2. Close (✕) — exits multi-select mode immediately
                 IconButton(
@@ -7341,19 +7301,7 @@ private fun FolderMultiSelectBatchActionBar(
     onClearSelection: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val haptic = LocalHapticFeedback.current
     val canInspect = selectedCount == 1
-
-    val toggleBgColor by animateColorAsState(
-        targetValue = if (allSelected) accentColor.copy(alpha = 0.22f) else Color.Transparent,
-        animationSpec = tween(160),
-        label = "FolderSelectAllToggleBg"
-    )
-    val toggleBorderColor by animateColorAsState(
-        targetValue = if (allSelected) accentColor.copy(alpha = 0.55f) else Color.Transparent,
-        animationSpec = tween(160),
-        label = "FolderSelectAllToggleBorder"
-    )
 
     Column(
         modifier = Modifier
@@ -7404,45 +7352,15 @@ private fun FolderMultiSelectBatchActionBar(
                         .height(18.dp)
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
                 )
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleSelectAll()
-                    },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(toggleBgColor)
-                        .border(1.dp, toggleBorderColor, CircleShape)
-                        .testTag("folder_batch_select_all_button")
-                ) {
-                    AnimatedContent(
-                        targetState = allSelected,
-                        transitionSpec = {
-                            (fadeIn(tween(160)) + scaleIn(
-                                initialScale = 0.8f,
-                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f)
-                            )).togetherWith(
-                                fadeOut(tween(160)) + scaleOut(
-                                    targetScale = 0.8f,
-                                    animationSpec = tween(160)
-                                )
-                            )
-                        },
-                        label = "FolderSelectAllMorph"
-                    ) { isAllSelected ->
-                        Icon(
-                            imageVector = if (isAllSelected) {
-                                Icons.Rounded.RemoveCircleOutline
-                            } else {
-                                Icons.Rounded.DoneAll
-                            },
-                            contentDescription = if (isAllSelected) "Deselect all folders" else "Select all folders",
-                            tint = if (isAllSelected) accentColor else TextPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
+                OnyxSelectionSelectAllToggleButton(
+                    allSelected = allSelected,
+                    accentColor = accentColor,
+                    selectContentDescription = "Select all folders",
+                    deselectContentDescription = "Deselect all folders",
+                    animationLabel = "FolderSelectAllMorph",
+                    testTag = "folder_batch_select_all_button",
+                    onClick = onToggleSelectAll
+                )
 
                 IconButton(
                     onClick = onClearSelection,
@@ -7512,6 +7430,114 @@ private fun FolderMultiSelectBatchActionBar(
     }
 }
 
+internal val OnyxPinTopIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "OnyxPinTop",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(6.5f, 4.5f)
+            lineTo(17.5f, 4.5f)
+            moveTo(7f, 13.5f)
+            lineTo(12f, 8.5f)
+            lineTo(17f, 13.5f)
+            moveTo(12f, 8.5f)
+            lineTo(12f, 19.5f)
+        }
+    }.build()
+}
+
+@Composable
+internal fun OnyxSelectionSelectAllToggleButton(
+    allSelected: Boolean,
+    accentColor: Color,
+    selectContentDescription: String,
+    deselectContentDescription: String,
+    animationLabel: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val toggleBgColor by animateColorAsState(
+        targetValue = if (allSelected) onSurface.copy(alpha = 0.10f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "${animationLabel}Bg"
+    )
+    val toggleBorderColor by animateColorAsState(
+        targetValue = if (allSelected) onSurface.copy(alpha = 0.22f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "${animationLabel}Border"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, radius = 18.dp),
+                role = Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            )
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(toggleBgColor)
+                .border(1.dp, toggleBorderColor, CircleShape)
+        ) {
+            AnimatedContent(
+                targetState = allSelected,
+                transitionSpec = {
+                    (fadeIn(tween(160)) + scaleIn(
+                        initialScale = 0.8f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f)
+                    )).togetherWith(
+                        fadeOut(tween(160)) + scaleOut(
+                            targetScale = 0.8f,
+                            animationSpec = tween(160)
+                        )
+                    )
+                },
+                label = animationLabel
+            ) { isAllSelected ->
+                Icon(
+                    imageVector = if (isAllSelected) {
+                        Icons.Rounded.RemoveCircleOutline
+                    } else {
+                        Icons.Rounded.DoneAll
+                    },
+                    contentDescription = if (isAllSelected) {
+                        deselectContentDescription
+                    } else {
+                        selectContentDescription
+                    },
+                    tint = if (isAllSelected) accentColor else TextPrimary,
+                    modifier = Modifier.size(if (isAllSelected) 18.dp else 19.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SelectionPinActionPill(
     allPinned: Boolean,
@@ -7549,10 +7575,10 @@ private fun SelectionPinActionPill(
             .testTag(testTag)
     ) {
         Icon(
-            imageVector = Icons.Rounded.VerticalAlignTop,
+            imageVector = OnyxPinTopIcon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(13.dp)
+            modifier = Modifier.size(15.dp)
         )
         Text(
             text = label,
@@ -7848,7 +7874,7 @@ private fun OnyxFolderOptionsBottomSheet(
                 onClick = { dismissSmoothly(onPlayFolder) }
             )
             FolderOptionSheetRow(
-                icon = Icons.Rounded.VerticalAlignTop,
+                icon = OnyxPinTopIcon,
                 title = if (isPinned) "Unpin Folder" else "Pin Folder to Top",
                 subtitle = if (isPinned) "Remove folder from top pinned section" else "Keep this folder pinned at the top of Home",
                 iconTint = TextPrimary,

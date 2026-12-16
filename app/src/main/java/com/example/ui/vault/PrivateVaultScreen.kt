@@ -1,21 +1,13 @@
 package com.example.ui.vault
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,8 +54,6 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DoneAll
-import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -113,6 +103,7 @@ import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.OnyxSwipeFadeInSpec
 import com.example.ui.components.OnyxSwipeFadeOutSpec
 import com.example.ui.components.OnyxSwipePlacementSpec
+import com.example.ui.library.OnyxSelectionSelectAllToggleButton
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
@@ -700,17 +691,6 @@ private fun VaultMultiSelectBatchBar(
     onClearSelection: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val haptic = LocalHapticFeedback.current
-    val toggleBgColor by animateColorAsState(
-        targetValue = if (allSelected) accentColor.copy(alpha = 0.22f) else Color.Transparent,
-        animationSpec = tween(160),
-        label = "VaultSelectAllBg"
-    )
-    val toggleBorderColor by animateColorAsState(
-        targetValue = if (allSelected) accentColor.copy(alpha = 0.55f) else Color.Transparent,
-        animationSpec = tween(160),
-        label = "VaultSelectAllBorder"
-    )
 
     Column(
         modifier = Modifier
@@ -754,45 +734,15 @@ private fun VaultMultiSelectBatchBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleSelectAll()
-                    },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(toggleBgColor)
-                        .border(1.dp, toggleBorderColor, CircleShape)
-                        .testTag("vault_batch_select_all_button")
-                ) {
-                    AnimatedContent(
-                        targetState = allSelected,
-                        transitionSpec = {
-                            (fadeIn(tween(160)) + scaleIn(
-                                initialScale = 0.8f,
-                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f)
-                            )).togetherWith(
-                                fadeOut(tween(160)) + scaleOut(
-                                    targetScale = 0.8f,
-                                    animationSpec = tween(160)
-                                )
-                            )
-                        },
-                        label = "VaultSelectAllMorph"
-                    ) { isAll ->
-                        Icon(
-                            imageVector = if (isAll) {
-                                Icons.Rounded.RemoveCircleOutline
-                            } else {
-                                Icons.Rounded.DoneAll
-                            },
-                            contentDescription = if (isAll) "Deselect all" else "Select all",
-                            tint = if (isAll) accentColor else TextPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
+                OnyxSelectionSelectAllToggleButton(
+                    allSelected = allSelected,
+                    accentColor = accentColor,
+                    selectContentDescription = "Select all",
+                    deselectContentDescription = "Deselect all",
+                    animationLabel = "VaultSelectAllMorph",
+                    testTag = "vault_batch_select_all_button",
+                    onClick = onToggleSelectAll
+                )
 
                 IconButton(
                     onClick = onClearSelection,
