@@ -7800,7 +7800,8 @@ private fun CenteredCustomizeHudModalCard(
     onCancel: () -> Unit,
     onApply: () -> Unit
 ) {
-    val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isPortrait = !isLandscape
     val haptics = LocalHapticFeedback.current
     val draftOnScreenHudTools = remember(draftSlots) {
         HudSlotPosition.entries
@@ -7841,63 +7842,31 @@ private fun CenteredCustomizeHudModalCard(
     val currentPageItemSet by rememberUpdatedState(
         modalPages.getOrNull(pagerState.currentPage)?.toSet().orEmpty()
     )
-    val staticInteractionSource = remember { MutableInteractionSource() }
-    val cardShape = RoundedCornerShape(if (isPortrait) 20.dp else 24.dp)
-    val cardBgColor = if (isPortrait) Color(0xFF0E0E0E).copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.88f)
-    val cardBorderColor = Color.White.copy(alpha = if (isPortrait) 0.14f else 0.16f)
-
-    Box(
+    OnyxCenterPopupCard(
+        isLandscape = isLandscape,
         modifier = Modifier
-            .then(
-                if (isPortrait) {
-                    Modifier
-                        .fillMaxWidth(0.88f)
-                        .widthIn(max = 344.dp)
-                } else {
-                    Modifier.width(370.dp)
-                }
-            )
-            .wrapContentHeight()
             .onGloballyPositioned { coords ->
                 modalBoundsInRoot = coords.boundsInRoot()
             }
-            .clip(cardShape)
-            .background(cardBgColor)
-            .border(1.dp, cardBorderColor, cardShape)
-            .clickable(
-                interactionSource = staticInteractionSource,
-                indication = null,
-                onClick = {} // Consume taps without any ripple, glow, or brightness shift
-            )
-            .padding(
-                horizontal = if (isPortrait) 12.dp else 16.dp,
-                vertical = if (isPortrait) 11.dp else 12.dp
-            )
             .testTag("centered_customize_hud_modal")
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            // Compact Header Instruction
-            Text(
-                text = "Tap to toggle, or hold & drag to reorder",
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = if (isPortrait) 10.5.sp else 11.sp,
-                color = Color.White.copy(alpha = 0.72f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp)
-            )
+        // Compact Header Instruction
+        Text(
+            text = "Tap to toggle, or hold & drag to reorder",
+            fontFamily = InterFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = if (isPortrait) 10.5.sp else 11.sp,
+            color = Color.White.copy(alpha = 0.72f),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp)
+        )
 
-            Spacer(modifier = Modifier.height(if (isPortrait) 6.dp else 8.dp))
-
-            // Spec 7: Unified parent-level pointer tracking on the 2-row grid Box so reordering or dragging across cells NEVER freezes
-            Box(
+        // Spec 7: Unified parent-level pointer tracking on the 2-row grid Box so reordering or dragging across cells NEVER freezes
+        Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .wrapContentHeight()
@@ -8135,57 +8104,54 @@ private fun CenteredCustomizeHudModalCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isPortrait) 8.dp else 10.dp))
-
-            // Bottom Action Row with full stadium monochrome pills (Cancel / Apply)
-            val actionButtonHeight = if (isPortrait) 34.dp else 36.dp
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 8.dp else 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+        // Bottom Action Row with full stadium monochrome pills (Cancel / Apply)
+        val actionButtonHeight = if (isLandscape) 34.dp else 38.dp
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 8.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(actionButtonHeight)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .clickable(onClick = onCancel)
+                    .testTag("customize_hud_cancel_button")
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(actionButtonHeight)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
-                        .clickable(onClick = onCancel)
-                        .testTag("customize_hud_cancel_button")
-                ) {
-                    Text(
-                        text = "Cancel",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = if (isPortrait) 11.5.sp else 12.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                Text(
+                    text = "Cancel",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = if (isPortrait) 11.5.sp else 12.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(actionButtonHeight)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White)
-                        .clickable(onClick = onApply)
-                        .testTag("customize_hud_apply_button")
-                ) {
-                    Text(
-                        text = "Apply",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (isPortrait) 11.5.sp else 12.sp,
-                        color = Color.Black,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(actionButtonHeight)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White)
+                    .clickable(onClick = onApply)
+                    .testTag("customize_hud_apply_button")
+            ) {
+                Text(
+                    text = "Apply",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (isPortrait) 11.5.sp else 12.sp,
+                    color = Color.Black,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }
