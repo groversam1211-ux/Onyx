@@ -714,10 +714,13 @@ fun NocturneSettingsScreen(
                 }
                 }
         }
+        val scopePrefix = if (isEmbeddedTab) "tab" else "suite"
         if (isPreview) {
             bodyContent()
         } else {
-            saveableStateHolder.SaveableStateProvider(key = "settings_category_${targetCategory.name}") {
+            saveableStateHolder.SaveableStateProvider(
+                key = "settings_${scopePrefix}_category_${targetCategory.name}"
+            ) {
                 bodyContent()
             }
         }
@@ -769,7 +772,7 @@ fun NocturneSettingsScreen(
         },
         overlayContent = { activeLevel1 ->
             OnyxOverlayTransition(
-                targetOverlay = level2Category,
+                targetOverlay = level2Category.takeIf { activeLevel1 == level1Category },
                 onDismiss = {
                     if (!viewModel.navigateBackSettingsCategory()) {
                         onClose()

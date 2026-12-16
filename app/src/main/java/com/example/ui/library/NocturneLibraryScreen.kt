@@ -312,8 +312,11 @@ fun NocturneLibraryScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val tabSaveableStateHolder = rememberSaveableStateHolder()
-    val settingsSaveableStateHolder = rememberSaveableStateHolder()
+    val rootTabSaveableStateHolder = rememberSaveableStateHolder()
+    val overlayTabSaveableStateHolder = rememberSaveableStateHolder()
+    val rootSettingsSaveableStateHolder = rememberSaveableStateHolder()
+    val overlaySettingsSaveableStateHolder = rememberSaveableStateHolder()
+    val settingsSuiteSaveableStateHolder = rememberSaveableStateHolder()
     val folderSaveableStateHolder = rememberSaveableStateHolder()
 
     val hasStoragePermission by viewModel.hasStoragePermission.collectAsState()
@@ -682,8 +685,8 @@ fun NocturneLibraryScreen(
 
         // Reusable main library renderer so each screen owns its own opaque background, top header,
         // and floating action button — ensuring Predictive Back crossfades every pixel 1:1 with zero snap.
-        val renderMainLibraryView: @Composable (displayTab: BottomTab) -> Unit =
-            { displayTab ->
+        val renderMainLibraryView: @Composable (displayTab: BottomTab, isRootSlot: Boolean) -> Unit =
+            { displayTab, isRootSlot ->
                 val tabManagesOwnStatusBars =
                     displayTab == BottomTab.HOME ||
                         displayTab == BottomTab.SETTINGS ||
@@ -916,7 +919,11 @@ fun NocturneLibraryScreen(
                                     viewModel = viewModel,
                                     onClose = { viewModel.selectTab(rootTab) },
                                     isEmbeddedTab = true,
-                                    saveableStateHolder = settingsSaveableStateHolder,
+                                    saveableStateHolder = if (isRootSlot) {
+                                        rootSettingsSaveableStateHolder
+                                    } else {
+                                        overlaySettingsSaveableStateHolder
+                                    },
                                     onOpenNetworkStream = {
                                         viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
                                     },
@@ -1101,7 +1108,17 @@ fun NocturneLibraryScreen(
                     }
 
                     // Dynamic Bottom Navigation Tab Content (8 supported tabs) with persistent scroll state
-                    tabSaveableStateHolder.SaveableStateProvider(key = "bottom_tab_${displayTab.name}") {
+                    val activeTabStateHolder = if (isRootSlot) {
+                        rootTabSaveableStateHolder
+                    } else {
+                        overlayTabSaveableStateHolder
+                    }
+                    val tabStateKey = if (isRootSlot) {
+                        "root_tab_${displayTab.name}"
+                    } else {
+                        "bottom_tab_${displayTab.name}"
+                    }
+                    activeTabStateHolder.SaveableStateProvider(key = tabStateKey) {
                         renderTabBody()
                     }
                 }
@@ -1176,10 +1193,10 @@ fun NocturneLibraryScreen(
                         isBlockedByOverlay = { topOverflowMenuState.expanded },
                         modifier = Modifier.fillMaxSize(),
                         backgroundContent = {
-                            renderMainLibraryView(rootTab)
+                            renderMainLibraryView(rootTab, true)
                         },
                         overlayContent = { secondaryTab ->
-                            renderMainLibraryView(secondaryTab)
+                            renderMainLibraryView(secondaryTab, false)
                         }
                     )
                 },
@@ -1385,7 +1402,7 @@ fun NocturneLibraryScreen(
                                     viewModel = viewModel,
                                     onClose = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     isEmbeddedTab = false,
-                                    saveableStateHolder = settingsSaveableStateHolder,
+                                    saveableStateHolder = settingsSuiteSaveableStateHolder,
                                     onOpenNetworkStream = { viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) },
                                     onOpenExternalFilePicker = { openDocumentLauncher.launch(arrayOf("video/*")) },
                                     onOpenVault = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },

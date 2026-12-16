@@ -162,7 +162,7 @@ class ExampleRobolectricTest {
             volumeSwipeEnabled = true,
             brightnessSwipeEnabled = false,
             horizontalSeekEnabled = true,
-            pinchZoomPanEnabled = true,
+            pinchZoomAndPanEnabled = true,
             hudAutoHideDelay = HudAutoHideDelay.FIVE_SEC,
             doubleTapBackToExit = true
         )
@@ -598,6 +598,21 @@ class ExampleRobolectricTest {
         assertEquals(0, batterySaverSelection.preferredDisplayModeId)
         assertEquals(0f, batterySaverSelection.preferredRefreshRate, 0.01f)
         assertEquals(60f, batterySaverSelection.detectedRefreshRateHz, 0.01f)
+
+        // 3b. System refresh-rate cap (e.g. Poco X3 Pro vayu 90Hz cap on 120Hz panel) must NOT force 120Hz
+        val vayu30 = DisplayModeCandidate(modeId = 10, physicalWidth = 1080, physicalHeight = 2400, refreshRate = 30f)
+        val vayu60 = DisplayModeCandidate(modeId = 11, physicalWidth = 1080, physicalHeight = 2400, refreshRate = 60f)
+        val vayu90 = DisplayModeCandidate(modeId = 12, physicalWidth = 1080, physicalHeight = 2400, refreshRate = 90f)
+        val vayu120 = DisplayModeCandidate(modeId = 13, physicalWidth = 1080, physicalHeight = 2400, refreshRate = 120f)
+        val vayuCapped90 = selectAdaptivePeakDisplayMode(
+            currentMode = vayu90,
+            supportedModes = listOf(vayu30, vayu60, vayu90, vayu120),
+            isPowerSaveMode = false,
+            systemRefreshRateCapHz = 90f
+        )
+        assertEquals(12, vayuCapped90.preferredDisplayModeId)
+        assertEquals(90f, vayuCapped90.preferredRefreshRate, 0.01f)
+        assertEquals(90f, vayuCapped90.detectedRefreshRateHz, 0.01f)
 
         // 4. RAM-proportional thumbnail cache sizing (1/10th heap clamped to 8MB..64MB)
         assertEquals(8 * 1024, com.example.data.computeThumbnailCacheSizeKb(32L * 1024L * 1024L))

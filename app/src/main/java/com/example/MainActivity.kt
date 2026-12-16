@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -89,7 +90,8 @@ internal data class AdaptiveDisplaySelection(
 internal fun selectAdaptivePeakDisplayMode(
     currentMode: DisplayModeCandidate,
     supportedModes: List<DisplayModeCandidate>,
-    isPowerSaveMode: Boolean
+    isPowerSaveMode: Boolean,
+    systemRefreshRateCapHz: Float? = null
 ): AdaptiveDisplaySelection {
     if (isPowerSaveMode) {
         return AdaptiveDisplaySelection(
@@ -102,12 +104,44 @@ internal fun selectAdaptivePeakDisplayMode(
         mode.physicalWidth == currentMode.physicalWidth &&
             mode.physicalHeight == currentMode.physicalHeight
     }
-    val bestMode = sameResolutionModes.maxByOrNull { it.refreshRate } ?: currentMode
+    val effectiveCap = systemRefreshRateCapHz?.takeIf { it > 0f && it.isFinite() }
+    val cappedModes = if (effectiveCap != null) {
+        sameResolutionModes.filter { it.refreshRate <= effectiveCap + 0.5f }
+    } else {
+        sameResolutionModes
+    }
+    val bestMode = cappedModes.maxByOrNull { it.refreshRate }
+        ?: sameResolutionModes.maxByOrNull { it.refreshRate }
+        ?: currentMode
     return AdaptiveDisplaySelection(
         preferredDisplayModeId = bestMode.modeId,
         preferredRefreshRate = bestMode.refreshRate,
         detectedRefreshRateHz = bestMode.refreshRate.coerceIn(60f, 165f)
     )
+}
+
+internal fun resolveSystemRefreshRateCapHz(context: Context): Float? {
+    val cr = context.contentResolver ?: return null
+    val candidates = mutableListOf<Float>()
+    runCatching {
+        val peak = Settings.System.getFloat(cr, "peak_refresh_rate", 0f)
+        if (peak.isFinite() && peak in 30f..300f) {
+            candidates.add(peak)
+        }
+    }
+    runCatching {
+        val miuiUser = Settings.System.getInt(cr, "user_refresh_rate", 0)
+        if (miuiUser in 30..300) {
+            candidates.add(miuiUser.toFloat())
+        }
+    }
+    runCatching {
+        val miuiRate = Settings.System.getInt(cr, "miui_refresh_rate", 0)
+        if (miuiRate in 30..300) {
+            candidates.add(miuiRate.toFloat())
+        }
+    }
+    return candidates.minOrNull()
 }
 
 internal fun isActionableExternalVideoIntent(intent: Intent?): Boolean {
@@ -214,7 +248,8 @@ class MainActivity : ComponentActivity() {
         val selection = selectAdaptivePeakDisplayMode(
             currentMode = currentCandidate,
             supportedModes = supportedCandidates,
-            isPowerSaveMode = isPowerSave
+            isPowerSaveMode = isPowerSave,
+            systemRefreshRateCapHz = resolveSystemRefreshRateCapHz(this)
         )
 
         if (_deviceRefreshRateHz.value != selection.detectedRefreshRateHz) {
@@ -222,11 +257,15 @@ class MainActivity : ComponentActivity() {
         }
         viewModel.updateDeviceRefreshRateHz(selection.detectedRefreshRateHz)
 
-        // While actively on the Video Player screen, clear any forced peak refresh-rate window override
-        // so the window never fights Media3's Surface.setFrameRate() or Android Adaptive Refresh Rate (ARR).
-        // Restore peak refresh rate immediately when returning to Library/Folders/Search/History/Settings.
-        val targetModeId = if (isPlayerOpen) 0 else selection.preferredDisplayModeId
-        val targetRefreshRate = if (isPlayerOpen) 0f else selection.preferredRefreshRate
+        // On Android 11+ (API 30+), SurfaceFlinger's RefreshRateSelector, ARR, and OEM DFPS
+        // controllers (such as Xiaomi vayu 30/50/60/90/120Hz) natively run UI windows at the
+        // system refresh rate when no forced modeId/refreshRate override is set. Pinning a 120Hz
+        // modeId or preferredRefreshRate while the system is capped at 90Hz causes SurfaceFlinger/DFPS
+        // to reject the vote and drop Home/Folders to 30Hz (120/4). Keep 0/0f on API 30+ and
+        // whenever the Video Player is open.
+        val shouldYieldToSystemPolicy = isPlayerOpen || Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val targetModeId = if (shouldYieldToSystemPolicy) 0 else selection.preferredDisplayModeId
+        val targetRefreshRate = if (shouldYieldToSystemPolicy) 0f else selection.preferredRefreshRate
 
         val attrs = window.attributes
         if (

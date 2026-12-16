@@ -140,4 +140,55 @@ class UiThemesScrollCrashTest {
             viewModel.playerEngine.release()
         }
     }
+
+    @Test
+    fun removeSettingsFromBottomNavWhileInNavigationBarSettingsDoesNotCrash() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val viewModel = NocturneViewModel(app)
+        try {
+            viewModel.selectTab(com.example.model.BottomTab.SETTINGS)
+            viewModel.openSettingsCategory(SettingsCategory.NAVIGATION_BAR)
+
+            composeRule.setContent {
+                val settings by viewModel.globalSettings.collectAsState()
+                MyApplicationTheme(globalSettings = settings) {
+                    com.example.ui.library.NocturneLibraryScreen(viewModel = viewModel)
+                }
+            }
+
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("nav_bar_remove_settings"))
+            composeRule.onNodeWithTag("nav_bar_remove_settings", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+
+            assertEquals(
+                com.example.model.LibrarySubScreen.SETTINGS_SUITE,
+                viewModel.activeSubScreen.value
+            )
+            assertEquals(
+                false,
+                com.example.model.BottomTab.SETTINGS in viewModel.globalSettings.value.bottomNavTabs
+            )
+        } finally {
+            viewModel.playerEngine.release()
+        }
+    }
+
+    @Test
+    fun verifyVayu90HzSystemCapInAdaptiveDisplayMode() {
+        val vayu30 = DisplayModeCandidate(modeId = 10, physicalWidth = 1080, physicalHeight = 2400, refreshRate = 30f)
+        val vayu60 = DisplayModeCandidate(modeId = 11, physicalWidth = 1080, physicalHeight = 2400, refreshRate = 60f)
+        val vayu90 = DisplayModeCandidate(modeId = 12, physicalWidth = 1080, physicalHeight = 2400, refreshRate = 90f)
+        val vayu120 = DisplayModeCandidate(modeId = 13, physicalWidth = 1080, physicalHeight = 2400, refreshRate = 120f)
+        val selection = selectAdaptivePeakDisplayMode(
+            currentMode = vayu90,
+            supportedModes = listOf(vayu30, vayu60, vayu90, vayu120),
+            isPowerSaveMode = false,
+            systemRefreshRateCapHz = 90f
+        )
+        assertEquals(12, selection.preferredDisplayModeId)
+        assertEquals(90f, selection.preferredRefreshRate, 0.01f)
+        assertEquals(90f, selection.detectedRefreshRateHz, 0.01f)
+    }
 }
