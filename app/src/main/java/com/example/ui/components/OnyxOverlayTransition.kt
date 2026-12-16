@@ -72,6 +72,7 @@ fun <T : Any> OnyxOverlayTransition(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     backEnabled: Boolean = true,
+    snapTransition: Boolean = false,
     isBlockedByOverlay: () -> Boolean = { false },
     overlayKey: (T) -> Any = { it },
     backgroundContent: @Composable () -> Unit,
@@ -81,6 +82,7 @@ fun <T : Any> OnyxOverlayTransition(
     val animScope = rememberCoroutineScope()
     val latestTargetOverlay by rememberUpdatedState(targetOverlay)
     val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val latestSnapTransition by rememberUpdatedState(snapTransition)
 
     var renderedOverlay by remember { mutableStateOf<T?>(targetOverlay) }
     var outgoingOverlay by remember { mutableStateOf<T?>(null) }
@@ -93,7 +95,15 @@ fun <T : Any> OnyxOverlayTransition(
 
     // Keep same-key overlay payloads fresh (e.g., video list changes inside an already-open folder)
     // without restarting any fade animation.
-    if (targetOverlay != null && renderedOverlay != null && overlayKey(renderedOverlay!!) == targetKey) {
+    if (snapTransition && !isGestureActive.value) {
+        if (targetOverlay != null && renderedOverlay != targetOverlay) {
+            outgoingOverlay = null
+            renderedOverlay = targetOverlay
+        } else if (targetOverlay == null && renderedOverlay != null) {
+            outgoingOverlay = null
+            renderedOverlay = null
+        }
+    } else if (targetOverlay != null && renderedOverlay != null && overlayKey(renderedOverlay!!) == targetKey) {
         renderedOverlay = targetOverlay
     }
 
@@ -103,6 +113,18 @@ fun <T : Any> OnyxOverlayTransition(
         cancelSettleJob = null
 
         val nextTarget = latestTargetOverlay
+        val shouldSnap = latestSnapTransition && !isGestureActive.value
+        if (shouldSnap) {
+            outgoingOverlay = null
+            if (nextTarget != null) {
+                renderedOverlay = nextTarget
+                overlayAlpha.snapTo(1f)
+            } else {
+                overlayAlpha.snapTo(0f)
+                renderedOverlay = null
+            }
+            return@LaunchedEffect
+        }
         if (nextTarget != null) {
             val previous = renderedOverlay
             val previousKey = previous?.let(overlayKey)
@@ -251,7 +273,11 @@ fun <T : Any> OnyxOverlayTransition(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = overlayAlpha.value.coerceIn(0f, 1f)
+                        alpha = if (latestSnapTransition && !isGestureActive.value) {
+                            if (renderedOverlay != null) 1f else 0f
+                        } else {
+                            overlayAlpha.value.coerceIn(0f, 1f)
+                        }
                     }
                     .background(onyxTheme.canvasBackgroundBrush)
                     .clickable(

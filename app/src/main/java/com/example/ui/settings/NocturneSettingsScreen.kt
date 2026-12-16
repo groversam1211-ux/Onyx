@@ -132,6 +132,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -145,9 +146,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -255,6 +255,8 @@ fun NocturneSettingsScreen(
     onOpenVault: () -> Unit = {},
     isSearchOpen: Boolean = false,
     onDismissSearch: () -> Unit = {},
+    pendingSearchSelection: SettingsSearchResultSelection? = null,
+    onSearchSelectionConsumed: (Int) -> Unit = {},
     isBlockedByOverlay: () -> Boolean = { false },
     embeddedRootHeader: (@Composable () -> Unit)? = null,
     rootFabOverlay: (@Composable BoxScope.() -> Unit)? = null
@@ -285,6 +287,51 @@ fun NocturneSettingsScreen(
     var isBackupBusy by remember { mutableStateOf(false) }
     var highlightedSettingId by remember { mutableStateOf<String?>(null) }
     var highlightScrollToken by remember { mutableIntStateOf(0) }
+    var snapNextSettingsTransition by remember { mutableStateOf(false) }
+    var pendingSearchDialog by remember { mutableStateOf<SettingsSearchDialog?>(null) }
+    var pendingSearchDialogToken by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(snapNextSettingsTransition) {
+        if (snapNextSettingsTransition) {
+            withFrameNanos { }
+            snapNextSettingsTransition = false
+        }
+    }
+
+    LaunchedEffect(isSearchOpen) {
+        if (isSearchOpen) {
+            pendingSearchDialog = null
+        }
+    }
+
+    LaunchedEffect(pendingSearchSelection?.token) {
+        val selection = pendingSearchSelection ?: return@LaunchedEffect
+        snapNextSettingsTransition = true
+        viewModel.openSettingsCategory(selection.category)
+        highlightedSettingId = selection.id
+        highlightScrollToken += 1
+        if (selection.dialog != null) {
+            pendingSearchDialog = selection.dialog
+            pendingSearchDialogToken += 1
+        }
+        onSearchSelectionConsumed(selection.token)
+    }
+
+    LaunchedEffect(pendingSearchDialog, pendingSearchDialogToken) {
+        val dialog = pendingSearchDialog ?: return@LaunchedEffect
+        delay(165L)
+        pendingSearchDialog = null
+        when (dialog) {
+            SettingsSearchDialog.CONTROLS_GESTURES_HUB -> showGesturesModal = true
+            SettingsSearchDialog.LIST_SWIPE_GESTURES -> showListSwipeGesturesModal = true
+            SettingsSearchDialog.FOLDER_WHITELIST -> showFolderScanDialog = true
+            SettingsSearchDialog.FILE_EXTENSIONS -> showExtensionsDialog = true
+            SettingsSearchDialog.ASPECT_RATIOS -> showAspectRatiosDialog = true
+            SettingsSearchDialog.REMEMBER_STATE -> showRememberStateDialog = true
+            SettingsSearchDialog.PREFERRED_AUDIO_LANG -> showPreferredAudioLangDialog = true
+            SettingsSearchDialog.PREFERRED_SUBTITLE_LANG -> showPreferredSubtitleLangDialog = true
+        }
+    }
 
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         if (highlightedSettingId != null) {
@@ -711,6 +758,7 @@ fun NocturneSettingsScreen(
             }
         },
         backEnabled = !isSearchOpen && level2Category == null,
+        snapTransition = snapNextSettingsTransition,
         isBlockedByOverlay = isBlockedByOverlay,
         modifier = Modifier
             .fillMaxSize()
@@ -727,6 +775,7 @@ fun NocturneSettingsScreen(
                     }
                 },
                 backEnabled = !isSearchOpen,
+                snapTransition = snapNextSettingsTransition,
                 isBlockedByOverlay = isBlockedByOverlay,
                 modifier = Modifier.fillMaxSize(),
                 backgroundContent = {
@@ -738,36 +787,6 @@ fun NocturneSettingsScreen(
             )
         }
     )
-
-    if (isSearchOpen) {
-        OnyxSettingsSearchOverlay(
-            onDismiss = onDismissSearch,
-            onSelectItem = { item ->
-                onDismissSearch()
-                when (item.action) {
-                    SettingsSearchAction.OPEN_VAULT -> {
-                        onOpenVault()
-                    }
-                    SettingsSearchAction.NAVIGATE -> {
-                        viewModel.openSettingsCategory(item.category)
-                        highlightedSettingId = item.id
-                        highlightScrollToken += 1
-                        when (item.dialog) {
-                            SettingsSearchDialog.CONTROLS_GESTURES_HUB -> showGesturesModal = true
-                            SettingsSearchDialog.LIST_SWIPE_GESTURES -> showListSwipeGesturesModal = true
-                            SettingsSearchDialog.FOLDER_WHITELIST -> showFolderScanDialog = true
-                            SettingsSearchDialog.FILE_EXTENSIONS -> showExtensionsDialog = true
-                            SettingsSearchDialog.ASPECT_RATIOS -> showAspectRatiosDialog = true
-                            SettingsSearchDialog.REMEMBER_STATE -> showRememberStateDialog = true
-                            SettingsSearchDialog.PREFERRED_AUDIO_LANG -> showPreferredAudioLangDialog = true
-                            SettingsSearchDialog.PREFERRED_SUBTITLE_LANG -> showPreferredSubtitleLangDialog = true
-                            null -> Unit
-                        }
-                    }
-                }
-            }
-        )
-    }
 
     if (showGesturesModal) {
         ControlsAndGesturesDialog(
@@ -6686,7 +6705,7 @@ private fun PlayerNavigationHubTile(
     }
 }
 
-private enum class SettingsSearchAction {
+enum class SettingsSearchAction {
     NAVIGATE,
     OPEN_VAULT
 }
@@ -7655,7 +7674,7 @@ private fun SwipeScopeToggleRow(
     }
 }
 
-private enum class SettingsSearchDialog {
+enum class SettingsSearchDialog {
     CONTROLS_GESTURES_HUB,
     LIST_SWIPE_GESTURES,
     FOLDER_WHITELIST,
@@ -7666,7 +7685,7 @@ private enum class SettingsSearchDialog {
     PREFERRED_SUBTITLE_LANG
 }
 
-private data class SettingsSearchItem(
+data class SettingsSearchItem(
     val id: String,
     val title: String,
     val subtitle: String,
@@ -7675,6 +7694,13 @@ private data class SettingsSearchItem(
     val keywords: List<String> = emptyList(),
     val dialog: SettingsSearchDialog? = null,
     val action: SettingsSearchAction = SettingsSearchAction.NAVIGATE
+)
+
+data class SettingsSearchResultSelection(
+    val id: String,
+    val category: SettingsCategory,
+    val dialog: SettingsSearchDialog? = null,
+    val token: Int
 )
 
 private val SETTINGS_SEARCH_SUGGESTIONS = listOf(
@@ -8412,84 +8438,86 @@ private fun scoreSettingsSearchMatch(item: SettingsSearchItem, rawQuery: String)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OnyxSettingsSearchOverlay(
+fun OnyxSettingsSearchOverlay(
+    isVisible: Boolean,
     onDismiss: () -> Unit,
     onSelectItem: (SettingsSearchItem) -> Unit
 ) {
-    val context = LocalContext.current
-    val prefs = remember(context) { NocturnePrefs(context.applicationContext) }
-    val onyxTheme = LocalOnyxThemeState.current
-    val accentColor = onyxTheme.accentColor
-    val isLight = onyxTheme.isLightTheme
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusRequester = remember { FocusRequester() }
-    var query by remember { mutableStateOf("") }
-    var recentSearches by remember { mutableStateOf(prefs.getRecentSettingsSearches()) }
-    val recordRecentSearch: (String) -> Unit = { raw ->
-        val trimmed = raw.trim()
-        if (trimmed.isNotEmpty()) {
-            recentSearches = prefs.addRecentSettingsSearch(trimmed)
-        }
-    }
-
-    val results = remember(query) {
-        if (query.isBlank()) {
-            emptyList()
-        } else {
-            SETTINGS_SEARCH_REGISTRY
-                .mapNotNull { item ->
-                    val score = scoreSettingsSearchMatch(item, query)
-                    if (score > 0) item to score else null
-                }
-                .sortedWith(
-                    compareByDescending<Pair<SettingsSearchItem, Int>> { it.second }
-                        .thenBy { it.first.title.length }
-                )
-                .map { it.first }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        delay(60L)
-        runCatching { focusRequester.requestFocus() }
-        keyboardController?.show()
-    }
-
-    val hostView = LocalView.current
-
-    Dialog(
-        onDismissRequest = {
-            keyboardController?.hide()
-            onDismiss()
-        },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    AnimatedVisibility(
+        visible = isVisible,
+        enter = fadeIn(tween(durationMillis = 150, easing = FastOutSlowInEasing)),
+        exit = fadeOut(tween(durationMillis = 160, easing = FastOutSlowInEasing))
     ) {
-        val view = LocalView.current
-        val density = LocalDensity.current
-        val rawNavBarBottomDp = remember(view, hostView, density) {
-            val dialogBottomPx = ViewCompat.getRootWindowInsets(view)
-                ?.getInsets(WindowInsetsCompat.Type.navigationBars())
-                ?.bottom ?: 0
-            val hostBottomPx = ViewCompat.getRootWindowInsets(hostView)
-                ?.getInsets(WindowInsetsCompat.Type.navigationBars())
-                ?.bottom ?: 0
-            with(density) { maxOf(dialogBottomPx, hostBottomPx).toDp() }
+        val context = LocalContext.current
+        val prefs = remember(context) { NocturnePrefs(context.applicationContext) }
+        val onyxTheme = LocalOnyxThemeState.current
+        val accentColor = onyxTheme.accentColor
+        val isLight = onyxTheme.isLightTheme
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val focusManager = LocalFocusManager.current
+        val focusRequester = remember { FocusRequester() }
+        var query by remember { mutableStateOf("") }
+        var recentSearches by remember { mutableStateOf(prefs.getRecentSettingsSearches()) }
+        var hasDismissedOrSelected by remember { mutableStateOf(false) }
+        val recordRecentSearch: (String) -> Unit = { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.isNotEmpty()) {
+                recentSearches = prefs.addRecentSettingsSearch(trimmed)
+            }
         }
+
+        val results = remember(query) {
+            if (query.isBlank()) {
+                emptyList()
+            } else {
+                SETTINGS_SEARCH_REGISTRY
+                    .mapNotNull { item ->
+                        val score = scoreSettingsSearchMatch(item, query)
+                        if (score > 0) item to score else null
+                    }
+                    .sortedWith(
+                        compareByDescending<Pair<SettingsSearchItem, Int>> { it.second }
+                            .thenBy { it.first.title.length }
+                    )
+                    .map { it.first }
+            }
+        }
+
+        LaunchedEffect(isVisible) {
+            if (isVisible) {
+                hasDismissedOrSelected = false
+                query = ""
+                recentSearches = prefs.getRecentSettingsSearches()
+                delay(60L)
+                runCatching { focusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+        }
+
+        BackHandler(enabled = isVisible) {
+            if (!hasDismissedOrSelected) {
+                hasDismissedOrSelected = true
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+                onDismiss()
+            }
+        }
+
         val composeNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-        val effectiveBottomInset = maxOf(
-            maxOf(rawNavBarBottomDp, composeNavBottom),
-            maxOf(imeBottom, 28.dp)
-        )
+        val effectiveBottomInset = maxOf(composeNavBottom, maxOf(imeBottom, 28.dp))
         val finalBottomClearance = effectiveBottomInset + 36.dp
+        val overlayInteractionSource = remember { MutableInteractionSource() }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
+                .clickable(
+                    interactionSource = overlayInteractionSource,
+                    indication = null,
+                    onClick = {}
+                )
                 .statusBarsPadding()
                 .testTag("settings_search_overlay")
         ) {
@@ -8502,8 +8530,12 @@ private fun OnyxSettingsSearchOverlay(
             ) {
                 IconButton(
                     onClick = {
-                        keyboardController?.hide()
-                        onDismiss()
+                        if (!hasDismissedOrSelected) {
+                            hasDismissedOrSelected = true
+                            keyboardController?.hide()
+                            focusManager.clearFocus(force = true)
+                            onDismiss()
+                        }
                     },
                     modifier = Modifier
                         .size(48.dp)
@@ -8555,6 +8587,13 @@ private fun OnyxSettingsSearchOverlay(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        val handleKeyboardSubmit = {
+                            if (query.trim().isNotBlank()) {
+                                recordRecentSearch(query)
+                            }
+                            keyboardController?.hide()
+                            focusManager.clearFocus(force = true)
+                        }
                         BasicTextField(
                             value = query,
                             onValueChange = { query = it },
@@ -8568,13 +8607,8 @@ private fun OnyxSettingsSearchOverlay(
                             cursorBrush = SolidColor(accentColor),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    recordRecentSearch(query)
-                                    results.firstOrNull()?.let { first ->
-                                        keyboardController?.hide()
-                                        onSelectItem(first)
-                                    } ?: keyboardController?.hide()
-                                }
+                                onSearch = { handleKeyboardSubmit() },
+                                onDone = { handleKeyboardSubmit() }
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -8823,9 +8857,13 @@ private fun OnyxSettingsSearchOverlay(
                                         useLiveBackdropBlur = false
                                     )
                                     .clickable {
-                                        recordRecentSearch(query)
-                                        keyboardController?.hide()
-                                        onSelectItem(item)
+                                        if (!hasDismissedOrSelected) {
+                                            hasDismissedOrSelected = true
+                                            recordRecentSearch(query)
+                                            keyboardController?.hide()
+                                            focusManager.clearFocus(force = true)
+                                            onSelectItem(item)
+                                        }
                                     }
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                                     .testTag("settings_search_result_${item.id}")

@@ -17,6 +17,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -158,6 +159,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -267,6 +269,9 @@ import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.playlists.AddVideosToPlaylistDialog
 import com.example.ui.playlists.VideoPlaylistsScreen
 import com.example.ui.settings.NocturneSettingsScreen
+import com.example.ui.settings.OnyxSettingsSearchOverlay
+import com.example.ui.settings.SettingsSearchAction
+import com.example.ui.settings.SettingsSearchResultSelection
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
 import com.example.ui.theme.LocalOnyxDockBottomClearance
@@ -544,8 +549,22 @@ fun NocturneLibraryScreen(
     val rootTab = activeBottomTabs.firstOrNull() ?: BottomTab.HOME
     val isSettingsInBottomBar = BottomTab.SETTINGS in activeBottomTabs
     var isSettingsSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var pendingSettingsSearchSelection by remember {
+        mutableStateOf<SettingsSearchResultSelection?>(null)
+    }
+    var nextSettingsSearchToken by remember { mutableIntStateOf(0) }
+    var isSettingsSearchDockHidden by remember { mutableStateOf(isSettingsSearchOpen) }
     val isSettingsScreenActive = activeSubScreen == LibrarySubScreen.SETTINGS_SUITE ||
         (activeSubScreen == LibrarySubScreen.NONE && activeTab == BottomTab.SETTINGS)
+
+    LaunchedEffect(isSettingsSearchOpen) {
+        if (isSettingsSearchOpen) {
+            isSettingsSearchDockHidden = true
+        } else {
+            delay(170L)
+            isSettingsSearchDockHidden = false
+        }
+    }
 
     LaunchedEffect(isSettingsScreenActive) {
         if (!isSettingsScreenActive && isSettingsSearchOpen) {
@@ -907,6 +926,12 @@ fun NocturneLibraryScreen(
                                     },
                                     isSearchOpen = isSettingsSearchOpen,
                                     onDismissSearch = { isSettingsSearchOpen = false },
+                                    pendingSearchSelection = pendingSettingsSearchSelection,
+                                    onSearchSelectionConsumed = { token ->
+                                        if (pendingSettingsSearchSelection?.token == token) {
+                                            pendingSettingsSearchSelection = null
+                                        }
+                                    },
                                     isBlockedByOverlay = { topOverflowMenuState.expanded },
                                     embeddedRootHeader = {
                                         OnyxCleanHeaderBar(
@@ -1364,6 +1389,12 @@ fun NocturneLibraryScreen(
                                     onOpenVault = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
                                     isSearchOpen = isSettingsSearchOpen,
                                     onDismissSearch = { isSettingsSearchOpen = false },
+                                    pendingSearchSelection = pendingSettingsSearchSelection,
+                                    onSearchSelectionConsumed = { token ->
+                                        if (pendingSettingsSearchSelection?.token == token) {
+                                            pendingSettingsSearchSelection = null
+                                        }
+                                    },
                                     isBlockedByOverlay = { topOverflowMenuState.expanded },
                                     rootFabOverlay = renderSettingsSearchFabOverlay
                                 )
@@ -1434,37 +1465,65 @@ fun NocturneLibraryScreen(
         // Fixed-height bottom navigation dock container (16dp horizontal margin aligns with thumbnails and chevrons)
         // For the 3 new backdrop glass styles: ZERO opaque footer, ZERO backing strip, ZERO dark bottom gradient scrim.
         // For the 4 original styles: exact existing bottom vertical gradient scrim preserved untouched.
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .then(
-                    if (hasFloatingGlassBottomBar) {
-                        Modifier
-                    } else {
-                        Modifier.background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
-                                    onyxTheme.appThemePalette.canvasGradientBottom
+        AnimatedVisibility(
+            visible = !isSettingsSearchDockHidden,
+            enter = fadeIn(tween(durationMillis = 120, easing = FastOutSlowInEasing)),
+            exit = ExitTransition.None,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (hasFloatingGlassBottomBar) {
+                            Modifier
+                        } else {
+                            Modifier.background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        onyxTheme.appThemePalette.canvasGradientBottom.copy(alpha = 0.85f),
+                                        onyxTheme.appThemePalette.canvasGradientBottom
+                                    )
                                 )
                             )
-                        )
+                        }
+                    )
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 5.dp)
+            ) {
+                // Customizable 2–5 Tab Floating Bottom Navigation Pill (dynamic slot width + bouncing squircle)
+                OnyxBottomNavigationPill(
+                    tabs = activeBottomTabs,
+                    activeTab = activeTab,
+                    onSelectTab = { tab ->
+                        viewModel.onBottomTabClicked(tab)
                     }
                 )
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 5.dp)
-        ) {
-            // Customizable 2–5 Tab Floating Bottom Navigation Pill (dynamic slot width + bouncing squircle)
-            OnyxBottomNavigationPill(
-                tabs = activeBottomTabs,
-                activeTab = activeTab,
-                onSelectTab = { tab ->
-                    viewModel.onBottomTabClicked(tab)
-                }
-            )
+            }
         }
+
+        OnyxSettingsSearchOverlay(
+            isVisible = isSettingsSearchOpen,
+            onDismiss = { isSettingsSearchOpen = false },
+            onSelectItem = { item ->
+                isSettingsSearchOpen = false
+                when (item.action) {
+                    SettingsSearchAction.OPEN_VAULT -> {
+                        viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT)
+                    }
+                    SettingsSearchAction.NAVIGATE -> {
+                        nextSettingsSearchToken += 1
+                        pendingSettingsSearchSelection = SettingsSearchResultSelection(
+                            id = item.id,
+                            category = item.category,
+                            dialog = item.dialog,
+                            token = nextSettingsSearchToken
+                        )
+                    }
+                }
+            }
+        )
 
         // 3B. Resume Play (▶) & Settings Search (🔍) FABs now live inside their respective
         // screen transition layers so they crossfade 1:1 with Home / Settings during Predictive Back.
