@@ -6,12 +6,12 @@ on:
       stroke_width:
         description: 'Stroke width on 1000 UPM grid'
         required: true
-        default: '54'
+        default: '62'
         type: string
       tracking:
         description: 'Tracking / horizontal sidebearing units'
         required: true
-        default: '90'
+        default: '64'
         type: string
 
 jobs:
