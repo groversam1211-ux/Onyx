@@ -894,6 +894,12 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _watchLaterVideoUris = MutableStateFlow(prefs.watchLaterVideoUris)
     val watchLaterVideoUris: StateFlow<Set<String>> = _watchLaterVideoUris.asStateFlow()
 
+    private val _pinnedFolders = MutableStateFlow(prefs.pinnedFolders)
+    val pinnedFolders: StateFlow<Set<String>> = _pinnedFolders.asStateFlow()
+
+    private val _pinnedVideos = MutableStateFlow(prefs.pinnedVideos)
+    val pinnedVideos: StateFlow<Set<String>> = _pinnedVideos.asStateFlow()
+
     private val _favoriteStreamUris = MutableStateFlow(prefs.favoriteStreamUris)
     val favoriteStreamUris: StateFlow<Set<String>> = _favoriteStreamUris.asStateFlow()
 
@@ -1957,6 +1963,8 @@ class NocturneViewModel @JvmOverloads constructor(
         ).filter { it.videos.isNotEmpty() }
         val sortedDiscoveredFolders = scanner.sortFolders(allGroupedFolders, sortField, sortOrder)
 
+        val pinnedFolderIds = _pinnedFolders.value
+        val pinnedVideoUris = _pinnedVideos.value
         val enabledExts = settings.enabledFileExtensions
         val publicVideos = nonVaultVideos.filter { video ->
             val parentPath = video.path
@@ -1971,14 +1979,27 @@ class NocturneViewModel @JvmOverloads constructor(
             val extAllowed = enabledExts.isEmpty() || video.extension in enabledExts
             folderAllowed && extAllowed
         }
-        val sortedPublic = scanner.sortVideos(publicVideos, sortField, sortOrder)
+        val sortedPublic = if (pinnedVideoUris.isEmpty()) {
+            scanner.sortVideos(publicVideos, sortField, sortOrder)
+        } else {
+            val (pinnedVids, unpinnedVids) = publicVideos.partition { it.uriString in pinnedVideoUris }
+            scanner.sortVideos(pinnedVids, sortField, sortOrder) +
+                scanner.sortVideos(unpinnedVids, sortField, sortOrder)
+        }
 
         val previousFoldersByBucket = _folders.value.associateBy { it.bucketId }
         val publicFolders = scanner.groupIntoFolders(
             videos = sortedPublic,
             lastPlayedUri = if (highlightLast) lastUri else null
         ).filter { it.videos.isNotEmpty() }
-        val sortedFolders = scanner.sortFolders(publicFolders, sortField, sortOrder)
+        val orderedPublicFolders = if (pinnedFolderIds.isEmpty()) {
+            scanner.sortFolders(publicFolders, sortField, sortOrder)
+        } else {
+            val (pinnedDirs, unpinnedDirs) = publicFolders.partition { it.bucketId in pinnedFolderIds }
+            scanner.sortFolders(pinnedDirs, sortField, sortOrder) +
+                scanner.sortFolders(unpinnedDirs, sortField, sortOrder)
+        }
+        val sortedFolders = orderedPublicFolders
             .map { folder ->
                 previousFoldersByBucket[folder.bucketId]?.takeIf { it == folder } ?: folder
             }
@@ -4144,6 +4165,15 @@ class NocturneViewModel @JvmOverloads constructor(
                 path = optimisticNewPath
             )
         }
+        val wasPinned = oldUriStr in _pinnedVideos.value || (oldPath.isNotBlank() && oldPath in _pinnedVideos.value)
+        if (wasPinned && optimisticNewUri.toString() != oldUriStr) {
+            val nextPinned = _pinnedVideos.value.toMutableSet().apply {
+                remove(oldUriStr)
+                if (oldPath.isNotBlank()) remove(oldPath)
+                add(optimisticNewUri.toString())
+            }
+            _pinnedVideos.value = nextPinned
+        }
         playerEngine.showGlassToast("Renamed to \"$cleanTitle\"")
 
         // 2. Perform MediaStore / filesystem rename, prefs migration, and silent MediaScannerConnection on Dispatchers.IO
@@ -4193,6 +4223,17 @@ class NocturneViewModel @JvmOverloads constructor(
                                     _favoriteVideoUris.value = nextFavs
                                 }
                             }
+                            if (wasPinned || oldUriStr in prefs.pinnedVideos) {
+                                val nextPinned = prefs.pinnedVideos.toMutableSet().apply {
+                                    remove(oldUriStr)
+                                    if (oldPath.isNotBlank()) remove(oldPath)
+                                    add(newUriStr)
+                                }
+                                prefs.pinnedVideos = nextPinned
+                                withContext(Dispatchers.Main) {
+                                    _pinnedVideos.value = nextPinned
+                                }
+                            }
                             if (prefs.lastPublicLocalVideoUri == oldUriStr) {
                                 prefs.lastPublicLocalVideoUri = newUriStr
                             }
@@ -4214,6 +4255,13 @@ class NocturneViewModel @JvmOverloads constructor(
                                     }
                                 }
                                 _vaultVideos.value = applyRenameToList(_vaultVideos.value, newUriStr, cleanTitle, video.displayName, video.uri, oldPath)
+                                if (wasPinned && newUriStr != oldUriStr) {
+                                    val rolledPinned = _pinnedVideos.value.toMutableSet().apply {
+                                        remove(newUriStr)
+                                        add(oldUriStr)
+                                    }
+                                    _pinnedVideos.value = rolledPinned
+                                }
                             }
                         }
                     }
@@ -4497,6 +4545,20 @@ class NocturneViewModel @JvmOverloads constructor(
         if (activeEngineUri != null && activeEngineUri in deletedUriSet) {
             playerEngine.stopAndClearCurrentVideo()
         }
+        val emptiedPinnedBuckets = _folders.value
+            .filter { folder ->
+                folder.bucketId in _pinnedFolders.value &&
+                    folder.videos.all { v ->
+                        v.uri.toString() in deletedIdentifiers || (v.path.isNotBlank() && v.path in deletedIdentifiers)
+                    }
+            }
+            .mapTo(HashSet()) { it.bucketId }
+        if (deletedIdentifiers.any { it in _pinnedVideos.value }) {
+            _pinnedVideos.value = _pinnedVideos.value - deletedIdentifiers
+        }
+        if (emptiedPinnedBuckets.isNotEmpty()) {
+            _pinnedFolders.value = _pinnedFolders.value - emptiedPinnedBuckets
+        }
         clearMultiSelection()
         optimisticallyRemoveFromPublicLists(deletedIdentifiers, closeIfSelectedFolderEmpty = true)
         playerEngine.showGlassToast(
@@ -4506,6 +4568,16 @@ class NocturneViewModel @JvmOverloads constructor(
 
         // 2. Offload prefs writes, thumbnail cache eviction, and disk/MediaStore deletion to Dispatchers.IO
         viewModelScope.launch(Dispatchers.IO) {
+            val currentPinnedVideos = prefs.pinnedVideos
+            if (deletedIdentifiers.any { it in currentPinnedVideos }) {
+                prefs.pinnedVideos = currentPinnedVideos - deletedIdentifiers
+            }
+            if (emptiedPinnedBuckets.isNotEmpty()) {
+                val currentPinnedFolders = prefs.pinnedFolders
+                if (emptiedPinnedBuckets.any { it in currentPinnedFolders }) {
+                    prefs.pinnedFolders = currentPinnedFolders - emptiedPinnedBuckets
+                }
+            }
             videos.forEach { video ->
                 val uriStr = video.uri.toString()
                 prefs.markVideoDeleted(uriStr)
@@ -5171,6 +5243,10 @@ class NocturneViewModel @JvmOverloads constructor(
                 if (prefs.lastPublicLocalVideoUri in succeededSet) {
                     prefs.lastPublicLocalVideoUri = null
                 }
+                val currentPinnedVideos = prefs.pinnedVideos
+                if (succeededSet.any { it in currentPinnedVideos }) {
+                    prefs.pinnedVideos = currentPinnedVideos - succeededSet
+                }
                 prefs.lockVideosInVault(succeededIdentifiers)
             } else {
                 _lockedVaultUris.value
@@ -5214,6 +5290,9 @@ class NocturneViewModel @JvmOverloads constructor(
                             (video.path.isNotBlank() && video.path in succeededSet)
                     }
                     _lockedVaultUris.value = updatedLocked
+                    if (succeededSet.any { it in _pinnedVideos.value } || succeededUriSet.any { it in _pinnedVideos.value }) {
+                        _pinnedVideos.value = _pinnedVideos.value - succeededSet - succeededUriSet
+                    }
                 }
                 if (failedVideos.isNotEmpty()) {
                     failedVideos.forEach { failed ->
@@ -5876,6 +5955,50 @@ class NocturneViewModel @JvmOverloads constructor(
         )
     }
 
+    fun togglePinFolders(folderKeys: Collection<String>, showToast: Boolean = true) {
+        val cleaned = folderKeys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleaned.isEmpty()) return
+        val current = _pinnedFolders.value
+        val allPinned = cleaned.all { it in current }
+        val next = current.toMutableSet()
+        val pinnedNow = if (allPinned) {
+            next.removeAll(cleaned.toSet())
+            false
+        } else {
+            next.addAll(cleaned)
+            true
+        }
+        val committed = next.toSet()
+        _pinnedFolders.value = committed
+        prefs.pinnedFolders = committed
+        applySortingAndGrouping(_rawScannedVideos.value)
+        if (showToast) {
+            playerEngine.showGlassToast(if (pinnedNow) "Pinned to top" else "Unpinned")
+        }
+    }
+
+    fun togglePinVideos(videoKeys: Collection<String>, showToast: Boolean = true) {
+        val cleaned = videoKeys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleaned.isEmpty()) return
+        val current = _pinnedVideos.value
+        val allPinned = cleaned.all { it in current }
+        val next = current.toMutableSet()
+        val pinnedNow = if (allPinned) {
+            next.removeAll(cleaned.toSet())
+            false
+        } else {
+            next.addAll(cleaned)
+            true
+        }
+        val committed = next.toSet()
+        _pinnedVideos.value = committed
+        prefs.pinnedVideos = committed
+        applySortingAndGrouping(_rawScannedVideos.value)
+        if (showToast) {
+            playerEngine.showGlassToast(if (pinnedNow) "Pinned to top" else "Unpinned")
+        }
+    }
+
     // ========================================================================
     // STAGE 3: VIDEO PLAYLISTS & SMART AUTO-PLAYLISTS
     // ========================================================================
@@ -6088,6 +6211,7 @@ class NocturneViewModel @JvmOverloads constructor(
     fun toggleFolderHidden(bucketId: String) {
         val matchingFolder = _allDiscoveredFolders.value.find { it.bucketId == bucketId }
         val normalizedPath = matchingFolder?.path?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+        var hidingNow = false
         updateGlobalSettings { current ->
             val nextBuckets = current.hiddenFolderBucketIds.toMutableSet()
             val nextPaths = current.hiddenFolderPaths.toMutableSet()
@@ -6099,6 +6223,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     nextPaths.removeAll { it.equals(normalizedPath, ignoreCase = true) }
                 }
             } else {
+                hidingNow = true
                 nextBuckets.add(bucketId)
                 if (normalizedPath != null) {
                     nextPaths.add(normalizedPath)
@@ -6109,11 +6234,21 @@ class NocturneViewModel @JvmOverloads constructor(
                 hiddenFolderPaths = nextPaths
             )
         }
+        if (hidingNow && bucketId in _pinnedFolders.value) {
+            val nextPinned = _pinnedFolders.value - bucketId
+            _pinnedFolders.value = nextPinned
+            prefs.pinnedFolders = nextPinned
+        }
     }
 
     fun hideFolder(folder: VideoFolder) {
         val normalizedPath = folder.path.trim().trimEnd('/').takeIf { it.isNotEmpty() }
         lastSwipeRemovalElapsedMs = SystemClock.elapsedRealtime()
+        if (folder.bucketId.isNotBlank() && folder.bucketId in _pinnedFolders.value) {
+            val nextPinned = _pinnedFolders.value - folder.bucketId
+            _pinnedFolders.value = nextPinned
+            prefs.pinnedFolders = nextPinned
+        }
         // Instant optimistic removal on Main so Home Folders LazyColumn starts gliding up on frame 0
         val remainingFolders = _folders.value.filterNot { candidate ->
             (folder.bucketId.isNotBlank() && candidate.bucketId == folder.bucketId) ||
@@ -6293,6 +6428,8 @@ class NocturneViewModel @JvmOverloads constructor(
         _pinnedRibbonItems.value = loadPinnedQuickActions()
         _hudSlotAssignments.value = prefs.getHudSlotAssignments()
         _dynamicCinemaColorArgb.value = prefs.dynamicCinemaLastColor
+        _pinnedFolders.value = prefs.pinnedFolders
+        _pinnedVideos.value = prefs.pinnedVideos
 
         val nextBgPlay = if (refreshedGlobal.rememberState.backgroundPlay) {
             prefs.backgroundPlayEnabled

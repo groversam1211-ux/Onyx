@@ -126,6 +126,7 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -134,6 +135,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -333,6 +335,8 @@ fun NocturneLibraryScreen(
     val selectedVideoUris by viewModel.selectedVideoUris.collectAsState()
     val customPlaylists by viewModel.customPlaylists.collectAsState()
     val favoriteVideoUris by viewModel.favoriteVideoUris.collectAsState()
+    val pinnedFolderIds by viewModel.pinnedFolders.collectAsState()
+    val pinnedVideoUris by viewModel.pinnedVideos.collectAsState()
     val watchLaterVideoUris by viewModel.watchLaterVideoUris.collectAsState()
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
@@ -734,6 +738,8 @@ fun NocturneLibraryScreen(
                                     selectedVideoUris = selectedVideoUris,
                                     selectedFolderBucketIds = selectedFolderBucketIds,
                                     favoriteVideoUris = favoriteVideoUris,
+                                    pinnedFolderIds = pinnedFolderIds,
+                                    pinnedVideoUris = pinnedVideoUris,
                                     isRefreshing = isRefreshing,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HOME) tabScrollToTopTick.second else 0,
                                     onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
@@ -798,6 +804,7 @@ fun NocturneLibraryScreen(
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = toggleFavoriteWithSnackbar,
+                                    onTogglePinVideo = { viewModel.togglePinVideos(listOf(it)) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -858,6 +865,8 @@ fun NocturneLibraryScreen(
                                     globalSettings = globalSettings,
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
+                                    pinnedFolderIds = pinnedFolderIds,
+                                    pinnedVideoUris = pinnedVideoUris,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.SEARCH) tabScrollToTopTick.second else 0,
                                     onQueryChange = { viewModel.setSearchQuery(it) },
                                     onPillToggle = { viewModel.setSearchQuickFilter(it) },
@@ -871,6 +880,7 @@ fun NocturneLibraryScreen(
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = toggleFavoriteWithSnackbar,
+                                    onTogglePinVideo = { viewModel.togglePinVideos(listOf(it)) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -995,6 +1005,7 @@ fun NocturneLibraryScreen(
                                     lastPlayedVideo = lastPlayedVideo,
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
+                                    pinnedVideoUris = pinnedVideoUris,
                                     isRefreshing = isRefreshing,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.ALL_VIDEOS) tabScrollToTopTick.second else 0,
                                     onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
@@ -1003,6 +1014,7 @@ fun NocturneLibraryScreen(
                                     onPlayVideo = { video -> viewModel.openLibraryVideoSafely(video, allVideos) },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = toggleFavoriteWithSnackbar,
+                                    onTogglePinVideo = { viewModel.togglePinVideos(listOf(it)) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -1033,12 +1045,14 @@ fun NocturneLibraryScreen(
                                     lastPlayedVideo = lastPlayedVideo,
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
+                                    pinnedVideoUris = pinnedVideoUris,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.FAVORITES) tabScrollToTopTick.second else 0,
                                     onPlayVideo = { video ->
                                         viewModel.openLibraryVideoSafely(video, favoriteVideos)
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = toggleFavoriteWithSnackbar,
+                                    onTogglePinVideo = { viewModel.togglePinVideos(listOf(it)) },
                                     onAddToPlaylist = { uriStr -> pendingPlaylistAddUris = listOf(uriStr) },
                                     onLockInVault = { uriStr -> requestLockInVault(listOf(uriStr)) },
                                     onToggleWatched = { viewModel.toggleVideoWatchedStatus(it) },
@@ -1555,11 +1569,14 @@ fun NocturneLibraryScreen(
                     contextVideos.all { it.uriString in selectedVideoUris }
                 val allSelectedAreFavorites = selectedItems.isNotEmpty() &&
                     selectedItems.all { it.uriString in favoriteVideoUris }
+                val allSelectedPinned = selectedVideoUris.isNotEmpty() &&
+                    selectedVideoUris.all { it in pinnedVideoUris }
 
                 MultiSelectBatchActionBar(
                     selectedCount = selectedVideoUris.size,
                     allSelected = allSelected,
                     allSelectedAreFavorites = allSelectedAreFavorites,
+                    allSelectedPinned = allSelectedPinned,
                     accentColor = accentColor,
                     onPlaySelected = { viewModel.batchPlaySelected(contextVideos) },
                     onAddToPlaylist = {
@@ -1567,6 +1584,10 @@ fun NocturneLibraryScreen(
                     },
                     onToggleFavoriteSelected = {
                         viewModel.batchToggleFavoriteSelected(!allSelectedAreFavorites)
+                    },
+                    onTogglePinSelected = {
+                        viewModel.togglePinVideos(selectedVideoUris.toList())
+                        viewModel.clearMultiSelection()
                     },
                     onRenameSelected = {
                         val singleTarget = selectedItems.firstOrNull()
@@ -1610,12 +1631,19 @@ fun NocturneLibraryScreen(
                     val allVids = selectedFolders.flatMap { it.videos }
                     allVids.isNotEmpty() && allVids.all { it.watchStatus == WatchStatus.WATCHED }
                 }
+                val allSelectedFoldersPinned = selectedFolderBucketIds.isNotEmpty() &&
+                    selectedFolderBucketIds.all { it in pinnedFolderIds }
 
                 FolderMultiSelectBatchActionBar(
                     selectedCount = selectedFolders.size,
                     allSelected = allFoldersSelected,
                     allSelectedWatched = allSelectedFoldersWatched,
+                    allSelectedPinned = allSelectedFoldersPinned,
                     accentColor = accentColor,
+                    onTogglePinSelected = {
+                        viewModel.togglePinFolders(selectedFolderBucketIds.toList())
+                        selectedFolderBucketIds = emptySet()
+                    },
                     onPlaySelected = {
                         val queue = selectedFolders.flatMap { it.videos }.distinctBy { it.uri.toString() }
                         val startVideo = queue
@@ -2047,9 +2075,15 @@ fun NocturneLibraryScreen(
             val targetFolder = folderForOptionsSheet!!
             val allWatched = targetFolder.videos.isNotEmpty() &&
                 targetFolder.videos.all { it.watchStatus == WatchStatus.WATCHED }
+            val isFolderPinned = targetFolder.bucketId in pinnedFolderIds
             OnyxFolderOptionsBottomSheet(
                 folder = targetFolder,
                 allVideosWatched = allWatched,
+                isPinned = isFolderPinned,
+                onTogglePinFolder = {
+                    folderForOptionsSheet = null
+                    viewModel.togglePinFolders(listOf(targetFolder.bucketId))
+                },
                 onPlayFolder = {
                     folderForOptionsSheet = null
                     val queue = targetFolder.videos
@@ -3202,6 +3236,8 @@ private fun OnyxHomeTabContent(
     selectedVideoUris: Set<String>,
     selectedFolderBucketIds: Set<String> = emptySet(),
     favoriteVideoUris: Set<String> = emptySet(),
+    pinnedFolderIds: Set<String> = emptySet(),
+    pinnedVideoUris: Set<String> = emptySet(),
     isRefreshing: Boolean,
     scrollToTopTick: Int = 0,
     onPullToRefresh: () -> Unit,
@@ -3218,6 +3254,7 @@ private fun OnyxHomeTabContent(
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
+    onTogglePinVideo: (String) -> Unit = {},
     onAddToPlaylist: (String) -> Unit,
     onLockInVault: (String) -> Unit,
     onToggleWatched: (VideoItem) -> Unit,
@@ -3354,11 +3391,13 @@ private fun OnyxHomeTabContent(
                             lastPlayedVideo = lastPlayedVideo,
                             selectedVideoUris = selectedVideoUris,
                             favoriteVideoUris = favoriteVideoUris,
+                            pinnedVideoUris = pinnedVideoUris,
                             showEmptyState = false,
                             scrollToTopTick = scrollToTopTick,
                             onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
                             onToggleSelectVideo = onToggleSelectVideo,
                             onToggleFavorite = onToggleFavorite,
+                            onTogglePin = onTogglePinVideo,
                             onAddToPlaylist = onAddToPlaylist,
                             onLockInVault = onLockInVault,
                             onToggleWatched = onToggleWatched,
@@ -3481,10 +3520,12 @@ private fun OnyxHomeTabContent(
                 lastPlayedVideo = lastPlayedVideo,
                 selectedVideoUris = selectedVideoUris,
                 favoriteVideoUris = favoriteVideoUris,
+                pinnedVideoUris = pinnedVideoUris,
                 scrollToTopTick = scrollToTopTick,
                 onPlayVideo = { video -> onPlayVideo(video, allVideos) },
                 onToggleSelectVideo = onToggleSelectVideo,
                 onToggleFavorite = onToggleFavorite,
+                onTogglePin = onTogglePinVideo,
                 onAddToPlaylist = onAddToPlaylist,
                 onLockInVault = onLockInVault,
                 onToggleWatched = onToggleWatched,
@@ -3520,6 +3561,13 @@ private fun OnyxHomeTabContent(
                     folders
                 } else {
                     folders.filterNot { it.bucketId in optimisticallyHiddenBucketIds }
+                }
+            }
+            val (pinnedVisibleFolders, unpinnedVisibleFolders) = remember(visibleFolders, pinnedFolderIds) {
+                if (pinnedFolderIds.isEmpty()) {
+                    emptyList<VideoFolder>() to visibleFolders
+                } else {
+                    visibleFolders.partition { it.bucketId in pinnedFolderIds }
                 }
             }
             val handleSwipeHideFolder: (VideoFolder) -> Unit = remember(onHideFolder) {
@@ -3586,22 +3634,7 @@ private fun OnyxHomeTabContent(
                             .fillMaxSize()
                             .testTag("folders_glass_pockets_grid")
                     ) {
-                        item(
-                            key = "folders_header_glass_pockets",
-                            span = { GridItemSpan(maxLineSpan) },
-                            contentType = "section_header"
-                        ) {
-                            Text(
-                                text = "DEVICE FOLDERS",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                            )
-                        }
-                        items(visibleFolders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
+                        val renderGlassPocketItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                             val onCardClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
                                 {
@@ -3620,10 +3653,45 @@ private fun OnyxHomeTabContent(
                                 globalSettings = globalSettings,
                                 style = pocketStyle,
                                 isSelected = isFolderSelected,
+                                isPinned = isPinned,
                                 isMultiSelectMode = isFolderSelectMode,
                                 onClick = onCardClick,
                                 onLongClick = onCardLongClick
                             )
+                        }
+                        if (pinnedVisibleFolders.isNotEmpty()) {
+                            item(
+                                key = "folders_header_pinned_glass_pockets",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "section_header"
+                            ) {
+                                OnyxSectionOverlineHeader(
+                                    title = "PINNED",
+                                    horizontalPadding = 0.dp,
+                                    topPadding = 4.dp,
+                                    bottomPadding = 2.dp
+                                )
+                            }
+                            items(pinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
+                                renderGlassPocketItem(folder, true)
+                            }
+                        }
+                        if (unpinnedVisibleFolders.isNotEmpty()) {
+                            item(
+                                key = "folders_header_glass_pockets",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "section_header"
+                            ) {
+                                OnyxSectionOverlineHeader(
+                                    title = "DEVICE FOLDERS",
+                                    horizontalPadding = 0.dp,
+                                    topPadding = 4.dp,
+                                    bottomPadding = 2.dp
+                                )
+                            }
+                            items(unpinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
+                                renderGlassPocketItem(folder, false)
+                            }
                         }
                     }
                 }
@@ -3678,18 +3746,7 @@ private fun OnyxHomeTabContent(
                             .fillMaxSize()
                             .testTag("folders_cinema_cards_list")
                     ) {
-                        item(key = "folders_header_cinema", contentType = "section_header") {
-                            Text(
-                                text = "DEVICE FOLDERS",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.4.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 0.dp)
-                            )
-                        }
-                        items(visibleFolders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
+                        val renderCinemaFolderItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoFolder, Boolean) -> Unit = { folder, isPinned ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                             val rightFolderAction = remember(
                                 globalSettings.folderSwipeRightAction,
@@ -3757,10 +3814,37 @@ private fun OnyxHomeTabContent(
                                     globalSettings = globalSettings,
                                     style = cinemaStyle,
                                     isSelected = isFolderSelected,
+                                    isPinned = isPinned,
                                     isMultiSelectMode = isFolderSelectMode,
                                     onClick = onCardClick,
                                     onLongClick = onCardLongClick
                                 )
+                            }
+                        }
+                        if (pinnedVisibleFolders.isNotEmpty()) {
+                            item(key = "folders_header_pinned_cinema", contentType = "section_header") {
+                                OnyxSectionOverlineHeader(
+                                    title = "PINNED",
+                                    horizontalPadding = 0.dp,
+                                    topPadding = 4.dp,
+                                    bottomPadding = 0.dp
+                                )
+                            }
+                            items(pinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
+                                renderCinemaFolderItem(folder, true)
+                            }
+                        }
+                        if (unpinnedVisibleFolders.isNotEmpty()) {
+                            item(key = "folders_header_cinema", contentType = "section_header") {
+                                OnyxSectionOverlineHeader(
+                                    title = "DEVICE FOLDERS",
+                                    horizontalPadding = 0.dp,
+                                    topPadding = 4.dp,
+                                    bottomPadding = 0.dp
+                                )
+                            }
+                            items(unpinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
+                                renderCinemaFolderItem(folder, false)
                             }
                         }
                     }
@@ -3817,10 +3901,7 @@ private fun OnyxHomeTabContent(
                             .fillMaxSize()
                             .testTag("folders_list")
                     ) {
-                        item(key = "folders_header_list", contentType = "section_header") {
-                            OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
-                        }
-                        items(visibleFolders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
+                        val renderListFolderItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoFolder, Boolean) -> Unit = { folder, isPinned ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
                             val rightFolderAction = remember(
                                 globalSettings.folderSwipeRightAction,
@@ -3891,6 +3972,7 @@ private fun OnyxHomeTabContent(
                                         compactListStyle = compactStyle,
                                         globalSettings = globalSettings,
                                         isSelected = isFolderSelected,
+                                        isPinned = isPinned,
                                         isMultiSelectMode = isFolderSelectMode,
                                         onClick = onRowClick,
                                         onLongClick = onRowLongClick
@@ -3906,6 +3988,22 @@ private fun OnyxHomeTabContent(
                                         )
                                     )
                                 }
+                            }
+                        }
+                        if (pinnedVisibleFolders.isNotEmpty()) {
+                            item(key = "folders_header_pinned_list", contentType = "section_header") {
+                                OnyxSectionOverlineHeader(title = "PINNED")
+                            }
+                            items(pinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
+                                renderListFolderItem(folder, true)
+                            }
+                        }
+                        if (unpinnedVisibleFolders.isNotEmpty()) {
+                            item(key = "folders_header_list", contentType = "section_header") {
+                                OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
+                            }
+                            items(unpinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
+                                renderListFolderItem(folder, false)
                             }
                         }
                     }
@@ -3933,7 +4031,12 @@ private fun homeMeasuredBottomContentPadding(isSelectionBarActive: Boolean): Dp 
 }
 
 @Composable
-private fun OnyxSectionOverlineHeader(title: String) {
+private fun OnyxSectionOverlineHeader(
+    title: String,
+    horizontalPadding: Dp = 16.dp,
+    topPadding: Dp = 6.dp,
+    bottomPadding: Dp = 6.dp
+) {
     Text(
         text = title,
         fontFamily = JetBrainsMonoFontFamily,
@@ -3941,7 +4044,12 @@ private fun OnyxSectionOverlineHeader(title: String) {
         fontSize = 11.sp,
         letterSpacing = 1.4.sp,
         color = TextSecondary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
+        modifier = Modifier.padding(
+            start = horizontalPadding,
+            end = horizontalPadding,
+            top = topPadding,
+            bottom = bottomPadding
+        )
     )
 }
 
@@ -4197,6 +4305,7 @@ private fun OnyxBorderlessFolderRow(
     compactListStyle: CompactListFolderStyle = CompactListFolderStyle.THUMBNAIL,
     globalSettings: NocturneGlobalSettings,
     isSelected: Boolean = false,
+    isPinned: Boolean = false,
     isMultiSelectMode: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
@@ -4408,6 +4517,15 @@ private fun OnyxBorderlessFolderRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (isPinned) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.VerticalAlignTop,
+                            contentDescription = "Pinned",
+                            tint = TextSecondary.copy(alpha = 0.78f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                     if (globalSettings.showFolderNewTag && folder.newVideoCount > 0) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
@@ -4490,6 +4608,7 @@ private fun OnyxCinemaFolderGridCard(
     folder: VideoFolder,
     globalSettings: NocturneGlobalSettings,
     isSelected: Boolean = false,
+    isPinned: Boolean = false,
     isMultiSelectMode: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
@@ -4616,15 +4735,27 @@ private fun OnyxCinemaFolderGridCard(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        Text(
-            text = folder.name,
-            fontFamily = SpaceGroteskFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = folder.name,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isPinned) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.VerticalAlignTop,
+                    contentDescription = "Pinned",
+                    tint = TextSecondary.copy(alpha = 0.78f),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
         if (metaParts.isNotEmpty()) {
             Text(
                 text = metaParts.joinToString(" • "),
@@ -4650,6 +4781,7 @@ private fun OnyxAllVideosTabContent(
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
     favoriteVideoUris: Set<String>,
+    pinnedVideoUris: Set<String> = emptySet(),
     isRefreshing: Boolean,
     scrollToTopTick: Int = 0,
     onPullToRefresh: () -> Unit,
@@ -4658,6 +4790,7 @@ private fun OnyxAllVideosTabContent(
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onTogglePinVideo: (String) -> Unit = {},
     onAddToPlaylist: (String) -> Unit,
     onLockInVault: (String) -> Unit,
     onToggleWatched: (VideoItem) -> Unit,
@@ -4706,12 +4839,14 @@ private fun OnyxAllVideosTabContent(
             lastPlayedVideo = lastPlayedVideo,
             selectedVideoUris = selectedVideoUris,
             favoriteVideoUris = favoriteVideoUris,
+            pinnedVideoUris = pinnedVideoUris,
             isInitialScanComplete = isInitialScanComplete,
             isScanning = isScanning,
             sectionHeaderTitle = "ALL LOCAL VIDEOS",
             onPlayVideo = onPlayVideo,
             onToggleSelectVideo = onToggleSelectVideo,
             onToggleFavorite = onToggleFavorite,
+            onTogglePin = onTogglePinVideo,
             onAddToPlaylist = onAddToPlaylist,
             onLockInVault = onLockInVault,
             onToggleWatched = onToggleWatched,
@@ -4734,10 +4869,12 @@ private fun OnyxFavoritesTabContent(
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
     favoriteVideoUris: Set<String>,
+    pinnedVideoUris: Set<String> = emptySet(),
     scrollToTopTick: Int = 0,
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onTogglePinVideo: (String) -> Unit = {},
     onAddToPlaylist: (String) -> Unit,
     onLockInVault: (String) -> Unit,
     onToggleWatched: (VideoItem) -> Unit,
@@ -4811,10 +4948,13 @@ private fun OnyxFavoritesTabContent(
         lastPlayedVideo = lastPlayedVideo,
         selectedVideoUris = selectedVideoUris,
         favoriteVideoUris = favoriteVideoUris,
+        pinnedVideoUris = pinnedVideoUris,
+        enablePinSections = false,
         sectionHeaderTitle = "FAVORITE VIDEOS",
         onPlayVideo = onPlayVideo,
         onToggleSelectVideo = onToggleSelectVideo,
         onToggleFavorite = onToggleFavorite,
+        onTogglePin = onTogglePinVideo,
         onAddToPlaylist = onAddToPlaylist,
         onLockInVault = onLockInVault,
         onToggleWatched = onToggleWatched,
@@ -4836,6 +4976,8 @@ private fun OnyxVideosCollectionContent(
     lastPlayedVideo: VideoItem?,
     selectedVideoUris: Set<String>,
     favoriteVideoUris: Set<String> = emptySet(),
+    pinnedVideoUris: Set<String> = emptySet(),
+    enablePinSections: Boolean = true,
     isInitialScanComplete: Boolean = true,
     isScanning: Boolean = false,
     showEmptyState: Boolean = true,
@@ -4843,6 +4985,7 @@ private fun OnyxVideosCollectionContent(
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
+    onTogglePin: ((String) -> Unit)? = null,
     onAddToPlaylist: (String) -> Unit,
     onLockInVault: (String) -> Unit,
     onToggleWatched: (VideoItem) -> Unit,
@@ -4933,6 +5076,13 @@ private fun OnyxVideosCollectionContent(
                 }
         }
         val isGridMultiSelect = selectedVideoUris.isNotEmpty()
+        val (pinnedGridVideos, unpinnedGridVideos) = remember(videos, pinnedVideoUris, enablePinSections) {
+            if (!enablePinSections || pinnedVideoUris.isEmpty()) {
+                emptyList<VideoItem>() to videos
+            } else {
+                videos.partition { it.uriString in pinnedVideoUris }
+            }
+        }
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(2),
@@ -4948,7 +5098,7 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_grid")
         ) {
-            items(videos, key = { it.stableItemKey }, contentType = { "video_grid_card" }) { video ->
+            val renderVideoGridCard: @Composable (VideoItem, Boolean) -> Unit = { video, isPinned ->
                 val uriStr = video.uriString
                 val isSelected = uriStr in selectedVideoUris
                 val isFavorite = uriStr in favoriteVideoUris
@@ -4983,12 +5133,14 @@ private fun OnyxVideosCollectionContent(
                     globalSettings = globalSettings,
                     isSelected = isSelected,
                     isFavorite = isFavorite,
+                    isPinned = isPinned,
                     isMultiSelectMode = isGridMultiSelect,
                     onClick = onCardClick,
                     onLongClick = onCardLongClick,
                     onThumbnailClick = onThumbClick,
                     onPlay = remember(video, onPlayVideo) { { onPlayVideo(video) } },
                     onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                    onTogglePin = onTogglePin?.let { cb -> remember(uriStr, cb) { { cb(uriStr) } } },
                     onAddToPlaylist = remember(uriStr, onAddToPlaylist) { { onAddToPlaylist(uriStr) } },
                     onLockInVault = remember(uriStr, onLockInVault) { { onLockInVault(uriStr) } },
                     onToggleWatched = remember(video, onToggleWatched) { { onToggleWatched(video) } },
@@ -4996,6 +5148,44 @@ private fun OnyxVideosCollectionContent(
                     onDeleteVideo = remember(video, onDeleteVideo) { { onDeleteVideo(video) } },
                     onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                 )
+            }
+            if (pinnedGridVideos.isNotEmpty()) {
+                item(
+                    key = "videos_pinned_grid_header",
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = "section_header"
+                ) {
+                    OnyxSectionOverlineHeader(
+                        title = "PINNED",
+                        horizontalPadding = 0.dp,
+                        topPadding = 2.dp,
+                        bottomPadding = 0.dp
+                    )
+                }
+                items(pinnedGridVideos, key = { it.stableItemKey }, contentType = { "video_grid_card" }) { video ->
+                    renderVideoGridCard(video, true)
+                }
+                if (unpinnedGridVideos.isNotEmpty()) {
+                    item(
+                        key = "videos_section_grid_header",
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = "section_header"
+                    ) {
+                        OnyxSectionOverlineHeader(
+                            title = sectionHeaderTitle,
+                            horizontalPadding = 0.dp,
+                            topPadding = 4.dp,
+                            bottomPadding = 0.dp
+                        )
+                    }
+                    items(unpinnedGridVideos, key = { it.stableItemKey }, contentType = { "video_grid_card" }) { video ->
+                        renderVideoGridCard(video, false)
+                    }
+                }
+            } else {
+                items(videos, key = { it.stableItemKey }, contentType = { "video_grid_card" }) { video ->
+                    renderVideoGridCard(video, video.uriString in pinnedVideoUris)
+                }
             }
         }
     } else {
@@ -5062,6 +5252,13 @@ private fun OnyxVideosCollectionContent(
         val canInstantVaultMove = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
         val isListMultiSelect = selectedVideoUris.isNotEmpty()
         val onShareVideo = remember(rowContext) { { target: VideoItem -> shareVideoWithSystemSheet(rowContext, target) } }
+        val (pinnedListVideos, unpinnedListVideos) = remember(visibleVideos, pinnedVideoUris, enablePinSections) {
+            if (!enablePinSections || pinnedVideoUris.isEmpty()) {
+                emptyList<VideoItem>() to visibleVideos
+            } else {
+                visibleVideos.partition { it.uriString in pinnedVideoUris }
+            }
+        }
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = videosBottomPadding),
@@ -5069,10 +5266,7 @@ private fun OnyxVideosCollectionContent(
                 .fillMaxSize()
                 .testTag("videos_list")
         ) {
-            item(key = "videos_section_header", contentType = "section_header") {
-                OnyxSectionOverlineHeader(title = sectionHeaderTitle)
-            }
-            items(visibleVideos, key = { it.stableItemKey }, contentType = { "video_list_row" }) { video ->
+            val renderVideoListRow: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoItem, Boolean) -> Unit = { video, isPinned ->
                 val uriStr = video.uriString
                 val itemKey = video.stableItemKey
                 val isSelected = uriStr in selectedVideoUris
@@ -5171,12 +5365,14 @@ private fun OnyxVideosCollectionContent(
                             globalSettings = globalSettings,
                             isSelected = isSelected,
                             isFavorite = isFavorite,
+                            isPinned = isPinned,
                             isMultiSelectMode = isListMultiSelect,
                             onClick = onRowClick,
                             onLongClick = onRowLongClick,
                             onThumbnailClick = onRowThumbClick,
                             onPlay = remember(video, onPlayVideo) { { onPlayVideo(video) } },
                             onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                            onTogglePin = onTogglePin?.let { cb -> remember(uriStr, cb) { { cb(uriStr) } } },
                             onAddToPlaylist = remember(uriStr, onAddToPlaylist) { { onAddToPlaylist(uriStr) } },
                             onLockInVault = remember(uriStr, onLockInVault) { { onLockInVault(uriStr) } },
                             onToggleWatched = remember(video, onToggleWatched) { { onToggleWatched(video) } },
@@ -5190,6 +5386,29 @@ private fun OnyxVideosCollectionContent(
                         thickness = 0.5.dp,
                         modifier = Modifier.padding(start = if (compact) 104.dp else 124.dp, end = 16.dp)
                     )
+                }
+            }
+            if (pinnedListVideos.isNotEmpty()) {
+                item(key = "videos_pinned_header", contentType = "section_header") {
+                    OnyxSectionOverlineHeader(title = "PINNED")
+                }
+                items(pinnedListVideos, key = { it.stableItemKey }, contentType = { "video_list_row" }) { video ->
+                    renderVideoListRow(video, true)
+                }
+                if (unpinnedListVideos.isNotEmpty()) {
+                    item(key = "videos_section_header", contentType = "section_header") {
+                        OnyxSectionOverlineHeader(title = sectionHeaderTitle)
+                    }
+                    items(unpinnedListVideos, key = { it.stableItemKey }, contentType = { "video_list_row" }) { video ->
+                        renderVideoListRow(video, false)
+                    }
+                }
+            } else {
+                item(key = "videos_section_header", contentType = "section_header") {
+                    OnyxSectionOverlineHeader(title = sectionHeaderTitle)
+                }
+                items(visibleVideos, key = { it.stableItemKey }, contentType = { "video_list_row" }) { video ->
+                    renderVideoListRow(video, video.uriString in pinnedVideoUris)
                 }
             }
         }
@@ -5315,12 +5534,14 @@ internal fun OnyxBorderlessVideoRow(
     globalSettings: NocturneGlobalSettings,
     isSelected: Boolean,
     isFavorite: Boolean = false,
+    isPinned: Boolean = false,
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onThumbnailClick: () -> Unit,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit = {},
+    onTogglePin: (() -> Unit)? = null,
     onAddToPlaylist: () -> Unit,
     onLockInVault: () -> Unit,
     onToggleWatched: () -> Unit,
@@ -5479,6 +5700,24 @@ internal fun OnyxBorderlessVideoRow(
             )
             Spacer(modifier = Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isPinned) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clip(OnyxListBadgeShape4Dp)
+                            .background(onyxTheme.badgeFillColor)
+                            .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "PIN",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            color = TextPrimary
+                        )
+                    }
+                }
                 if (globalSettings.showNewTag && video.isNew) {
                     Box(
                         modifier = Modifier
@@ -5527,8 +5766,10 @@ internal fun OnyxBorderlessVideoRow(
                 expanded = showMenu,
                 isWatched = video.watchStatus == WatchStatus.WATCHED,
                 isFavorite = isFavorite,
+                isPinned = isPinned,
                 onDismiss = { showMenu = false },
                 onPlay = onPlay,
+                onTogglePin = onTogglePin,
                 onToggleFavorite = onToggleFavorite,
                 onAddToPlaylist = onAddToPlaylist,
                 onLockInVault = onLockInVault,
@@ -5550,12 +5791,14 @@ private fun OnyxCinemaGridCard(
     globalSettings: NocturneGlobalSettings,
     isSelected: Boolean,
     isFavorite: Boolean = false,
+    isPinned: Boolean = false,
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onThumbnailClick: () -> Unit = onClick,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit = {},
+    onTogglePin: (() -> Unit)? = null,
     onAddToPlaylist: () -> Unit,
     onLockInVault: () -> Unit,
     onToggleWatched: () -> Unit,
@@ -5689,12 +5932,33 @@ private fun OnyxCinemaGridCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = metaLine,
-                    fontSize = 11.sp,
-                    color = TextSecondary,
-                    maxLines = 1
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isPinned) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 5.dp)
+                                .clip(OnyxListBadgeShape4Dp)
+                                .background(onyxTheme.badgeFillColor)
+                                .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "PIN",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                    Text(
+                        text = metaLine,
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Box {
                 IconButton(
@@ -5712,8 +5976,10 @@ private fun OnyxCinemaGridCard(
                     expanded = showMenu,
                     isWatched = video.watchStatus == WatchStatus.WATCHED,
                     isFavorite = isFavorite,
+                    isPinned = isPinned,
                     onDismiss = { showMenu = false },
                     onPlay = onPlay,
+                    onTogglePin = onTogglePin,
                     onToggleFavorite = onToggleFavorite,
                     onAddToPlaylist = onAddToPlaylist,
                     onLockInVault = onLockInVault,
@@ -5732,8 +5998,10 @@ private fun VideoRowActionsDropdown(
     expanded: Boolean,
     isWatched: Boolean,
     isFavorite: Boolean = false,
+    isPinned: Boolean = false,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
+    onTogglePin: (() -> Unit)? = null,
     onToggleFavorite: () -> Unit = {},
     onAddToPlaylist: () -> Unit,
     onLockInVault: () -> Unit,
@@ -5764,6 +6032,29 @@ private fun VideoRowActionsDropdown(
                 onPlay()
             }
         )
+        if (onTogglePin != null) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = if (isPinned) "Unpin" else "Pin to Top",
+                        color = TextPrimary,
+                        fontSize = 13.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.VerticalAlignTop,
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onTogglePin()
+                }
+            )
+        }
         DropdownMenuItem(
             text = {
                 Text(
@@ -6428,6 +6719,8 @@ private fun OnyxSearchTabContent(
     globalSettings: NocturneGlobalSettings,
     selectedVideoUris: Set<String>,
     favoriteVideoUris: Set<String> = emptySet(),
+    pinnedFolderIds: Set<String> = emptySet(),
+    pinnedVideoUris: Set<String> = emptySet(),
     scrollToTopTick: Int = 0,
     onQueryChange: (String) -> Unit,
     onPillToggle: (SearchQuickFilterPill) -> Unit,
@@ -6436,6 +6729,7 @@ private fun OnyxSearchTabContent(
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
+    onTogglePinVideo: (String) -> Unit = {},
     onAddToPlaylist: (String) -> Unit,
     onLockInVault: (String) -> Unit,
     onToggleWatched: (VideoItem) -> Unit,
@@ -6618,6 +6912,7 @@ private fun OnyxSearchTabContent(
                     OnyxBorderlessFolderRow(
                         folder = folder,
                         globalSettings = globalSettings,
+                        isPinned = folder.bucketId in pinnedFolderIds,
                         onClick = remember(folder, onOpenFolder) { { onOpenFolder(folder) } },
                         onLongClick = remember(folder, onFolderLongClick) { { onFolderLongClick(folder) } }
                     )
@@ -6735,12 +7030,14 @@ private fun OnyxSearchTabContent(
                             globalSettings = globalSettings,
                             isSelected = isSelected,
                             isFavorite = isFavorite,
+                            isPinned = uriStr in pinnedVideoUris,
                             isMultiSelectMode = isSearchMultiSelect,
                             onClick = onRowClick,
                             onLongClick = onRowLongClick,
                             onThumbnailClick = onRowThumbClick,
                             onPlay = remember(video, filteredVideos, onPlayVideo) { { onPlayVideo(video, filteredVideos) } },
                             onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
+                            onTogglePin = remember(uriStr, onTogglePinVideo) { { onTogglePinVideo(uriStr) } },
                             onAddToPlaylist = remember(uriStr, onAddToPlaylist) { { onAddToPlaylist(uriStr) } },
                             onLockInVault = remember(uriStr, onLockInVault) { { onLockInVault(uriStr) } },
                             onToggleWatched = remember(video, onToggleWatched) { { onToggleWatched(video) } },
@@ -6769,10 +7066,12 @@ private fun MultiSelectBatchActionBar(
     selectedCount: Int,
     allSelected: Boolean,
     allSelectedAreFavorites: Boolean,
+    allSelectedPinned: Boolean = false,
     accentColor: Color,
     onPlaySelected: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onToggleFavoriteSelected: () -> Unit,
+    onTogglePinSelected: () -> Unit = {},
     onRenameSelected: () -> Unit,
     onMoveToVault: () -> Unit,
     onDeleteSelected: () -> Unit,
@@ -6805,7 +7104,7 @@ private fun MultiSelectBatchActionBar(
             .padding(horizontal = 10.dp, vertical = 10.dp)
             .testTag("multi_select_batch_bar")
     ) {
-        // Top Row: "X Selected" + ONLY TWO clean controls: Morphing Select/Deselect All + Close (✕)
+        // Top Row: "X Selected" + [ Pin/Unpin Pill | Select/Deselect All + Close (✕) ]
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -6824,7 +7123,9 @@ private fun MultiSelectBatchActionBar(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -6833,6 +7134,17 @@ private fun MultiSelectBatchActionBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                SelectionPinActionPill(
+                    allPinned = allSelectedPinned,
+                    onClick = onTogglePinSelected,
+                    testTag = "batch_pin_button"
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
+                )
                 // 1. Single Morphing Select All (DoneAll) / Deselect All (RemoveCircleOutline) Toggle
                 IconButton(
                     onClick = {
@@ -6958,7 +7270,9 @@ private fun FolderMultiSelectBatchActionBar(
     selectedCount: Int,
     allSelected: Boolean,
     allSelectedWatched: Boolean,
+    allSelectedPinned: Boolean = false,
     accentColor: Color,
+    onTogglePinSelected: () -> Unit = {},
     onPlaySelected: () -> Unit,
     onHideSelected: () -> Unit,
     onToggleWatchedSelected: () -> Unit,
@@ -7010,7 +7324,9 @@ private fun FolderMultiSelectBatchActionBar(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -7018,6 +7334,17 @@ private fun FolderMultiSelectBatchActionBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                SelectionPinActionPill(
+                    allPinned = allSelectedPinned,
+                    onClick = onTogglePinSelected,
+                    testTag = "folder_batch_pin_button"
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
+                )
                 IconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -7123,6 +7450,60 @@ private fun FolderMultiSelectBatchActionBar(
                     .testTag("folder_batch_delete_button")
             )
         }
+    }
+}
+
+@Composable
+private fun SelectionPinActionPill(
+    allPinned: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val haptic = LocalHapticFeedback.current
+    val containerColor = if (allPinned) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        OnyxActivePill
+    }
+    val contentColor = if (allPinned) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val label = if (allPinned) "Unpin" else "Pin"
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .heightIn(min = 30.dp)
+            .clip(CircleShape)
+            .background(containerColor)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .semantics {
+                contentDescription = if (allPinned) "Unpin selected" else "Pin selected to top"
+            }
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.VerticalAlignTop,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -7299,6 +7680,8 @@ fun VideoAsyncThumbnail(
 private fun OnyxFolderOptionsBottomSheet(
     folder: VideoFolder,
     allVideosWatched: Boolean,
+    isPinned: Boolean = false,
+    onTogglePinFolder: () -> Unit = {},
     onPlayFolder: () -> Unit,
     onHideFolder: () -> Unit,
     onToggleMarkAllWatched: () -> Unit,
@@ -7404,6 +7787,14 @@ private fun OnyxFolderOptionsBottomSheet(
                 iconTint = onyxTheme.accentColor,
                 testTag = "folder_action_play",
                 onClick = { dismissSmoothly(onPlayFolder) }
+            )
+            FolderOptionSheetRow(
+                icon = Icons.Rounded.VerticalAlignTop,
+                title = if (isPinned) "Unpin Folder" else "Pin Folder to Top",
+                subtitle = if (isPinned) "Remove folder from top pinned section" else "Keep this folder pinned at the top of Home",
+                iconTint = TextPrimary,
+                testTag = "folder_action_pin",
+                onClick = { dismissSmoothly(onTogglePinFolder) }
             )
             FolderOptionSheetRow(
                 icon = Icons.Default.VisibilityOff,

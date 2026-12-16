@@ -1133,6 +1133,60 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putStringSet("stage3_watch_later_video_uris", value.toSet()).apply()
         }
 
+    var pinnedFolders: Set<String>
+        get() = prefs.getStringSet("onyx_pinned_folders_v1", emptySet())
+            ?.filterTo(LinkedHashSet()) { it.isNotBlank() }
+            ?: emptySet()
+        set(value) {
+            val cleaned = value.filterTo(HashSet(value.size)) { it.isNotBlank() }
+            prefs.edit().putStringSet("onyx_pinned_folders_v1", cleaned).apply()
+        }
+
+    var pinnedVideos: Set<String>
+        get() = prefs.getStringSet("onyx_pinned_videos_v1", emptySet())
+            ?.filterTo(LinkedHashSet()) { it.isNotBlank() }
+            ?: emptySet()
+        set(value) {
+            val cleaned = value.filterTo(HashSet(value.size)) { it.isNotBlank() }
+            prefs.edit().putStringSet("onyx_pinned_videos_v1", cleaned).apply()
+        }
+
+    fun togglePinFolders(folderKeys: Collection<String>): Pair<Set<String>, Boolean> {
+        val cleaned = folderKeys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val current = pinnedFolders
+        if (cleaned.isEmpty()) return current to false
+        val allPinned = cleaned.all { it in current }
+        val next = current.toMutableSet()
+        val pinnedNow = if (allPinned) {
+            next.removeAll(cleaned.toSet())
+            false
+        } else {
+            next.addAll(cleaned)
+            true
+        }
+        val committed = next.toSet()
+        pinnedFolders = committed
+        return committed to pinnedNow
+    }
+
+    fun togglePinVideos(videoKeys: Collection<String>): Pair<Set<String>, Boolean> {
+        val cleaned = videoKeys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val current = pinnedVideos
+        if (cleaned.isEmpty()) return current to false
+        val allPinned = cleaned.all { it in current }
+        val next = current.toMutableSet()
+        val pinnedNow = if (allPinned) {
+            next.removeAll(cleaned.toSet())
+            false
+        } else {
+            next.addAll(cleaned)
+            true
+        }
+        val committed = next.toSet()
+        pinnedVideos = committed
+        return committed to pinnedNow
+    }
+
     fun toggleFavoriteVideo(uriString: String): Set<String> {
         if (uriString.isBlank()) return favoriteVideoUris
         val cur = getOrderedFavoriteVideoUris().toMutableList()

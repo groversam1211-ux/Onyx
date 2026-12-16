@@ -105,6 +105,7 @@ object NocturneBackupManager {
         "stage3_favorite_video_uris",
         "onyx_favorite_video_uris_ordered_v1",
         "stage3_watch_later_video_uris",
+        "onyx_pinned_videos_v1",
         "stage3_favorite_stream_uris",
         "stage3_custom_playlists_json",
         "onyx_ext_pos_lru_order_v1"
@@ -278,6 +279,9 @@ object NocturneBackupManager {
         if ("stage2_disp_shadow_lift" !in backup.settingsEntries) {
             editor.remove("stage2_disp_shadow_lift")
         }
+        if ("onyx_pinned_folders_v1" !in backup.settingsEntries) {
+            editor.remove("onyx_pinned_folders_v1")
+        }
         backup.settingsEntries.forEach { (key, typedVal) ->
             if (!isDenylistedBackupKey(key)) {
                 writeTypedValue(editor, key, typedVal)
@@ -290,6 +294,9 @@ object NocturneBackupManager {
                 "onyx_favorite_video_uris_ordered_v1" !in backup.historyEntries
             ) {
                 editor.remove("onyx_favorite_video_uris_ordered_v1")
+            }
+            if ("onyx_pinned_videos_v1" !in backup.historyEntries) {
+                editor.remove("onyx_pinned_videos_v1")
             }
             backup.historyEntries.forEach { (key, typedVal) ->
                 if (!isDenylistedBackupKey(key)) {
