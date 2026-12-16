@@ -1,17 +1,36 @@
-name: Build Onyx Display Font
+name: Build Onyx Cinema Font
 
 on:
   workflow_dispatch:
     inputs:
-      stroke_width:
-        description: 'Stroke width on 1000 UPM grid'
+      lowercase_style:
+        description: 'Lowercase donor variable font style'
         required: true
-        default: '62'
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - outfit
+          - jura
+      lowercase_weight:
+        description: 'Donor wght axis value (matches Dune Rise stroke thickness)'
+        required: true
+        default: '380'
         type: string
-      tracking:
-        description: 'Tracking / horizontal sidebearing units'
+      lowercase_scale:
+        description: 'Fine-tuning multiplier on top of cap-height alignment'
         required: true
-        default: '64'
+        default: '1.04'
+        type: string
+      lowercase_width:
+        description: 'Horizontal stretch multiplier for wide geometric proportions'
+        required: true
+        default: '1.08'
+        type: string
+      tracking_delta:
+        description: 'Optional spacing tweak added to transplanted advanceWidth'
+        required: true
+        default: '0'
         type: string
 
 jobs:
@@ -28,40 +47,52 @@ jobs:
           python-version: '3.11'
 
       - name: Install font foundry dependencies
-        run: python -m pip install --upgrade pip && pip install fonttools shapely pillow
+        run: python -m pip install --upgrade pip && pip install fonttools pillow
 
-      - name: Generate Onyx Display font and previews
+      - name: Generate Onyx Cinema hybrid font(s) and UI previews
         run: |
           python tools/font_foundry/generate_onyx_display.py \
-            --stroke-width "${{ inputs.stroke_width }}" \
-            --tracking "${{ inputs.tracking }}" \
+            --lowercase-style "${{ inputs.lowercase_style }}" \
+            --lowercase-weight "${{ inputs.lowercase_weight }}" \
+            --lowercase-scale "${{ inputs.lowercase_scale }}" \
+            --lowercase-width "${{ inputs.lowercase_width }}" \
+            --tracking-delta "${{ inputs.tracking_delta }}" \
             --out-dir tools/font_foundry/out
 
       - name: Verify outputs and summarize build
         run: |
           OUT_DIR="tools/font_foundry/out"
-          for file in onyx_display.ttf preview_oled_dark.png preview_warm_cream.png; do
-            if [ ! -s "${OUT_DIR}/${file}" ]; then
-              echo "Missing or empty output: ${OUT_DIR}/${file}"
-              exit 1
-            fi
-          done
+          STYLE="${{ inputs.lowercase_style }}"
+          if [ "$STYLE" = "both" ]; then
+            STYLES="outfit jura"
+          else
+            STYLES="$STYLE"
+          fi
           {
-            echo "### Onyx Display Font Build"
+            echo "### Onyx Cinema Font Build"
             echo ""
-            echo "- **Stroke Width:** \`${{ inputs.stroke_width }}\`"
-            echo "- **Tracking:** \`${{ inputs.tracking }}\`"
+            echo "- **Lowercase Style:** \`${STYLE}\`"
+            echo "- **Lowercase Weight:** \`${{ inputs.lowercase_weight }}\`"
+            echo "- **Lowercase Scale:** \`${{ inputs.lowercase_scale }}\`"
+            echo "- **Lowercase Width:** \`${{ inputs.lowercase_width }}\`"
+            echo "- **Tracking Delta:** \`${{ inputs.tracking_delta }}\`"
             echo ""
             echo "| Artifact | Size (bytes) |"
             echo "| :--- | ---: |"
-            for file in onyx_display.ttf preview_oled_dark.png preview_warm_cream.png; do
-              size=$(wc -c < "${OUT_DIR}/${file}")
-              echo "| \`${file}\` | ${size} |"
+            for s in $STYLES; do
+              for file in "onyx_cinema_${s}.ttf" "preview_${s}_oled_dark.png" "preview_${s}_warm_cream.png"; do
+                if [ ! -s "${OUT_DIR}/${file}" ]; then
+                  echo "Missing or empty output: ${OUT_DIR}/${file}"
+                  exit 1
+                fi
+                size=$(wc -c < "${OUT_DIR}/${file}")
+                echo "| \`${file}\` | ${size} |"
+              done
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload font and preview artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: onyx-display-font-preview
+          name: onyx-cinema-font-preview
           path: tools/font_foundry/out/
