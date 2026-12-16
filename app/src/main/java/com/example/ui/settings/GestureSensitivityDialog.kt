@@ -536,9 +536,9 @@ private fun GestureSensitivityControlsBody(
 
         // 7. Edge Swipe Dead-Zone: Narrow (16dp), Standard (28dp), Wide (44dp) — default Standard (28dp)
         val deadZoneOptions = listOf(
-            16 to "Narrow (16dp)",
-            28 to "Standard (28dp)",
-            44 to "Wide (44dp)"
+            16 to "Narrow",
+            28 to "Standard",
+            44 to "Wide"
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -547,7 +547,7 @@ private fun GestureSensitivityControlsBody(
                 .clip(RoundedCornerShape(18.dp))
                 .background(onyxTheme.glassSurfaceColor)
                 .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(18.dp))
-                .padding(15.dp)
+                .padding(horizontal = 15.dp, vertical = 13.dp)
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -568,23 +568,33 @@ private fun GestureSensitivityControlsBody(
                         color = TextSecondary
                     )
                 }
-                Text(
-                    text = "${config.edgeSwipeDeadZoneDp}dp",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    color = accentColor
-                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.16f))
+                        .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${config.edgeSwipeDeadZoneDp}dp",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = accentColor
+                    )
+                }
             }
-            FlowRow(
+            Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 deadZoneOptions.forEach { (dpVal, label) ->
                     val selected = config.edgeSwipeDeadZoneDp == dpVal
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .weight(1f)
                             .clip(CircleShape)
                             .background(
                                 if (isLight) {
@@ -605,7 +615,7 @@ private fun GestureSensitivityControlsBody(
                             .clickable {
                                 onUpdateConfig { it.copy(edgeSwipeDeadZoneDp = dpVal) }
                             }
-                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                            .padding(horizontal = 8.dp, vertical = 9.dp)
                             .testTag("chip_edge_dead_zone_${dpVal}dp")
                     ) {
                         Text(
@@ -613,6 +623,8 @@ private fun GestureSensitivityControlsBody(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
                             color = if (isLight) {
                                 if (selected) lightSelectedFg else Color(0xFF14171F)
                             } else {

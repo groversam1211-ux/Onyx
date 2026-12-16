@@ -2580,46 +2580,57 @@ private fun ListSettingsSubScreen(
                 title = "PERIOD TAGGED AS 'NEW'",
                 isHighlighted = highlightedSettingId == "list_new_period"
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    NewTagPeriod.entries.forEach { period ->
-                        val selected = settings.newTagPeriod == period
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (isLight) {
-                                        if (selected) lightSelectedBg else Color(0xFFEBF0F7)
-                                    } else {
-                                        if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
-                                    }
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isLight) {
-                                        if (selected) lightSelectedBg else Color(0x1A111318)
-                                    } else {
-                                        if (selected) accentColor else NocturneBorder
-                                    },
-                                    CircleShape
-                                )
-                                .clickable { onUpdate { it.copy(newTagPeriod = period) } }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                                .testTag("setting_new_period_${period.name.lowercase()}")
+                    NewTagPeriod.entries.chunked(3).forEach { rowPeriods ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = period.label,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = if (isLight) {
-                                    if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
-                                } else {
-                                    if (selected) accentColor else TextSecondary
+                            rowPeriods.forEach { period ->
+                                val selected = settings.newTagPeriod == period
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isLight) {
+                                                if (selected) lightSelectedBg else Color(0xFFEBF0F7)
+                                            } else {
+                                                if (selected) accentColor.copy(alpha = 0.25f) else NocturneCardElevated
+                                            }
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isLight) {
+                                                if (selected) lightSelectedBg else Color(0x1A111318)
+                                            } else {
+                                                if (selected) accentColor else NocturneBorder
+                                            },
+                                            CircleShape
+                                        )
+                                        .clickable { onUpdate { it.copy(newTagPeriod = period) } }
+                                        .padding(horizontal = 8.dp, vertical = 9.dp)
+                                        .testTag("setting_new_period_${period.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = period.label,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        color = if (isLight) {
+                                            if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
+                                        } else {
+                                            if (selected) accentColor else TextSecondary
+                                        }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -2915,7 +2926,7 @@ private fun PlayerSettingsSubScreen(
                 )
                 SettingsCheckboxRow(
                     title = "Show Chapters on Player",
-                    subtitle = "Display chapter tick marks on the timeline slider and the chapter switcher pill when a video has chapters.",
+                    subtitle = "Display chapter tick marks on the timeline slider and the chapter switcher pill when a video has chapters",
                     checked = settings.showChaptersOnPlayer,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_show_chapters",
@@ -2929,7 +2940,7 @@ private fun PlayerSettingsSubScreen(
 
                 PlayerNavigationHubTile(
                     title = "Gesture Sensitivity",
-                    subtitle = "Swipe seek, volume, brightness, double-tap & zoom",
+                    subtitle = "Seek, volume, brightness, zoom & edges",
                     icon = Icons.Rounded.Tune,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_gesture_sensitivity",
@@ -2941,7 +2952,7 @@ private fun PlayerSettingsSubScreen(
 
                 PlayerNavigationHubTile(
                     title = "Controls & Gestures Hub",
-                    subtitle = "Swipe zones, indicator layout, double-tap & long-press actions",
+                    subtitle = "Swipe zones, indicators, double-tap & seek",
                     icon = Icons.Rounded.TouchApp,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "player_gestures_hub",
@@ -3254,62 +3265,72 @@ private fun BackgroundPipSettingsSubScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
                 // Live Overlay Permission Banner for Custom Resizable Popup (SYSTEM_ALERT_WINDOW)
-                val statusTint = if (hasOverlayPermission) Color(0xFF4ADE80) else NocturneAmber
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCardElevated)
-                        .border(
-                            width = 1.dp,
-                            color = statusTint.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .clickable {
-                            com.example.player.OnyxFloatingPopupManager.openOverlayPermissionSettings(context)
-                        }
-                        .padding(12.dp)
-                        .testTag("setting_overlay_permission_card")
+                val showOverlayPermissionBanner =
+                    settings.pipWindowMode == com.example.model.PipWindowMode.CUSTOM_RESIZABLE_POPUP &&
+                        !hasOverlayPermission
+                AnimatedVisibility(
+                    visible = showOverlayPermissionBanner,
+                    enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(180)),
+                    exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(
-                            text = if (hasOverlayPermission) {
-                                "Display Over Other Apps: Granted"
-                            } else {
-                                "Display Over Other Apps: Required for Custom Popup"
-                            },
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = statusTint
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (hasOverlayPermission) {
-                                "Custom Resizable Popup can float freely over Home & other apps."
-                            } else {
-                                "Tap to grant overlay access. Auto-PiP falls back to System PiP until granted."
-                            },
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val statusTint = if (hasOverlayPermission) Color(0xFF4ADE80) else NocturneAmber
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(NocturneCardElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = statusTint.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    com.example.player.OnyxFloatingPopupManager.openOverlayPermissionSettings(context)
+                                }
+                                .padding(12.dp)
+                                .testTag("setting_overlay_permission_card")
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = if (hasOverlayPermission) {
+                                        "Display Over Other Apps: Granted"
+                                    } else {
+                                        "Display Over Other Apps: Required for Custom Popup"
+                                    },
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = statusTint
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (hasOverlayPermission) {
+                                        "Custom Resizable Popup can float freely over Home & other apps."
+                                    } else {
+                                        "Tap to grant overlay access. Auto-PiP falls back to System PiP until granted."
+                                    },
+                                    fontSize = 11.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                            Text(
+                                text = if (hasOverlayPermission) "Manage" else "Grant",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = if (hasOverlayPermission) TextPrimary else Color.Black,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (hasOverlayPermission) onyxTheme.glassSurfaceColor else statusTint)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
-                    Text(
-                        text = if (hasOverlayPermission) "Manage" else "Grant",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = if (hasOverlayPermission) TextPrimary else Color.Black,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (hasOverlayPermission) onyxTheme.glassSurfaceColor else statusTint)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
                 }
             }
         }
@@ -7375,7 +7396,7 @@ private fun ListSwipeGesturesEditorDialog(
                                 HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
                                 SwipeScopeToggleRow(
                                     title = "History",
-                                    subtitle = "Swipe Right to Restart • Swipe Left to Remove",
+                                    subtitle = "Right: Restart • Left: Remove",
                                     checked = settings.swipeHistoryEnabled,
                                     enabled = swipesEnabled,
                                     onCheckedChange = { checked ->
@@ -7386,7 +7407,7 @@ private fun ListSwipeGesturesEditorDialog(
                                 HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
                                 SwipeScopeToggleRow(
                                     title = "Private Vault",
-                                    subtitle = "Swipe Right to Restore • Swipe Left to Delete",
+                                    subtitle = "Right: Restore • Left: Delete",
                                     checked = settings.swipeVaultEnabled,
                                     enabled = swipesEnabled,
                                     onCheckedChange = { checked ->
@@ -7473,7 +7494,7 @@ private fun ListSwipeGesturesEditorDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "No hidden folders. Hide any single-column Home folder via swipe or multi-select.",
+                                    text = "No hidden folders. Hide any Home folder via multi-select or list swipe.",
                                     fontFamily = InterFontFamily,
                                     fontSize = 12.sp,
                                     color = TextSecondary
