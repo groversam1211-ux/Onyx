@@ -5380,9 +5380,24 @@ private fun OpenSourceLicensesDialog(
                 "Core adaptive media playback, extraction, and hardware video decoding"
             ),
             Triple(
-                "NextLib / FFmpeg",
-                "LGPL v2.1 / Apache License 2.0",
-                "Extended software audio/video decoding and container format support"
+                "NextLib (nextlib-media3ext)",
+                "GNU General Public License v3.0 (GPL-3.0)",
+                "Media3 software decoder extensions and native JNI FFmpeg bridge"
+            ),
+            Triple(
+                "FFmpeg",
+                "GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later)",
+                "Extended software audio/video decoding, resampling, and scaling via NextLib"
+            ),
+            Triple(
+                "dav1d",
+                "BSD 2-Clause License",
+                "AV1 software video decoding bundled via NextLib / FFmpeg"
+            ),
+            Triple(
+                "mbedTLS",
+                "Apache License 2.0",
+                "TLS cryptographic support bundled via NextLib / FFmpeg"
             ),
             Triple(
                 "Jetpack Compose & Material 3",
@@ -5390,9 +5405,19 @@ private fun OpenSourceLicensesDialog(
                 "Declarative native Android UI toolkit, animations, and adaptive theming"
             ),
             Triple(
+                "Kotlin, Coroutines & AndroidX Jetpack",
+                "Apache License 2.0",
+                "Kotlin standard library, asynchronous coroutines, Lifecycle, Activity, Core KTX, and Guava support"
+            ),
+            Triple(
                 "Haze Glass Backdrop",
                 "Apache License 2.0",
                 "Real-time frosted glass blur surfaces for floating controls and dock"
+            ),
+            Triple(
+                "Inter, Space Grotesk & JetBrains Mono Fonts",
+                "SIL Open Font License 1.1 (OFL-1.1)",
+                "Bundled local UI, display, and monospace typefaces"
             ),
             Triple(
                 "OpenSubtitles REST API",

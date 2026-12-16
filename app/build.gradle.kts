@@ -1,3 +1,4 @@
+// Onyx v1.4.0
 import java.util.Properties
 
 plugins {
@@ -15,8 +16,8 @@ android {
     applicationId = "io.github.groversam.onyx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 5
-    versionName = "1.3.0"
+    versionCode = 6
+    versionName = "1.4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -168,8 +169,6 @@ dependencies {
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.session)
-  implementation(libs.androidx.media3.effect)
-  implementation("androidx.media3:media3-inspector-frame:1.11.1")
   implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.17.0")
   implementation("dev.chrisbanes.haze:haze:1.5.4")
   testImplementation(libs.androidx.compose.ui.test.junit4)
