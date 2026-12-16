@@ -1,25 +1,25 @@
 {
-  "enabled": false,
-  "id": "release-v1.3.0",
+  "enabled": true,
+  "id": "release-v1.4.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
-  "latestVersionName": "1.3.0",
-  "latestVersionCode": 5,
-  "title": "Onyx v1.3.0 is Here",
-  "message": "A big upgrade with an instant Private Vault, a new Library for Favorites & Playlists, live Display & Color controls, cleaner popups, and sharper thumbnails.",
+  "latestVersionName": "1.4.0",
+  "latestVersionCode": 6,
+  "title": "Onyx v1.4.0 is Here",
+  "message": "A polished upgrade with live Display Presets, a Hidden Folders toggle, one-handed Portrait Bottom Sheets, and smoother 120Hz/144Hz performance.",
   "changelog": [
-    "Instant Private Vault: Move even huge movies in or out instantly with zero extra storage used",
-    "New Library Hub: Save Favorites and organize custom Playlists in one clean screen",
-    "Live Display & Color Controls: Adjust Brightness, Contrast, Saturation, Warmth, and Flip/Rotate live",
-    "Cleaner Player Popups & Sleep Timer: Upgraded Sleep Timer (90m, 120m, Custom) and matching sleek overlays",
-    "Better Online Streaming & Open With: Clear error messages and direct playback from file managers",
-    "Sharper, Faster Thumbnails & Smoother Swipes: Fixed blurry vertical thumbnails and folder-open blink",
-    "Bug fixes and small improvements across the app"
+    "Live Display Presets: Switch color presets instantly while watching, with a clear, undimmed top preview",
+    "Hidden Folders Toggle: Show or hide hidden folders on demand, with fast caching and full Private Vault isolation",
+    "Adaptive Portrait Bottom Sheets: Ergonomic one-handed menus in portrait, tighter popups, and clean landscape drawers",
+    "120Hz / 144Hz Fluidity & Speed: Smoother folder scrolling, faster cold starts, and instant Private Vault refreshes",
+    "Cleaner Controls & UI Polish: Fixed the back-exit pill leak, refreshed the Audio Boost icon, and refined menu spacing",
+    "Dependency & License Transparency: Updated Open-Source Licenses & Credits in About and trimmed unused modules",
+    "Bug fixes and refinements across the app"
   ],
   "apkUrls": {
-    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.3.0/Onyx-v1.3.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.3.0/Onyx-v1.3.0-armeabi-v7a.apk",
-    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.3.0/Onyx-v1.3.0-universal.apk"
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.4.0/Onyx-v1.4.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.4.0/Onyx-v1.4.0-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.4.0/Onyx-v1.4.0-universal.apk"
   },
   "actionText": "",
   "actionUrl": "",
