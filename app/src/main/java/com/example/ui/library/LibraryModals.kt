@@ -135,6 +135,10 @@ fun OnyxSortAndViewBottomSheet(
     currentFolderLayoutStyles: FolderLayoutStyles = FolderLayoutStyles(),
     currentSortField: SortField,
     currentSortOrder: SortOrder,
+    currentFolderSortField: SortField = currentSortField,
+    currentFolderSortOrder: SortOrder = currentSortOrder,
+    currentVideoSortField: SortField = currentSortField,
+    currentVideoSortOrder: SortOrder = currentSortOrder,
     globalSettings: NocturneGlobalSettings,
     showHiddenFolders: Boolean = globalSettings.showHiddenFolders,
     isInsideFolder: Boolean = false,
@@ -172,10 +176,15 @@ fun OnyxSortAndViewBottomSheet(
     var selectedLayoutMode by remember(currentLayoutMode) { mutableStateOf(currentLayoutMode) }
     var selectedFolderViewMode by remember(currentFolderViewMode) { mutableStateOf(currentFolderViewMode) }
     var selectedFolderLayoutStyles by remember(currentFolderLayoutStyles) { mutableStateOf(currentFolderLayoutStyles) }
-    var selectedSortField by remember(currentSortField) { mutableStateOf(currentSortField) }
-    var selectedSortOrder by remember(currentSortOrder) { mutableStateOf(currentSortOrder) }
-
     val isFoldersContext = !isInsideFolder && selectedViewMode != ViewMode.FILES
+    val activeContextSortField = if (isFoldersContext) currentFolderSortField else currentVideoSortField
+    val activeContextSortOrder = if (isFoldersContext) currentFolderSortOrder else currentVideoSortOrder
+    var selectedSortField by remember(isFoldersContext, activeContextSortField) {
+        mutableStateOf(activeContextSortField)
+    }
+    var selectedSortOrder by remember(isFoldersContext, activeContextSortOrder) {
+        mutableStateOf(activeContextSortOrder)
+    }
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -272,17 +281,20 @@ fun OnyxSortAndViewBottomSheet(
                                 .background(if (active) OnyxActivePill else Color.Transparent)
                                 .clickable {
                                     selectedViewMode = mode
-                                    val adjustedSort = if (mode == ViewMode.ALL_FOLDERS &&
-                                        (selectedSortField == SortField.LENGTH || selectedSortField == SortField.PLAYED_TIME)
-                                    ) {
-                                        SortField.DATE
-                                    } else if (mode == ViewMode.FILES && selectedSortField == SortField.VIDEO_COUNT) {
-                                        SortField.DATE
+                                    val nextIsFoldersContext = !isInsideFolder && mode != ViewMode.FILES
+                                    val nextSortField = if (nextIsFoldersContext) {
+                                        currentFolderSortField
                                     } else {
-                                        selectedSortField
+                                        currentVideoSortField
                                     }
-                                    selectedSortField = adjustedSort
-                                    onApplyViewSort(mode, selectedLayoutMode, adjustedSort, selectedSortOrder)
+                                    val nextSortOrder = if (nextIsFoldersContext) {
+                                        currentFolderSortOrder
+                                    } else {
+                                        currentVideoSortOrder
+                                    }
+                                    selectedSortField = nextSortField
+                                    selectedSortOrder = nextSortOrder
+                                    onApplyViewSort(mode, selectedLayoutMode, nextSortField, nextSortOrder)
                                 }
                                 .padding(vertical = 10.dp)
                                 .testTag("view_mode_${mode.name.lowercase()}")

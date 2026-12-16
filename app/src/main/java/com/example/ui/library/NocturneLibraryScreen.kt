@@ -333,8 +333,10 @@ fun NocturneLibraryScreen(
     val layoutMode by viewModel.layoutMode.collectAsState()
     val folderViewMode by viewModel.folderViewMode.collectAsState()
     val folderLayoutStyles by viewModel.folderLayoutStyles.collectAsState()
-    val sortField by viewModel.sortField.collectAsState()
-    val sortOrder by viewModel.sortOrder.collectAsState()
+    val folderSortField by viewModel.folderSortField.collectAsState()
+    val folderSortOrder by viewModel.folderSortOrder.collectAsState()
+    val videoSortField by viewModel.videoSortField.collectAsState()
+    val videoSortOrder by viewModel.videoSortOrder.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchQuickFilter by viewModel.searchQuickFilter.collectAsState()
     val historyGroups by viewModel.historyGroups.collectAsState()
@@ -1804,18 +1806,39 @@ fun NocturneLibraryScreen(
         // 5. SHEETS & DIALOGS
         if (showSortAndViewSheet) {
             val showHiddenFoldersInSheet by viewModel.showHiddenFolders.collectAsState()
+            val isInsideSelectedFolder = activeTab == BottomTab.HOME && selectedFolder != null
+            val activeContextSortField = if (!isInsideSelectedFolder && viewMode != ViewMode.FILES) {
+                folderSortField
+            } else {
+                videoSortField
+            }
+            val activeContextSortOrder = if (!isInsideSelectedFolder && viewMode != ViewMode.FILES) {
+                folderSortOrder
+            } else {
+                videoSortOrder
+            }
             OnyxSortAndViewBottomSheet(
                 currentViewMode = viewMode,
                 currentLayoutMode = layoutMode,
                 currentFolderViewMode = folderViewMode,
                 currentFolderLayoutStyles = folderLayoutStyles,
-                currentSortField = sortField,
-                currentSortOrder = sortOrder,
+                currentSortField = activeContextSortField,
+                currentSortOrder = activeContextSortOrder,
+                currentFolderSortField = folderSortField,
+                currentFolderSortOrder = folderSortOrder,
+                currentVideoSortField = videoSortField,
+                currentVideoSortOrder = videoSortOrder,
                 globalSettings = globalSettings,
                 showHiddenFolders = showHiddenFoldersInSheet,
-                isInsideFolder = (activeTab == BottomTab.HOME && selectedFolder != null),
+                isInsideFolder = isInsideSelectedFolder,
                 onApplyViewSort = { vm, lm, sf, so ->
-                    viewModel.applyViewSortConfig(vm, lm, sf, so)
+                    viewModel.applyViewSortConfig(
+                        newViewMode = vm,
+                        newLayoutMode = lm,
+                        newSortField = sf,
+                        newSortOrder = so,
+                        sortFoldersContext = (!isInsideSelectedFolder && vm != ViewMode.FILES)
+                    )
                 },
                 onSelectFolderViewMode = { mode ->
                     viewModel.setFolderViewMode(mode)

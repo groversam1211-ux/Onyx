@@ -213,6 +213,61 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putString(KEY_SORT_ORDER, value.name).apply()
         }
 
+    private fun coerceFolderSortField(field: SortField?): SortField = when (field) {
+        SortField.TITLE,
+        SortField.DATE,
+        SortField.SIZE,
+        SortField.VIDEO_COUNT -> field
+        else -> SortField.DATE
+    }
+
+    private fun coerceVideoSortField(field: SortField?): SortField = when (field) {
+        SortField.VIDEO_COUNT, null -> SortField.DATE
+        else -> field
+    }
+
+    var folderSortField: SortField
+        get() {
+            val raw = prefs.getString(KEY_FOLDER_SORT_FIELD, null)
+                ?: prefs.getString(KEY_SORT_FIELD, null)
+            val parsed = raw?.let { name -> SortField.entries.find { it.name == name } }
+            return coerceFolderSortField(parsed)
+        }
+        set(value) {
+            prefs.edit().putString(KEY_FOLDER_SORT_FIELD, coerceFolderSortField(value).name).apply()
+        }
+
+    var folderSortOrder: SortOrder
+        get() {
+            val raw = prefs.getString(KEY_FOLDER_SORT_ORDER, null)
+                ?: prefs.getString(KEY_SORT_ORDER, null)
+            return raw?.let { name -> SortOrder.entries.find { it.name == name } } ?: SortOrder.NEWEST_FIRST
+        }
+        set(value) {
+            prefs.edit().putString(KEY_FOLDER_SORT_ORDER, value.name).apply()
+        }
+
+    var videoSortField: SortField
+        get() {
+            val raw = prefs.getString(KEY_VIDEO_SORT_FIELD, null)
+                ?: prefs.getString(KEY_SORT_FIELD, null)
+            val parsed = raw?.let { name -> SortField.entries.find { it.name == name } }
+            return coerceVideoSortField(parsed)
+        }
+        set(value) {
+            prefs.edit().putString(KEY_VIDEO_SORT_FIELD, coerceVideoSortField(value).name).apply()
+        }
+
+    var videoSortOrder: SortOrder
+        get() {
+            val raw = prefs.getString(KEY_VIDEO_SORT_ORDER, null)
+                ?: prefs.getString(KEY_SORT_ORDER, null)
+            return raw?.let { name -> SortOrder.entries.find { it.name == name } } ?: SortOrder.NEWEST_FIRST
+        }
+        set(value) {
+            prefs.edit().putString(KEY_VIDEO_SORT_ORDER, value.name).apply()
+        }
+
     var doubleTapSkipSeconds: Int
         get() = prefs.getInt(KEY_DOUBLE_TAP_SKIP, 10)
         set(value) {
@@ -1752,6 +1807,10 @@ class NocturnePrefs(context: Context) {
         folderLayoutStyles = FolderLayoutStyles()
         sortField = SortField.DATE
         sortOrder = SortOrder.NEWEST_FIRST
+        folderSortField = SortField.DATE
+        folderSortOrder = SortOrder.NEWEST_FIRST
+        videoSortField = SortField.DATE
+        videoSortOrder = SortOrder.NEWEST_FIRST
         doubleTapSkipSeconds = 10
         volumeBoostEnabled = true
         backgroundPlayEnabled = false
@@ -2425,6 +2484,10 @@ class NocturnePrefs(context: Context) {
         private const val KEY_CINEMA_CARDS_FOLDER_STYLE = "folder_style_cinema_cards"
         private const val KEY_SORT_FIELD = "sort_field"
         private const val KEY_SORT_ORDER = "sort_order"
+        private const val KEY_FOLDER_SORT_FIELD = "folder_sort_field"
+        private const val KEY_FOLDER_SORT_ORDER = "folder_sort_order"
+        private const val KEY_VIDEO_SORT_FIELD = "video_sort_field"
+        private const val KEY_VIDEO_SORT_ORDER = "video_sort_order"
         private const val KEY_DOUBLE_TAP_SKIP = "double_tap_skip_sec"
         private const val KEY_VOLUME_BOOST_ENABLED = "volume_boost_enabled"
         private const val KEY_BACKGROUND_PLAY = "background_play_enabled"

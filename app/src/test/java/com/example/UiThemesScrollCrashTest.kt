@@ -191,4 +191,85 @@ class UiThemesScrollCrashTest {
         assertEquals(90f, selection.preferredRefreshRate, 0.01f)
         assertEquals(90f, selection.detectedRefreshRateHz, 0.01f)
     }
+
+    @Test
+    fun sortPreferencesMigrateLegacyFallbackAndDecoupleFoldersFromVideos() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = com.example.data.NocturnePrefs(app)
+        val sp = prefs.getSharedPreferencesForBackup()
+
+        // 1. Legacy LENGTH + OLDEST_FIRST migrates to videoSort (LENGTH) and safely coerces folderSort (DATE)
+        sp.edit()
+            .clear()
+            .putString("sort_field", com.example.model.SortField.LENGTH.name)
+            .putString("sort_order", com.example.model.SortOrder.OLDEST_FIRST.name)
+            .commit()
+
+        assertEquals(com.example.model.SortField.DATE, prefs.folderSortField)
+        assertEquals(com.example.model.SortOrder.OLDEST_FIRST, prefs.folderSortOrder)
+        assertEquals(com.example.model.SortField.LENGTH, prefs.videoSortField)
+        assertEquals(com.example.model.SortOrder.OLDEST_FIRST, prefs.videoSortOrder)
+
+        // 2. Legacy VIDEO_COUNT + NEWEST_FIRST migrates to folderSort (VIDEO_COUNT) and safely coerces videoSort (DATE)
+        sp.edit()
+            .clear()
+            .putString("sort_field", com.example.model.SortField.VIDEO_COUNT.name)
+            .putString("sort_order", com.example.model.SortOrder.NEWEST_FIRST.name)
+            .commit()
+
+        assertEquals(com.example.model.SortField.VIDEO_COUNT, prefs.folderSortField)
+        assertEquals(com.example.model.SortOrder.NEWEST_FIRST, prefs.folderSortOrder)
+        assertEquals(com.example.model.SortField.DATE, prefs.videoSortField)
+        assertEquals(com.example.model.SortOrder.NEWEST_FIRST, prefs.videoSortOrder)
+
+        // 3. Updating folder sort leaves video sort intact and vice versa
+        prefs.folderSortField = com.example.model.SortField.TITLE
+        prefs.folderSortOrder = com.example.model.SortOrder.OLDEST_FIRST
+        prefs.videoSortField = com.example.model.SortField.SIZE
+        prefs.videoSortOrder = com.example.model.SortOrder.NEWEST_FIRST
+
+        assertEquals(com.example.model.SortField.TITLE, prefs.folderSortField)
+        assertEquals(com.example.model.SortOrder.OLDEST_FIRST, prefs.folderSortOrder)
+        assertEquals(com.example.model.SortField.SIZE, prefs.videoSortField)
+        assertEquals(com.example.model.SortOrder.NEWEST_FIRST, prefs.videoSortOrder)
+    }
+
+    @Test
+    fun viewModelApplyViewSortConfigDecouplesFolderSortAndVideoSort() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = com.example.data.NocturnePrefs(app)
+        prefs.getSharedPreferencesForBackup().edit().clear().commit()
+        val viewModel = NocturneViewModel(app)
+        try {
+            // Home Folders sort change does not mutate video sort
+            viewModel.applyViewSortConfig(
+                newViewMode = com.example.model.ViewMode.ALL_FOLDERS,
+                newLayoutMode = com.example.model.LayoutMode.LIST,
+                newSortField = com.example.model.SortField.VIDEO_COUNT,
+                newSortOrder = com.example.model.SortOrder.OLDEST_FIRST,
+                sortFoldersContext = true
+            )
+            assertEquals(com.example.model.SortField.VIDEO_COUNT, viewModel.folderSortField.value)
+            assertEquals(com.example.model.SortOrder.OLDEST_FIRST, viewModel.folderSortOrder.value)
+            assertEquals(com.example.model.SortField.DATE, viewModel.videoSortField.value)
+            assertEquals(com.example.model.SortOrder.NEWEST_FIRST, viewModel.videoSortOrder.value)
+
+            // Inside-folder video sort change does not mutate folder sort
+            viewModel.applyViewSortConfig(
+                newViewMode = com.example.model.ViewMode.ALL_FOLDERS,
+                newLayoutMode = com.example.model.LayoutMode.GRID,
+                newSortField = com.example.model.SortField.LENGTH,
+                newSortOrder = com.example.model.SortOrder.NEWEST_FIRST,
+                sortFoldersContext = false
+            )
+            assertEquals(com.example.model.SortField.VIDEO_COUNT, viewModel.folderSortField.value)
+            assertEquals(com.example.model.SortOrder.OLDEST_FIRST, viewModel.folderSortOrder.value)
+            assertEquals(com.example.model.SortField.LENGTH, viewModel.videoSortField.value)
+            assertEquals(com.example.model.SortOrder.NEWEST_FIRST, viewModel.videoSortOrder.value)
+            assertEquals(com.example.model.SortField.VIDEO_COUNT, prefs.folderSortField)
+            assertEquals(com.example.model.SortField.LENGTH, prefs.videoSortField)
+        } finally {
+            viewModel.playerEngine.release()
+        }
+    }
 }

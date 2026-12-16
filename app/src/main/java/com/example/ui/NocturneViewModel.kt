@@ -605,11 +605,17 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _folderLayoutStyles = MutableStateFlow(prefs.folderLayoutStyles)
     val folderLayoutStyles: StateFlow<FolderLayoutStyles> = _folderLayoutStyles.asStateFlow()
 
-    private val _sortField = MutableStateFlow(prefs.sortField)
-    val sortField: StateFlow<SortField> = _sortField.asStateFlow()
+    private val _folderSortField = MutableStateFlow(prefs.folderSortField)
+    val folderSortField: StateFlow<SortField> = _folderSortField.asStateFlow()
 
-    private val _sortOrder = MutableStateFlow(prefs.sortOrder)
-    val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
+    private val _folderSortOrder = MutableStateFlow(prefs.folderSortOrder)
+    val folderSortOrder: StateFlow<SortOrder> = _folderSortOrder.asStateFlow()
+
+    private val _videoSortField = MutableStateFlow(prefs.videoSortField)
+    val videoSortField: StateFlow<SortField> = _videoSortField.asStateFlow()
+
+    private val _videoSortOrder = MutableStateFlow(prefs.videoSortOrder)
+    val videoSortOrder: StateFlow<SortOrder> = _videoSortOrder.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -1902,8 +1908,8 @@ class NocturneViewModel @JvmOverloads constructor(
     private fun refreshVaultVideosList(rawVideos: List<VideoItem>) {
         val vaultSet = _lockedVaultUris.value
         val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
-        val sortField = _sortField.value
-        val sortOrder = _sortOrder.value
+        val sortField = _videoSortField.value
+        val sortOrder = _videoSortOrder.value
 
         vaultRefreshJob?.cancel()
         vaultRefreshJob = viewModelScope.launch {
@@ -1933,8 +1939,10 @@ class NocturneViewModel @JvmOverloads constructor(
         val vaultOriginalUris = vaultEntries.map { it.originalUriString }.toSet()
         val vaultOriginalPaths = vaultEntries.mapNotNull { it.originalPath.takeIf { p -> p.isNotBlank() } }.toSet()
         val settings = _globalSettings.value
-        val sortField = _sortField.value
-        val sortOrder = _sortOrder.value
+        val folderSortField = _folderSortField.value
+        val folderSortOrder = _folderSortOrder.value
+        val videoSortField = _videoSortField.value
+        val videoSortOrder = _videoSortOrder.value
         val hiddenBuckets = settings.hiddenFolderBucketIds
         val hiddenPathsNormalized = settings.hiddenFolderPaths
             .map { it.trim().trimEnd('/').lowercase(Locale.US) }
@@ -1961,7 +1969,7 @@ class NocturneViewModel @JvmOverloads constructor(
             videos = nonVaultVideos,
             lastPlayedUri = if (highlightLast) lastUri else null
         ).filter { it.videos.isNotEmpty() }
-        val sortedDiscoveredFolders = scanner.sortFolders(allGroupedFolders, sortField, sortOrder)
+        val sortedDiscoveredFolders = scanner.sortFolders(allGroupedFolders, folderSortField, folderSortOrder)
 
         val pinnedFolderIds = _pinnedFolders.value
         val pinnedVideoUris = _pinnedVideos.value
@@ -1980,11 +1988,11 @@ class NocturneViewModel @JvmOverloads constructor(
             folderAllowed && extAllowed
         }
         val sortedPublic = if (pinnedVideoUris.isEmpty()) {
-            scanner.sortVideos(publicVideos, sortField, sortOrder)
+            scanner.sortVideos(publicVideos, videoSortField, videoSortOrder)
         } else {
             val (pinnedVids, unpinnedVids) = publicVideos.partition { it.uriString in pinnedVideoUris }
-            scanner.sortVideos(pinnedVids, sortField, sortOrder) +
-                scanner.sortVideos(unpinnedVids, sortField, sortOrder)
+            scanner.sortVideos(pinnedVids, videoSortField, videoSortOrder) +
+                scanner.sortVideos(unpinnedVids, videoSortField, videoSortOrder)
         }
 
         val previousFoldersByBucket = _folders.value.associateBy { it.bucketId }
@@ -1993,11 +2001,11 @@ class NocturneViewModel @JvmOverloads constructor(
             lastPlayedUri = if (highlightLast) lastUri else null
         ).filter { it.videos.isNotEmpty() }
         val orderedPublicFolders = if (pinnedFolderIds.isEmpty()) {
-            scanner.sortFolders(publicFolders, sortField, sortOrder)
+            scanner.sortFolders(publicFolders, folderSortField, folderSortOrder)
         } else {
             val (pinnedDirs, unpinnedDirs) = publicFolders.partition { it.bucketId in pinnedFolderIds }
-            scanner.sortFolders(pinnedDirs, sortField, sortOrder) +
-                scanner.sortFolders(unpinnedDirs, sortField, sortOrder)
+            scanner.sortFolders(pinnedDirs, folderSortField, folderSortOrder) +
+                scanner.sortFolders(unpinnedDirs, folderSortField, folderSortOrder)
         }
         val sortedFolders = orderedPublicFolders
             .map { folder ->
@@ -2141,17 +2149,25 @@ class NocturneViewModel @JvmOverloads constructor(
         newViewMode: ViewMode,
         newLayoutMode: LayoutMode,
         newSortField: SortField,
-        newSortOrder: SortOrder
+        newSortOrder: SortOrder,
+        sortFoldersContext: Boolean = (newViewMode != ViewMode.FILES && _selectedFolder.value == null)
     ) {
         _viewMode.value = newViewMode
         _layoutMode.value = newLayoutMode
-        _sortField.value = newSortField
-        _sortOrder.value = newSortOrder
-
         prefs.viewMode = newViewMode
         prefs.layoutMode = newLayoutMode
-        prefs.sortField = newSortField
-        prefs.sortOrder = newSortOrder
+
+        if (sortFoldersContext) {
+            prefs.folderSortField = newSortField
+            prefs.folderSortOrder = newSortOrder
+            _folderSortField.value = prefs.folderSortField
+            _folderSortOrder.value = prefs.folderSortOrder
+        } else {
+            prefs.videoSortField = newSortField
+            prefs.videoSortOrder = newSortOrder
+            _videoSortField.value = prefs.videoSortField
+            _videoSortOrder.value = prefs.videoSortOrder
+        }
 
         if (newViewMode == ViewMode.FILES) {
             _selectedFolder.value = null
@@ -4998,8 +5014,8 @@ class NocturneViewModel @JvmOverloads constructor(
         optimisticallyRemoveFromPublicLists(optimisticIds, closeIfSelectedFolderEmpty = true)
 
         val thresholdSecSnapshot = _globalSettings.value.newTagPeriod.durationSeconds
-        val sortFieldSnapshot = _sortField.value
-        val sortOrderSnapshot = _sortOrder.value
+        val sortFieldSnapshot = _videoSortField.value
+        val sortOrderSnapshot = _videoSortOrder.value
 
         viewModelScope.launch(Dispatchers.IO) {
             val primaryVaultDir = OnyxVaultHeaderLock.ensurePrimaryVaultDir()
@@ -5357,8 +5373,8 @@ class NocturneViewModel @JvmOverloads constructor(
             video.uri.toString() in targetKeySet ||
                 (video.path.isNotBlank() && video.path in targetKeySet)
         }
-        val sortFieldSnapshot = _sortField.value
-        val sortOrderSnapshot = _sortOrder.value
+        val sortFieldSnapshot = _videoSortField.value
+        val sortOrderSnapshot = _videoSortOrder.value
 
         // Instant optimistic removal on Main so Vault LazyColumn's animateItem() glides smoothly with zero delay
         if (matchedVaultVideos.isNotEmpty()) {
@@ -6363,8 +6379,10 @@ class NocturneViewModel @JvmOverloads constructor(
         _layoutMode.value = prefs.layoutMode
         _folderViewMode.value = prefs.folderViewMode
         _folderLayoutStyles.value = prefs.folderLayoutStyles
-        _sortField.value = prefs.sortField
-        _sortOrder.value = prefs.sortOrder
+        _folderSortField.value = prefs.folderSortField
+        _folderSortOrder.value = prefs.folderSortOrder
+        _videoSortField.value = prefs.videoSortField
+        _videoSortOrder.value = prefs.videoSortOrder
         _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
         _isBackgroundPlayEnabled.value = false
         OnyxMediaSessionBridge.setBackgroundPlayEnabled(false)
@@ -6434,8 +6452,10 @@ class NocturneViewModel @JvmOverloads constructor(
         _layoutMode.value = prefs.layoutMode
         _folderViewMode.value = prefs.folderViewMode
         _folderLayoutStyles.value = prefs.folderLayoutStyles
-        _sortField.value = prefs.sortField
-        _sortOrder.value = prefs.sortOrder
+        _folderSortField.value = prefs.folderSortField
+        _folderSortOrder.value = prefs.folderSortOrder
+        _videoSortField.value = prefs.videoSortField
+        _videoSortOrder.value = prefs.videoSortOrder
         _doubleTapSkipSec.value = prefs.doubleTapSkipSeconds
         _subtitleCustomization.value = prefs.subtitleCustomization
         _videoDisplaySettings.value = prefs.videoDisplaySettings
