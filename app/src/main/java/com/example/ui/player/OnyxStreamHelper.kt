@@ -1,6 +1,13 @@
 package com.example.ui.player
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,7 +47,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import com.example.data.NetworkStreamResolver
+import com.example.model.extractCleanVideoExtension
+import com.example.model.isPendingOrIncompleteFileName
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -61,7 +72,8 @@ private val VALID_HTTP_HEADER_NAME_REGEX = Regex("^[A-Za-z0-9!#$%&'*+\\-.^_`|~]+
 data class OnyxMappedPlaybackError(
     val friendlyMessage: String,
     val technicalDetails: String,
-    val title: String = "Unable to Play Video"
+    val title: String = "Unable to Play Video",
+    val errorCodeName: String? = null
 )
 
 @Immutable
@@ -266,9 +278,15 @@ fun mapPlaybackError(error: PlaybackException): OnyxMappedPlaybackError {
         }
     }
 
+    val formattedCodeName = error.errorCodeName
+        .removePrefix("ERROR_CODE_")
+        .trim()
+        .takeIf { it.isNotEmpty() }
+
     return OnyxMappedPlaybackError(
         friendlyMessage = friendlyMessage,
-        technicalDetails = technicalDetails
+        technicalDetails = technicalDetails,
+        errorCodeName = formattedCodeName
     )
 }
 
@@ -409,6 +427,20 @@ fun OnyxPlaybackErrorDialog(
                 color = Color.White.copy(alpha = 0.84f),
                 textAlign = TextAlign.Center
             )
+            val codeCaption = error.errorCodeName?.trim()?.takeIf { it.isNotEmpty() }
+            if (codeCaption != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Error: $codeCaption",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = Color.White.copy(alpha = 0.48f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("playback_error_code_caption")
+                )
+            }
             Spacer(modifier = Modifier.height(18.dp))
             Button(
                 onClick = onDismiss,
@@ -431,4 +463,145 @@ fun OnyxPlaybackErrorDialog(
             }
         }
     }
+}
+
+fun isPendingOrIncompleteDownload(
+    uri: Uri?,
+    displayName: String? = null,
+    path: String? = null
+): Boolean {
+    return isPendingOrIncompleteFileName(displayName) ||
+        isPendingOrIncompleteFileName(path) ||
+        isPendingOrIncompleteFileName(uri?.lastPathSegment) ||
+        isPendingOrIncompleteFileName(uri?.path) ||
+        isPendingOrIncompleteFileName(uri?.toString())
+}
+
+@OptIn(UnstableApi::class)
+fun resolveEffectiveVideoMimeType(
+    uri: Uri?,
+    displayName: String? = null,
+    path: String? = null,
+    rawMimeType: String? = null
+): String? {
+    val cleanRaw = rawMimeType?.trim()?.takeIf {
+        it.isNotEmpty() &&
+            !it.equals("video/*", ignoreCase = true) &&
+            !it.equals("application/octet-stream", ignoreCase = true)
+    }
+    if (cleanRaw != null) return cleanRaw
+
+    val ext = extractCleanVideoExtension(displayName).ifEmpty {
+        extractCleanVideoExtension(path).ifEmpty {
+            extractCleanVideoExtension(uri?.lastPathSegment).ifEmpty {
+                extractCleanVideoExtension(uri?.toString())
+            }
+        }
+    }
+    return when (ext) {
+        "mkv", "mka", "mks" -> MimeTypes.VIDEO_MATROSKA
+        "webm" -> MimeTypes.VIDEO_WEBM
+        "mp4", "m4v", "f4v" -> MimeTypes.VIDEO_MP4
+        "mov" -> "video/quicktime"
+        "avi" -> "video/x-msvideo"
+        "ts", "m2ts", "mts" -> "video/mp2t"
+        "flv" -> MimeTypes.VIDEO_FLV
+        "3gp", "3gpp" -> MimeTypes.VIDEO_H263
+        "mpg", "mpeg", "mpe" -> MimeTypes.VIDEO_MPEG
+        "wmv" -> "video/x-ms-wmv"
+        "ogv" -> "video/ogg"
+        else -> null
+    }
+}
+
+fun tryResolveReadableLocalFile(
+    context: Context,
+    uri: Uri,
+    knownPath: String? = null
+): File? {
+    if (uri.scheme.equals("file", ignoreCase = true)) {
+        val f = uri.path?.let { File(it) }
+        if (f != null && runCatching { f.exists() && f.isFile && f.canRead() }.getOrDefault(false)) {
+            return f
+        }
+    }
+    if (!knownPath.isNullOrBlank()) {
+        val f = File(knownPath)
+        if (runCatching { f.exists() && f.isFile && f.canRead() }.getOrDefault(false)) {
+            return f
+        }
+    }
+    if (!uri.scheme.equals("content", ignoreCase = true)) {
+        return null
+    }
+
+    val projection = arrayOf(
+        MediaStore.MediaColumns.DATA,
+        MediaStore.MediaColumns.RELATIVE_PATH,
+        OpenableColumns.DISPLAY_NAME
+    )
+
+    fun queryCursor(includePendingArg: Boolean): File? {
+        val cursor = runCatching {
+            if (includePendingArg && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val queryArgs = Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                }
+                context.contentResolver.query(uri, projection, queryArgs, null)
+            } else {
+                context.contentResolver.query(uri, projection, null, null, null)
+            }
+        }.getOrNull() ?: return null
+
+        cursor.use { c ->
+            if (!c.moveToFirst()) return null
+            val dataIdx = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+            if (dataIdx >= 0 && !c.isNull(dataIdx)) {
+                val dataPath = c.getString(dataIdx)?.trim()
+                if (!dataPath.isNullOrEmpty()) {
+                    val f = File(dataPath)
+                    if (runCatching { f.exists() && f.isFile && f.canRead() }.getOrDefault(false)) {
+                        return f
+                    }
+                }
+            }
+            val relIdx = c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+            val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val relPath = if (relIdx >= 0 && !c.isNull(relIdx)) c.getString(relIdx)?.trim() else null
+            val dispName = if (nameIdx >= 0 && !c.isNull(nameIdx)) c.getString(nameIdx)?.trim() else null
+            if (!relPath.isNullOrEmpty() && !dispName.isNullOrEmpty()) {
+                val extRoot = Environment.getExternalStorageDirectory()
+                val f = File(File(extRoot, relPath), dispName)
+                if (runCatching { f.exists() && f.isFile && f.canRead() }.getOrDefault(false)) {
+                    return f
+                }
+            }
+        }
+        return null
+    }
+
+    queryCursor(includePendingArg = false)?.let { return it }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        queryCursor(includePendingArg = true)?.let { return it }
+    }
+
+    // Fallback for ExternalStorageDocumentsProvider / FileProvider URIs carrying a real path segment
+    val uriPath = uri.path.orEmpty()
+    val storageIdx = uriPath.indexOf("/storage/")
+    if (storageIdx >= 0) {
+        val candidate = File(uriPath.substring(storageIdx))
+        if (runCatching { candidate.exists() && candidate.isFile && candidate.canRead() }.getOrDefault(false)) {
+            return candidate
+        }
+    }
+    if (uri.authority == "com.android.externalstorage.documents") {
+        val docPart = uri.lastPathSegment?.substringAfter("primary:", "")
+        if (!docPart.isNullOrBlank()) {
+            val candidate = File(Environment.getExternalStorageDirectory(), docPart)
+            if (runCatching { candidate.exists() && candidate.isFile && candidate.canRead() }.getOrDefault(false)) {
+                return candidate
+            }
+        }
+    }
+    return null
 }

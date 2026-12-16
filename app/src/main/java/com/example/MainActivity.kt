@@ -149,6 +149,13 @@ internal fun resolveExternalIntentMeta(context: Context, uri: Uri): Pair<String,
         }
     } catch (_: Exception) {
     }
+    if (displayName.isNullOrBlank() && uri.scheme.equals("content", ignoreCase = true)) {
+        val localFile = com.example.ui.player.tryResolveReadableLocalFile(context, uri)
+        if (localFile != null) {
+            displayName = localFile.name.takeIf { it.isNotBlank() }
+            if (sizeBytes <= 0L) sizeBytes = localFile.length()
+        }
+    }
     val fallbackName = runCatching {
         val seg = uri.lastPathSegment?.substringAfterLast('/')
         if (!seg.isNullOrBlank()) Uri.decode(seg).substringAfterLast('/') else null

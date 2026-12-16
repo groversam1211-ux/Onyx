@@ -3111,6 +3111,14 @@ class NocturneViewModel @JvmOverloads constructor(
         } else {
             null
         }
+        val rawContentMime = runCatching { app.contentResolver.getType(uri) }.getOrNull()
+        val localFilePath = if (uri.scheme.equals("file", ignoreCase = true)) uri.path.orEmpty() else ""
+        val resolvedMimeType = com.example.ui.player.resolveEffectiveVideoMimeType(
+            uri = uri,
+            displayName = resolvedName,
+            path = localFilePath,
+            rawMimeType = rawContentMime
+        ) ?: rawContentMime ?: "video/*"
         val externalItem = VideoItem(
             id = uriString.hashCode().toLong(),
             uri = uri,
@@ -3125,8 +3133,8 @@ class NocturneViewModel @JvmOverloads constructor(
             frameRate = 60f,
             bucketId = "external_intent_isolated",
             bucketName = "External Video",
-            path = if (uri.scheme.equals("file", ignoreCase = true)) uri.path.orEmpty() else "",
-            mimeType = runCatching { app.contentResolver.getType(uri) }.getOrNull() ?: "video/*",
+            path = localFilePath,
+            mimeType = resolvedMimeType,
             lastPositionMs = resumeMatch.positionMs,
             isExternalIntent = true,
             matchedInternalUriString = resumeMatch.matchedInternalUriString
@@ -3225,6 +3233,13 @@ class NocturneViewModel @JvmOverloads constructor(
                 }
             }
         } catch (_: Exception) {
+        }
+        if (displayName.isNullOrBlank() && uri.scheme.equals("content", ignoreCase = true)) {
+            val localFile = com.example.ui.player.tryResolveReadableLocalFile(app, uri)
+            if (localFile != null) {
+                displayName = localFile.name.takeIf { it.isNotBlank() }
+                if (sizeBytes <= 0L) sizeBytes = localFile.length()
+            }
         }
         val finalName = displayName ?: runCatching {
             val seg = uri.lastPathSegment?.substringAfterLast('/')

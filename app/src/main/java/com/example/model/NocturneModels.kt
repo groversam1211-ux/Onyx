@@ -1228,7 +1228,7 @@ data class VideoItem(
 
     val resolutionBadge: String = formatResolutionBadge(width, height)
 
-    val extension: String = displayName.substringAfterLast('.', "mp4").lowercase(Locale.US)
+    val extension: String = extractCleanVideoExtension(displayName, "mp4")
 
     val extensionUppercase: String = extension.uppercase(Locale.US)
 
@@ -1426,4 +1426,56 @@ fun formatResolutionBadge(width: Int, height: Int): String {
         maxDim > 0 -> "${minDim}p"
         else -> "HD"
     }
+}
+
+private val PENDING_FILENAME_PREFIX_REGEX = Regex("^\\.pending-\\d+-", RegexOption.IGNORE_CASE)
+private val INCOMPLETE_DOWNLOAD_SUFFIXES = listOf(".part", ".crdownload", ".tmp", ".download")
+
+fun isPendingOrIncompleteFileName(nameOrUri: String?): Boolean {
+    if (nameOrUri.isNullOrBlank()) return false
+    val decoded = nameOrUri
+        .substringBefore('?')
+        .substringBefore('#')
+        .let { candidate ->
+            runCatching { Uri.decode(candidate) }.getOrDefault(candidate)
+        }
+    val baseName = decoded.substringAfterLast('/').substringAfterLast('\\').trim()
+    if (baseName.isEmpty()) return false
+    if (baseName.startsWith(".pending-", ignoreCase = true)) return true
+    return INCOMPLETE_DOWNLOAD_SUFFIXES.any { suffix ->
+        baseName.endsWith(suffix, ignoreCase = true)
+    }
+}
+
+fun extractCleanVideoExtension(nameOrUri: String?, fallback: String = ""): String {
+    if (nameOrUri.isNullOrBlank()) return fallback
+    val decoded = nameOrUri
+        .substringBefore('?')
+        .substringBefore('#')
+        .let { candidate ->
+            runCatching { Uri.decode(candidate) }.getOrDefault(candidate)
+        }
+    var baseName = decoded.substringAfterLast('/').substringAfterLast('\\').trim()
+    if (baseName.isEmpty()) return fallback
+
+    var strippedSuffix = true
+    while (strippedSuffix) {
+        strippedSuffix = false
+        for (suffix in INCOMPLETE_DOWNLOAD_SUFFIXES) {
+            if (baseName.length > suffix.length && baseName.endsWith(suffix, ignoreCase = true)) {
+                baseName = baseName.dropLast(suffix.length)
+                strippedSuffix = true
+                break
+            }
+        }
+    }
+
+    baseName = PENDING_FILENAME_PREFIX_REGEX.replace(baseName, "")
+    if (baseName.startsWith(".pending-", ignoreCase = true)) {
+        baseName = baseName.substring(".pending-".length)
+    }
+
+    val dotIdx = baseName.lastIndexOf('.')
+    if (dotIdx <= 0 || dotIdx >= baseName.length - 1) return fallback
+    return baseName.substring(dotIdx + 1).lowercase(Locale.US)
 }

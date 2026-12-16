@@ -35,6 +35,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DecoderCounters
@@ -64,9 +65,11 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.metadata.Chapter
 import androidx.media3.extractor.metadata.id3.ChapterFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegMediaSourceFactory
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import io.github.anilbeesetti.nextlib.media3ext.renderer.subtitleDelayMilliseconds
 import io.github.anilbeesetti.nextlib.media3ext.renderer.subtitleSpeed
@@ -93,13 +96,17 @@ import com.example.model.SubtitleCue
 import com.example.model.TrackItem
 import com.example.model.VideoChapter
 import com.example.model.VideoItem
+import com.example.model.isPendingOrIncompleteFileName
 import com.example.ui.player.OnyxMappedPlaybackError
 import com.example.ui.player.buildCustomStreamHeaders
 import com.example.ui.player.buildHardenedHttpDataSourceFactory
 import com.example.ui.player.createWebpagePlaybackError
 import com.example.ui.player.isHttpStreamUrl
+import com.example.ui.player.isPendingOrIncompleteDownload
 import com.example.ui.player.mapPlaybackError
 import com.example.ui.player.probeRemoteStreamUrl
+import com.example.ui.player.resolveEffectiveVideoMimeType
+import com.example.ui.player.tryResolveReadableLocalFile
 import com.example.model.formatDuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -777,8 +784,17 @@ class PlayerEngineManager(
     private var toastDismissJob: Job? = null
     private var pendingRemoteProbeJob: Job? = null
     private var activeHttpRequestHeaders: Map<String, String> = emptyMap()
+    private enum class ExtractionRetryStage {
+        DEFAULT,
+        NO_CUES_MKV,
+        FFMPEG_EXTRACTOR,
+        ERROR
+    }
+
     private var detectedRemoteMimeType: String? = null
     private var fallbackRetryCount: Int = 0
+    private var extractionRetryStage: ExtractionRetryStage = ExtractionRetryStage.DEFAULT
+    private var hasAttemptedPendingFileUriFallback: Boolean = false
 
     // Synchronized Fallback Audio Engine for AC3 / EAC3 / DTS / TrueHD / external audio files
     private var externalAudioPlayer: MediaPlayer? = null
@@ -1473,6 +1489,95 @@ class PlayerEngineManager(
                 }
             }
 
+            // MediaStore content:// fallback for actively downloading (.pending- / .part / etc.) files:
+            // If ContentResolver fails to open a pending row while Onyx has direct File read access,
+            // fall back once to Uri.fromFile(file) and retry seamlessly.
+            val isLocalProgressive = !isNetworkSource(current, activeStreamQuality)
+            val isContentOpenFailure =
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE
+            if (isLocalProgressive &&
+                current.uri.scheme.equals("content", ignoreCase = true) &&
+                !hasAttemptedPendingFileUriFallback &&
+                isContentOpenFailure
+            ) {
+                val fallbackFile = tryResolveReadableLocalFile(context, current.uri, current.path)
+                if (fallbackFile != null &&
+                    (isPendingOrIncompleteVideo(current) || isPendingOrIncompleteFileName(fallbackFile.name))
+                ) {
+                    hasAttemptedPendingFileUriFallback = true
+                    val updatedVideo = current.copy(
+                        uri = Uri.fromFile(fallbackFile),
+                        path = fallbackFile.absolutePath,
+                        displayName = if (current.displayName.isBlank() || current.displayName == "External Video") {
+                            fallbackFile.name
+                        } else {
+                            current.displayName
+                        }
+                    )
+                    _currentVideo.value = updatedVideo
+                    if (extractionRetryStage == ExtractionRetryStage.DEFAULT) {
+                        extractionRetryStage = ExtractionRetryStage.NO_CUES_MKV
+                    }
+                    clearPlaybackError()
+                    rebuildPlayerAndResume(
+                        video = updatedVideo,
+                        positionMs = currentPos,
+                        playWhenReady = _playWhenReady.value || _isPlaying.value
+                    )
+                    return
+                }
+            }
+
+            // Layered extraction fallback for incomplete / unindexed local progressive files:
+            // DEFAULT -> NO_CUES_MKV (FLAG_DISABLE_SEEK_FOR_CUES) -> FFMPEG_EXTRACTOR (NextLib) -> ERROR
+            val isNoCuesTrigger =
+                error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+            val isContainerOrRangeFailure =
+                isNoCuesTrigger ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+
+            if (isLocalProgressive && isContainerOrRangeFailure) {
+                when (extractionRetryStage) {
+                    ExtractionRetryStage.DEFAULT -> {
+                        extractionRetryStage = if (isNoCuesTrigger) {
+                            ExtractionRetryStage.NO_CUES_MKV
+                        } else {
+                            ExtractionRetryStage.FFMPEG_EXTRACTOR
+                        }
+                        clearPlaybackError()
+                        rebuildPlayerAndResume(
+                            video = current,
+                            positionMs = currentPos,
+                            playWhenReady = _playWhenReady.value || _isPlaying.value
+                        )
+                        return
+                    }
+                    ExtractionRetryStage.NO_CUES_MKV -> {
+                        extractionRetryStage = ExtractionRetryStage.FFMPEG_EXTRACTOR
+                        clearPlaybackError()
+                        rebuildPlayerAndResume(
+                            video = current,
+                            positionMs = currentPos,
+                            playWhenReady = _playWhenReady.value || _isPlaying.value
+                        )
+                        return
+                    }
+                    ExtractionRetryStage.FFMPEG_EXTRACTOR -> {
+                        extractionRetryStage = ExtractionRetryStage.ERROR
+                        reportPlaybackError(mappedError)
+                        return
+                    }
+                    ExtractionRetryStage.ERROR -> {
+                        reportPlaybackError(mappedError)
+                        return
+                    }
+                }
+            }
+
             // One-shot automatic runtime fallback for exotic legacy codecs (WMV/DivX/MPEG-2/Hi10P):
             // If HW / HW+ fails with a real video decoder error, rebuild this session ONCE with
             // forceSoftwareVideo = true (re-enabling FfmpegVideoRenderer + software MediaCodecs)
@@ -1509,6 +1614,8 @@ class PlayerEngineManager(
                 error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
                     error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
                     error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
 
@@ -1786,7 +1893,7 @@ class PlayerEngineManager(
         )
     }
 
-    private fun buildExtractorsFactory(): ExtractorsFactory {
+    private fun buildExtractorsFactory(disableMkvCuesSeek: Boolean = false): ExtractorsFactory {
         val baseFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setConstantBitrateSeekingAlwaysEnabled(false)
@@ -1796,12 +1903,61 @@ class PlayerEngineManager(
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
             )
             .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
+            .apply {
+                if (disableMkvCuesSeek) {
+                    setMatroskaExtractorFlags(MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES)
+                }
+            }
         return SeekableMkvExtractorsFactory(
             context = context,
             delegate = baseFactory,
             onPartialMkvSeekMapChanged = { handle ->
                 handlePartialMkvSeekMapChanged(handle)
             }
+        )
+    }
+
+    private fun buildLocalDataSourceFactory(): DataSource.Factory {
+        val httpDataSourceFactory = buildHardenedHttpDataSourceFactory(activeHttpRequestHeaders)
+        val baseDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
+        return OnyxVaultDataSource.Factory(baseDataSourceFactory) { uri ->
+            com.example.data.OnyxVaultHeaderLock.resolveHeaderLockedVaultId(uri, prefs)
+        }
+    }
+
+    private fun isPendingOrIncompleteVideo(video: VideoItem?): Boolean {
+        if (video == null) return false
+        return isPendingOrIncompleteDownload(
+            uri = video.uri,
+            displayName = video.displayName,
+            path = video.path
+        )
+    }
+
+    private fun initialExtractionRetryStageFor(
+        video: VideoItem?,
+        streamQuality: StreamQualityOption?
+    ): ExtractionRetryStage {
+        if (video == null) return ExtractionRetryStage.DEFAULT
+        if (isNetworkSource(video, streamQuality)) return ExtractionRetryStage.DEFAULT
+        return if (isPendingOrIncompleteVideo(video)) {
+            ExtractionRetryStage.NO_CUES_MKV
+        } else {
+            ExtractionRetryStage.DEFAULT
+        }
+    }
+
+    private fun resolveEffectiveLocalMimeType(
+        video: VideoItem,
+        detectedMimeType: String?
+    ): String? {
+        if (!detectedMimeType.isNullOrBlank()) return detectedMimeType
+        if (!isPendingOrIncompleteVideo(video)) return null
+        return resolveEffectiveVideoMimeType(
+            uri = video.uri,
+            displayName = video.displayName,
+            path = video.path,
+            rawMimeType = video.mimeType
         )
     }
 
@@ -1902,11 +2058,7 @@ class PlayerEngineManager(
         }
         val loadControl = buildLoadControl(useNetworkLoadControl)
         val extractorsFactory = buildExtractorsFactory()
-        val httpDataSourceFactory = buildHardenedHttpDataSourceFactory(activeHttpRequestHeaders)
-        val baseDataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
-        val dataSourceFactory = OnyxVaultDataSource.Factory(baseDataSourceFactory) { uri ->
-            com.example.data.OnyxVaultHeaderLock.resolveHeaderLockedVaultId(uri, prefs)
-        }
+        val dataSourceFactory = buildLocalDataSourceFactory()
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
 
         val frameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
@@ -2225,6 +2377,8 @@ class PlayerEngineManager(
         releaseAndResetForFreshExternalSession()
         fallbackRetryCount = 0
         hasAutoFallenBackToSoftwareVideo = false
+        hasAttemptedPendingFileUriFallback = false
+        extractionRetryStage = initialExtractionRetryStageFor(video, streamQuality)
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         _activeBitmapCues.value = emptyList()
@@ -2294,6 +2448,8 @@ class PlayerEngineManager(
         activeHttpRequestHeaders = emptyMap()
         detectedRemoteMimeType = null
         fallbackStreamQualities = emptyList()
+        extractionRetryStage = ExtractionRetryStage.DEFAULT
+        hasAttemptedPendingFileUriFallback = false
     }
 
     /**
@@ -2318,6 +2474,8 @@ class PlayerEngineManager(
         pendingRestorePostScrubSeekParams = false
         fallbackRetryCount = 0
         hasAutoFallenBackToSoftwareVideo = false
+        hasAttemptedPendingFileUriFallback = false
+        extractionRetryStage = initialExtractionRetryStageFor(video, streamQuality)
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         totalDroppedVideoFrames = 0L
@@ -2416,6 +2574,8 @@ class PlayerEngineManager(
         fallbackRetryCount = 0
         hasAttemptedCodecReclamationRecovery = false
         hasAutoFallenBackToSoftwareVideo = false
+        hasAttemptedPendingFileUriFallback = false
+        extractionRetryStage = initialExtractionRetryStageFor(video, streamQuality)
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
         totalDroppedVideoFrames = 0L
@@ -2756,7 +2916,8 @@ class PlayerEngineManager(
         currentGlobalSettings: NocturneGlobalSettings
     ) {
         clearPartialMkvTrackingState()
-        val mediaSource = buildMediaSourceForVideo(video, streamQuality, detectedMimeType)
+        val effectiveMimeType = resolveEffectiveLocalMimeType(video, detectedMimeType)
+        val mediaSource = buildMediaSourceForVideo(video, streamQuality, effectiveMimeType)
         if (mediaSource != null) {
             player.setMediaSource(mediaSource, startPosMs)
         } else {
@@ -2764,8 +2925,8 @@ class PlayerEngineManager(
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
                 .apply {
-                    if (!detectedMimeType.isNullOrBlank()) {
-                        setMimeType(detectedMimeType)
+                    if (!effectiveMimeType.isNullOrBlank()) {
+                        setMimeType(effectiveMimeType)
                     }
                 }
                 .setMediaMetadata(buildMediaMetadataForVideo(video))
@@ -2972,7 +3133,11 @@ class PlayerEngineManager(
         fallbackRetryCount = 0
         if (warmLoadedVideoUri != video.uri) {
             hasAutoFallenBackToSoftwareVideo = false
+            hasAttemptedPendingFileUriFallback = false
+            extractionRetryStage = initialExtractionRetryStageFor(video, activeStreamQuality)
             _chapters.value = emptyList()
+        } else if (extractionRetryStage == ExtractionRetryStage.ERROR) {
+            extractionRetryStage = initialExtractionRetryStageFor(video, activeStreamQuality)
         }
         totalDroppedVideoFrames = 0L
         parsedExternalSubtitles = emptyList()
@@ -3141,13 +3306,20 @@ class PlayerEngineManager(
         player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
         applyVolumeAndUltraSlowAudioGuard()
 
-        val mediaSource = buildMediaSourceForVideo(video, activeStreamQuality)
+        clearPartialMkvTrackingState()
+        val effectiveMimeType = resolveEffectiveLocalMimeType(video, detectedRemoteMimeType)
+        val mediaSource = buildMediaSourceForVideo(video, activeStreamQuality, effectiveMimeType)
         if (mediaSource != null) {
             player.setMediaSource(mediaSource, clampedPos)
         } else {
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
+                .apply {
+                    if (!effectiveMimeType.isNullOrBlank()) {
+                        setMimeType(effectiveMimeType)
+                    }
+                }
                 .setMediaMetadata(buildMediaMetadataForVideo(video))
                 .build()
             player.setMediaItem(mediaItem, clampedPos)
@@ -3412,7 +3584,33 @@ class PlayerEngineManager(
         val isHttp = isHttpStreamUrl(videoUrl)
 
         if (!isHttp && streamQuality == null) {
-            return null
+            val effectiveMimeType = resolveEffectiveLocalMimeType(video, detectedMimeType)
+            val metadata = buildMediaMetadataForVideo(video)
+            val mediaItem = MediaItem.Builder()
+                .setUri(video.uri)
+                .setMediaId(video.uri.toString())
+                .apply {
+                    if (!effectiveMimeType.isNullOrBlank()) {
+                        setMimeType(effectiveMimeType)
+                    }
+                }
+                .setMediaMetadata(metadata)
+                .build()
+
+            return when (extractionRetryStage) {
+                ExtractionRetryStage.NO_CUES_MKV -> {
+                    ProgressiveMediaSource.Factory(
+                        buildLocalDataSourceFactory(),
+                        buildExtractorsFactory(disableMkvCuesSeek = true)
+                    ).createMediaSource(mediaItem)
+                }
+                ExtractionRetryStage.FFMPEG_EXTRACTOR -> {
+                    FfmpegMediaSourceFactory(buildLocalDataSourceFactory())
+                        .createMediaSource(mediaItem)
+                }
+                ExtractionRetryStage.DEFAULT,
+                ExtractionRetryStage.ERROR -> null
+            }
         }
 
         val rawHeaders = (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
@@ -3540,13 +3738,20 @@ class PlayerEngineManager(
         } else {
             player.setSeekParameters(preferredNonScrubSeekParameters())
         }
-        val source = buildMediaSourceForVideo(video, activeStreamQuality, detectedRemoteMimeType)
+        clearPartialMkvTrackingState()
+        val effectiveMimeType = resolveEffectiveLocalMimeType(video, detectedRemoteMimeType)
+        val source = buildMediaSourceForVideo(video, activeStreamQuality, effectiveMimeType)
         if (source != null) {
             player.setMediaSource(source, safePos)
         } else {
             val mediaItem = MediaItem.Builder()
                 .setUri(video.uri)
                 .setMediaId(video.uri.toString())
+                .apply {
+                    if (!effectiveMimeType.isNullOrBlank()) {
+                        setMimeType(effectiveMimeType)
+                    }
+                }
                 .setMediaMetadata(buildMediaMetadataForVideo(video))
                 .build()
             player.setMediaItem(mediaItem, safePos)

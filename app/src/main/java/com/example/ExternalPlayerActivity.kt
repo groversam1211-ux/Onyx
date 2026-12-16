@@ -328,7 +328,15 @@ class ExternalPlayerActivity : ComponentActivity() {
             if (fallbackInternalUri != null) {
                 effectiveVideoUri = fallbackInternalUri
             } else {
-                return false
+                val localFile = com.example.ui.player.tryResolveReadableLocalFile(
+                    applicationContext,
+                    originalVideoUri
+                )
+                if (localFile != null) {
+                    effectiveVideoUri = Uri.fromFile(localFile)
+                } else {
+                    return false
+                }
             }
         }
 
