@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -75,6 +76,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -555,7 +558,7 @@ private fun forceRelayoutPlayerViewHierarchy(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NocturnePlayerScreen(
     viewModel: NocturneViewModel,
@@ -1690,12 +1693,46 @@ fun NocturnePlayerScreen(
     val currentBaseThemeMode by rememberUpdatedState(globalSettings.baseThemeMode)
     val playerLifecycleOwner = LocalLifecycleOwner.current
 
+    // Keep player window edge-to-edge with transparent navigation bar and no OEM contrast box,
+    // restoring the previous window configuration cleanly on exit back to Homepage/Library.
+    DisposableEffect(context, view) {
+        val window = (context as? Activity)?.window
+        if (window != null && !view.isInEditMode) {
+            @Suppress("DEPRECATION")
+            val previousNavBarColor = window.navigationBarColor
+            val previousNavContrastEnforced = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced
+            } else {
+                true
+            }
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced = false
+            }
+            onDispose {
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = previousNavBarColor
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = previousNavContrastEnforced
+                }
+            }
+        } else {
+            onDispose {}
+        }
+    }
+
     // Point 2.2: Re-assert crisp white status/nav bar icons on ON_RESUME (prevents OEM skins like
     // OxygenOS / ColorOS / OneUI from resetting bar icon tint to black after Recents or notification shade)
     DisposableEffect(playerLifecycleOwner, view) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && !view.isInEditMode) {
                 val window = (context as? Activity)?.window ?: return@LifecycleEventObserver
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = false
                 controller.isAppearanceLightNavigationBars = false
@@ -1733,6 +1770,11 @@ fun NocturnePlayerScreen(
             return@LaunchedEffect
         }
         if (!view.isInEditMode) {
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced = false
+            }
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = false
             controller.isAppearanceLightNavigationBars = false
@@ -4000,6 +4042,19 @@ fun NocturnePlayerScreen(
             val cutoutLeftDp = with(layoutDensity) { bottomCutoutInsets.getLeft(layoutDensity, layoutDirection).toDp() }
             val cutoutRightDp = with(layoutDensity) { bottomCutoutInsets.getRight(layoutDensity, layoutDirection).toDp() }
             val bottomHudHorizontalPadDp = maxOf(24.dp, maxOf(cutoutLeftDp, cutoutRightDp) + 8.dp)
+            val isPortrait = !isLandscape
+            val density = LocalDensity.current
+            val bottomControlsPaddingDp = if (isPortrait) {
+                val navVisibleBottom = WindowInsets.navigationBars.getBottom(density)
+                val navIgnoringVisBottom = WindowInsets.navigationBarsIgnoringVisibility.getBottom(density)
+                val cutoutBottom = bottomCutoutInsets.getBottom(density)
+                val safeBottomInsetDp = with(density) {
+                    maxOf(navVisibleBottom, navIgnoringVisBottom, cutoutBottom).toDp()
+                }
+                if (safeBottomInsetDp > 0.dp) safeBottomInsetDp + 8.dp else 16.dp
+            } else {
+                18.dp
+            }
             val bottomScrimBrush = remember {
                 Brush.verticalGradient(
                     0.0f to Color.Transparent,
@@ -4050,7 +4105,12 @@ fun NocturnePlayerScreen(
                             }
                         }
                     }
-                    .padding(horizontal = bottomHudHorizontalPadDp, vertical = 18.dp)
+                    .padding(
+                        start = bottomHudHorizontalPadDp,
+                        end = bottomHudHorizontalPadDp,
+                        top = 18.dp,
+                        bottom = bottomControlsPaddingDp
+                    )
             ) {
                 // Point 1A: Standalone leaf composable IsolatedBottomTimelineBar so ONLY the bottom slider bar
                 // reads timelineClock.positionMs and recomposes during playback!
@@ -4155,8 +4215,6 @@ fun NocturnePlayerScreen(
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
-
-                val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
                 Column(
                     modifier = Modifier
