@@ -173,6 +173,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -958,13 +959,15 @@ fun NocturnePlayerScreen(
             fractionalTolerance = seekBarToleranceFraction
         )
     }
-    val handleSeekBarScrubMove: (Long) -> Unit = { targetMs ->
+    val handleSeekBarScrubMove: (Long, Boolean) -> Unit = { targetMs, shouldDispatchSeek ->
         val resolvedTargetMs = playerEngine.resolveEffectiveSeekTargetMs(targetMs)
         if (!isSeekBarScrubbing) {
             isSeekBarScrubbing = true
         }
         scrubPreviewPositionMsState.longValue = resolvedTargetMs
-        playerEngine.updateScrubbing(resolvedTargetMs)
+        if (shouldDispatchSeek) {
+            playerEngine.updateScrubbing(resolvedTargetMs)
+        }
     }
     val handleSeekBarScrubEnd: (Long, Boolean) -> Unit = { finalMs, canceled ->
         val wasScrubbing = isSeekBarScrubbing
@@ -4002,6 +4005,23 @@ fun NocturnePlayerScreen(
                     1.0f to OledBlack.copy(alpha = 0.92f)
                 )
             }
+            val scrubSeekBarContrastAlpha by animateFloatAsState(
+                targetValue = if (isSeekBarScrubbing) 1f else 0f,
+                animationSpec = tween(durationMillis = if (isSeekBarScrubbing) 110 else 150),
+                label = "scrubSeekBarContrastAlpha"
+            )
+            val scrubContrastBandHalfPx = with(layoutDensity) { 32.dp.toPx() }
+            val scrubContrastBandHeightPx = scrubContrastBandHalfPx * 2f
+            val scrubContrastBrush = remember(scrubContrastBandHeightPx) {
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.38f to Color.Black.copy(alpha = 0.55f),
+                    0.62f to Color.Black.copy(alpha = 0.55f),
+                    1.0f to Color.Transparent,
+                    startY = 0f,
+                    endY = scrubContrastBandHeightPx
+                )
+            }
 
             Column(
                 modifier = Modifier
@@ -4012,6 +4032,19 @@ fun NocturnePlayerScreen(
                     .drawBehind {
                         if (scrubHudFadeAlpha > 0.005f) {
                             drawRect(brush = bottomScrimBrush, alpha = scrubHudFadeAlpha)
+                        }
+                        if (scrubSeekBarContrastAlpha > 0.005f) {
+                            val barCenterY = (size.height - effectiveSliderTrackCenterFromBottomPx)
+                                .coerceIn(0f, size.height)
+                            val bandTop = barCenterY - scrubContrastBandHalfPx
+                            translate(top = bandTop) {
+                                drawRect(
+                                    brush = scrubContrastBrush,
+                                    topLeft = Offset.Zero,
+                                    size = Size(size.width, scrubContrastBandHeightPx),
+                                    alpha = scrubSeekBarContrastAlpha
+                                )
+                            }
                         }
                     }
                     .padding(horizontal = bottomHudHorizontalPadDp, vertical = 18.dp)
@@ -4101,8 +4134,8 @@ fun NocturnePlayerScreen(
                     onScrubStart = { startMs ->
                         handleSeekBarScrubStart(startMs)
                     },
-                    onScrubMove = { targetMs ->
-                        handleSeekBarScrubMove(targetMs)
+                    onScrubMove = { targetMs, shouldDispatchSeek ->
+                        handleSeekBarScrubMove(targetMs, shouldDispatchSeek)
                     },
                     onScrubEnd = { finalMs, canceled ->
                         handleSeekBarScrubEnd(finalMs, canceled)
@@ -5518,7 +5551,7 @@ fun IsolatedBottomTimelineBar(
     onSliderWidthChanged: (Int) -> Unit = {},
     onSliderBoundsChanged: (Rect) -> Unit = {},
     onScrubStart: (Long) -> Unit,
-    onScrubMove: (Long) -> Unit,
+    onScrubMove: (Long, Boolean) -> Unit,
     onScrubEnd: (Long, Boolean) -> Unit,
     onSeekTo: (Long) -> Unit,
     resolveSeekTargetMs: (Long) -> Long = { it },
@@ -5575,7 +5608,7 @@ fun IsolatedBottomTimelineBar(
                 chapters = chapters,
                 onSeekbarTouchStateChanged = onSeekbarTouchStateChanged,
                 onScrubStart = onScrubStart,
-                onScrubMove = { targetMs, _ -> onScrubMove(targetMs) },
+                onScrubMove = onScrubMove,
                 onScrubEnd = { finalMs, canceled ->
                     if (!canceled) {
                         timelineClock.positionMs = resolveSeekTargetMs(finalMs)
@@ -6391,12 +6424,15 @@ private fun OnyxCapsuleTimelineScrubber(
                 }
             }
             .pointerInput(Unit) {
+                var lastScrubDispatchX = 0f
                 try {
                     detectHorizontalDragGestures(
                         onDragStart = { startOffset ->
                             val durNow = safeDurState
                             val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                            val startFrac = (startOffset.x / widthPx).coerceIn(0f, 1f)
+                            val startX = startOffset.x.coerceIn(0f, widthPx)
+                            lastScrubDispatchX = startX
+                            val startFrac = (startX / widthPx).coerceIn(0f, 1f)
                             scrubPositionFloat = (startFrac * durNow.toFloat()).coerceIn(0f, durNow.toFloat())
                             val startTargetMs = scrubPositionFloat.toLong().coerceIn(0L, durNow)
                             isDragging = true
@@ -6409,7 +6445,12 @@ private fun OnyxCapsuleTimelineScrubber(
                             val msPerPixel = durNow.toFloat() / widthPx
                             scrubPositionFloat = (scrubPositionFloat + dragAmount * msPerPixel).coerceIn(0f, durNow.toFloat())
                             val targetMs = scrubPositionFloat.toLong().coerceIn(0L, durNow)
-                            onScrubMoveState(targetMs, true)
+                            val currentX = change.position.x.coerceIn(0f, widthPx)
+                            val shouldDispatchSeek = kotlin.math.abs(currentX - lastScrubDispatchX) >= 3.dp.toPx()
+                            if (shouldDispatchSeek) {
+                                lastScrubDispatchX = currentX
+                            }
+                            onScrubMoveState(targetMs, shouldDispatchSeek)
                         },
                         onDragEnd = {
                             val finalMs = scrubPositionFloat.toLong().coerceIn(0L, safeDurState)
