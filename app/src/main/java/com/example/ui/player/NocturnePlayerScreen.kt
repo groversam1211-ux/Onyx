@@ -7865,11 +7865,14 @@ private fun CenteredCustomizeHudModalCard(
                 .padding(horizontal = 2.dp)
         )
 
+        Spacer(modifier = Modifier.height(if (isLandscape) 4.dp else 6.dp))
+
         // Spec 7: Unified parent-level pointer tracking on the 2-row grid Box so reordering or dragging across cells NEVER freezes
+        val pagerHeight = if (isLandscape) 106.dp else 124.dp
         Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .wrapContentHeight()
+                    .height(pagerHeight)
                     .onGloballyPositioned { coords ->
                         gridBoxBoundsInRoot = coords.boundsInRoot()
                     }
@@ -7986,9 +7989,10 @@ private fun CenteredCustomizeHudModalCard(
                     state = pagerState,
                     userScrollEnabled = activelyDraggedCellItem == null,
                     beyondViewportPageCount = 0,
+                    verticalAlignment = Alignment.Top,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .wrapContentHeight()
+                        .height(pagerHeight)
                         .padding(horizontal = if (isPortrait) 12.dp else 14.dp)
                         .testTag("customize_hud_two_row_scroller")
                 ) { pageIndex ->
@@ -7996,11 +8000,9 @@ private fun CenteredCustomizeHudModalCard(
                     val topRowItems = pageItems.take(4)
                     val bottomRowItems = pageItems.drop(4)
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(if (isPortrait) 6.dp else 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp, Alignment.Top),
                         horizontalAlignment = Alignment.Start,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .wrapContentHeight()
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -8061,8 +8063,6 @@ private fun CenteredCustomizeHudModalCard(
                                     }
                                 }
                             }
-                        } else {
-                            Spacer(modifier = Modifier.height(if (isPortrait) 50.dp else 54.dp))
                         }
                     }
                 }
@@ -8104,8 +8104,10 @@ private fun CenteredCustomizeHudModalCard(
                 }
             }
 
+        Spacer(modifier = Modifier.height(if (isLandscape) 6.dp else 8.dp))
+
         // Bottom Action Row with full stadium monochrome pills (Cancel / Apply)
-        val actionButtonHeight = if (isLandscape) 34.dp else 38.dp
+        val actionButtonHeight = if (isLandscape) 34.dp else 36.dp
         Row(
             horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -8170,12 +8172,14 @@ private fun CustomizeHudGridCell(
     onCellBoundsChanged: (Rect) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val outerBoxSize = if (isCompactPortrait) 36.dp else 38.dp
-    val circleSize = if (isCompactPortrait) 34.dp else 36.dp
-    val iconSize = if (isCompactPortrait) 15.dp else 16.dp
+    val cellHeight = if (isCompactPortrait) 58.dp else 50.dp
+    val outerBoxSize = if (isCompactPortrait) 38.dp else 34.dp
+    val circleSize = if (isCompactPortrait) 36.dp else 32.dp
+    val iconSize = if (isCompactPortrait) 16.dp else 15.dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
+            .height(cellHeight)
             .onGloballyPositioned { coords ->
                 onCellBoundsChanged(coords.boundsInRoot())
             }
@@ -8278,13 +8282,13 @@ private fun CustomizeHudGridCell(
             }
         }
 
-        Spacer(modifier = Modifier.height(if (isCompactPortrait) 2.dp else 3.dp))
+        Spacer(modifier = Modifier.height(if (isCompactPortrait) 3.dp else 2.dp))
 
         Text(
             text = customizeGridLabel(item),
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = if (isCompactPortrait) 9.5.sp else 10.sp,
+            fontSize = if (isCompactPortrait) 11.sp else 10.sp,
             color = if (isPlacedOnHud) Color.White else Color.White.copy(alpha = 0.82f),
             maxLines = 1,
             softWrap = false,
