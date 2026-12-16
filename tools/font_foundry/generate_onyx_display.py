@@ -52,27 +52,26 @@ def arc_points(
     return pts
 
 
-def closed_capsule_pts(
+def closed_ellipse_pts(
     x0: float,
     y0: float,
     x1: float,
     y1: float,
-    radius: float,
+    segments: int = 96,
 ) -> List[Pt]:
     """
-    Build a closed rounded-rectangle / capsule centerline loop starting and
-    ending at the bottom straight midpoint so Shapely buffering has zero seam.
+    Build a smooth continuous ellipse centerline loop (>= 72 segments) with
+    zero flat vertical sides.
     """
-    max_rx = max(1.0, (x1 - x0) * 0.48)
-    max_ry = max(1.0, (y1 - y0) * 0.48)
-    cr = min(radius, max_rx, max_ry)
-    xm = (x0 + x1) * 0.5
-    pts: List[Pt] = [(xm, y0)]
-    pts.extend(arc_points(x1 - cr, y0 + cr, cr, cr, -90.0, 0.0))
-    pts.extend(arc_points(x1 - cr, y1 - cr, cr, cr, 0.0, 90.0))
-    pts.extend(arc_points(x0 + cr, y1 - cr, cr, cr, 90.0, 180.0))
-    pts.extend(arc_points(x0 + cr, y0 + cr, cr, cr, 180.0, 270.0))
-    pts.append((xm, y0))
+    steps = max(72, segments)
+    cx = (x0 + x1) * 0.5
+    cy = (y0 + y1) * 0.5
+    rx = max(1.0, (x1 - x0) * 0.5)
+    ry = max(1.0, (y1 - y0) * 0.5)
+    pts: List[Pt] = []
+    for i in range(steps + 1):
+        ang = (2.0 * math.pi * i) / steps
+        pts.append((cx + rx * math.cos(ang), cy + ry * math.sin(ang)))
     return pts
 
 
@@ -201,79 +200,72 @@ def build_glyph_geometries(stroke_width: float) -> dict[str, object]:
     geoms: dict[str, object] = {}
 
     # ── ONYX WORDMARK HERO LETTERS ────────────────────────────────────────────
-    # O: sleek wide geometric squircle/capsule (NO center dot)
-    x0, x1, xm = x_bounds(640.0)
-    cr_o = min(225.0, (x1 - x0) * 0.42, (y1 - y0) * 0.42)
-    geoms["O"] = expand_strokes([closed_capsule_pts(x0, y0, x1, y1, cr_o)], stroke_width)
+    # O: true smooth wide circular/elliptical ring (width=680, height=700, zero flat sides)
+    x0, x1, xm = x_bounds(680.0)
+    geoms["O"] = expand_strokes([closed_ellipse_pts(x0, y0, x1, y1, segments=96)], stroke_width)
 
-    # N: clean architectural single arch with straight vertical legs
+    # N: pure half-circle arch (radius = arch_width / 2) transitioning seamlessly into vertical legs
     x0, x1, xm = x_bounds(600.0)
-    ar_n = min(195.0, (x1 - x0) * 0.44, (y1 - y0) * 0.44)
+    ar_n = (x1 - x0) * 0.5
     n_pts = (
         [(x0, y0), (x0, y1 - ar_n)]
-        + arc_points(x0 + ar_n, y1 - ar_n, ar_n, ar_n, 180.0, 90.0)
-        + arc_points(x1 - ar_n, y1 - ar_n, ar_n, ar_n, 90.0, 0.0)
+        + arc_points(xm, y1 - ar_n, ar_n, ar_n, 180.0, 0.0, segments=48)
         + [(x1, y0)]
     )
     geoms["N"] = expand_strokes([n_pts], stroke_width)
 
-    # M: clean double-arch form matching N
-    x0, x1, xm = x_bounds(660.0)
-    ar_m = min(130.0, (xm - x0) * 0.44, (y1 - y0) * 0.38)
+    # M: pure double half-circle arches matching N
+    x0, x1, xm = x_bounds(680.0)
+    ar_m = (xm - x0) * 0.5
     m_left = (
         [(x0, y0), (x0, y1 - ar_m)]
-        + arc_points(x0 + ar_m, y1 - ar_m, ar_m, ar_m, 180.0, 90.0)
-        + arc_points(xm - ar_m, y1 - ar_m, ar_m, ar_m, 90.0, 0.0)
+        + arc_points((x0 + xm) * 0.5, y1 - ar_m, ar_m, ar_m, 180.0, 0.0, segments=48)
         + [(xm, y0)]
     )
     m_right = (
         [(xm, y0), (xm, y1 - ar_m)]
-        + arc_points(xm + ar_m, y1 - ar_m, ar_m, ar_m, 180.0, 90.0)
-        + arc_points(x1 - ar_m, y1 - ar_m, ar_m, ar_m, 90.0, 0.0)
+        + arc_points((xm + x1) * 0.5, y1 - ar_m, ar_m, ar_m, 180.0, 0.0, segments=48)
         + [(x1, y0)]
     )
     geoms["M"] = expand_strokes([m_left, m_right], stroke_width)
 
-    # W: clean double-arch form matching U
-    x0, x1, xm = x_bounds(660.0)
-    ar_w = min(130.0, (xm - x0) * 0.44, (y1 - y0) * 0.38)
+    # W: pure double half-circle arches matching U
+    x0, x1, xm = x_bounds(680.0)
+    ar_w = (xm - x0) * 0.5
     w_left = (
         [(x0, y1), (x0, y0 + ar_w)]
-        + arc_points(x0 + ar_w, y0 + ar_w, ar_w, ar_w, 180.0, 270.0)
-        + arc_points(xm - ar_w, y0 + ar_w, ar_w, ar_w, 270.0, 360.0)
+        + arc_points((x0 + xm) * 0.5, y0 + ar_w, ar_w, ar_w, 180.0, 360.0, segments=48)
         + [(xm, y1)]
     )
     w_right = (
         [(xm, y1), (xm, y0 + ar_w)]
-        + arc_points(xm + ar_w, y0 + ar_w, ar_w, ar_w, 180.0, 270.0)
-        + arc_points(x1 - ar_w, y0 + ar_w, ar_w, ar_w, 270.0, 360.0)
+        + arc_points((xm + x1) * 0.5, y0 + ar_w, ar_w, ar_w, 180.0, 360.0, segments=48)
         + [(x1, y1)]
     )
     geoms["W"] = expand_strokes([w_left, w_right], stroke_width)
 
-    # Y: clean rounded chalice bowl sitting on a crisp vertical center stem
-    x0, x1, xm = x_bounds(600.0)
-    y_bowl = 365.0
-    ar_y = min(175.0, (x1 - x0) * 0.44, (y1 - y_bowl) * 0.72)
+    # Y: wide semicircular U-shaped chalice cup (y=315..700, width=640) on centered stem (y=0..315)
+    x0, x1, xm = x_bounds(640.0)
+    y_bowl = 315.0
+    ar_y = (x1 - x0) * 0.5
     y_cup = (
         [(x0, y1), (x0, y_bowl + ar_y)]
-        + arc_points(x0 + ar_y, y_bowl + ar_y, ar_y, ar_y, 180.0, 270.0)
-        + arc_points(x1 - ar_y, y_bowl + ar_y, ar_y, ar_y, 270.0, 360.0)
+        + arc_points(xm, y_bowl + ar_y, ar_y, ar_y, 180.0, 360.0, segments=48)
         + [(x1, y1)]
     )
     geoms["Y"] = expand_strokes([y_cup, [(xm, y_bowl), (xm, y0)]], stroke_width)
 
-    # X: crisp symmetrical wide geometric diagonals
-    x0, x1, xm = x_bounds(600.0)
+    # X: wide symmetrical geometric diagonals (width=640, height=700)
+    x0, x1, xm = x_bounds(640.0)
     geoms["X"] = expand_strokes(
         [[(x0, y1), (x1, y0)], [(x0, y0), (x1, y1)]],
         stroke_width,
     )
 
-    # ── SIGNATURE "OBSIDIAN CUT" LETTERS ──────────────────────────────────────
-    # E: three clean parallel horizontal bars (no vertical spine; middle ~75% left-aligned)
+    # ── RESTRAINED SIGNATURE "ONYX CUT" LETTERS (ONLY E & A) ──────────────────
+    # E: three clean parallel horizontal bars (no vertical spine; middle bar 78% width, left-aligned)
     x0, x1, xm = x_bounds(560.0)
-    e_mid_end = x0 + (x1 - x0) * 0.75
+    e_mid_end = x0 + (x1 - x0) * 0.78
     geoms["E"] = expand_strokes(
         [
             [(x0, y1), (x1, y1)],
@@ -283,26 +275,13 @@ def build_glyph_geometries(stroke_width: float) -> dict[str, object]:
         stroke_width,
     )
 
-    # F: vertical stem + detached top and middle bars (gap ~ stroke_width * 1.1)
-    x0, x1, xm = x_bounds(560.0)
-    x_bar = min(x1 - 120.0, x0 + stroke_width + gap)
-    f_mid_end = x_bar + (x1 - x_bar) * 0.78
-    geoms["F"] = expand_strokes(
-        [
-            [(x0, y0), (x0, y1)],
-            [(x_bar, y1), (x1, y1)],
-            [(x_bar, ym), (f_mid_end, ym)],
-        ],
-        stroke_width,
-    )
-
-    # A: sharp wide inverted-V apex with a sleek floating horizontal lower bar
-    x0, x1, xm = x_bounds(620.0)
-    y_a_bar = 215.0
+    # A: sharp apex (width=640) with sleek floating horizontal crossbar centered in lower half (y=230)
+    x0, x1, xm = x_bounds(640.0)
+    y_a_bar = 230.0
     t_a = (y_a_bar - y0) / (y1 - y0)
     x_a_left_leg = x0 + t_a * (xm - x0)
     x_a_right_leg = x1 - t_a * (x1 - xm)
-    a_inset = stroke_width + gap * 0.8
+    a_inset = stroke_width + gap * 0.85
     a_bar_l = min(xm - 24.0, x_a_left_leg + a_inset)
     a_bar_r = max(xm + 24.0, x_a_right_leg - a_inset)
     geoms["A"] = expand_strokes(
@@ -313,142 +292,130 @@ def build_glyph_geometries(stroke_width: float) -> dict[str, object]:
         stroke_width,
     )
 
-    # D: vertical left stem + detached capsule bowl
+    # ── CLOSED-STEM ARCHITECTURAL LETTERS (D, B, P, R, F, K) ──────────────────
+    # D: closed vertical left stem connected seamlessly to smooth semicircular right curve
     x0, x1, xm = x_bounds(600.0)
-    x_bowl = min(x1 - 160.0, x0 + stroke_width + gap)
-    ar_d = min(220.0, (x1 - x_bowl) * 0.55, (y1 - y0) * 0.42)
-    d_bowl = (
-        [(x_bowl, y1)]
-        + arc_points(x1 - ar_d, y1 - ar_d, ar_d, ar_d, 90.0, 0.0)
-        + arc_points(x1 - ar_d, y0 + ar_d, ar_d, ar_d, 0.0, -90.0)
-        + [(x_bowl, y0)]
+    ar_d = min((y1 - y0) * 0.5, (x1 - x0) * 0.68)
+    x_d_cx = max(x0 + 20.0, x1 - ar_d)
+    d_outline = (
+        [(x0, y1), (x_d_cx, y1)]
+        + arc_points(x_d_cx, ym, ar_d, (y1 - y0) * 0.5, 90.0, -90.0, segments=56)
+        + [(x0, y0)]
     )
-    geoms["D"] = expand_strokes([[(x0, y0), (x0, y1)], d_bowl], stroke_width)
+    geoms["D"] = expand_strokes([[(x0, y0), (x0, y1)], d_outline], stroke_width)
 
-    # P: vertical left stem + detached upper capsule bowl
+    # P: closed vertical left stem with smooth semicircular upper bowl
     x0, x1, xm = x_bounds(570.0)
-    x_bowl = min(x1 - 150.0, x0 + stroke_width + gap)
     y_p_mid = 335.0
-    ar_p = min(145.0, (x1 - x_bowl) * 0.52, (y1 - y_p_mid) * 0.45)
+    ar_p = (y1 - y_p_mid) * 0.5
+    x_p_cx = max(x0 + 20.0, x1 - ar_p)
     p_bowl = (
-        [(x_bowl, y1)]
-        + arc_points(x1 - ar_p, y1 - ar_p, ar_p, ar_p, 90.0, 0.0)
-        + arc_points(x1 - ar_p, y_p_mid + ar_p, ar_p, ar_p, 0.0, -90.0)
-        + [(x_bowl, y_p_mid)]
+        [(x0, y1), (x_p_cx, y1)]
+        + arc_points(x_p_cx, y_p_mid + ar_p, ar_p, ar_p, 90.0, -90.0, segments=48)
+        + [(x0, y_p_mid)]
     )
     geoms["P"] = expand_strokes([[(x0, y0), (x0, y1)], p_bowl], stroke_width)
 
-    # R: vertical left stem + detached upper capsule bowl + crisp diagonal leg
+    # R: closed vertical left stem, smooth semicircular upper bowl, leg meeting bowl cleanly at mid-height
     x0, x1, xm = x_bounds(590.0)
-    x_bowl = min(x1 - 160.0, x0 + stroke_width + gap)
     y_r_mid = 340.0
-    ar_r = min(145.0, (x1 - x_bowl) * 0.52, (y1 - y_r_mid) * 0.45)
+    ar_r = (y1 - y_r_mid) * 0.5
+    x_r_cx = max(x0 + 20.0, x1 - ar_r)
     r_bowl = (
-        [(x_bowl, y1)]
-        + arc_points(x1 - ar_r, y1 - ar_r, ar_r, ar_r, 90.0, 0.0)
-        + arc_points(x1 - ar_r, y_r_mid + ar_r, ar_r, ar_r, 0.0, -90.0)
-        + [(x_bowl, y_r_mid)]
+        [(x0, y1), (x_r_cx, y1)]
+        + arc_points(x_r_cx, y_r_mid + ar_r, ar_r, ar_r, 90.0, -90.0, segments=48)
+        + [(x0, y_r_mid)]
     )
-    leg_start_x = min(x1 - ar_r, x_bowl + (x1 - x_bowl) * 0.42)
+    leg_start_x = min(x_r_cx, x0 + (x1 - x0) * 0.50)
     geoms["R"] = expand_strokes(
         [[(x0, y0), (x0, y1)], r_bowl, [(leg_start_x, y_r_mid), (x1, y0)]],
         stroke_width,
     )
 
-    # B: vertical left stem + detached upper & lower capsule bowls
+    # B: closed vertical left stem with smooth upper & lower semicircular bowls
     x0, x1, xm = x_bounds(580.0)
-    x_bowl = min(x1 - 150.0, x0 + stroke_width + gap)
     x_top_right = x1 - 24.0
-    ar_b_top = min(145.0, (x_top_right - x_bowl) * 0.52, (y1 - ym) * 0.45)
-    ar_b_bot = min(145.0, (x1 - x_bowl) * 0.52, (ym - y0) * 0.45)
+    ar_b_top = (y1 - ym) * 0.5
+    ar_b_bot = (ym - y0) * 0.5
+    x_b_top_cx = max(x0 + 20.0, x_top_right - ar_b_top)
+    x_b_bot_cx = max(x0 + 20.0, x1 - ar_b_bot)
     b_top = (
-        [(x_bowl, y1)]
-        + arc_points(x_top_right - ar_b_top, y1 - ar_b_top, ar_b_top, ar_b_top, 90.0, 0.0)
-        + arc_points(x_top_right - ar_b_top, ym + ar_b_top, ar_b_top, ar_b_top, 0.0, -90.0)
-        + [(x_bowl, ym)]
+        [(x0, y1), (x_b_top_cx, y1)]
+        + arc_points(x_b_top_cx, ym + ar_b_top, ar_b_top, ar_b_top, 90.0, -90.0, segments=48)
+        + [(x0, ym)]
     )
     b_bot = (
-        [(x_bowl, ym)]
-        + arc_points(x1 - ar_b_bot, ym - ar_b_bot, ar_b_bot, ar_b_bot, 90.0, 0.0)
-        + arc_points(x1 - ar_b_bot, y0 + ar_b_bot, ar_b_bot, ar_b_bot, 0.0, -90.0)
-        + [(x_bowl, y0)]
+        [(x0, ym), (x_b_bot_cx, ym)]
+        + arc_points(x_b_bot_cx, y0 + ar_b_bot, ar_b_bot, ar_b_bot, 90.0, -90.0, segments=48)
+        + [(x0, y0)]
     )
     geoms["B"] = expand_strokes([[(x0, y0), (x0, y1)], b_top, b_bot], stroke_width)
 
-    # K: vertical stem + detached diagonal chevron on the right
-    x0, x1, xm = x_bounds(570.0)
-    x_k_apex = min(x1 - 140.0, x0 + stroke_width + gap * 1.05)
-    geoms["K"] = expand_strokes(
-        [[(x0, y0), (x0, y1)], [(x1, y1), (x_k_apex, ym), (x1, y0)]],
+    # F: connected vertical left stem with top bar and slightly shorter middle bar
+    x0, x1, xm = x_bounds(550.0)
+    f_mid_end = x0 + (x1 - x0) * 0.78
+    geoms["F"] = expand_strokes(
+        [
+            [(x0, y0), (x0, y1)],
+            [(x0, y1), (x1, y1)],
+            [(x0, ym + 10.0), (f_mid_end, ym + 10.0)],
+        ],
         stroke_width,
     )
 
-    # ── REMAINING CAPSULE & GEOMETRIC LETTERS ─────────────────────────────────
-    # C: sleek flat-sided capsule curve
-    x0, x1, xm = x_bounds(580.0)
-    ar_c = min(215.0, (x1 - x0) * 0.44, (y1 - y0) * 0.42)
-    c_pts = (
-        [(x1, y1)]
-        + arc_points(x0 + ar_c, y1 - ar_c, ar_c, ar_c, 90.0, 180.0)
-        + arc_points(x0 + ar_c, y0 + ar_c, ar_c, ar_c, 180.0, 270.0)
-        + [(x1, y0)]
+    # K: connected vertical left stem with crisp upper and lower diagonals meeting at the stem
+    x0, x1, xm = x_bounds(570.0)
+    geoms["K"] = expand_strokes(
+        [[(x0, y0), (x0, y1)], [(x1, y1), (x0, ym), (x1, y0)]],
+        stroke_width,
     )
+
+    # ── CIRCULAR ARCS & REMAINING GEOMETRIC LETTERS ───────────────────────────
+    # C: smooth open circular/elliptical arc matching O (~75 deg opening on the right)
+    x0, x1, xm = x_bounds(680.0)
+    rx_cg = (x1 - x0) * 0.5
+    ry_cg = (y1 - y0) * 0.5
+    c_pts = arc_points(xm, ym, rx_cg, ry_cg, 37.5, 322.5, segments=80)
     geoms["C"] = expand_strokes([c_pts], stroke_width)
 
-    # G: capsule curve with crisp horizontal inward shelf
-    x0, x1, xm = x_bounds(600.0)
-    ar_g = min(210.0, (x1 - x0) * 0.42, (y1 - y0) * 0.40)
-    g_pts = (
-        [(x1, y1)]
-        + arc_points(x0 + ar_g, y1 - ar_g, ar_g, ar_g, 90.0, 180.0)
-        + arc_points(x0 + ar_g, y0 + ar_g, ar_g, ar_g, 180.0, 270.0)
-        + arc_points(x1 - ar_g, y0 + ar_g, ar_g, ar_g, 270.0, 360.0)
-        + [(x1, ym), (xm + 10.0, ym)]
-    )
+    # G: smooth open circular arc matching O with crisp horizontal inward shelf at mid-height
+    g_pts = arc_points(xm, ym, rx_cg, ry_cg, 37.5, 360.0, segments=84) + [(xm + 20.0, ym)]
     geoms["G"] = expand_strokes([g_pts], stroke_width)
 
-    # Q: capsule O + short crisp diagonal tail at lower-right
-    x0, x1, xm = x_bounds(640.0)
-    cr_q = min(225.0, (x1 - x0) * 0.42, (y1 - y0) * 0.42)
-    q_tail = [(xm + 95.0, y0 + 175.0), (x1 - 10.0, y0 - 15.0)]
+    # Q: smooth circular/elliptical O + clean short diagonal tail at bottom-right
+    x0, x1, xm = x_bounds(680.0)
+    q_tail = [(xm + 125.0, y0 + 185.0), (x1 - 12.0, y0 - 12.0)]
     geoms["Q"] = expand_strokes(
-        [closed_capsule_pts(x0, y0, x1, y1, cr_q), q_tail],
+        [closed_ellipse_pts(x0, y0, x1, y1, segments=96), q_tail],
         stroke_width,
     )
 
-    # U: clean inverted N arch
+    # U: pure half-circle arch matching N inverted
     x0, x1, xm = x_bounds(600.0)
-    ar_u = min(195.0, (x1 - x0) * 0.44, (y1 - y0) * 0.44)
+    ar_u = (x1 - x0) * 0.5
     u_pts = (
         [(x0, y1), (x0, y0 + ar_u)]
-        + arc_points(x0 + ar_u, y0 + ar_u, ar_u, ar_u, 180.0, 270.0)
-        + arc_points(x1 - ar_u, y0 + ar_u, ar_u, ar_u, 270.0, 360.0)
+        + arc_points(xm, y0 + ar_u, ar_u, ar_u, 180.0, 360.0, segments=48)
         + [(x1, y1)]
     )
     geoms["U"] = expand_strokes([u_pts], stroke_width)
 
-    # J: capsule hook rising cleanly on the left
-    x0, x1, xm = x_bounds(490.0)
-    ar_j = min(175.0, (x1 - x0) * 0.46, (y1 - y0) * 0.38)
-    j_hook_top = min(y0 + ar_j + 45.0, ym - 40.0)
+    # J: straight vertical right stem transitioning seamlessly into pure half-circle hook
+    x0, x1, xm = x_bounds(500.0)
+    ar_j = (x1 - x0) * 0.5
     j_pts = (
         [(x1, y1), (x1, y0 + ar_j)]
-        + arc_points(x1 - ar_j, y0 + ar_j, ar_j, ar_j, 0.0, -90.0)
-        + arc_points(x0 + ar_j, y0 + ar_j, ar_j, ar_j, -90.0, -180.0)
-        + [(x0, j_hook_top)]
+        + arc_points(xm, y0 + ar_j, ar_j, ar_j, 0.0, -180.0, segments=48)
     )
     geoms["J"] = expand_strokes([j_pts], stroke_width)
 
-    # S: sleek continuous flat-sided capsule S
-    x0, x1, xm = x_bounds(570.0)
-    ar_s = min(145.0, (x1 - x0) * 0.36, (y1 - y0) * 0.23)
+    # S: smooth twin circular-arc S-curve (flowing geometric monoline S, zero boxy corners)
+    x0, x1, xm = x_bounds(560.0)
+    rx_s = (x1 - x0) * 0.5
+    ry_s = (y1 - ym) * 0.5
     s_pts = (
-        [(x1, y1)]
-        + arc_points(x0 + ar_s, y1 - ar_s, ar_s, ar_s, 90.0, 180.0)
-        + arc_points(x0 + ar_s, ym + ar_s, ar_s, ar_s, 180.0, 270.0)
-        + arc_points(x1 - ar_s, ym - ar_s, ar_s, ar_s, 90.0, 0.0)
-        + arc_points(x1 - ar_s, y0 + ar_s, ar_s, ar_s, 0.0, -90.0)
-        + [(x0, y0)]
+        arc_points(xm, ym + ry_s, rx_s, ry_s, 28.0, 270.0, segments=64)
+        + arc_points(xm, ym - ry_s, rx_s, ry_s, 90.0, -152.0, segments=64)
     )
     geoms["S"] = expand_strokes([s_pts], stroke_width)
 
@@ -473,10 +440,10 @@ def build_glyph_geometries(stroke_width: float) -> dict[str, object]:
     x0, x1, xm = x_bounds(580.0)
     geoms["Z"] = expand_strokes([[(x0, y1), (x1, y1), (x0, y0), (x1, y0)]], stroke_width)
 
-    # ── DIGITS 0–9 (WIDE CAPSULE-MONOLINE) ────────────────────────────────────
-    x0, x1, xm = x_bounds(550.0)
-    cr_0 = min(205.0, (x1 - x0) * 0.44, (y1 - y0) * 0.42)
-    geoms["zero"] = expand_strokes([closed_capsule_pts(x0, y0, x1, y1, cr_0)], stroke_width)
+    # ── DIGITS 0–9 ────────────────────────────────────────────────────────────
+    # 0: smooth wide circular/elliptical ring matching O (width=680, height=700)
+    x0, x1, xm = x_bounds(680.0)
+    geoms["zero"] = expand_strokes([closed_ellipse_pts(x0, y0, x1, y1, segments=96)], stroke_width)
 
     # 1: crisp architectural flag + vertical column
     x0, x1, xm = x_bounds(270.0)
@@ -485,34 +452,21 @@ def build_glyph_geometries(stroke_width: float) -> dict[str, object]:
         stroke_width,
     )
 
-    # 2: capsule upper arch + middle bridge + flat base
+    # 2: smooth circular upper arch + flowing diagonal + flat base
     x0, x1, xm = x_bounds(560.0)
-    ar_2 = min(145.0, (x1 - x0) * 0.36, (y1 - y0) * 0.23)
+    ar_2 = (x1 - x0) * 0.5
     two_pts = (
-        [(x0, y1 - ar_2)]
-        + arc_points(x0 + ar_2, y1 - ar_2, ar_2, ar_2, 180.0, 90.0)
-        + arc_points(x1 - ar_2, y1 - ar_2, ar_2, ar_2, 90.0, 0.0)
-        + arc_points(x1 - ar_2, ym + ar_2, ar_2, ar_2, 0.0, -90.0)
-        + arc_points(x0 + ar_2, ym - ar_2, ar_2, ar_2, 90.0, 180.0)
+        arc_points(xm, y1 - ar_2, ar_2, ar_2, 168.0, -32.0, segments=52)
         + [(x0, y0), (x1, y0)]
     )
     geoms["two"] = expand_strokes([two_pts], stroke_width)
 
-    # 3: twin right-facing capsule loops
-    x0, x1, xm = x_bounds(560.0)
-    ar_3 = min(145.0, (x1 - x0) * 0.36, (y1 - y0) * 0.23)
-    three_top = (
-        [(x0, y1)]
-        + arc_points(x1 - ar_3, y1 - ar_3, ar_3, ar_3, 90.0, 0.0)
-        + arc_points(x1 - ar_3, ym + ar_3, ar_3, ar_3, 0.0, -90.0)
-        + [(xm - 35.0, ym)]
-    )
-    three_bot = (
-        [(xm - 35.0, ym)]
-        + arc_points(x1 - ar_3, ym - ar_3, ar_3, ar_3, 90.0, 0.0)
-        + arc_points(x1 - ar_3, y0 + ar_3, ar_3, ar_3, 0.0, -90.0)
-        + [(x0, y0)]
-    )
+    # 3: twin smooth circular right-facing loops
+    x0, x1, xm = x_bounds(540.0)
+    ry_3 = (y1 - ym) * 0.5
+    rx_3 = (x1 - x0) * 0.5
+    three_top = arc_points(xm, ym + ry_3, rx_3, ry_3, 148.0, -90.0, segments=48) + [(xm - 35.0, ym)]
+    three_bot = [(xm - 35.0, ym)] + arc_points(xm, ym - ry_3, rx_3, ry_3, 90.0, -148.0, segments=48)
     geoms["three"] = expand_strokes([three_top, three_bot], stroke_width)
 
     # 4: geometric architectural open 4
@@ -527,58 +481,44 @@ def build_glyph_geometries(stroke_width: float) -> dict[str, object]:
         stroke_width,
     )
 
-    # 5: clean angular top + rounded capsule lower bowl
+    # 5: clean angular top + smooth semicircular lower bowl
     x0, x1, xm = x_bounds(560.0)
-    y_5_mid = 380.0
-    ar_5 = min(155.0, (x1 - x0) * 0.40, (y_5_mid - y0) * 0.45)
+    y_5_mid = 395.0
+    ry_5 = (y_5_mid - y0) * 0.5
+    rx_5 = (x1 - x0) * 0.55
     five_pts = (
-        [(x1, y1), (x0, y1), (x0, y_5_mid)]
-        + arc_points(x1 - ar_5, y_5_mid - ar_5, ar_5, ar_5, 90.0, 0.0)
-        + arc_points(x1 - ar_5, y0 + ar_5, ar_5, ar_5, 0.0, -90.0)
-        + [(x0, y0)]
+        [(x1, y1), (x0, y1), (x0, y_5_mid), (x1 - rx_5, y_5_mid)]
+        + arc_points(x1 - rx_5, y0 + ry_5, rx_5, ry_5, 90.0, -130.0, segments=52)
     )
     geoms["five"] = expand_strokes([five_pts], stroke_width)
 
-    # 6: capsule spine + lower closed capsule bowl
+    # 6: smooth tangent-continuous elliptical spine + closed lower bowl
     x0, x1, xm = x_bounds(560.0)
-    y_6_mid = 365.0
-    ar_6_top = min(185.0, (x1 - x0) * 0.44, (y1 - y0) * 0.35)
-    ar_6_bot = min(150.0, (x1 - x0) * 0.40, (y_6_mid - y0) * 0.45)
-    six_pts = (
-        [(x1 - 35.0, y1)]
-        + arc_points(x0 + ar_6_top, y1 - ar_6_top, ar_6_top, ar_6_top, 90.0, 180.0)
-        + arc_points(x0 + ar_6_bot, y0 + ar_6_bot, ar_6_bot, ar_6_bot, 180.0, 270.0)
-        + arc_points(x1 - ar_6_bot, y0 + ar_6_bot, ar_6_bot, ar_6_bot, 270.0, 360.0)
-        + arc_points(x1 - ar_6_bot, y_6_mid - ar_6_bot, ar_6_bot, ar_6_bot, 0.0, 90.0)
-        + [(x0, y_6_mid)]
-    )
-    geoms["six"] = expand_strokes([six_pts], stroke_width)
+    rx_6 = (x1 - x0) * 0.5
+    y_6_mid = 390.0
+    cy_6_bot = (y0 + y_6_mid) * 0.5
+    six_outer = arc_points(xm, cy_6_bot, rx_6, y1 - cy_6_bot, 35.0, 180.0, segments=64)
+    six_bowl = closed_ellipse_pts(x0, y0, x1, y_6_mid, segments=72)
+    geoms["six"] = expand_strokes([six_outer, six_bowl], stroke_width)
 
     # 7: horizontal top bar + clean straight diagonal
     x0, x1, xm = x_bounds(550.0)
     geoms["seven"] = expand_strokes([[(x0, y1), (x1, y1), (x0 + 115.0, y0)]], stroke_width)
 
-    # 8: stacked capsule bowls seamlessly unioned
+    # 8: stacked smooth elliptical bowls seamlessly unioned
     x0, x1, xm = x_bounds(560.0)
-    ar_8 = min(145.0, (x1 - x0) * 0.38, (y1 - ym) * 0.45)
-    eight_top = closed_capsule_pts(x0 + 14.0, ym, x1 - 14.0, y1, ar_8)
-    eight_bot = closed_capsule_pts(x0, y0, x1, ym, ar_8)
+    eight_top = closed_ellipse_pts(x0 + 20.0, ym, x1 - 20.0, y1, segments=72)
+    eight_bot = closed_ellipse_pts(x0, y0, x1, ym, segments=72)
     geoms["eight"] = expand_strokes([eight_top, eight_bot], stroke_width)
 
     # 9: symmetrical inversion of 6
     x0, x1, xm = x_bounds(560.0)
-    y_9_mid = 335.0
-    ar_9_bot = min(185.0, (x1 - x0) * 0.44, (y1 - y0) * 0.35)
-    ar_9_top = min(150.0, (x1 - x0) * 0.40, (y1 - y_9_mid) * 0.45)
-    nine_pts = (
-        [(x0 + 35.0, y0)]
-        + arc_points(x1 - ar_9_bot, y0 + ar_9_bot, ar_9_bot, ar_9_bot, -90.0, 0.0)
-        + arc_points(x1 - ar_9_top, y1 - ar_9_top, ar_9_top, ar_9_top, 0.0, 90.0)
-        + arc_points(x0 + ar_9_top, y1 - ar_9_top, ar_9_top, ar_9_top, 90.0, 180.0)
-        + arc_points(x0 + ar_9_top, y_9_mid + ar_9_top, ar_9_top, ar_9_top, 180.0, 270.0)
-        + [(x1, y_9_mid)]
-    )
-    geoms["nine"] = expand_strokes([nine_pts], stroke_width)
+    rx_9 = (x1 - x0) * 0.5
+    y_9_mid = CAP_HEIGHT - 390.0
+    cy_9_top = (y1 + y_9_mid) * 0.5
+    nine_outer = arc_points(xm, cy_9_top, rx_9, cy_9_top - y0, 215.0, 360.0, segments=64)
+    nine_bowl = closed_ellipse_pts(x0, y_9_mid, x1, y1, segments=72)
+    geoms["nine"] = expand_strokes([nine_outer, nine_bowl], stroke_width)
 
     # ── UI PUNCTUATION & SYMBOLS ──────────────────────────────────────────────
     dot_r = max(32.0, stroke_width * 0.68)
@@ -978,14 +918,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--stroke-width",
         type=float,
-        default=54.0,
-        help="Monoline stroke width on a 1000 UPM grid (default: 54.0)",
+        default=58.0,
+        help="Monoline stroke width on a 1000 UPM grid (default: 58.0)",
     )
     parser.add_argument(
         "--tracking",
         type=int,
-        default=90,
-        help="Total horizontal sidebearing/tracking units per glyph (default: 90)",
+        default=78,
+        help="Total horizontal sidebearing/tracking units per glyph (default: 78)",
     )
     parser.add_argument(
         "--out-dir",
