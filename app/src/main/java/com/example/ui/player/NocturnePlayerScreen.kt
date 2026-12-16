@@ -7881,7 +7881,7 @@ private fun CenteredCustomizeHudModalCard(
         ) {
             // Compact Header Instruction
             Text(
-                text = "Tap or hold 0.5s & drag to reorder or add to HUD",
+                text = "Tap to toggle, or hold & drag to reorder",
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = if (isPortrait) 10.5.sp else 11.sp,

@@ -2254,6 +2254,46 @@ class NocturnePrefs(context: Context) {
         ignoredNoticeIds = updated
     }
 
+    fun getRecentSettingsSearches(): List<String> {
+        val raw = prefs.getString(KEY_RECENT_SETTINGS_SEARCHES, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val seen = HashSet<String>(arr.length())
+            buildList(MAX_RECENT_SETTINGS_SEARCHES) {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optString(i, "").trim()
+                    if (item.isNotEmpty() && seen.add(item.lowercase(Locale.ROOT))) {
+                        add(item)
+                        if (size >= MAX_RECENT_SETTINGS_SEARCHES) break
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addRecentSettingsSearch(query: String): List<String> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return getRecentSettingsSearches()
+        val updated = buildList(MAX_RECENT_SETTINGS_SEARCHES) {
+            add(trimmed)
+            getRecentSettingsSearches().forEach { existing ->
+                if (!existing.equals(trimmed, ignoreCase = true) && size < MAX_RECENT_SETTINGS_SEARCHES) {
+                    add(existing)
+                }
+            }
+        }
+        val arr = JSONArray()
+        updated.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_RECENT_SETTINGS_SEARCHES, arr.toString()).apply()
+        return updated
+    }
+
+    fun clearRecentSettingsSearches() {
+        prefs.edit().remove(KEY_RECENT_SETTINGS_SEARCHES).apply()
+    }
+
     private fun progressKey(uriString: String): String = "video_progress_${uriString.hashCode()}"
 
     companion object {
@@ -2290,7 +2330,9 @@ class NocturnePrefs(context: Context) {
         private const val KEY_EXTERNAL_POS_LRU_ORDER = "onyx_ext_pos_lru_order_v1"
         private const val KEY_AUTO_CHECK_UPDATES = "onyx_auto_check_updates_v1"
         private const val KEY_IGNORED_NOTICE_IDS = "onyx_ignored_notice_ids_v1"
+        private const val KEY_RECENT_SETTINGS_SEARCHES = "onyx_recent_settings_searches_v1"
         internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
+        private const val MAX_RECENT_SETTINGS_SEARCHES = 6
 
         fun isStartupAnimationEnabled(context: Context): Boolean {
             return context.applicationContext

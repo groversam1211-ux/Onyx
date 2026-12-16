@@ -3,6 +3,8 @@ package com.example.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -192,6 +194,7 @@ import com.example.model.SubtitleBorderStyle
 import com.example.model.ThumbnailCornerStyle
 import com.example.model.VideoFolder
 import com.example.data.NocturneBackupManager
+import com.example.data.NocturnePrefs
 import com.example.data.ParsedOnyxBackup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -4791,6 +4794,8 @@ private fun AboutSettingsSubScreen(
     ) {
         // 1. BRAND HEADER CARD
         item(contentType = "about_brand_header_card") {
+            val versionCopyText =
+                "Onyx v$formattedVersion (Build ${BuildConfig.VERSION_CODE}) • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4804,6 +4809,12 @@ private fun AboutSettingsSubScreen(
                         accentColor = accentColor,
                         shape = RoundedCornerShape(20.dp)
                     )
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Onyx Version Info", versionCopyText))
+                        Toast.makeText(context, "Version info copied", Toast.LENGTH_SHORT).show()
+                    }
                     .padding(18.dp)
                     .testTag("about_brand_header_card")
             ) {
@@ -5057,7 +5068,7 @@ private fun AboutSettingsSubScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Media3, NextLib/FFmpeg, Compose, Haze & OpenSubtitles",
+                            text = "Media3, NextLib, FFmpeg, libass & more",
                             fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
                             color = TextSecondary,
@@ -5081,6 +5092,16 @@ private fun AboutSettingsSubScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(onyxTheme.glassElevatedColor)
+                        .clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/groversam1211-ux/Onyx")
+                                    )
+                                )
+                            }
+                        }
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                         .testTag("about_project_license_row")
                 ) {
@@ -5115,6 +5136,13 @@ private fun AboutSettingsSubScreen(
                             color = TextSecondary
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -5371,7 +5399,37 @@ private fun OpenSourceLicensesDialog(
     accentColor: Color,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val onyxTheme = LocalOnyxThemeState.current
+    var showNativeNotices by remember { mutableStateOf(false) }
+    var isLoadingNotices by remember { mutableStateOf(false) }
+    var loadedNoticeFiles by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+
+    LaunchedEffect(showNativeNotices) {
+        if (showNativeNotices && loadedNoticeFiles == null) {
+            isLoadingNotices = true
+            val notices = withContext(Dispatchers.IO) {
+                runCatching {
+                    val names = context.assets.list("native-dependencies")
+                        ?.sorted()
+                        .orEmpty()
+                    names.mapNotNull { fileName ->
+                        runCatching {
+                            val body = context.assets
+                                .open("native-dependencies/$fileName")
+                                .bufferedReader()
+                                .use { it.readText() }
+                                .trim()
+                            if (body.isNotEmpty()) fileName to body else null
+                        }.getOrNull()
+                    }
+                }.getOrDefault(emptyList())
+            }
+            loadedNoticeFiles = notices
+            isLoadingNotices = false
+        }
+    }
+
     val credits = remember {
         listOf(
             Triple(
@@ -5388,6 +5446,11 @@ private fun OpenSourceLicensesDialog(
                 "FFmpeg",
                 "GNU Lesser General Public License v3.0 or later (LGPL-3.0-or-later)",
                 "Extended software audio/video decoding, resampling, and scaling via NextLib"
+            ),
+            Triple(
+                "libass & Text Shaping Stack",
+                "ISC • FTL • LGPL-2.1 • MIT • zlib",
+                "ASS/SSA subtitle rendering bundled via NextLib (libass, FreeType, FriBidi, HarfBuzz, Fontconfig, Expat, libunibreak)"
             ),
             Triple(
                 "dav1d",
@@ -5434,7 +5497,7 @@ private fun OpenSourceLicensesDialog(
         textContentColor = TextSecondary,
         title = {
             Text(
-                text = "Open-Source Licenses & Credits",
+                text = if (showNativeNotices) "Native Dependency Notices" else "Open-Source Licenses & Credits",
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
@@ -5442,45 +5505,141 @@ private fun OpenSourceLicensesDialog(
             )
         },
         text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                credits.forEach { (name, license, summary) ->
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(onyxTheme.glassSurfaceColor)
-                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
-                            .padding(12.dp)
-                    ) {
-                        Text(
-                            text = name,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = license,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 10.5.sp,
-                            color = accentColor
-                        )
-                        Text(
-                            text = summary,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.5.sp,
-                            color = TextSecondary
-                        )
+            if (showNativeNotices) {
+                val notices = loadedNoticeFiles
+                when {
+                    isLoadingNotices || notices == null -> {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = accentColor,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    notices.isEmpty() -> {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(onyxTheme.glassSurfaceColor)
+                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                text = "No bundled native notice files found",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Native dependency license notices are included when NextLib bundles them under assets/native-dependencies.",
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.5.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp)
+                        ) {
+                            items(
+                                items = notices,
+                                key = { it.first }
+                            ) { (fileName, noticeText) ->
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(onyxTheme.glassSurfaceColor)
+                                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = fileName,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        color = accentColor
+                                    )
+                                    Text(
+                                        text = noticeText,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp,
+                                        lineHeight = 14.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+            } else {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    credits.forEach { (name, license, summary) ->
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(onyxTheme.glassSurfaceColor)
+                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = name,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = license,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp,
+                                color = accentColor
+                            )
+                            Text(
+                                text = summary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.5.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { showNativeNotices = !showNativeNotices },
+                modifier = Modifier.testTag("about_licenses_native_notices_button")
+            ) {
+                Text(
+                    text = if (showNativeNotices) "Credits" else "Native Notices",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary
+                )
             }
         },
         confirmButton = {
@@ -8257,12 +8416,21 @@ private fun OnyxSettingsSearchOverlay(
     onDismiss: () -> Unit,
     onSelectItem: (SettingsSearchItem) -> Unit
 ) {
+    val context = LocalContext.current
+    val prefs = remember(context) { NocturnePrefs(context.applicationContext) }
     val onyxTheme = LocalOnyxThemeState.current
     val accentColor = onyxTheme.accentColor
     val isLight = onyxTheme.isLightTheme
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
+    var recentSearches by remember { mutableStateOf(prefs.getRecentSettingsSearches()) }
+    val recordRecentSearch: (String) -> Unit = { raw ->
+        val trimmed = raw.trim()
+        if (trimmed.isNotEmpty()) {
+            recentSearches = prefs.addRecentSettingsSearch(trimmed)
+        }
+    }
 
     val results = remember(query) {
         if (query.isBlank()) {
@@ -8401,6 +8569,7 @@ private fun OnyxSettingsSearchOverlay(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
+                                    recordRecentSearch(query)
                                     results.firstOrNull()?.let { first ->
                                         keyboardController?.hide()
                                         onSelectItem(first)
@@ -8451,7 +8620,71 @@ private fun OnyxSettingsSearchOverlay(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        item {
+                        if (recentSearches.isNotEmpty()) {
+                            item(key = "settings_recent_searches") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "RECENT SEARCHES",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            color = accentColor
+                                        )
+                                        Text(
+                                            text = "Clear",
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = TextSecondary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    prefs.clearRecentSettingsSearches()
+                                                    recentSearches = emptyList()
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                .testTag("settings_recent_searches_clear")
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        recentSearches.forEach { recent ->
+                                            val chipBg = if (isLight) Color(0xFFEBF0F7) else NocturneCardElevated
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(chipBg)
+                                                    .border(0.9.dp, onyxTheme.glassBorderColor, CircleShape)
+                                                    .clickable {
+                                                        query = recent
+                                                        recordRecentSearch(recent)
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                                                    .testTag("settings_recent_chip_${recent.lowercase().replace(" ", "_")}")
+                                            ) {
+                                                Text(
+                                                    text = recent,
+                                                    fontFamily = SpaceGroteskFontFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 12.5.sp,
+                                                    color = TextPrimary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "settings_quick_searches") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = "QUICK SEARCHES",
@@ -8472,7 +8705,10 @@ private fun OnyxSettingsSearchOverlay(
                                                 .clip(CircleShape)
                                                 .background(chipBg)
                                                 .border(0.9.dp, onyxTheme.glassBorderColor, CircleShape)
-                                                .clickable { query = chip }
+                                                .clickable {
+                                                    query = chip
+                                                    recordRecentSearch(chip)
+                                                }
                                                 .padding(horizontal = 14.dp, vertical = 9.dp)
                                                 .testTag("settings_search_chip_${chip.lowercase().replace(" ", "_")}")
                                         ) {
@@ -8487,15 +8723,6 @@ private fun OnyxSettingsSearchOverlay(
                                     }
                                 }
                             }
-                        }
-
-                        item {
-                            Text(
-                                text = "Search across UI & Themes, List & Scanner, Player & Gestures, Background & PiP, Audio, Subtitles, Backup, and About.",
-                                fontSize = 12.5.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(top = 4.dp)
-                            )
                         }
                     }
                 }
@@ -8596,6 +8823,7 @@ private fun OnyxSettingsSearchOverlay(
                                         useLiveBackdropBlur = false
                                     )
                                     .clickable {
+                                        recordRecentSearch(query)
                                         keyboardController?.hide()
                                         onSelectItem(item)
                                     }
