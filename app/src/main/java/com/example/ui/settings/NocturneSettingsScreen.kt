@@ -109,6 +109,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -6094,6 +6095,12 @@ private data class RememberStateToggleRow(
     val onToggle: (RememberStateConfig, Boolean) -> RememberStateConfig
 )
 
+private data class RememberStateSectionGroup(
+    val title: String,
+    val helperNote: String? = null,
+    val rows: List<RememberStateToggleRow>
+)
+
 @Composable
 private fun RememberStateSelectionDialog(
     config: RememberStateConfig,
@@ -6101,94 +6108,134 @@ private fun RememberStateSelectionDialog(
     onUpdateConfig: ((RememberStateConfig) -> RememberStateConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val toggleRows = listOf(
-        RememberStateToggleRow(
-            key = "loop_mode",
-            label = "Loop Mode",
-            checked = config.loopMode,
-            onToggle = { cur, enabled -> cur.copy(loopMode = enabled) }
-        ),
-        RememberStateToggleRow(
-            key = "playback_speed_per_video",
-            label = "Playback Speed (Per Video)",
-            checked = config.playbackSpeedPerVideo,
-            onToggle = { cur, enabled ->
-                cur.copy(
-                    playbackSpeedPerVideo = enabled,
-                    playbackSpeedAllVideos = if (enabled) false else cur.playbackSpeedAllVideos
+    val sections = listOf(
+        RememberStateSectionGroup(
+            title = "PLAYBACK SPEED",
+            helperNote = "Only one speed mode can be active at a time",
+            rows = listOf(
+                RememberStateToggleRow(
+                    key = "playback_speed_all_videos",
+                    label = "Playback Speed (All Videos)",
+                    checked = config.playbackSpeedAllVideos,
+                    onToggle = { cur, enabled ->
+                        cur.copy(
+                            playbackSpeedAllVideos = enabled,
+                            playbackSpeedPerFolder = if (enabled) false else cur.playbackSpeedPerFolder,
+                            playbackSpeedPerVideo = if (enabled) false else cur.playbackSpeedPerVideo
+                        )
+                    }
+                ),
+                RememberStateToggleRow(
+                    key = "playback_speed_per_folder",
+                    label = "Playback Speed (Per Folder)",
+                    checked = config.playbackSpeedPerFolder,
+                    onToggle = { cur, enabled ->
+                        cur.copy(
+                            playbackSpeedPerFolder = enabled,
+                            playbackSpeedAllVideos = if (enabled) false else cur.playbackSpeedAllVideos,
+                            playbackSpeedPerVideo = if (enabled) false else cur.playbackSpeedPerVideo
+                        )
+                    }
+                ),
+                RememberStateToggleRow(
+                    key = "playback_speed_per_video",
+                    label = "Playback Speed (Per Video)",
+                    checked = config.playbackSpeedPerVideo,
+                    onToggle = { cur, enabled ->
+                        cur.copy(
+                            playbackSpeedPerVideo = enabled,
+                            playbackSpeedAllVideos = if (enabled) false else cur.playbackSpeedAllVideos,
+                            playbackSpeedPerFolder = if (enabled) false else cur.playbackSpeedPerFolder
+                        )
+                    }
                 )
-            }
+            )
         ),
-        RememberStateToggleRow(
-            key = "aspect_ratio",
-            label = "Aspect Ratio",
-            checked = config.aspectRatio,
-            onToggle = { cur, enabled -> cur.copy(aspectRatio = enabled) }
-        ),
-        RememberStateToggleRow(
-            key = "playback_speed_all_videos",
-            label = "Playback Speed (All Videos)",
-            checked = config.playbackSpeedAllVideos,
-            onToggle = { cur, enabled ->
-                cur.copy(
-                    playbackSpeedAllVideos = enabled,
-                    playbackSpeedPerVideo = if (enabled) false else cur.playbackSpeedPerVideo
+        RememberStateSectionGroup(
+            title = "DISPLAY",
+            rows = listOf(
+                RememberStateToggleRow(
+                    key = "aspect_ratio",
+                    label = "Aspect Ratio",
+                    checked = config.aspectRatio,
+                    onToggle = { cur, enabled -> cur.copy(aspectRatio = enabled) }
+                ),
+                RememberStateToggleRow(
+                    key = "screen_brightness",
+                    label = "Screen Brightness",
+                    checked = config.screenBrightness,
+                    onToggle = { cur, enabled -> cur.copy(screenBrightness = enabled) }
+                ),
+                RememberStateToggleRow(
+                    key = "night_mode",
+                    label = "Night Mode",
+                    checked = config.nightMode,
+                    onToggle = { cur, enabled -> cur.copy(nightMode = enabled) }
                 )
-            }
+            )
         ),
-        RememberStateToggleRow(
-            key = "background_play",
-            label = "Background Play",
-            checked = config.backgroundPlay,
-            onToggle = { cur, enabled -> cur.copy(backgroundPlay = enabled) }
+        RememberStateSectionGroup(
+            title = "AUDIO",
+            rows = listOf(
+                RememberStateToggleRow(
+                    key = "audio_track",
+                    label = "Audio Track",
+                    checked = config.audioTrack,
+                    onToggle = { cur, enabled -> cur.copy(audioTrack = enabled) }
+                ),
+                RememberStateToggleRow(
+                    key = "equalizer",
+                    label = "Equalizer",
+                    checked = config.equalizer,
+                    onToggle = { cur, enabled -> cur.copy(equalizer = enabled) }
+                ),
+                RememberStateToggleRow(
+                    key = "mute",
+                    label = "Mute",
+                    checked = config.mute,
+                    onToggle = { cur, enabled -> cur.copy(mute = enabled) }
+                )
+            )
         ),
-        RememberStateToggleRow(
-            key = "shuffle",
-            label = "Shuffle",
-            checked = config.shuffle,
-            onToggle = { cur, enabled -> cur.copy(shuffle = enabled) }
+        RememberStateSectionGroup(
+            title = "PLAYBACK & QUEUE",
+            rows = listOf(
+                RememberStateToggleRow(
+                    key = "loop_mode",
+                    label = "Loop Mode",
+                    checked = config.loopMode,
+                    onToggle = { cur, enabled -> cur.copy(loopMode = enabled) }
+                ),
+                RememberStateToggleRow(
+                    key = "shuffle",
+                    label = "Shuffle",
+                    checked = config.shuffle,
+                    onToggle = { cur, enabled -> cur.copy(shuffle = enabled) }
+                ),
+                RememberStateToggleRow(
+                    key = "ab_repeat",
+                    label = "A-B Repeat",
+                    checked = config.abRepeat,
+                    onToggle = { cur, enabled -> cur.copy(abRepeat = enabled) }
+                )
+            )
         ),
-        RememberStateToggleRow(
-            key = "mute",
-            label = "Mute",
-            checked = config.mute,
-            onToggle = { cur, enabled -> cur.copy(mute = enabled) }
-        ),
-        RememberStateToggleRow(
-            key = "pip_mode",
-            label = "PiP Mode",
-            checked = config.pipMode,
-            onToggle = { cur, enabled -> cur.copy(pipMode = enabled) }
-        ),
-        RememberStateToggleRow(
-            key = "ab_repeat",
-            label = "A-B Repeat",
-            checked = config.abRepeat,
-            onToggle = { cur, enabled -> cur.copy(abRepeat = enabled) }
-        ),
-        RememberStateToggleRow(
-            key = "equalizer",
-            label = "Equalizer",
-            checked = config.equalizer,
-            onToggle = { cur, enabled -> cur.copy(equalizer = enabled) }
-        ),
-        RememberStateToggleRow(
-            key = "night_mode",
-            label = "Night Mode",
-            checked = config.nightMode,
-            onToggle = { cur, enabled -> cur.copy(nightMode = enabled) }
-        ),
-        RememberStateToggleRow(
-            key = "screen_brightness",
-            label = "Screen Brightness",
-            checked = config.screenBrightness,
-            onToggle = { cur, enabled -> cur.copy(screenBrightness = enabled) }
-        ),
-        RememberStateToggleRow(
-            key = "audio_track",
-            label = "Audio Track",
-            checked = config.audioTrack,
-            onToggle = { cur, enabled -> cur.copy(audioTrack = enabled) }
+        RememberStateSectionGroup(
+            title = "MULTITASKING",
+            rows = listOf(
+                RememberStateToggleRow(
+                    key = "background_play",
+                    label = "Background Play",
+                    checked = config.backgroundPlay,
+                    onToggle = { cur, enabled -> cur.copy(backgroundPlay = enabled) }
+                ),
+                RememberStateToggleRow(
+                    key = "pip_mode",
+                    label = "PiP Mode",
+                    checked = config.pipMode,
+                    onToggle = { cur, enabled -> cur.copy(pipMode = enabled) }
+                )
+            )
         )
     )
 
@@ -6206,7 +6253,7 @@ private fun RememberStateSelectionDialog(
         },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
                 Text(
@@ -6214,49 +6261,76 @@ private fun RememberStateSelectionDialog(
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
-                toggleRows.forEach { row ->
-                    val isRowHighlighted = highlightedSettingId == "remember_state_${row.key}"
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(NocturneCard)
-                            .then(
-                                if (onyxTheme.appThemePalette.isWireframe) {
-                                    Modifier.border(0.9.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .settingsHighlightPulse(
-                                isHighlighted = isRowHighlighted,
-                                accentColor = onyxTheme.accentColor,
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .clickable {
-                                onUpdateConfig { current -> row.onToggle(current, !row.checked) }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("setting_remember_state_${row.key}")
+                sections.forEach { section ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = row.label,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            color = TextPrimary,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)
-                        )
-                        OnyxSwitch(
-                            checked = row.checked,
-                            onCheckedChange = { enabled ->
-                                onUpdateConfig { current -> row.onToggle(current, enabled) }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                        ) {
+                            Text(
+                                text = section.title,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
+                            )
+                            if (section.helperNote != null) {
+                                Text(
+                                    text = section.helperNote,
+                                    fontSize = 11.sp,
+                                    color = TextSecondary
+                                )
                             }
-                        )
+                        }
+                        section.rows.forEach { row ->
+                            val isRowHighlighted = highlightedSettingId == "remember_state_${row.key}"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(NocturneCard)
+                                    .then(
+                                        if (onyxTheme.appThemePalette.isWireframe) {
+                                            Modifier.border(0.9.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .settingsHighlightPulse(
+                                        isHighlighted = isRowHighlighted,
+                                        accentColor = onyxTheme.accentColor,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable {
+                                        onUpdateConfig { current -> row.onToggle(current, !row.checked) }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("setting_remember_state_${row.key}")
+                            ) {
+                                Text(
+                                    text = row.label,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.5.sp,
+                                    color = TextPrimary,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
+                                OnyxSwitch(
+                                    checked = row.checked,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateConfig { current -> row.onToggle(current, enabled) }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -8068,7 +8142,19 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose which player states (speed, loop, EQ, brightness, audio) persist",
         breadcrumb = "Settings › Player & Gestures",
         category = SettingsCategory.PLAYER,
-        keywords = listOf("remember", "state", "persist", "save", "speed", "loop", "equalizer", "night mode"),
+        keywords = listOf(
+            "remember",
+            "state",
+            "persist",
+            "save",
+            "speed",
+            "per-folder playback speed",
+            "folder speed",
+            "per folder",
+            "loop",
+            "equalizer",
+            "night mode"
+        ),
         dialog = SettingsSearchDialog.REMEMBER_STATE
     ),
     SettingsSearchItem(
@@ -8083,10 +8169,21 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
     SettingsSearchItem(
         id = "remember_state_playback_speed_per_video",
         title = "Remember State: Playback Speed",
-        subtitle = "Persist playback speed per video or across all videos",
+        subtitle = "Persist playback speed across all videos, per folder, or per video",
         breadcrumb = "Settings › Player & Gestures › Remember State",
         category = SettingsCategory.PLAYER,
-        keywords = listOf("remember", "speed", "playback speed", "rate", "per video", "all videos"),
+        keywords = listOf(
+            "remember",
+            "speed",
+            "playback speed",
+            "rate",
+            "per video",
+            "per folder",
+            "per-folder",
+            "per-folder playback speed",
+            "folder speed",
+            "all videos"
+        ),
         dialog = SettingsSearchDialog.REMEMBER_STATE
     ),
     SettingsSearchItem(

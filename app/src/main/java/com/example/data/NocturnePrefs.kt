@@ -403,6 +403,57 @@ class NocturnePrefs(context: Context) {
         prefs.edit().putFloat("speed_video_$normalized", speed.coerceIn(0.1f, 5.0f)).apply()
     }
 
+    var rememberSpeedPerFolder: Boolean
+        get() = prefs.getBoolean("onyx_rem_state_speed_per_folder", false)
+        set(value) {
+            prefs.edit().putBoolean("onyx_rem_state_speed_per_folder", value).apply()
+        }
+
+    var folderPlaybackSpeeds: Map<String, Float>
+        get() {
+            val raw = prefs.getString("onyx_folder_playback_speeds_v1", null) ?: return emptyMap()
+            return try {
+                val obj = JSONObject(raw)
+                val result = LinkedHashMap<String, Float>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next().trim()
+                    if (key.isEmpty()) continue
+                    val parsed = obj.optDouble(key, Double.NaN)
+                    if (!parsed.isNaN() && parsed.isFinite()) {
+                        result[key] = parsed.toFloat().coerceIn(0.1f, 5.0f)
+                    }
+                }
+                result
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+        set(value) {
+            val obj = JSONObject()
+            value.forEach { (rawKey, speed) ->
+                val key = rawKey.trim()
+                if (key.isNotEmpty() && speed.isFinite()) {
+                    obj.put(key, speed.coerceIn(0.1f, 5.0f).toDouble())
+                }
+            }
+            prefs.edit().putString("onyx_folder_playback_speeds_v1", obj.toString()).apply()
+        }
+
+    fun getFolderPlaybackSpeed(folderKey: String): Float? {
+        val normalized = folderKey.trim()
+        if (normalized.isEmpty()) return null
+        return folderPlaybackSpeeds[normalized]?.coerceIn(0.1f, 5.0f)
+    }
+
+    fun setFolderPlaybackSpeed(folderKey: String, speed: Float) {
+        val normalized = folderKey.trim()
+        if (normalized.isEmpty()) return
+        val updated = folderPlaybackSpeeds.toMutableMap()
+        updated[normalized] = speed.coerceIn(0.1f, 5.0f)
+        folderPlaybackSpeeds = updated
+    }
+
     var savedShuffleEnabled: Boolean
         get() = prefs.getBoolean("onyx_saved_shuffle_enabled", false)
         set(value) {
@@ -1517,7 +1568,12 @@ class NocturnePrefs(context: Context) {
                 enabledAspectRatios = savedAspectRatios,
                 rememberState = run {
                     val speedAll = prefs.getBoolean("onyx_rem_state_speed_all_videos", false)
-                    val speedPerVideo = if (speedAll) {
+                    val speedPerFolder = if (speedAll) {
+                        false
+                    } else {
+                        prefs.getBoolean("onyx_rem_state_speed_per_folder", false)
+                    }
+                    val speedPerVideo = if (speedAll || speedPerFolder) {
                         false
                     } else {
                         prefs.getBoolean("onyx_rem_state_speed_per_video", true)
@@ -1526,6 +1582,7 @@ class NocturnePrefs(context: Context) {
                         loopMode = prefs.getBoolean("onyx_rem_state_loop_mode", true),
                         playbackSpeedPerVideo = speedPerVideo,
                         aspectRatio = prefs.getBoolean("onyx_rem_state_aspect_ratio", true),
+                        playbackSpeedPerFolder = speedPerFolder,
                         playbackSpeedAllVideos = speedAll,
                         backgroundPlay = prefs.getBoolean("onyx_rem_state_background_play", false),
                         shuffle = prefs.getBoolean("onyx_rem_state_shuffle", false),
@@ -1578,8 +1635,12 @@ class NocturnePrefs(context: Context) {
                 }?.label
             }.toSet().ifEmpty { setOf(AspectRatioMode.FIT.label) }
             val rem = value.rememberState
-            val normalizedSpeedAll = rem.playbackSpeedAllVideos && !rem.playbackSpeedPerVideo
-            val normalizedSpeedPer = rem.playbackSpeedPerVideo && !normalizedSpeedAll
+            val normalizedSpeedPerFolder =
+                rem.playbackSpeedPerFolder && !rem.playbackSpeedAllVideos && !rem.playbackSpeedPerVideo
+            val normalizedSpeedAll =
+                rem.playbackSpeedAllVideos && !normalizedSpeedPerFolder && !rem.playbackSpeedPerVideo
+            val normalizedSpeedPer =
+                rem.playbackSpeedPerVideo && !normalizedSpeedAll && !normalizedSpeedPerFolder
             prefs.edit()
                 .putString("app_ui_theme", value.appUiTheme.name)
                 .putString("onyx_base_theme_mode", value.baseThemeMode.name)
@@ -1626,6 +1687,7 @@ class NocturnePrefs(context: Context) {
                 .putBoolean("onyx_rem_state_loop_mode", rem.loopMode)
                 .putBoolean("onyx_rem_state_speed_per_video", normalizedSpeedPer)
                 .putBoolean("onyx_rem_state_aspect_ratio", rem.aspectRatio)
+                .putBoolean("onyx_rem_state_speed_per_folder", normalizedSpeedPerFolder)
                 .putBoolean("onyx_rem_state_speed_all_videos", normalizedSpeedAll)
                 .putBoolean("onyx_rem_state_background_play", rem.backgroundPlay)
                 .putBoolean("onyx_rem_state_shuffle", rem.shuffle)

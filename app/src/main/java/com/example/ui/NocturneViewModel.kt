@@ -6195,11 +6195,26 @@ class NocturneViewModel @JvmOverloads constructor(
         updateGlobalSettings { current ->
             val prevRem = current.rememberState
             var nextRem = transform(prevRem)
-            // Enforce strict mutual exclusivity between Playback Speed (Per Video) and Playback Speed (All Videos)
-            if (nextRem.playbackSpeedPerVideo && !prevRem.playbackSpeedPerVideo) {
-                nextRem = nextRem.copy(playbackSpeedAllVideos = false)
-            } else if (nextRem.playbackSpeedAllVideos && !prevRem.playbackSpeedAllVideos) {
-                nextRem = nextRem.copy(playbackSpeedPerVideo = false)
+            // Enforce strict 3-way mutual exclusivity across All Videos, Per Folder, and Per Video
+            when {
+                nextRem.playbackSpeedPerVideo && !prevRem.playbackSpeedPerVideo -> {
+                    nextRem = nextRem.copy(
+                        playbackSpeedAllVideos = false,
+                        playbackSpeedPerFolder = false
+                    )
+                }
+                nextRem.playbackSpeedPerFolder && !prevRem.playbackSpeedPerFolder -> {
+                    nextRem = nextRem.copy(
+                        playbackSpeedAllVideos = false,
+                        playbackSpeedPerVideo = false
+                    )
+                }
+                nextRem.playbackSpeedAllVideos && !prevRem.playbackSpeedAllVideos -> {
+                    nextRem = nextRem.copy(
+                        playbackSpeedPerFolder = false,
+                        playbackSpeedPerVideo = false
+                    )
+                }
             }
             current.copy(
                 rememberState = nextRem,

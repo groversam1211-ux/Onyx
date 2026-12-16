@@ -2176,11 +2176,33 @@ class PlayerEngineManager(
         releasePlayerInternal()
     }
 
-    private fun resolveTargetPlaybackSpeed(videoUri: String, rem: RememberStateConfig): Float {
+    private fun resolvePublicFolderSpeedKey(video: VideoItem): String? {
+        if (video.isExternalIntent || video.isSampleStream || isVaultVideo(video)) return null
+        val uriStr = video.uri.toString()
+        if (isHttpStreamUrl(uriStr)) return null
+        val bucket = video.bucketId.trim()
+        if (bucket.isEmpty()) return null
+        if (bucket == "network_stream_transient" ||
+            bucket == "external_intent_isolated" ||
+            bucket == "restored_session"
+        ) {
+            return null
+        }
+        return bucket
+    }
+
+    private fun resolveTargetPlaybackSpeed(video: VideoItem, rem: RememberStateConfig): Float {
         return when {
             rem.playbackSpeedPerVideo -> {
-                prefs.getVideoPlaybackSpeed(videoUri)
-                    ?: if (rem.playbackSpeedAllVideos) prefs.globalPlaybackSpeed.coerceIn(0.1f, 5.0f) else 1.0f
+                prefs.getVideoPlaybackSpeed(video.uri.toString()) ?: 1.0f
+            }
+            rem.playbackSpeedPerFolder -> {
+                val folderKey = resolvePublicFolderSpeedKey(video)
+                if (folderKey != null) {
+                    prefs.getFolderPlaybackSpeed(folderKey) ?: 1.0f
+                } else {
+                    1.0f
+                }
             }
             rem.playbackSpeedAllVideos -> prefs.globalPlaybackSpeed.coerceIn(0.1f, 5.0f)
             else -> 1.0f
@@ -2201,8 +2223,8 @@ class PlayerEngineManager(
             _loopMode.value = LoopMode.OFF
         }
 
-        // 2 & 4. Playback Speed (Per Video -> All Videos -> 1.0x)
-        val targetSpeed = resolveTargetPlaybackSpeed(videoUriStr, rem)
+        // 2. Playback Speed (All Videos / Per Folder / Per Video -> else 1.0x)
+        val targetSpeed = resolveTargetPlaybackSpeed(video, rem)
         baseUserPlaybackSpeed = targetSpeed
         isSpeedHoldActive = false
         _playbackSpeed.value = targetSpeed
@@ -2274,6 +2296,10 @@ class PlayerEngineManager(
         }
         if (config.playbackSpeedPerVideo && current != null) {
             prefs.setVideoPlaybackSpeed(current.uri.toString(), baseUserPlaybackSpeed)
+        } else if (config.playbackSpeedPerFolder && current != null) {
+            resolvePublicFolderSpeedKey(current)?.let { folderKey ->
+                prefs.setFolderPlaybackSpeed(folderKey, baseUserPlaybackSpeed)
+            }
         } else if (config.playbackSpeedAllVideos) {
             prefs.globalPlaybackSpeed = baseUserPlaybackSpeed
         }
@@ -4289,6 +4315,12 @@ class PlayerEngineManager(
         if (rem.playbackSpeedPerVideo) {
             _currentVideo.value?.uri?.toString()?.let { uriStr ->
                 prefs.setVideoPlaybackSpeed(uriStr, rounded)
+            }
+        } else if (rem.playbackSpeedPerFolder) {
+            _currentVideo.value?.let { current ->
+                resolvePublicFolderSpeedKey(current)?.let { folderKey ->
+                    prefs.setFolderPlaybackSpeed(folderKey, rounded)
+                }
             }
         } else if (rem.playbackSpeedAllVideos) {
             prefs.globalPlaybackSpeed = rounded

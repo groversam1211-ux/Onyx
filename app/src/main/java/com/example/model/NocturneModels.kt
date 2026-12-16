@@ -811,7 +811,8 @@ data class RememberStateConfig(
     val playbackSpeedPerVideo: Boolean = true,
     val aspectRatio: Boolean = true,
     val audioTrack: Boolean = true,
-    // ALL OTHER 9 OFF BY DEFAULT:
+    // ALL OTHER 10 OFF BY DEFAULT:
+    val playbackSpeedPerFolder: Boolean = false,
     val playbackSpeedAllVideos: Boolean = false,
     val backgroundPlay: Boolean = false,
     val shuffle: Boolean = false,

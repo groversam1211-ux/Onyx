@@ -282,6 +282,12 @@ object NocturneBackupManager {
         if ("onyx_pinned_folders_v1" !in backup.settingsEntries) {
             editor.remove("onyx_pinned_folders_v1")
         }
+        if ("onyx_rem_state_speed_per_folder" !in backup.settingsEntries) {
+            editor.remove("onyx_rem_state_speed_per_folder")
+        }
+        if ("onyx_folder_playback_speeds_v1" !in backup.settingsEntries) {
+            editor.remove("onyx_folder_playback_speeds_v1")
+        }
         backup.settingsEntries.forEach { (key, typedVal) ->
             if (!isDenylistedBackupKey(key)) {
                 writeTypedValue(editor, key, typedVal)
