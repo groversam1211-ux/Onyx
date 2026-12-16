@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.core.app.ActivityCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -167,6 +168,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ripple
 import androidx.compose.ui.draw.clip
@@ -195,6 +197,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -2703,7 +2706,17 @@ private fun OnyxFloatingResumeFab(
     val ambientTint = palette.themeAmbientTint
 
     val clampedProgress = progressFraction.coerceIn(0f, 1f)
+    val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.65f,
+            stiffness = Spring.StiffnessHigh
+        ),
+        label = "resumeFabPressScale"
+    )
 
     val discTopColor = if (isLight) {
         Color.White
@@ -2750,6 +2763,10 @@ private fun OnyxFloatingResumeFab(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(56.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .then(
                 if (isBackdropGlass) {
                     Modifier.onyxGlassSurface(
@@ -2769,7 +2786,10 @@ private fun OnyxFloatingResumeFab(
                     radius = 28.dp,
                     color = if (isLight) Color(0xFF111318) else Color.White
                 ),
-                onClick = onClick
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    onClick()
+                }
             )
             .testTag("floating_resume_fab")
     ) {

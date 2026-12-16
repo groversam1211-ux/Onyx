@@ -780,7 +780,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             .then(
-                                if (isPlayerOpen) Modifier.background(Color(0xFF000000))
+                                if (isPlayerOpen || isSplashFinished) Modifier.background(Color(0xFF000000))
                                 else Modifier.background(rootOnyxTheme.canvasBackgroundBrush)
                             )
                     ) {
@@ -788,16 +788,18 @@ class MainActivity : ComponentActivity() {
                             targetState = isPlayerOpen,
                             transitionSpec = {
                                 if (!targetState) {
-                                    // Point 2.2: 0ms instant Frame-0 transition back from Video Player to Folder / Home
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                } else {
-                                    (fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing)) +
+                                    // Exiting player: 0ms Frame-0 SurfaceView detach (ExitTransition.None) + silky library glide-in
+                                    (fadeIn(tween(durationMillis = 150, easing = FastOutSlowInEasing)) +
                                         scaleIn(
-                                            initialScale = 0.96f,
-                                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                                        )).togetherWith(
-                                        fadeOut(tween(durationMillis = 180, easing = FastOutLinearInEasing))
-                                    )
+                                            initialScale = 0.985f,
+                                            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                                        )).togetherWith(ExitTransition.None)
+                                } else {
+                                    // Entering player: SurfaceView-safe crisp fade (no scaleIn on SurfaceView)
+                                    fadeIn(tween(durationMillis = 150, easing = FastOutSlowInEasing))
+                                        .togetherWith(
+                                            fadeOut(tween(durationMillis = 120, easing = FastOutLinearInEasing))
+                                        )
                                 }
                             },
                             label = "NocturneRootTransition"

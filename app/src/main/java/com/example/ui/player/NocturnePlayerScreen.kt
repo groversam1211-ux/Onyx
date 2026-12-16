@@ -1525,14 +1525,17 @@ fun NocturnePlayerScreen(
         isHorizontalSwipeSeeking = false
         isTouchingSeekbar = false
         playerEngine.setScrubbingToleranceFraction(null)
+        if (!isBackgroundPlay && !isInAppPipActive) {
+            exoPlayer?.playWhenReady = false
+        }
         restoreSystemBrightness()
         val activity = context as? Activity
         val window = activity?.window
         if (window != null && !view.isInEditMode) {
             WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
         }
-        if (!isBackgroundPlay && !isInAppPipActive) {
-            exoPlayer?.playWhenReady = false
+        if (activity != null && !isInAppPipActive && !isSystemPipMode) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
         onBackToLibrary()
     }

@@ -302,11 +302,22 @@ internal fun findBestSavedPositionMatch(
     return CrossUriResumeMatch(0L, 0L, null)
 }
 
-suspend fun isVideoUriAccessible(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+suspend fun isVideoUriAccessible(
+    context: Context,
+    uri: Uri,
+    directPath: String = ""
+): Boolean = withContext(Dispatchers.IO) {
     try {
         val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
         if (scheme == "http" || scheme == "https" || scheme == "rtsp") {
             return@withContext true
+        }
+        val cleanDirectPath = directPath.trim()
+        if (cleanDirectPath.isNotEmpty()) {
+            val directFile = File(cleanDirectPath)
+            if (directFile.exists() && directFile.canRead()) {
+                return@withContext true
+            }
         }
         if (scheme == "file") {
             val path = uri.path ?: return@withContext false
@@ -750,6 +761,7 @@ class NocturneViewModel @JvmOverloads constructor(
     private var deferInitialScanForExternalLaunch: Boolean = false
 
     private var deferInitialScanTimeoutJob: Job? = null
+    private var deferredWarmStandbyTeardownJob: Job? = null
 
     fun deferInitialLibraryScanUntilFirstFrame() {
         suppressNextResumeLibraryScan = true
@@ -2809,7 +2821,8 @@ class NocturneViewModel @JvmOverloads constructor(
         startFromBeginning: Boolean = false,
         musicOnly: Boolean = false,
         streamQuality: StreamQualityOption? = null,
-        preserveExplicitQueue: Boolean = false
+        preserveExplicitQueue: Boolean = false,
+        isFileVerified: Boolean = false
     ) {
         launchVideo(
             video = video,
@@ -2818,7 +2831,8 @@ class NocturneViewModel @JvmOverloads constructor(
             startFromBeginning = startFromBeginning,
             musicOnly = musicOnly,
             streamQuality = streamQuality,
-            preserveExplicitQueue = preserveExplicitQueue
+            preserveExplicitQueue = preserveExplicitQueue,
+            isFileVerified = isFileVerified
         )
     }
 
@@ -2834,7 +2848,8 @@ class NocturneViewModel @JvmOverloads constructor(
         startFromBeginning: Boolean = false,
         musicOnly: Boolean = false,
         streamQuality: StreamQualityOption? = null,
-        preserveExplicitQueue: Boolean = false
+        preserveExplicitQueue: Boolean = false,
+        isFileVerified: Boolean = false
     ) {
         val rawUriStr = video.uri.toString()
         // Spec 1A: NEVER pass a YouTube, Instagram, or webpage HTML URL directly to MediaItem.fromUri()
@@ -2850,8 +2865,13 @@ class NocturneViewModel @JvmOverloads constructor(
             return
         }
 
+        // Cancel any pending deferred exit teardown immediately so warm ExoPlayer can be reused
+        deferredWarmStandbyTeardownJob?.cancel()
+        deferredWarmStandbyTeardownJob = null
+
         // Bump session ID & monotonic launchId immediately so any in-flight teardown is cancelled
-        _playbackSessionId.value = _playbackSessionId.value + 1
+        val launchSessionId = _playbackSessionId.value + 1
+        _playbackSessionId.value = launchSessionId
         _activeLaunchId.value = System.nanoTime()
         _isExternalIntentSession.value = video.isExternalIntent
 
@@ -2887,7 +2907,8 @@ class NocturneViewModel @JvmOverloads constructor(
         }
 
         // Point 1: Apply ViewModel-owned Remember State toggles on fresh launch
-        if (!_isPlayerFullScreenOpen.value) {
+        val wasPlayerClosed = !_isPlayerFullScreenOpen.value
+        if (wasPlayerClosed) {
             applyViewModelRememberedStatesForSession()
         }
         if (isFromVault) {
@@ -2901,11 +2922,26 @@ class NocturneViewModel @JvmOverloads constructor(
             rawUriStr.startsWith("http://", ignoreCase = true) ||
             rawUriStr.startsWith("https://", ignoreCase = true) ||
             video.bucketId == "network_stream_transient"
-        if (!video.isExternalIntent && !isFromVault && !isNetworkStream && (video.path.isBlank() || File(video.path).exists())) {
-            suppressUnwatchedResumeFallback = false
-            prefs.lastPublicLocalVideoUri = rawUriStr
-            prefs.lastPlayedUri = rawUriStr
-            _lastPlayedVideo.value = video
+        if (!video.isExternalIntent && !isFromVault && !isNetworkStream) {
+            if (isFileVerified || video.path.isBlank()) {
+                suppressUnwatchedResumeFallback = false
+                prefs.lastPublicLocalVideoUri = rawUriStr
+                prefs.lastPlayedUri = rawUriStr
+                _lastPlayedVideo.value = video
+            } else {
+                val pathToVerify = video.path
+                viewModelScope.launch {
+                    val exists = withContext(Dispatchers.IO) {
+                        runCatching { File(pathToVerify).exists() }.getOrDefault(false)
+                    }
+                    if (exists && _playbackSessionId.value == launchSessionId) {
+                        suppressUnwatchedResumeFallback = false
+                        prefs.lastPublicLocalVideoUri = rawUriStr
+                        prefs.lastPlayedUri = rawUriStr
+                        _lastPlayedVideo.value = video
+                    }
+                }
+            }
         }
 
         if (!isNetworkStream) {
@@ -2927,19 +2963,19 @@ class NocturneViewModel @JvmOverloads constructor(
             false
         }
 
-        if (!resumedWarm) {
-            playerEngine.loadAndPlayVideo(
-                video = video,
-                queue = scopedQueue,
-                overrideDecoder = overrideDecoder,
-                startFromBeginning = startFromBeginning,
-                streamQuality = streamQuality,
-                isNewPlayerSession = !_isPlayerFullScreenOpen.value
-            )
-        }
         _currentVideoBookmarks.value = prefs.getBookmarks(video.uri.toString())
         _isInAppPipActive.value = false
         if (musicOnly && !isFromVault) {
+            if (!resumedWarm) {
+                playerEngine.loadAndPlayVideo(
+                    video = video,
+                    queue = scopedQueue,
+                    overrideDecoder = overrideDecoder,
+                    startFromBeginning = startFromBeginning,
+                    streamQuality = streamQuality,
+                    isNewPlayerSession = wasPlayerClosed
+                )
+            }
             _isBackgroundPlayEnabled.value = true
             OnyxMediaSessionBridge.setBackgroundPlayEnabled(true)
             OnyxMediaSessionBridge.ensureServiceConnected(getApplication())
@@ -2948,6 +2984,27 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             playerEngine.showGlassToast("Playing in Background Music Mode: ${video.title}")
         } else {
+            if (!resumedWarm && wasPlayerClosed) {
+                // Stage playback metadata and flip _isPlayerFullScreenOpen immediately so Frame 0
+                // of the enter transition starts at 120Hz/144Hz before ExoPlayer.prepare() runs.
+                playerEngine.stageVideoForStartedPrepare(
+                    video = video,
+                    queue = scopedQueue,
+                    overrideDecoder = overrideDecoder,
+                    startFromBeginning = startFromBeginning,
+                    streamQuality = streamQuality,
+                    isNewPlayerSession = true
+                )
+            } else if (!resumedWarm) {
+                playerEngine.loadAndPlayVideo(
+                    video = video,
+                    queue = scopedQueue,
+                    overrideDecoder = overrideDecoder,
+                    startFromBeginning = startFromBeginning,
+                    streamQuality = streamQuality,
+                    isNewPlayerSession = false
+                )
+            }
             if (!isFromVault && !video.isExternalIntent) {
                 val initialPos = playerEngine.currentPositionMs.value.coerceAtLeast(video.lastPositionMs)
                 prefs.saveActivePlayerSession(
@@ -3288,10 +3345,20 @@ class NocturneViewModel @JvmOverloads constructor(
             }
         }
 
-        // Point 3A: Keep ExoPlayer in Warm Paused Standby (do NOT stop() or clearMediaItems() on Back exit)
-        // so tapping the Floating Play Button resumes 4K 60fps in <100ms without re-parsing the MP4/MKV index.
+        // Defer ExoPlayer stop/clear past the exit transition (~220ms) so Back returns at 120Hz/144Hz
+        // and a quick tap on the Resume FAB cancels teardown and reuses the warm player instantly.
+        deferredWarmStandbyTeardownJob?.cancel()
+        deferredWarmStandbyTeardownJob = null
         if (shouldStopPlayback) {
-            playerEngine.pauseForWarmStandby()
+            if (exo?.playWhenReady == true) {
+                exo.playWhenReady = false
+            }
+            deferredWarmStandbyTeardownJob = viewModelScope.launch {
+                delay(220L)
+                if (!_isPlayerFullScreenOpen.value && _playbackSessionId.value == closingSessionId) {
+                    playerEngine.pauseForWarmStandby()
+                }
+            }
         }
 
         // Clear active session tracking on explicit exit back to Home/Folders
@@ -3703,6 +3770,9 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     private fun openVerifiedResumeCandidate(candidate: VideoItem) {
+        deferredWarmStandbyTeardownJob?.cancel()
+        deferredWarmStandbyTeardownJob = null
+
         val candidateUriStr = candidate.uri.toString()
         val savedProgress = prefs.getVideoProgress(candidateUriStr)
         val refreshed = (_allVideos.value.find { it.uri == candidate.uri } ?: candidate).let { item ->
@@ -3745,7 +3815,8 @@ class NocturneViewModel @JvmOverloads constructor(
         // Point 3B: Keyframe-First Cold Start (strictly folder-scoped queue)
         launchVideo(
             video = refreshed,
-            queue = scopedQueue
+            queue = scopedQueue,
+            isFileVerified = true
         )
     }
 
@@ -3773,8 +3844,8 @@ class NocturneViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 val app = getApplication<Application>()
-                // NORMAL FAST PATH (~1-2ms on Dispatchers.IO)
-                if (isVideoUriAccessible(app, primaryTarget.uri)) {
+                // NORMAL FAST PATH (~1ms on Dispatchers.IO via direct file path before ContentResolver fallback)
+                if (isVideoUriAccessible(app, primaryTarget.uri, primaryTarget.path)) {
                     openVerifiedResumeCandidate(primaryTarget)
                     return@launch
                 }
@@ -3783,7 +3854,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 showShortSystemToast("File no longer exists")
                 val chainCandidates = buildInternalResumeHistoryChain(primaryTarget)
                 val result = resolveFirstAccessibleResumeCandidate(chainCandidates) { item ->
-                    isVideoUriAccessible(app, item.uri)
+                    isVideoUriAccessible(app, item.uri, item.path)
                 }
 
                 val deadSet = result.deadUris.toMutableSet().apply { add(candidateUriStr) }
@@ -3830,8 +3901,13 @@ class NocturneViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 val app = getApplication<Application>()
-                if (isVideoUriAccessible(app, video.uri)) {
-                    openVideoInPlayer(video, queue, startFromBeginning = startFromBeginning)
+                if (isVideoUriAccessible(app, video.uri, video.path)) {
+                    openVideoInPlayer(
+                        video = video,
+                        queue = queue,
+                        startFromBeginning = startFromBeginning,
+                        isFileVerified = true
+                    )
                     return@launch
                 }
 
@@ -3846,7 +3922,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     val remainingHistory = buildInternalResumeHistoryChain(null)
                         .filterNot { it.uri.toString() == uriStr }
                     val fallback = resolveFirstAccessibleResumeCandidate(remainingHistory) { item ->
-                        isVideoUriAccessible(app, item.uri)
+                        isVideoUriAccessible(app, item.uri, item.path)
                     }
                     deadSet.addAll(fallback.deadUris)
                     promoted = fallback.validVideo
