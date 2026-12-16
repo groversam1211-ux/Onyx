@@ -158,9 +158,9 @@ fun CrossScreenGestureLayer(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekRelative: (Long) -> Unit,
-    onScrubStart: (Long) -> Unit = {},
+    onScrubStart: (Long, Float) -> Unit = { _, _ -> },
     onScrubMove: (Long, Boolean) -> Unit = { pos, _ -> onSeekTo(pos) },
-    onScrubEnd: (Long) -> Unit = { pos -> onSeekTo(pos) },
+    onScrubEnd: (Long, Boolean) -> Unit = { pos, _ -> onSeekTo(pos) },
     resolveSeekTargetMs: (Long) -> Long = { it },
     onVolumeChange: (Float) -> Unit,
     onBrightnessChange: (Float) -> Unit,
@@ -377,6 +377,7 @@ fun CrossScreenGestureLayer(
                     var preDragBrightness = virtualBrightState
                     var brightnessDragStartRealtimeMs = 0L
                     var brightnessDragEndedByNormalLift = false
+                    var horizontalSeekEndedNormally = false
                     var localScale = zoomScaleState
                     var localOffX = zoomOffsetXState
                     var localOffY = zoomOffsetYState
@@ -425,6 +426,9 @@ fun CrossScreenGestureLayer(
                                     event.type == PointerEventType.Release && !anyChangeConsumed
                                 if (state == GestureState.VERTICAL_BRIGHTNESS && isNormalPointerLift) {
                                     brightnessDragEndedByNormalLift = true
+                                }
+                                if (state == GestureState.HORIZONTAL_SEEK && isNormalPointerLift) {
+                                    horizontalSeekEndedNormally = true
                                 }
                                 if (state != GestureState.IDLE || gestureWasDragOrPinch) {
                                     event.changes.forEach { it.consume() }
@@ -571,7 +575,7 @@ fun CrossScreenGestureLayer(
                                         scrubPositionFloat = initialPos.toFloat()
                                         seekDeltaMs = 0L
                                         lastPreviewSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                                        onScrubStartState(initialPos)
+                                        onScrubStartState(initialPos, screenW)
                                         totalDx = 0f
                                     } else if (abs(totalDy) > abs(totalDx) * 1.2f && isInsideVerticalSwipeSafeZone) {
                                         if (startX > screenW * 0.5f && cfg.volumeSwipeEnabled) {
@@ -689,7 +693,7 @@ fun CrossScreenGestureLayer(
                             activeGesture = GestureState.IDLE
                         }
                         if (state == GestureState.HORIZONTAL_SEEK) {
-                            onScrubEndState(seekTargetPosMs)
+                            onScrubEndState(seekTargetPosMs, !horizontalSeekEndedNormally)
                             activeGesture = GestureState.IDLE
                         }
                         if (gestureWasDragOrPinch || state != GestureState.IDLE) {

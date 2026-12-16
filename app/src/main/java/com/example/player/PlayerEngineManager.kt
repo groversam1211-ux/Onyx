@@ -3,7 +3,6 @@ package com.example.player
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import androidx.compose.ui.graphics.ImageBitmap
 import java.io.File
 import android.media.AudioManager
 import android.media.MediaExtractor
@@ -13,7 +12,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
-import android.view.Surface
 import android.view.SurfaceView
 import android.webkit.CookieManager
 import androidx.annotation.OptIn
@@ -35,6 +33,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -44,7 +43,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
-import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
@@ -1048,33 +1046,18 @@ class PlayerEngineManager(
     private var warmLoadedVideoUri: Uri? = null
     private var currentPlayerUsesNetworkLoadControl: Boolean = false
     private val inMemoryProgressCache = ConcurrentHashMap<String, Pair<Long, Long>>()
-    private val seekPreviewExtractor = SeekPreviewExtractor(context)
-    val seekPreviewImageBitmap: StateFlow<ImageBitmap?> = seekPreviewExtractor.previewImageBitmap
-    val isSeekPreviewAvailable: StateFlow<Boolean> = seekPreviewExtractor.isPreviewAvailable
-    val seekPreviewUseBitmapFallback: StateFlow<Boolean> = seekPreviewExtractor.useBitmapFallback
-    val seekPreviewHasSurfaceFrame: StateFlow<Boolean> = seekPreviewExtractor.hasRenderedSurfaceFrame
-    val seekPreviewVideoWidth: StateFlow<Int> = seekPreviewExtractor.previewVideoWidth
-    val seekPreviewVideoHeight: StateFlow<Int> = seekPreviewExtractor.previewVideoHeight
-    val seekPreviewVideoRotation: StateFlow<Int> = seekPreviewExtractor.previewVideoRotation
-    val isSeekPreviewHdr: StateFlow<Boolean> = seekPreviewExtractor.isPreviewHdr
 
     private val _isCurrentVideoHdr = MutableStateFlow(false)
     val isCurrentVideoHdr: StateFlow<Boolean> = _isCurrentVideoHdr.asStateFlow()
 
     private var isUserScrubbing: Boolean = false
-    private var isPreviewCardScrubActive: Boolean = false
-    private var wasPlayingBeforePreviewScrub: Boolean = false
+    private var isLiveScrubbingModeActive: Boolean = false
     private var lastDispatchedScrubMs: Long = -1L
-    private var pendingScrubSeekMs: Long? = null
-    private var isScrubSeekInFlight: Boolean = false
-    private var scrubWatchdogJob: Job? = null
+    private var preScrubPositionMs: Long = -1L
     private var playWhenReadyBeforeScrub: Boolean? = null
-    private var preScrubSeekParameters: SeekParameters? = null
-    private var pendingRestorePostScrubSeekParams: Boolean = false
+    private var activeScrubbingToleranceFraction: Double? = null
     @Volatile
     private var fastKeyframeScrubbingEnabled: Boolean = prefs.globalSettings.fastKeyframeScrubbing
-    @Volatile
-    private var useSeekPreviewCardEnabled: Boolean = prefs.globalSettings.useSeekPreviewCard
     private var lastAppliedVolumeStepInt: Int = -1
     private var hasRestoredSubtitlesForCurrentVideo: Boolean = false
     private var pendingSavedSubtitlePref: SavedVideoSubtitlePreference? = null
@@ -1243,47 +1226,41 @@ class PlayerEngineManager(
         }
     }
 
-    private fun buildScrubbingModeParameters(): ScrubbingModeParameters {
-        return ScrubbingModeParameters.DEFAULT.buildUpon()
-            .setAllowSkippingMediaCodecFlush(false)
-            .setShouldIncreaseCodecOperatingRate(true)
-            .setShouldEnableDynamicScheduling(false)
-            .setUseDecodeOnlyFlag(true)
-            .setDisabledTrackTypes(
-                setOf(
-                    C.TRACK_TYPE_AUDIO,
-                    C.TRACK_TYPE_METADATA,
-                    C.TRACK_TYPE_TEXT
-                )
-            )
-            .setFractionalSeekTolerance(null, null)
-            .build()
+    private fun isScrubSuppressionActive(player: Player?): Boolean {
+        return isUserScrubbing ||
+            player?.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_SCRUBBING
     }
 
     private fun updateEffectivePlayingState(player: ExoPlayer?) {
-        if (isUserScrubbing) {
-            _isEffectivelyPlaying.value = playWhenReadyBeforeScrub == true
+        if (isScrubSuppressionActive(player)) {
+            _isEffectivelyPlaying.value = playWhenReadyBeforeScrub
+                ?: player?.let { !Util.shouldShowPlayButton(it) }
+                ?: false
             return
         }
         if (player == null) {
             _isEffectivelyPlaying.value = false
             return
         }
-        _isEffectivelyPlaying.value = player.isPlaying ||
-            (player.playWhenReady && (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY))
+        _isEffectivelyPlaying.value = !Util.shouldShowPlayButton(player)
     }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isUserScrubbing) {
-                // Keep UI Play/Pause icon visually steady while PLAYBACK_SUPPRESSION_REASON_SCRUBBING is active
+            val player = _exoPlayerFlow.value
+            if (isScrubSuppressionActive(player)) {
                 stopPositionPolling()
                 syncExternalAudioPlayState(play = false)
-                _isEffectivelyPlaying.value = playWhenReadyBeforeScrub == true
-                return
+                if (!isPlaying) {
+                    // Ignore temporary isPlaying == false flips caused by PLAYBACK_SUPPRESSION_REASON_SCRUBBING
+                    val steadyPlaying = playWhenReadyBeforeScrub ?: (player?.playWhenReady == true)
+                    _isPlaying.value = steadyPlaying
+                    _isEffectivelyPlaying.value = steadyPlaying
+                    return
+                }
             }
             _isPlaying.value = isPlaying
-            updateEffectivePlayingState(_exoPlayerFlow.value)
+            updateEffectivePlayingState(player)
             if (isPlaying) {
                 startPositionPolling()
                 syncExternalAudioPlayState(play = true)
@@ -1297,50 +1274,53 @@ class PlayerEngineManager(
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (playWhenReady && !isUserScrubbing) {
-                _exoPlayerFlow.value?.let { player ->
-                    if (player.isScrubbingModeEnabled) {
-                        player.setScrubbingModeEnabled(false)
-                    }
-                }
+            val player = _exoPlayerFlow.value
+            if (playWhenReady && !isUserScrubbing && player?.isScrubbingModeEnabled == true) {
+                player.setScrubbingModeEnabled(false)
             }
-            if (isUserScrubbing) {
-                _isEffectivelyPlaying.value = playWhenReadyBeforeScrub == true
+            if (isScrubSuppressionActive(player)) {
+                val steadyPlaying = playWhenReadyBeforeScrub ?: playWhenReady
+                _isPlaying.value = steadyPlaying
+                _isEffectivelyPlaying.value = steadyPlaying
                 return
             }
             _playWhenReady.value = playWhenReady
-            updateEffectivePlayingState(_exoPlayerFlow.value)
+            updateEffectivePlayingState(player)
         }
 
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-            if (isUserScrubbing) return
             val player = _exoPlayerFlow.value ?: return
+            if (isUserScrubbing || playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_SCRUBBING) {
+                val steadyPlaying = playWhenReadyBeforeScrub ?: player.playWhenReady
+                _isPlaying.value = steadyPlaying
+                _isEffectivelyPlaying.value = steadyPlaying
+                return
+            }
             _isPlaying.value = player.isPlaying
             _playWhenReady.value = player.playWhenReady
             updateEffectivePlayingState(player)
+            if (player.isPlaying) {
+                startPositionPolling()
+                syncExternalAudioPlayState(play = true)
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (isUserScrubbing) {
-                if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
-                    onScrubFrameOrWatchdogComplete()
-                }
-                // Suppress rapid READY<->BUFFERING StateFlow churn and root Compose recompositions while scrubbing
+                // Suppress rapid READY<->BUFFERING StateFlow churn and STATE_ENDED auto-advance while scrubbing
                 return
             }
             _playbackState.value = playbackState
             val player = _exoPlayerFlow.value ?: return
             updateEffectivePlayingState(player)
             if (playbackState == Player.STATE_READY) {
-                if (pendingRestorePreviousSyncAfterReady || pendingRestorePostScrubSeekParams) {
+                if (pendingRestorePreviousSyncAfterReady) {
                     pendingRestorePreviousSyncAfterReady = false
-                    pendingRestorePostScrubSeekParams = false
                     player.setSeekParameters(preferredNonScrubSeekParameters())
                 }
                 val dur = player.duration
                 if (dur != C.TIME_UNSET && dur > 0L) {
                     _durationMs.value = dur
-                    seekPreviewExtractor.updateDuration(dur)
                 }
                 _currentPositionMs.value = player.currentPosition.coerceAtLeast(0L)
                 val hasVideo = player.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
@@ -1367,6 +1347,10 @@ class PlayerEngineManager(
                 }
                 handlePlaybackEnded()
             }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
         }
 
         override fun onPositionDiscontinuity(
@@ -1410,11 +1394,6 @@ class PlayerEngineManager(
 
         override fun onRenderedFirstFrame() {
             cancelFirstFrameSurfaceWatchdog()
-            if (isUserScrubbing) {
-                onScrubFrameOrWatchdogComplete()
-            } else {
-                seekPreviewExtractor.schedulePreWarmAfterFirstFrame()
-            }
             updateCurrentVideoHdrState(_exoPlayerFlow.value)
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
@@ -1457,9 +1436,7 @@ class PlayerEngineManager(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            // Immediately release any warm preview MediaCodec on ExoPlayer error so full HW decoder
-            // capacity is available for recovery.
-            seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
+            clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
             val mappedError = mapPlaybackError(error)
             val current = _currentVideo.value
             if (current == null) {
@@ -2077,9 +2054,15 @@ class PlayerEngineManager(
                 prefs.globalSettings.pauseOnAudioFocusLoss
             )
             .setHandleAudioBecomingNoisy(prefs.globalSettings.autoPauseOnHeadphoneDisconnect)
-            .setScrubbingModeParameters(buildScrubbingModeParameters())
             .setSeekParameters(SeekParameters.CLOSEST_SYNC)
             .build()
+
+        activeScrubbingToleranceFraction?.let { tol ->
+            player.scrubbingModeParameters = player.scrubbingModeParameters
+                .buildUpon()
+                .setFractionalSeekTolerance(tol, tol)
+                .build()
+        }
 
         player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
 
@@ -2470,8 +2453,7 @@ class PlayerEngineManager(
         }
         stopPositionPolling()
         stopExternalAudioFallback()
-        resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
+        clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
         fallbackRetryCount = 0
         hasAutoFallenBackToSoftwareVideo = false
         hasAttemptedPendingFileUriFallback = false
@@ -2511,7 +2493,6 @@ class PlayerEngineManager(
                 isStoppingMediaForCloseOrSwap = false
             }
         }
-        seekPreviewExtractor.clearAndRelease()
         warmLoadedVideoUri = null
 
         _currentVideo.value = video
@@ -2569,8 +2550,7 @@ class PlayerEngineManager(
             saveCurrentProgressSnapshot()
         }
         stopExternalAudioFallback()
-        resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
+        clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
         fallbackRetryCount = 0
         hasAttemptedCodecReclamationRecovery = false
         hasAutoFallenBackToSoftwareVideo = false
@@ -2721,10 +2701,7 @@ class PlayerEngineManager(
         // BEFORE prepare() so 4K videos open on the nearest keyframe immediately without stalling.
         val currentGlobalSettings = prefs.globalSettings
         fastKeyframeScrubbingEnabled = currentGlobalSettings.fastKeyframeScrubbing
-        resetScrubTrackingFields()
-        if (player.isScrubbingModeEnabled) {
-            player.setScrubbingModeEnabled(false)
-        }
+        clearScrubbingStateAndTolerance(player)
         if (startPosMs > 0L && fastKeyframeScrubbingEnabled) {
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         } else {
@@ -2949,7 +2926,6 @@ class PlayerEngineManager(
 
         // Defer all non-critical startup work until AFTER prepare() is dispatched
         // so nothing delays Frame #1 or the open transition animation.
-        bindSeekPreviewExtractorForVideo(video, streamQuality)
         syncMediaSessionForVideo(
             video,
             connectService = OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground() ||
@@ -2992,9 +2968,7 @@ class PlayerEngineManager(
         }
         stopPositionPolling()
         cancelSmoothSwitchAudioFadeImmediate()
-        resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
-        seekPreviewExtractor.clearAndRelease()
+        clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
         _exoPlayerFlow.value?.let { player ->
             isStoppingMediaForCloseOrSwap = true
             try {
@@ -3086,11 +3060,7 @@ class PlayerEngineManager(
         if (dur != C.TIME_UNSET && dur > 0L) {
             _durationMs.value = dur
         }
-        _currentVideo.value?.let { vid ->
-            bindSeekPreviewExtractorForVideo(vid, activeStreamQuality)
-        }
         resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
         if (player.isScrubbingModeEnabled) {
             player.setScrubbingModeEnabled(false)
         }
@@ -3128,8 +3098,7 @@ class PlayerEngineManager(
         stagedVideoLaunch = null
         stopPositionPolling()
         stopExternalAudioFallback()
-        resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
+        clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
         fallbackRetryCount = 0
         if (warmLoadedVideoUri != video.uri) {
             hasAutoFallenBackToSoftwareVideo = false
@@ -3164,7 +3133,6 @@ class PlayerEngineManager(
         if (video.durationMs > 0L) {
             _durationMs.value = video.durationMs
         }
-        bindSeekPreviewExtractorForVideo(video, activeStreamQuality)
 
         val needsNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
         if (_exoPlayerFlow.value == null || currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl) {
@@ -3487,8 +3455,7 @@ class PlayerEngineManager(
         }
         stopPositionPolling()
         stopExternalAudioFallback()
-        resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
+        clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
         _hasRenderedFirstFrame.value = false
         _playbackState.value = Player.STATE_IDLE
         _playWhenReady.value = false
@@ -3510,7 +3477,6 @@ class PlayerEngineManager(
                 isStoppingMediaForCloseOrSwap = false
             }
         }
-        seekPreviewExtractor.clearAndRelease()
         warmLoadedVideoUri = null
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
@@ -3520,8 +3486,7 @@ class PlayerEngineManager(
         stagedVideoLaunch = null
         stopPositionPolling()
         stopExternalAudioFallback()
-        resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
+        clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
         hasAutoFallenBackToSoftwareVideo = false
         if (sessionAutoSwFallbackActive) {
             sessionAutoSwFallbackActive = false
@@ -3552,7 +3517,6 @@ class PlayerEngineManager(
                 isStoppingMediaForCloseOrSwap = false
             }
         }
-        seekPreviewExtractor.clearAndRelease()
         warmLoadedVideoUri = null
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
@@ -3726,12 +3690,7 @@ class PlayerEngineManager(
             }
         }
         val safePos = positionMs.coerceAtLeast(0L)
-        resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
-        if (player.isScrubbingModeEnabled) {
-            player.setScrubbingModeEnabled(false)
-        }
-        bindSeekPreviewExtractorForVideo(video, activeStreamQuality)
+        clearScrubbingStateAndTolerance(player)
         fastKeyframeScrubbingEnabled = prefs.globalSettings.fastKeyframeScrubbing
         if (safePos > 0L && fastKeyframeScrubbingEnabled) {
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
@@ -3866,9 +3825,7 @@ class PlayerEngineManager(
 
     fun play() {
         _exoPlayerFlow.value?.let { player ->
-            seekPreviewExtractor.onScrubStop()
             resetScrubTrackingFields()
-            pendingRestorePostScrubSeekParams = false
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
@@ -3913,8 +3870,7 @@ class PlayerEngineManager(
         _sleepAtEndOfVideo.value = false
         clearAbRepeat(showToast = false)
         stopExternalAudioFallback()
-        resetScrubTrackingFields()
-        pendingRestorePostScrubSeekParams = false
+        clearScrubbingStateAndTolerance(_exoPlayerFlow.value)
         _exoPlayerFlow.value?.let { player ->
             isStoppingMediaForCloseOrSwap = true
             try {
@@ -3933,7 +3889,6 @@ class PlayerEngineManager(
                 isStoppingMediaForCloseOrSwap = false
             }
         }
-        seekPreviewExtractor.clearAndRelease()
         warmLoadedVideoUri = null
         OnyxPlayerCoordinator.unregisterActivePlayer(this)
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = false)
@@ -3942,36 +3897,6 @@ class PlayerEngineManager(
         clearPlaybackError()
         _isPlaying.value = false
         _isEffectivelyPlaying.value = false
-    }
-
-    private fun bindSeekPreviewExtractorForVideo(
-        video: VideoItem,
-        streamQuality: StreamQualityOption?
-    ) {
-        val isRemote = isNetworkSource(video, streamQuality)
-        val dur = maxOf(_durationMs.value, video.durationMs)
-        seekPreviewExtractor.setMediaSource(
-            uri = video.uri,
-            filePath = video.path,
-            durationMs = dur,
-            isNetwork = isRemote
-        )
-    }
-
-    fun attachSeekPreviewSurface(surface: Surface) {
-        seekPreviewExtractor.attachSurface(surface)
-    }
-
-    fun detachSeekPreviewSurface(surface: Surface) {
-        seekPreviewExtractor.detachSurface(surface)
-    }
-
-    fun requestSeekPreviewFrame(targetPosMs: Long) {
-        seekPreviewExtractor.requestFrame(targetPosMs)
-    }
-
-    fun clearSeekPreviewCache() {
-        seekPreviewExtractor.clearAndRelease()
     }
 
     private fun preferredNonScrubSeekParameters(): SeekParameters {
@@ -3983,16 +3908,30 @@ class PlayerEngineManager(
     }
 
     private fun resetScrubTrackingFields() {
-        scrubWatchdogJob?.cancel()
-        scrubWatchdogJob = null
-        isScrubSeekInFlight = false
-        pendingScrubSeekMs = null
         isUserScrubbing = false
-        isPreviewCardScrubActive = false
-        wasPlayingBeforePreviewScrub = false
+        isLiveScrubbingModeActive = false
         lastDispatchedScrubMs = -1L
+        preScrubPositionMs = -1L
         playWhenReadyBeforeScrub = null
-        preScrubSeekParameters = null
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun clearScrubbingStateAndTolerance(player: ExoPlayer?) {
+        resetScrubTrackingFields()
+        activeScrubbingToleranceFraction = null
+        if (player != null) {
+            runCatching {
+                if (player.isScrubbingModeEnabled) {
+                    player.setScrubbingModeEnabled(false)
+                }
+            }
+            runCatching {
+                player.scrubbingModeParameters = player.scrubbingModeParameters
+                    .buildUpon()
+                    .setFractionalSeekTolerance(null, null)
+                    .build()
+            }
+        }
     }
 
     private fun isAbLoopBoundsActive(): Boolean {
@@ -4037,62 +3976,186 @@ class PlayerEngineManager(
         return resolveAbLoopSeekTargetMs(partialClamped)
     }
 
-    private fun clampLiveScrubPositionMs(posMs: Long): Long {
-        val dur = _durationMs.value.takeIf { it > 0L }
-            ?: _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
-            ?: 0L
+    private fun clampLiveScrubPosition(positionMs: Long): Long {
+        val playerDur = _exoPlayerFlow.value?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        val dur = if (playerDur > 0L) playerDur else _durationMs.value.takeIf { it > 0L } ?: 0L
         val bounded = if (dur > 0L) {
-            val safeMaxMs = (dur - 1_000L).coerceAtLeast(0L)
-            posMs.coerceIn(0L, safeMaxMs)
+            val safeMaxMs = (dur - 500L).coerceAtLeast(0L)
+            positionMs.coerceIn(0L, safeMaxMs)
         } else {
-            posMs.coerceAtLeast(0L)
+            positionMs.coerceAtLeast(0L)
         }
         return clampSeekTargetForPartialDownloadMs(bounded)
     }
 
-    private fun dispatchScrubSeek(targetMs: Long) {
-        if (!isUserScrubbing || isPreviewCardScrubActive) return
-        val clamped = resolveEffectiveSeekTargetMs(clampLiveScrubPositionMs(targetMs))
-        if (isScrubSeekInFlight) {
-            pendingScrubSeekMs = clamped
-            return
+    @OptIn(UnstableApi::class)
+    fun canUseLiveFullScreenScrubbing(): Boolean {
+        val player = _exoPlayerFlow.value ?: return false
+        if (!player.isCurrentMediaItemSeekable || player.isCurrentMediaItemLive) return false
+        val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: _durationMs.value
+        if (dur <= 0L) return false
+        val video = _currentVideo.value ?: return false
+        if (isNetworkSource(video, activeStreamQuality)) return false
+        val scheme = video.uri.scheme?.lowercase(Locale.ROOT)
+        if (scheme == "http" || scheme == "https" || scheme == "rtsp" || scheme == "rtmp") {
+            return false
         }
+        return true
+    }
+
+    @OptIn(UnstableApi::class)
+    fun setScrubbingToleranceFraction(tolerance: Double?) {
+        val sanitized = tolerance?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+        activeScrubbingToleranceFraction = sanitized
         val player = _exoPlayerFlow.value ?: return
-        if (clamped == lastDispatchedScrubMs) return
-        isScrubSeekInFlight = true
-        pendingScrubSeekMs = null
-        lastDispatchedScrubMs = clamped
-        player.seekTo(clamped)
-        scrubWatchdogJob?.cancel()
-        scrubWatchdogJob = scope.launch {
-            delay(90L)
-            onScrubFrameOrWatchdogComplete()
+        player.scrubbingModeParameters = player.scrubbingModeParameters
+            .buildUpon()
+            .setFractionalSeekTolerance(sanitized, sanitized)
+            .build()
+    }
+
+    @OptIn(UnstableApi::class)
+    fun startScrubbing(positionMs: Long, fractionalTolerance: Double? = null) {
+        val player = _exoPlayerFlow.value ?: return
+        if (!isUserScrubbing) {
+            preScrubPositionMs = player.currentPosition.coerceAtLeast(0L)
+            playWhenReadyBeforeScrub = player.playWhenReady
+            isUserScrubbing = true
+            lastDispatchedScrubMs = -1L
+            stopPositionPolling()
+            val frozenPlaying = !Util.shouldShowPlayButton(player)
+            _isEffectivelyPlaying.value = frozenPlaying
+            _isPlaying.value = frozenPlaying
+            syncExternalAudioPlayState(play = false)
+
+            setScrubbingToleranceFraction(fractionalTolerance)
+            val liveSupported = canUseLiveFullScreenScrubbing()
+            isLiveScrubbingModeActive = liveSupported
+            if (liveSupported && !player.isScrubbingModeEnabled) {
+                player.setScrubbingModeEnabled(true)
+            }
+        }
+        if (isLiveScrubbingModeActive) {
+            val resolved = resolveEffectiveSeekTargetMs(clampLiveScrubPosition(positionMs))
+            lastDispatchedScrubMs = resolved
+            player.seekTo(resolved)
         }
     }
 
-    private fun onScrubFrameOrWatchdogComplete() {
-        scrubWatchdogJob?.cancel()
-        scrubWatchdogJob = null
-        isScrubSeekInFlight = false
-        if (!isUserScrubbing || isPreviewCardScrubActive) {
-            pendingScrubSeekMs = null
+    @OptIn(UnstableApi::class)
+    fun updateScrubbing(positionMs: Long) {
+        if (!isUserScrubbing) {
+            startScrubbing(positionMs, activeScrubbingToleranceFraction)
             return
         }
-        val next = pendingScrubSeekMs ?: return
-        pendingScrubSeekMs = null
-        dispatchScrubSeek(next)
+        if (!isLiveScrubbingModeActive) return
+        val player = _exoPlayerFlow.value ?: return
+        if (!player.isScrubbingModeEnabled) return
+        val resolved = resolveEffectiveSeekTargetMs(clampLiveScrubPosition(positionMs))
+        if (resolved == lastDispatchedScrubMs) return
+        lastDispatchedScrubMs = resolved
+        player.seekTo(resolved)
     }
 
-    fun disableScrubbingMode() {
-        val savedSeekParams = preScrubSeekParameters
+    @OptIn(UnstableApi::class)
+    fun stopScrubbing(
+        positionMs: Long,
+        canceled: Boolean = false,
+        exactFinalSeek: Boolean = false
+    ) {
+        val player = _exoPlayerFlow.value
+        val wasLiveScrubbing = isLiveScrubbingModeActive || (player?.isScrubbingModeEnabled == true)
+        val prePos = preScrubPositionMs
+        val wasPlayingBefore = playWhenReadyBeforeScrub ?: player?.playWhenReady ?: _playWhenReady.value
         resetScrubTrackingFields()
-        seekPreviewExtractor.onScrubStop()
-        pendingRestorePostScrubSeekParams = false
+
+        val dur = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
+            ?: _durationMs.value.takeIf { it > 0L }
+            ?: 0L
+        val bounded = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        val abActive = isAbLoopBoundsActive()
+        val finalPos = resolveEffectiveSeekTargetMs(bounded)
+        val restorePos = if (prePos >= 0L) resolveEffectiveSeekTargetMs(prePos) else -1L
+
+        if (player != null) {
+            if (wasLiveScrubbing) {
+                if (!canceled) {
+                    if (abActive) {
+                        lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                    }
+                    if (exactFinalSeek) {
+                        // Horizontal swipe: exit scrubbing mode FIRST so final seek uses full-precision seeking
+                        if (player.isScrubbingModeEnabled) {
+                            player.setScrubbingModeEnabled(false)
+                        }
+                        player.seekTo(finalPos)
+                    } else {
+                        // Seek bar drag: seek to final position FIRST, then exit scrubbing mode to prevent frame jump
+                        player.seekTo(finalPos)
+                        if (player.isScrubbingModeEnabled) {
+                            player.setScrubbingModeEnabled(false)
+                        }
+                    }
+                } else {
+                    if (player.isScrubbingModeEnabled) {
+                        player.setScrubbingModeEnabled(false)
+                    }
+                    if (restorePos >= 0L) {
+                        player.seekTo(restorePos)
+                    }
+                }
+            } else if (!canceled) {
+                // Remote / non-live-scrubbing stream: seek cleanly once on release
+                if (abActive) {
+                    lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                }
+                player.setSeekParameters(preferredNonScrubSeekParameters())
+                player.seekTo(finalPos)
+            }
+            _playWhenReady.value = player.playWhenReady
+            _playbackState.value = player.playbackState
+            updateEffectivePlayingState(player)
+            if (player.isPlaying || wasPlayingBefore) {
+                startPositionPolling()
+            }
+            refreshPlayerStatsSnapshotNow()
+        }
+
+        // Always clear fractional seek tolerance back to null when scrubbing stops
+        setScrubbingToleranceFraction(null)
+
+        if (!canceled) {
+            syncExternalAudioSeek(finalPos)
+            _currentPositionMs.value = finalPos
+            updateActiveSubtitleCue(finalPos)
+        } else {
+            val settledPos = if (restorePos >= 0L) {
+                restorePos
+            } else {
+                player?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
+            }
+            syncExternalAudioSeek(settledPos)
+            _currentPositionMs.value = settledPos
+            updateActiveSubtitleCue(settledPos)
+        }
+        syncExternalAudioPlayState(play = wasPlayingBefore)
+    }
+
+    @OptIn(UnstableApi::class)
+    fun disableScrubbingMode() {
+        if (isUserScrubbing) {
+            val fallbackPos = preScrubPositionMs.takeIf { it >= 0L }
+                ?: _exoPlayerFlow.value?.currentPosition?.coerceAtLeast(0L)
+                ?: _currentPositionMs.value
+            stopScrubbing(fallbackPos, canceled = true, exactFinalSeek = false)
+            return
+        }
+        resetScrubTrackingFields()
         _exoPlayerFlow.value?.let { player ->
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
-            player.setSeekParameters(savedSeekParams ?: preferredNonScrubSeekParameters())
+            player.setSeekParameters(preferredNonScrubSeekParameters())
             _playbackState.value = player.playbackState
             updateEffectivePlayingState(player)
             if (player.isPlaying) {
@@ -4100,256 +4163,7 @@ class PlayerEngineManager(
             }
             refreshPlayerStatsSnapshotNow()
         }
-    }
-
-    fun beginSeekBarScrubbing(initialPosMs: Long? = null) {
-        beginScrubbing(initialPosMs = initialPosMs, allowPreviewCard = true)
-    }
-
-    fun updateSeekBarScrubPosition(targetPosMs: Long) {
-        if (!isUserScrubbing) {
-            beginSeekBarScrubbing(targetPosMs)
-            return
-        }
-        updateScrubPreviewPosition(targetPosMs, shouldHardwareSeek = true)
-    }
-
-    fun endSeekBarScrubbing(finalPosMs: Long, canceled: Boolean = false) {
-        endScrubbing(finalPosMs = finalPosMs, canceled = canceled)
-    }
-
-    /**
-     * Live Full-Screen Horizontal Swipe Scrubbing:
-     * NEVER shows the Floating Seek Preview Card and NEVER opens SeekPreviewExtractor / TextureView.
-     * Immediately releases any idle preview MediaCodec so 100% of HW decoder bandwidth belongs to ExoPlayer.
-     */
-    fun beginHorizontalSwipeScrubbing(initialPosMs: Long? = null) {
-        seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
-        beginScrubbing(initialPosMs = initialPosMs, allowPreviewCard = false)
-    }
-
-    fun updateHorizontalSwipeScrubPosition(targetPosMs: Long) {
-        if (!isUserScrubbing) {
-            beginHorizontalSwipeScrubbing(targetPosMs)
-            return
-        }
-        if (isPreviewCardScrubActive) {
-            endScrubbing(targetPosMs, canceled = true)
-            beginHorizontalSwipeScrubbing(targetPosMs)
-            return
-        }
-        dispatchScrubSeek(targetPosMs)
-    }
-
-    fun endHorizontalSwipeScrubbing(finalPosMs: Long, canceled: Boolean = false) {
-        endScrubbing(finalPosMs = finalPosMs, canceled = canceled)
-    }
-
-    /**
-     * Strictly separated scrubbing lifecycle:
-     * - SeekBar Slider with Preview Card ON (`allowPreviewCard && useSeekPreviewCardEnabled`):
-     *   NEVER enters Media3 scrubbing mode and NEVER spams `exoPlayer.seekTo()` during drag;
-     *   pauses ExoPlayer, pumps keyframes directly to the preview `TextureView` via [SeekPreviewExtractor],
-     *   and commits ONE clean seek on finger release.
-     * - Horizontal Screen Swipe (ALWAYS) or SeekBar Slider with Preview Card OFF:
-     *   Releases any idle preview `MediaCodec`, configures Media3 `ScrubbingModeParameters` +
-     *   `SeekParameters.CLOSEST_SYNC` + `setScrubbingModeEnabled(true)`, clamps live seeks to
-     *   `0..(duration - 1000ms)`, and coalesces via `onRenderedFirstFrame()` / `STATE_READY` + 90ms watchdog.
-     */
-    fun beginScrubbing(initialPosMs: Long? = null, allowPreviewCard: Boolean = true) {
-        val player = _exoPlayerFlow.value
-        if (!isUserScrubbing) {
-            val previewCardMode = allowPreviewCard && useSeekPreviewCardEnabled
-            scrubWatchdogJob?.cancel()
-            scrubWatchdogJob = null
-            isScrubSeekInFlight = false
-            pendingScrubSeekMs = null
-            playWhenReadyBeforeScrub = player?.playWhenReady ?: _playWhenReady.value
-            wasPlayingBeforePreviewScrub = if (previewCardMode) (playWhenReadyBeforeScrub == true) else false
-            preScrubSeekParameters = player?.seekParameters ?: preferredNonScrubSeekParameters()
-            isUserScrubbing = true
-            isPreviewCardScrubActive = previewCardMode
-            lastDispatchedScrubMs = -1L
-            pendingRestorePostScrubSeekParams = false
-            stopPositionPolling()
-            // Keep Play/Pause icon visually steady during active drag (zero flicker)
-            val frozenPlaying = playWhenReadyBeforeScrub == true
-            _isEffectivelyPlaying.value = frozenPlaying
-            _isPlaying.value = frozenPlaying
-            syncExternalAudioPlayState(play = false)
-            if (previewCardMode) {
-                // Auto-pause background video while dragging the SeekBar so 100% of HW 4K decoder
-                // capacity goes directly to SeekPreviewExtractor (resumed cleanly on finger release).
-                player?.pause()
-                _currentVideo.value?.let { vid ->
-                    bindSeekPreviewExtractorForVideo(vid, activeStreamQuality)
-                }
-                val liveDur = _durationMs.value.takeIf { it > 0L }
-                    ?: player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
-                    ?: 0L
-                if (liveDur > 0L) {
-                    seekPreviewExtractor.updateDuration(liveDur)
-                }
-                seekPreviewExtractor.onScrubStart()
-            } else {
-                // Ensure any idle preview codec is released immediately for live full-screen scrubbing
-                seekPreviewExtractor.cancelPendingDecodeForPlaybackResume()
-                if (player != null) {
-                    player.scrubbingModeParameters = buildScrubbingModeParameters()
-                    player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                    if (!player.isScrubbingModeEnabled) {
-                        player.setScrubbingModeEnabled(true)
-                    }
-                }
-            }
-        }
-        if (initialPosMs != null) {
-            val resolvedInitial = resolveEffectiveSeekTargetMs(initialPosMs)
-            if (isPreviewCardScrubActive) {
-                seekPreviewExtractor.requestFrame(resolvedInitial)
-            } else if (player != null) {
-                dispatchScrubSeek(resolvedInitial)
-            }
-        }
-    }
-
-    fun updateScrubPreviewPosition(targetPosMs: Long, shouldHardwareSeek: Boolean = true) {
-        val resolvedTarget = resolveEffectiveSeekTargetMs(targetPosMs)
-        if (!isUserScrubbing) {
-            beginScrubbing(if (shouldHardwareSeek) resolvedTarget else null)
-            return
-        }
-        if (isPreviewCardScrubActive) {
-            seekPreviewExtractor.requestFrame(resolvedTarget)
-            return
-        }
-        if (!shouldHardwareSeek) return
-        dispatchScrubSeek(resolvedTarget)
-    }
-
-    /**
-     * Safe scrubbing exit & single-commit jump:
-     * - Preview Card mode: clamps final position to `0..(duration - 250ms)` (preserving exact 0L),
-     *   applies `CLOSEST_SYNC` (fast) or `EXACT`, executes ONE single `seekTo()`, and resumes if playing.
-     * - Live Fullscreen mode: safely exits Media3 scrubbing mode and commits final target.
-     */
-    fun endScrubbing(finalPosMs: Long, canceled: Boolean = false) {
-        val player = _exoPlayerFlow.value
-        val dur = _durationMs.value.takeIf { it > 0L }
-            ?: player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L }
-            ?: 0L
-        val wasPreviewCardMode = isPreviewCardScrubActive
-        val wasPlayingBeforeScrub = if (wasPreviewCardMode) {
-            wasPlayingBeforePreviewScrub
-        } else {
-            playWhenReadyBeforeScrub ?: player?.playWhenReady ?: _playWhenReady.value
-        }
-        val savedPreScrubSeekParams = preScrubSeekParameters ?: preferredNonScrubSeekParameters()
-
-        resetScrubTrackingFields()
-
-        val bounded = if (wasPreviewCardMode) {
-            when {
-                finalPosMs <= 0L -> 0L
-                dur > 0L -> finalPosMs.coerceIn(0L, (dur - 250L).coerceAtLeast(0L))
-                else -> finalPosMs.coerceAtLeast(0L)
-            }
-        } else {
-            if (dur > 0L) finalPosMs.coerceIn(0L, dur) else finalPosMs.coerceAtLeast(0L)
-        }
-        val abActive = isAbLoopBoundsActive()
-        val clamped = resolveEffectiveSeekTargetMs(bounded)
-
-        if (player != null) {
-            if (wasPreviewCardMode) {
-                seekPreviewExtractor.onScrubStop()
-                if (player.isScrubbingModeEnabled) {
-                    player.setScrubbingModeEnabled(false)
-                }
-                if (!canceled) {
-                    if (abActive) {
-                        lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                        player.setSeekParameters(SeekParameters.EXACT)
-                        try {
-                            player.seekTo(clamped)
-                        } finally {
-                            player.setSeekParameters(savedPreScrubSeekParams)
-                        }
-                    } else {
-                        if (fastKeyframeScrubbingEnabled) {
-                            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                        } else {
-                            player.setSeekParameters(SeekParameters.EXACT)
-                            pendingRestorePostScrubSeekParams = true
-                        }
-                        player.seekTo(clamped)
-                    }
-                } else {
-                    player.setSeekParameters(savedPreScrubSeekParams)
-                }
-                if (wasPlayingBeforeScrub) {
-                    if (player.playbackState == Player.STATE_IDLE) {
-                        player.prepare()
-                    }
-                    player.play()
-                } else {
-                    player.playWhenReady = false
-                }
-            } else if (fastKeyframeScrubbingEnabled && !abActive) {
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                if (!canceled) {
-                    player.seekTo(clamped)
-                }
-                if (player.isScrubbingModeEnabled) {
-                    player.setScrubbingModeEnabled(false)
-                }
-                player.setSeekParameters(savedPreScrubSeekParams)
-                if (player.playWhenReady != wasPlayingBeforeScrub) {
-                    player.playWhenReady = wasPlayingBeforeScrub
-                }
-            } else {
-                if (player.isScrubbingModeEnabled) {
-                    player.setScrubbingModeEnabled(false)
-                }
-                if (!canceled) {
-                    if (abActive) {
-                        lastAbLoopJumpRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                        player.setSeekParameters(SeekParameters.EXACT)
-                        try {
-                            player.seekTo(clamped)
-                        } finally {
-                            player.setSeekParameters(savedPreScrubSeekParams)
-                        }
-                    } else {
-                        player.setSeekParameters(SeekParameters.EXACT)
-                        pendingRestorePostScrubSeekParams = true
-                        player.seekTo(clamped)
-                    }
-                } else {
-                    player.setSeekParameters(savedPreScrubSeekParams)
-                }
-                if (player.playWhenReady != wasPlayingBeforeScrub) {
-                    player.playWhenReady = wasPlayingBeforeScrub
-                }
-            }
-            _playWhenReady.value = player.playWhenReady
-            _playbackState.value = player.playbackState
-            updateEffectivePlayingState(player)
-            if (player.isPlaying || wasPlayingBeforeScrub) {
-                startPositionPolling()
-            }
-            refreshPlayerStatsSnapshotNow()
-        }
-        if (!canceled) {
-            syncExternalAudioSeek(clamped)
-            _currentPositionMs.value = clamped
-            updateActiveSubtitleCue(clamped)
-        } else {
-            val settledPos = player?.currentPosition?.coerceAtLeast(0L) ?: _currentPositionMs.value
-            _currentPositionMs.value = settledPos
-            updateActiveSubtitleCue(settledPos)
-        }
-        syncExternalAudioPlayState(play = wasPlayingBeforeScrub)
+        setScrubbingToleranceFraction(null)
     }
 
     fun seekTo(positionMs: Long, preferPreviousSync: Boolean = false) {
@@ -4362,7 +4176,6 @@ class PlayerEngineManager(
 
         _exoPlayerFlow.value?.let { player ->
             resetScrubTrackingFields()
-            pendingRestorePostScrubSeekParams = false
             if (player.isScrubbingModeEnabled) {
                 player.setScrubbingModeEnabled(false)
             }
@@ -6072,7 +5885,6 @@ class PlayerEngineManager(
 
     fun applyGlobalSettingsToPlayer(settings: NocturneGlobalSettings) {
         fastKeyframeScrubbingEnabled = settings.fastKeyframeScrubbing
-        useSeekPreviewCardEnabled = settings.useSeekPreviewCard
         val processor = activeAudioProcessor
         val channelCount = maxOf(lastDetectedAudioChannelCount, processor?.lastConfiguredInputChannels ?: 0)
         val prevRequired = processor?.requiresProcessing(channelCount) ?: false
@@ -6438,7 +6250,7 @@ class PlayerEngineManager(
         } else {
             false
         }
-        _isCurrentVideoHdr.value = isHdr || seekPreviewExtractor.isPreviewHdr.value
+        _isCurrentVideoHdr.value = isHdr
     }
 
     private fun resolveDynamicRangeLabel(format: Format?): String {
@@ -6924,9 +6736,6 @@ class PlayerEngineManager(
 
     private fun releasePlayerInternal() {
         cancelFirstFrameSurfaceWatchdog()
-        resetScrubTrackingFields()
-        playWhenReadyBeforeScrub = null
-        pendingRestorePostScrubSeekParams = false
         stopPositionPolling()
         clearPartialMkvTrackingState()
         stopExternalAudioFallback()
@@ -6935,14 +6744,9 @@ class PlayerEngineManager(
         lastAppliedPreferredSubtitleLang = null
         val oldPlayer = _exoPlayerFlow.value
         _exoPlayerFlow.value = null
+        clearScrubbingStateAndTolerance(oldPlayer)
         if (oldPlayer != null) {
             detachSurfaceFromPlayer(oldPlayer)
-            try {
-                if (oldPlayer.isScrubbingModeEnabled) {
-                    oldPlayer.setScrubbingModeEnabled(false)
-                }
-            } catch (_: Exception) {
-            }
             try {
                 oldPlayer.removeAnalyticsListener(analyticsListener)
             } catch (_: Exception) {
@@ -6993,7 +6797,6 @@ class PlayerEngineManager(
         statsPollerJob?.cancel()
         statsPollerJob = null
         _isCurrentVideoHdr.value = false
-        seekPreviewExtractor.clearAndRelease()
         OnyxMediaSessionBridge.stopSessionService(context, owner = this, clearActivePlayer = true)
         releasePlayerInternal()
     }
