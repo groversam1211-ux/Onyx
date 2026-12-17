@@ -83,6 +83,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -1693,27 +1694,41 @@ fun NocturnePlayerScreen(
     val currentBaseThemeMode by rememberUpdatedState(globalSettings.baseThemeMode)
     val playerLifecycleOwner = LocalLifecycleOwner.current
 
-    // Keep player window edge-to-edge with transparent navigation bar and no OEM contrast box,
+    // Keep player window edge-to-edge with transparent status & navigation bars and no OEM contrast scrim,
     // restoring the previous window configuration cleanly on exit back to Homepage/Library.
     DisposableEffect(context, view) {
         val window = (context as? Activity)?.window
         if (window != null && !view.isInEditMode) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            @Suppress("DEPRECATION")
+            val previousStatusBarColor = window.statusBarColor
             @Suppress("DEPRECATION")
             val previousNavBarColor = window.navigationBarColor
+            val previousStatusContrastEnforced = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced
+            } else {
+                true
+            }
             val previousNavContrastEnforced = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 window.isNavigationBarContrastEnforced
             } else {
                 true
             }
             @Suppress("DEPRECATION")
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            @Suppress("DEPRECATION")
             window.navigationBarColor = android.graphics.Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false
                 window.isNavigationBarContrastEnforced = false
             }
             onDispose {
                 @Suppress("DEPRECATION")
+                window.statusBarColor = previousStatusBarColor
+                @Suppress("DEPRECATION")
                 window.navigationBarColor = previousNavBarColor
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isStatusBarContrastEnforced = previousStatusContrastEnforced
                     window.isNavigationBarContrastEnforced = previousNavContrastEnforced
                 }
             }
@@ -1728,9 +1743,13 @@ fun NocturnePlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && !view.isInEditMode) {
                 val window = (context as? Activity)?.window ?: return@LifecycleEventObserver
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
                 window.navigationBarColor = android.graphics.Color.TRANSPARENT
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isStatusBarContrastEnforced = false
                     window.isNavigationBarContrastEnforced = false
                 }
                 val controller = WindowCompat.getInsetsController(window, view)
@@ -1762,6 +1781,15 @@ fun NocturnePlayerScreen(
         if (isVaultLockedOverPlayer) {
             playerEngine.pause()
             if (!view.isInEditMode) {
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isStatusBarContrastEnforced = false
+                    window.isNavigationBarContrastEnforced = false
+                }
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = false
                 controller.isAppearanceLightNavigationBars = false
@@ -1770,9 +1798,13 @@ fun NocturnePlayerScreen(
             return@LaunchedEffect
         }
         if (!view.isInEditMode) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            @Suppress("DEPRECATION")
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
             @Suppress("DEPRECATION")
             window.navigationBarColor = android.graphics.Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false
                 window.isNavigationBarContrastEnforced = false
             }
             val controller = WindowCompat.getInsetsController(window, view)
@@ -3359,19 +3391,16 @@ fun NocturnePlayerScreen(
         // 6. TOP GRADIENT GLASS BAR + INDEPENDENT FLOATING QUICK-ACTION RIBBON (SECTIONS 7 & 8)
         AnimatedVisibility(
             visible = showFullHud,
-            enter = slideInVertically(
-                initialOffsetY = { -it },
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-            ) + fadeIn(),
-            exit = slideOutVertically(
-                targetOffsetY = { -it },
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-            ) + fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter)
+            enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
         ) {
             val hudAlpha = globalSettings.hudGlassStyle.alpha
             val topCutoutInsets = WindowInsets.displayCutout
             val topStatusInsets = WindowInsets.statusBars
+            val topStatusIgnoringVisInsets = WindowInsets.statusBarsIgnoringVisibility
             val topLayoutDirection = LocalLayoutDirection.current
             val topCutoutLeftDp = with(layoutDensity) { topCutoutInsets.getLeft(layoutDensity, topLayoutDirection).toDp() }
             val topCutoutRightDp = with(layoutDensity) { topCutoutInsets.getRight(layoutDensity, topLayoutDirection).toDp() }
@@ -3382,9 +3411,17 @@ fun NocturnePlayerScreen(
                 maxOf(24.dp, topSymmetricCutoutDp + 8.dp)
             }
             val topStatusInsetDp = with(layoutDensity) { topStatusInsets.getTop(layoutDensity).toDp() }
+            val topStatusIgnoringVisDp = with(layoutDensity) { topStatusIgnoringVisInsets.getTop(layoutDensity).toDp() }
             val topCutoutInsetDp = with(layoutDensity) { topCutoutInsets.getTop(layoutDensity).toDp() }
-            val topHudSafeTopDp = maxOf(topStatusInsetDp, topCutoutInsetDp)
-            Column(
+            val topHudSafeTopDp = maxOf(topStatusInsetDp, topStatusIgnoringVisDp, topCutoutInsetDp)
+            val topScrimBrush = remember(hudAlpha) {
+                Brush.verticalGradient(
+                    0.0f to OledBlack.copy(alpha = hudAlpha),
+                    0.52f to OledBlack.copy(alpha = hudAlpha * 0.48f),
+                    1.0f to Color.Transparent
+                )
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = scrubHudFadeAlpha }
@@ -3410,15 +3447,7 @@ fun NocturnePlayerScreen(
                         topHudColumnCoords = colCoords
                         updateCachedRibbonDiscBottom()
                     }
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                OledBlack.copy(alpha = hudAlpha),
-                                OledBlack.copy(alpha = hudAlpha * 0.48f),
-                                Color.Transparent
-                            )
-                        )
-                    )
+                    .background(topScrimBrush)
                     .padding(
                         start = topHudHorizontalPadDp,
                         end = topHudHorizontalPadDp,
@@ -3426,6 +3455,20 @@ fun NocturnePlayerScreen(
                         bottom = 8.dp
                     )
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateEnterExit(
+                            enter = slideInVertically(
+                                initialOffsetY = { -it / 3 },
+                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                            ),
+                            exit = slideOutVertically(
+                                targetOffsetY = { -it / 3 },
+                                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                            )
+                        )
+                ) {
                 // Top Row: Locked Back Button (←) + Video Title + 3 Swappable Top HUD Slots + Locked Three Dots (⋮)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -4002,6 +4045,7 @@ fun NocturnePlayerScreen(
                         }
                     }
                 }
+                }
             }
         }
 
@@ -4028,16 +4072,11 @@ fun NocturnePlayerScreen(
         // so the bottom Play button (60.dp) and Center Play/Pause Feedback Circle (76.dp) share the exact same X = screenWidth / 2f
         AnimatedVisibility(
             visible = showFullHud,
-            enter = slideInVertically(
-                initialOffsetY = { it },
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-            ) + fadeIn(),
-            exit = slideOutVertically(
-                targetOffsetY = { it },
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
-            ) + fadeOut(),
+            enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .fillMaxWidth()
                 .zIndex(5f)
         ) {
             val bottomCutoutInsets = WindowInsets.displayCutout
@@ -4084,7 +4123,7 @@ fun NocturnePlayerScreen(
                 )
             }
 
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { colCoords ->
@@ -4115,6 +4154,20 @@ fun NocturnePlayerScreen(
                         bottom = bottomControlsPaddingDp
                     )
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateEnterExit(
+                            enter = slideInVertically(
+                                initialOffsetY = { it / 3 },
+                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                            ),
+                            exit = slideOutVertically(
+                                targetOffsetY = { it / 3 },
+                                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                            )
+                        )
+                ) {
                 // Point 1A: Standalone leaf composable IsolatedBottomTimelineBar so ONLY the bottom slider bar
                 // reads timelineClock.positionMs and recomposes during playback!
                 IsolatedBottomTimelineBar(
@@ -4671,6 +4724,7 @@ fun NocturnePlayerScreen(
                             }
                         }
                     }
+                }
                 }
                 }
             }
