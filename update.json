@@ -1,25 +1,24 @@
 {
-  "enabled": false,
-  "id": "release-v1.4.0",
+  "enabled": true,
+  "id": "release-v1.5.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
-  "latestVersionName": "1.4.0",
-  "latestVersionCode": 6,
-  "title": "Onyx v1.4.0 is Here",
-  "message": "A polished upgrade with live Display Presets, a Hidden Folders toggle, one-handed Portrait Bottom Sheets, and smoother 120Hz/144Hz performance.",
+  "latestVersionName": "1.5.0",
+  "latestVersionCode": 7,
+  "title": "Onyx v1.5.0 is Here",
+  "message": "A refined upgrade with full-screen scrubbing, independent Home & folder sorting, true edge-to-edge fullscreen, and key stability fixes.",
   "changelog": [
-    "Live Display Presets: Switch color presets instantly while watching, with a clear, undimmed top preview",
-    "Hidden Folders Toggle: Show or hide hidden folders on demand, with fast caching and full Private Vault isolation",
-    "Adaptive Portrait Bottom Sheets: Ergonomic one-handed menus in portrait, tighter popups, and clean landscape drawers",
-    "120Hz / 144Hz Fluidity & Speed: Smoother folder scrolling, faster cold starts, and instant Private Vault refreshes",
-    "Cleaner Controls & UI Polish: Fixed the back-exit pill leak, refreshed the Audio Boost icon, and refined menu spacing",
-    "Dependency & License Transparency: Updated Open-Source Licenses & Credits in About and trimmed unused modules",
-    "Bug fixes and refinements across the app"
+    "Full-Screen Scrubbing: Glide anywhere across the video canvas for smoother, more responsive seeking",
+    "Independent Sorting: Sort Home folders and inside-folder video lists separately, each remembering its own order",
+    "True Edge-to-Edge Fullscreen: Seamless full-bleed UI across Home and Player with transparent 3-button navigation",
+    "Cleaner Layout & Scroll Clearance: Better bottom spacing so the floating bar and Play button never cover the last items",
+    "3-Button Nav & Refresh Rate Fixes: Fixed portrait player controls clipping under nav keys and the 30Hz UI lock on high-refresh devices",
+    "Stability Fix: Resolved the Settings navigation bar removal crash along with minor bug fixes and polish"
   ],
   "apkUrls": {
-    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.4.0/Onyx-v1.4.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.4.0/Onyx-v1.4.0-armeabi-v7a.apk",
-    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.4.0/Onyx-v1.4.0-universal.apk"
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.5.0/Onyx-v1.5.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.5.0/Onyx-v1.5.0-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.5.0/Onyx-v1.5.0-universal.apk"
   },
   "actionText": "",
   "actionUrl": "",
