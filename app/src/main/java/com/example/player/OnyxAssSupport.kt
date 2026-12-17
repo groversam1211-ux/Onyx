@@ -8,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.NoSampleRenderer
 import androidx.media3.extractor.Extractor
@@ -24,6 +25,113 @@ internal object OnyxAssSupport {
 
     private const val ASS_OVERLAY_VIEW_TAG = "onyx_ass_subtitle_overlay"
     private const val ASS_HANDLER_TAG_KEY = 0x4F4E5958
+
+    private val ASS_OVERRIDE_TAG_REGEX = Regex("\\{\\\\[^}]*\\}")
+    private val HTML_STYLE_TAG_REGEX = Regex("<[^>]+>")
+    private val WHITESPACE_SPLIT_REGEX = Regex("\\s+")
+    private val ASS_VECTOR_NUMBER_REGEX = Regex("^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)$")
+    private val ASS_VECTOR_START_COMMANDS = setOf("m", "n")
+    private val ASS_VECTOR_ALL_COMMANDS = setOf("m", "n", "l", "b", "s", "p", "c")
+
+    fun isAssVectorDrawingLine(
+        line: String,
+        allowContinuationCommands: Boolean = false
+    ): Boolean {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty()) return false
+        val tokens = trimmed.split(WHITESPACE_SPLIT_REGEX)
+        if (tokens.isEmpty()) return false
+        val firstCmd = tokens.first().lowercase()
+        val validFirst = if (allowContinuationCommands) {
+            firstCmd in ASS_VECTOR_ALL_COMMANDS
+        } else {
+            firstCmd in ASS_VECTOR_START_COMMANDS
+        }
+        if (!validFirst) return false
+
+        var commandCount = 0
+        var numberCount = 0
+        for (token in tokens) {
+            val lower = token.lowercase()
+            when {
+                lower in ASS_VECTOR_ALL_COMMANDS -> commandCount++
+                ASS_VECTOR_NUMBER_REGEX.matches(token) -> numberCount++
+                else -> return false
+            }
+        }
+        if (commandCount == 0) return false
+        return numberCount >= 2 || (allowContinuationCommands && tokens.size == 1 && firstCmd == "c")
+    }
+
+    fun sanitizeFallbackCueText(rawText: String?): String? {
+        if (rawText.isNullOrBlank()) return null
+        val cleaned = rawText
+            .replace(ASS_OVERRIDE_TAG_REGEX, "")
+            .replace(HTML_STYLE_TAG_REGEX, "")
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+        val lines = cleaned.split('\n')
+        val keptLines = ArrayList<String>(lines.size)
+        var inVectorDrawingBlock = false
+        for (rawLine in lines) {
+            val trimmed = rawLine.trim()
+            when {
+                trimmed.isEmpty() -> {
+                    inVectorDrawingBlock = false
+                    if (keptLines.isNotEmpty()) {
+                        keptLines.add("")
+                    }
+                }
+                isAssVectorDrawingLine(trimmed, allowContinuationCommands = inVectorDrawingBlock) -> {
+                    inVectorDrawingBlock = true
+                }
+                else -> {
+                    inVectorDrawingBlock = false
+                    keptLines.add(trimmed)
+                }
+            }
+        }
+        while (keptLines.isNotEmpty() && keptLines.last().isEmpty()) {
+            keptLines.removeAt(keptLines.lastIndex)
+        }
+        val joined = keptLines.joinToString("\n").trim()
+        return joined.ifEmpty { null }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun sanitizeFallbackCueGroup(cues: List<Cue>): List<Cue> {
+        if (cues.isEmpty()) return emptyList()
+        val seenTexts = LinkedHashSet<String>(cues.size)
+        val sanitized = ArrayList<Cue>(cues.size)
+        for (cue in cues) {
+            val raw = cue.text?.toString()
+            if (raw.isNullOrBlank()) {
+                if (cue.bitmap != null) {
+                    sanitized.add(cue)
+                }
+                continue
+            }
+            val cleanText = sanitizeFallbackCueText(raw) ?: continue
+            if (!seenTexts.add(cleanText)) continue
+            sanitized.add(
+                cue.buildUpon()
+                    .setText(cleanText)
+                    .build()
+            )
+        }
+        return sanitized
+    }
+
+    fun formatSanitizedFallbackCuesText(cues: List<Cue>): String? {
+        if (cues.isEmpty()) return null
+        val seenTexts = LinkedHashSet<String>(cues.size)
+        for (cue in cues) {
+            val cleanText = sanitizeFallbackCueText(cue.text?.toString()) ?: continue
+            seenTexts.add(cleanText)
+        }
+        if (seenTexts.isEmpty()) return null
+        return seenTexts.joinToString("\n")
+    }
 
     fun isAssSubtitleFormat(format: Format?): Boolean {
         if (format == null) return false

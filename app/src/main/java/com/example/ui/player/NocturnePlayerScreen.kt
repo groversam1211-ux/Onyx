@@ -2557,6 +2557,9 @@ fun NocturnePlayerScreen(
                                     val tv = pv.videoSurfaceView as? TextureView
                                     pv.clipChildren = false
                                     pv.clipToPadding = false
+                                    if (pv.subtitleView?.visibility != View.GONE) {
+                                        pv.subtitleView?.visibility = View.GONE
+                                    }
                                     pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
                                         clipChildren = false
                                         clipToPadding = false

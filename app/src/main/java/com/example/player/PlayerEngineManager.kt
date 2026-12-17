@@ -1078,6 +1078,7 @@ class PlayerEngineManager(
     private var activeAssSubtitleParserFactory: AssSubtitleParserFactory? = null
     @Volatile
     private var nativeAssStylingEnabled: Boolean = prefs.subtitleCustomization.nativeAssStylingEnabled
+    private var currentPlayerNativeAssEnabled: Boolean = prefs.subtitleCustomization.nativeAssStylingEnabled
     private var hasRestoredSavedAudioTrackForCurrentMedia: Boolean = false
     private var hasVerifiedAudioTrackForCurrentMedia: Boolean = false
     private var lastAppliedPauseOnAudioFocusLoss: Boolean? = null
@@ -1216,21 +1217,36 @@ class PlayerEngineManager(
     }
 
     fun setNativeAssStylingEnabled(enabled: Boolean) {
-        if (nativeAssStylingEnabled == enabled) return
+        if (nativeAssStylingEnabled == enabled &&
+            currentPlayerNativeAssEnabled == enabled
+        ) {
+            return
+        }
         nativeAssStylingEnabled = enabled
         val current = _currentVideo.value
         val player = _exoPlayerFlow.value
-        if (current != null && player != null) {
-            val pos = player.currentPosition.coerceAtLeast(0L)
+        if (current != null && player != null && hasLoadedMediaItem()) {
+            val playerPos = player.currentPosition.takeIf { it != C.TIME_UNSET && it >= 0L }
+            val savedPos = when {
+                playerPos != null && playerPos > 0L -> playerPos
+                player.playbackState == Player.STATE_READY && playerPos == 0L -> 0L
+                else -> _currentPositionMs.value.coerceAtLeast(0L)
+            }
             val wasPlaying = _playWhenReady.value || _isPlaying.value || player.playWhenReady
             rebuildPlayerAndResume(
                 video = current,
-                positionMs = pos,
+                positionMs = savedPos,
                 playWhenReady = wasPlaying
             )
-        } else if (!enabled) {
-            _isActiveAssTrackRenderedByLibass.value = false
-            OnyxAssSupport.pushImmediateAssVideoTime(activeAssHandler, -1L)
+        } else {
+            if (player != null && !hasLoadedMediaItem()) {
+                // Warm-standby or idle ExoPlayer has no active media item (currentPosition == 0L);
+                // release it cleanly instead of rebuilding at 0:00 so saved progress remains intact.
+                releasePlayerInternal()
+            } else if (!enabled) {
+                _isActiveAssTrackRenderedByLibass.value = false
+                OnyxAssSupport.pushImmediateAssVideoTime(activeAssHandler, -1L)
+            }
         }
     }
 
@@ -1516,17 +1532,7 @@ class PlayerEngineManager(
             } else {
                 emptyList()
             }
-            val joined = cueGroup.cues.mapNotNull { cue ->
-                cue.text?.toString()
-                    ?.replace(Regex("\\{\\\\[^}]*\\}"), "")
-                    ?.replace(Regex("<[^>]+>"), "")
-                    ?.replace("\r\n", "\n")
-                    ?.replace('\r', '\n')
-                    ?.trim()
-            }
-                .filter { it.isNotEmpty() }
-                .joinToString("\n")
-            exoNativeCueText = joined.ifBlank { null }
+            exoNativeCueText = OnyxAssSupport.formatSanitizedFallbackCuesText(cueGroup.cues)
             updateActiveSubtitleCue(_currentPositionMs.value)
         }
 
@@ -2137,6 +2143,7 @@ class PlayerEngineManager(
         val forceSoftwareVideo = (mode == DecoderMode.SW) || hasAutoFallenBackToSoftwareVideo
         currentPlayerForceSoftwareVideo = forceSoftwareVideo
         nativeAssStylingEnabled = prefs.subtitleCustomization.nativeAssStylingEnabled
+        currentPlayerNativeAssEnabled = nativeAssStylingEnabled
 
         val assHandler = if (nativeAssStylingEnabled) {
             AssHandler(AssRenderType.OVERLAY_CANVAS)
@@ -2800,12 +2807,14 @@ class PlayerEngineManager(
         val needsNetworkLoadControl = isNetworkSource(video, streamQuality)
         val loadControlChanged = existingPlayer != null &&
             currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl
+        val assModeChanged = existingPlayer != null &&
+            currentPlayerNativeAssEnabled != prefs.subtitleCustomization.nativeAssStylingEnabled
 
-        if (existingPlayer != null && (decoderChanged || loadControlChanged)) {
+        if (existingPlayer != null && (decoderChanged || loadControlChanged || assModeChanged)) {
             detachSurfaceFromPlayer(existingPlayer)
         }
 
-        if (existingPlayer == null || decoderChanged || loadControlChanged) {
+        if (existingPlayer == null || decoderChanged || loadControlChanged || assModeChanged) {
             _activeDecoder.value = targetDecoder
             initializeExoPlayer(targetDecoder, useNetworkLoadControl = needsNetworkLoadControl)
         }
@@ -3128,6 +3137,9 @@ class PlayerEngineManager(
 
     fun isWarmReadyFor(uri: Uri): Boolean {
         val player = _exoPlayerFlow.value ?: return false
+        if (currentPlayerNativeAssEnabled != prefs.subtitleCustomization.nativeAssStylingEnabled) {
+            return false
+        }
         return warmLoadedVideoUri == uri &&
             player.mediaItemCount > 0 &&
             (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
@@ -3306,7 +3318,8 @@ class PlayerEngineManager(
         }
 
         val needsNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
-        if (_exoPlayerFlow.value == null || currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl) {
+        val assModeChanged = currentPlayerNativeAssEnabled != prefs.subtitleCustomization.nativeAssStylingEnabled
+        if (_exoPlayerFlow.value == null || currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl || assModeChanged) {
             detachSurfaceFromPlayer(_exoPlayerFlow.value)
             initializeExoPlayer(_activeDecoder.value, useNetworkLoadControl = needsNetworkLoadControl)
         }
@@ -3789,6 +3802,11 @@ class PlayerEngineManager(
                     MediaItem.Builder()
                         .setUri(videoUrl)
                         .setMimeType(MimeTypes.APPLICATION_M3U8)
+                        .apply {
+                            if (subtitleConfigurations.isNotEmpty()) {
+                                setSubtitleConfigurations(subtitleConfigurations)
+                            }
+                        }
                         .setMediaMetadata(metadata)
                         .build()
                 )
@@ -3801,6 +3819,11 @@ class PlayerEngineManager(
                     MediaItem.Builder()
                         .setUri(videoUrl)
                         .setMimeType(MimeTypes.APPLICATION_MPD)
+                        .apply {
+                            if (subtitleConfigurations.isNotEmpty()) {
+                                setSubtitleConfigurations(subtitleConfigurations)
+                            }
+                        }
                         .setMediaMetadata(metadata)
                         .build()
                 )
@@ -3814,6 +3837,9 @@ class PlayerEngineManager(
                     .apply {
                         if (!detectedMimeType.isNullOrBlank()) {
                             setMimeType(detectedMimeType)
+                        }
+                        if (subtitleConfigurations.isNotEmpty()) {
+                            setSubtitleConfigurations(subtitleConfigurations)
                         }
                     }
                     .setMediaMetadata(metadata)
@@ -3833,8 +3859,18 @@ class PlayerEngineManager(
         activeVideoDecoderName = null
         activeAudioDecoderName = null
         _hasRenderedFirstFrame.value = false
+
+        val oldPlayer = _exoPlayerFlow.value
+        val safePos = positionMs.coerceAtLeast(0L)
+        val preservedPlaybackParameters = oldPlayer?.playbackParameters
+            ?: PlaybackParameters(_playbackSpeed.value)
+        val preservedSubSyncOffsetMs = _subtitleSyncOffsetMs.value
+        val preservedSubSpeedMultiplier = _subtitleSpeedMultiplier.value
+        val preservedSubtitlesEnabled = _subtitlesEnabled.value
+        val preservedExternalSubtitleUri = currentExternalSubtitleUriString
+
         val preservedAudioPref = activeSessionAudioPref
-            ?: captureCurrentlySelectedAudioFingerprint(_exoPlayerFlow.value)
+            ?: captureCurrentlySelectedAudioFingerprint(oldPlayer)
             ?: if (prefs.globalSettings.rememberState.audioTrack) {
                 prefs.getVideoAudioPreference(video.uri.toString())
             } else {
@@ -3844,29 +3880,62 @@ class PlayerEngineManager(
         isRebuildAudioRestore = preservedAudioPref != null
         hasRestoredSavedAudioTrackForCurrentMedia = false
         hasVerifiedAudioTrackForCurrentMedia = false
-        val preservedSubtitleConfigs = _exoPlayerFlow.value
+
+        val preservedSubtitlePref = captureCurrentlySelectedSubtitlePreference(
+            player = oldPlayer,
+            subtitlesEnabled = preservedSubtitlesEnabled,
+            externalSubtitleUri = preservedExternalSubtitleUri
+        ) ?: pendingSavedSubtitlePref
+        pendingSavedSubtitlePref = preservedSubtitlePref
+        hasRestoredSubtitlesForCurrentVideo = !preservedSubtitlesEnabled
+
+        val existingSubConfigs = oldPlayer
             ?.currentMediaItem
             ?.localConfiguration
             ?.subtitleConfigurations
             .orEmpty()
+        val preservedSubtitleConfigs = if (
+            existingSubConfigs.isEmpty() &&
+            preservedSubtitlesEnabled &&
+            !preservedExternalSubtitleUri.isNullOrBlank() &&
+            parsedExternalSubtitles.isEmpty()
+        ) {
+            runCatching { Uri.parse(preservedExternalSubtitleUri) }.getOrNull()?.let { parsedExtUri ->
+                listOf(buildSubtitleConfigurationForUri(parsedExtUri))
+            }.orEmpty()
+        } else {
+            existingSubConfigs
+        }
+
+        _currentPositionMs.value = safePos
+
         // Explicitly detach the current SurfaceView before releasing/rebuilding so Android's
         // Surface BufferQueue never hits a CPU/MediaCodec ownership conflict.
-        detachSurfaceFromPlayer(_exoPlayerFlow.value)
+        detachSurfaceFromPlayer(oldPlayer)
         initializeExoPlayer(
             mode = _activeDecoder.value,
             useNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
         )
         val player = _exoPlayerFlow.value ?: return
+        _subtitleSyncOffsetMs.value = preservedSubSyncOffsetMs
+        _subtitleSpeedMultiplier.value = preservedSubSpeedMultiplier
+        applyNativeSubtitleTimingToPlayer(player)
+        _subtitlesEnabled.value = preservedSubtitlesEnabled
         if (_isAudioTrackDisabled.value) {
             player.trackSelectionParameters = player.trackSelectionParameters
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
         }
-        if (!_subtitlesEnabled.value) {
+        if (!preservedSubtitlesEnabled) {
             player.trackSelectionParameters = player.trackSelectionParameters
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        } else {
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .build()
         }
         if (!OnyxFloatingPopupManager.isShowing) {
@@ -3875,13 +3944,14 @@ class PlayerEngineManager(
                 runCatching { player.setVideoSurfaceView(sv) }
             }
         }
-        val safePos = positionMs.coerceAtLeast(0L)
         clearScrubbingStateAndTolerance(player)
         fastKeyframeScrubbingEnabled = prefs.globalSettings.fastKeyframeScrubbing
-        if (safePos > 0L && fastKeyframeScrubbingEnabled) {
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        if (safePos > 0L) {
+            player.setSeekParameters(SeekParameters.EXACT)
+            pendingRestorePreviousSyncAfterReady = true
         } else {
             player.setSeekParameters(preferredNonScrubSeekParameters())
+            pendingRestorePreviousSyncAfterReady = false
         }
         clearPartialMkvTrackingState()
         val effectiveMimeType = resolveEffectiveLocalMimeType(video, detectedRemoteMimeType)
@@ -3910,7 +3980,9 @@ class PlayerEngineManager(
             player.setMediaItem(mediaItem, safePos)
         }
         warmLoadedVideoUri = video.uri
-        player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
+        _currentPositionMs.value = safePos
+        _playbackSpeed.value = preservedPlaybackParameters.speed
+        player.setPlaybackParameters(preservedPlaybackParameters)
         applyVolumeAndUltraSlowAudioGuard()
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
             releaseForCoordinatorHandoff()
@@ -3918,6 +3990,8 @@ class PlayerEngineManager(
         _playWhenReady.value = playWhenReady
         player.playWhenReady = playWhenReady
         player.prepare()
+        pushCurrentAssVideoTime(positionMsOverride = safePos, forceImmediate = true)
+        updateActiveSubtitleCue(safePos)
         syncMediaSessionForVideo(
             video,
             connectService = OnyxMediaSessionBridge.shouldKeepSessionAliveInForeground() ||
@@ -4949,7 +5023,8 @@ class PlayerEngineManager(
                     val player = _exoPlayerFlow.value
                     val currentMediaItem = player?.currentMediaItem
                     if (player != null && currentMediaItem != null) {
-                        val resumePos = player.currentPosition.coerceAtLeast(0L)
+                        val resumePos = player.currentPosition.takeIf { it > 0L }
+                            ?: _currentPositionMs.value.coerceAtLeast(0L)
                         val wasPlaying = player.playWhenReady
                         val subConfig = buildSubtitleConfigurationForUri(normalizedUri)
                         val updatedItem = currentMediaItem.buildUpon()
@@ -5021,7 +5096,8 @@ class PlayerEngineManager(
                 val player = _exoPlayerFlow.value
                 val currentMediaItem = player?.currentMediaItem
                 if (player != null && currentMediaItem != null) {
-                    val resumePos = player.currentPosition.coerceAtLeast(0L)
+                    val resumePos = player.currentPosition.takeIf { it > 0L }
+                        ?: _currentPositionMs.value.coerceAtLeast(0L)
                     val wasPlaying = player.playWhenReady
                     val subConfig = buildSubtitleConfigurationForUri(
                         uri = normalizedUri,
@@ -5416,6 +5492,47 @@ class PlayerEngineManager(
                         return buildAudioFingerprint(group.getTrackFormat(tIdx), seqAudioIdx)
                     }
                     seqAudioIdx++
+                }
+            }
+        }
+        return null
+    }
+
+    private fun captureCurrentlySelectedSubtitlePreference(
+        player: ExoPlayer?,
+        subtitlesEnabled: Boolean,
+        externalSubtitleUri: String?
+    ): SavedVideoSubtitlePreference? {
+        if (!subtitlesEnabled) {
+            return SavedVideoSubtitlePreference(
+                enabled = false,
+                mode = SavedSubtitleMode.OFF
+            )
+        }
+        if (!externalSubtitleUri.isNullOrBlank()) {
+            return SavedVideoSubtitlePreference(
+                enabled = true,
+                mode = SavedSubtitleMode.EXTERNAL,
+                externalUri = externalSubtitleUri
+            )
+        }
+        val tracks = player?.currentTracks ?: return null
+        var seqTextIdx = 0
+        tracks.groups.forEach { group ->
+            if (group.type == C.TRACK_TYPE_TEXT) {
+                for (tIdx in 0 until group.length) {
+                    if (group.isTrackSelected(tIdx)) {
+                        val format = group.getTrackFormat(tIdx)
+                        return SavedVideoSubtitlePreference(
+                            enabled = true,
+                            mode = SavedSubtitleMode.EMBEDDED,
+                            trackId = format.id,
+                            trackLang = format.language,
+                            trackLabel = format.label,
+                            trackIndex = seqTextIdx
+                        )
+                    }
+                    seqTextIdx++
                 }
             }
         }

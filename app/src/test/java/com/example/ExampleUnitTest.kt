@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.data.OnyxShareHelper
+import com.example.data.VideoLibraryScanner
+import com.example.model.NocturneGlobalSettings
 import com.example.model.SubtitleCustomization
 import com.example.model.WatchStatus
 import com.example.model.isVideoSeenOrWatched
@@ -314,5 +316,161 @@ class ExampleUnitTest {
         speedMultiplier = 1.0f
       )
     )
+  }
+
+  @Test
+  fun fallbackCueSanitizerFiltersAssVectorDrawingsAndDeduplicatesConcurrentCues() {
+    assertTrue(OnyxAssSupport.isAssVectorDrawingLine("m 0 0 l 804 0 804 3 0 3"))
+    assertTrue(OnyxAssSupport.isAssVectorDrawingLine("  n -12.5 4.25 b 1 2 3 4 5 6 s 7 8 p 9 10 c "))
+    assertFalse(OnyxAssSupport.isAssVectorDrawingLine("Meet at 10:30"))
+    assertFalse(OnyxAssSupport.isAssVectorDrawingLine("The total is $12.50"))
+    assertFalse(OnyxAssSupport.isAssVectorDrawingLine("1 2 3"))
+    assertFalse(OnyxAssSupport.isAssVectorDrawingLine("m 12 is fine"))
+
+    // Vector-only cue is dropped completely
+    assertEquals(
+      null,
+      OnyxAssSupport.sanitizeFallbackCueText("{\\p1}m 0 0 l 804 0 804 3 0 3{\\p0}")
+    )
+
+    // Multi-line vector continuation lines are dropped, keeping actual dialogue
+    assertEquals(
+      "Episode Title",
+      OnyxAssSupport.sanitizeFallbackCueText("{\\p1}m 0 0\nl 100 0 100 50\nc\n{\\p0}Episode Title")
+    )
+
+    // Normal dialogue containing numbers or prices is preserved intact
+    assertEquals(
+      "Meet at 10:30\nBring $12.50",
+      OnyxAssSupport.sanitizeFallbackCueText("<i>Meet at 10:30</i>\nBring $12.50")
+    )
+
+    // Concurrent duplicate fansub layers (outline + glow + fill) collapse cleanly while keeping order
+    val cues = listOf(
+      androidx.media3.common.text.Cue.Builder().setText("{\\p1}m 0 0 l 804 0 804 3 0 3{\\p0}").build(),
+      androidx.media3.common.text.Cue.Builder().setText("{\\blur3\\3c&H000000&}Don't move!").build(),
+      androidx.media3.common.text.Cue.Builder().setText("{\\c&HFFFFFF&}Don't move!").build(),
+      androidx.media3.common.text.Cue.Builder().setText("{\\an8}Chapter 2: 14:30").build(),
+      androidx.media3.common.text.Cue.Builder().setText("{\\an8\\bord2}Chapter 2: 14:30").build()
+    )
+    assertEquals(
+      "Don't move!\nChapter 2: 14:30",
+      OnyxAssSupport.formatSanitizedFallbackCuesText(cues)
+    )
+    val sanitizedCues = OnyxAssSupport.sanitizeFallbackCueGroup(cues)
+    assertEquals(2, sanitizedCues.size)
+    assertEquals("Don't move!", sanitizedCues[0].text?.toString())
+    assertEquals("Chapter 2: 14:30", sanitizedCues[1].text?.toString())
+  }
+
+  @Test
+  fun supplementDirectoryBlocklistAndNomediaRulesRespectHiddenPreference() {
+    val systemBlockedDirs = listOf(
+      "Android",
+      "android",
+      "LOST.DIR",
+      ".thumbnails",
+      ".trash",
+      ".Trash",
+      "Trash",
+      "cache",
+      "temp",
+      ".OnyxVault",
+      ".onyx_vault",
+      ".trashed-1739773001"
+    )
+    for (dir in systemBlockedDirs) {
+      assertTrue(
+        "Expected $dir blocked when hidden OFF",
+        VideoLibraryScanner.shouldSkipSupplementDirectory(dir, hasNomedia = false, showHiddenFolders = false)
+      )
+      assertTrue(
+        "Expected $dir blocked even when hidden ON",
+        VideoLibraryScanner.shouldSkipSupplementDirectory(dir, hasNomedia = false, showHiddenFolders = true)
+      )
+    }
+
+    assertTrue(
+      VideoLibraryScanner.shouldSkipSupplementDirectory("Download", hasNomedia = false, showHiddenFolders = false, isVaultDir = true)
+    )
+
+    // Dot folders & .nomedia folders are skipped unless showHiddenFolders is enabled
+    assertTrue(
+      VideoLibraryScanner.shouldSkipSupplementDirectory(".SecretAnime", hasNomedia = false, showHiddenFolders = false)
+    )
+    assertFalse(
+      VideoLibraryScanner.shouldSkipSupplementDirectory(".SecretAnime", hasNomedia = false, showHiddenFolders = true)
+    )
+    assertTrue(
+      VideoLibraryScanner.shouldSkipSupplementDirectory("Torrents", hasNomedia = true, showHiddenFolders = false)
+    )
+    assertFalse(
+      VideoLibraryScanner.shouldSkipSupplementDirectory("Torrents", hasNomedia = true, showHiddenFolders = true)
+    )
+
+    // Normal user directories always pass
+    assertFalse(
+      VideoLibraryScanner.shouldSkipSupplementDirectory("Download", hasNomedia = false, showHiddenFolders = false)
+    )
+  }
+
+  @Test
+  fun supplementVideoFileFilterValidatesExtensionsTempSuffixesAndMinSize() {
+    val validSize = VideoLibraryScanner.MIN_SUPPLEMENT_VIDEO_SIZE_BYTES
+    val allowedExts = listOf(
+      "mkv", "mp4", "m4v", "webm", "mov", "avi",
+      "ts", "m2ts", "flv", "3gp", "wmv", "mpg", "mpeg"
+    )
+    assertEquals(allowedExts.toSet(), VideoLibraryScanner.STRICT_SUPPLEMENT_VIDEO_EXTENSIONS)
+
+    for (ext in allowedExts) {
+      assertTrue(
+        "Expected .$ext to be eligible",
+        VideoLibraryScanner.isEligibleUnindexedVideoFile("Episode_01.$ext", validSize)
+      )
+      assertTrue(
+        "Expected .${ext.uppercase()} to be eligible (case-insensitive)",
+        VideoLibraryScanner.isEligibleUnindexedVideoFile("Episode_01.${ext.uppercase()}", validSize)
+      )
+    }
+
+    // Reject dot-prefixed / pending / trashed files
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile(".pending-12345-episode.mkv", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile(".trashed-12345-episode.mp4", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("._episode.mkv", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile(".hidden.mp4", validSize))
+
+    // Reject temp / partial download suffixes & vault files
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("episode.mkv.part", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("episode.mkv.tmp", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("episode.mkv.!qb", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("episode.mp4.crdownload", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("episode.mp4.download", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("locked.oxv", validSize))
+
+    // Reject < 256 KB
+    assertFalse(
+      VideoLibraryScanner.isEligibleUnindexedVideoFile(
+        "tiny_sample.mkv",
+        VideoLibraryScanner.MIN_SUPPLEMENT_VIDEO_SIZE_BYTES - 1L
+      )
+    )
+
+    // Reject non-video extensions & files without extensions
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("poster.jpg", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("subtitles.ass", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("installer.apk", validSize))
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("README", validSize))
+
+    // Respect user-disabled default extension while still allowing extra strict extensions like m2ts/wmv
+    val customWithoutFlv = NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS - "flv"
+    assertFalse(VideoLibraryScanner.isEligibleUnindexedVideoFile("clip.flv", validSize, customWithoutFlv))
+    assertTrue(VideoLibraryScanner.isEligibleUnindexedVideoFile("bluray.m2ts", validSize, customWithoutFlv))
+
+    // Playability metadata check
+    assertTrue(VideoLibraryScanner.isPlayableProbedMetadata(durationMs = 120_000L, width = 0, height = 0))
+    assertTrue(VideoLibraryScanner.isPlayableProbedMetadata(durationMs = 0L, width = 1920, height = 1080))
+    assertFalse(VideoLibraryScanner.isPlayableProbedMetadata(durationMs = 0L, width = 0, height = 0))
+    assertFalse(VideoLibraryScanner.isPlayableProbedMetadata(durationMs = 0L, width = 1920, height = 0))
   }
 }

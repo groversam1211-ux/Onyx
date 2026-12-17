@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -191,6 +192,12 @@ class VideoLibraryScanner(
     data class FastVaultScanResult(
         val videos: List<VideoItem>,
         val headerLockedByUri: Map<String, String>
+    )
+
+    data class UnindexedSupplementResult(
+        val regularVideos: List<VideoItem>,
+        val hiddenNomediaVideos: List<VideoItem>,
+        val newlyDiscoveredPathsToIndex: List<Pair<String, String>>
     )
 
     /**
@@ -818,7 +825,7 @@ class VideoLibraryScanner(
         onPhase1Complete = null
     )
 
-    private fun hasHiddenFolderScanPermission(): Boolean {
+    fun hasDirectFilesystemAccess(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
         } else {
@@ -828,6 +835,8 @@ class VideoLibraryScanner(
             ) == PackageManager.PERMISSION_GRANTED
         }
     }
+
+    private fun hasHiddenFolderScanPermission(): Boolean = hasDirectFilesystemAccess()
 
     private fun resolveExternalStorageRoots(): List<File> {
         val rootsByCanonical = LinkedHashMap<String, File>()
@@ -1670,6 +1679,714 @@ class VideoLibraryScanner(
         )
     }
 
+    private data class UnindexedCandidate(
+        val file: File,
+        val fileName: String,
+        val absPath: String,
+        val canonicalDir: String,
+        val canonicalFile: String,
+        val sizeBytes: Long,
+        val lastModifiedMs: Long,
+        val ext: String,
+        val bucketName: String,
+        val isInsideHiddenBoundary: Boolean
+    )
+
+    private class SupplementScanContext(
+        val enabledExts: Set<String>,
+        val showHiddenFolders: Boolean,
+        val blockedVaultDirs: List<String>,
+        val knownMediaKeysLower: Set<String>,
+        val existingBucketByDirLower: Map<String, Pair<String, String>>,
+        val blockedFileKeysLower: Set<String>,
+        val deletedUris: Set<String>,
+        val vaultHiddenUris: Set<String>,
+        val savedProgressMap: Map<String, SavedVideoProgress>,
+        val customTitlesMap: Map<String, String>,
+        val hasCustomTitles: Boolean,
+        val newThresholdSec: Long
+    ) {
+        val visitedCanonicalDirsLower: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val claimedCanonicalFilesLower: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        fun isVaultDirectoryFast(dirName: String, absNormalized: String): Boolean {
+            val nameLower = dirName.lowercase(Locale.US)
+            if (nameLower == ".onyxvault" || nameLower == ".onyx_vault") return true
+            if (hasVaultPathSegment(absNormalized)) return true
+            return blockedVaultDirs.any { vaultDir ->
+                absNormalized.equals(vaultDir, ignoreCase = true) ||
+                    absNormalized.startsWith("$vaultDir/", ignoreCase = true)
+            }
+        }
+
+        fun isVaultPathCanonical(canonicalNormalized: String): Boolean {
+            if (hasVaultPathSegment(canonicalNormalized)) return true
+            return blockedVaultDirs.any { vaultDir ->
+                canonicalNormalized.equals(vaultDir, ignoreCase = true) ||
+                    canonicalNormalized.startsWith("$vaultDir/", ignoreCase = true)
+            }
+        }
+
+        fun isHeavyExcludedPath(absNormalized: String, rootNormalized: String): Boolean {
+            val absLower = absNormalized.lowercase(Locale.US)
+            val rootPrefix = if (rootNormalized.endsWith("/")) rootNormalized else "$rootNormalized/"
+            val relLower = if (absNormalized.startsWith(rootPrefix, ignoreCase = true)) {
+                absLower.substring(rootPrefix.length)
+            } else {
+                ""
+            }
+            if (relLower.isNotEmpty() && relLower in EXCLUDED_HEAVY_RELATIVE_PATHS) return true
+            if (EXCLUDED_HEAVY_PATH_SUFFIXES.any { absLower.endsWith(it) }) return true
+            return false
+        }
+
+        fun isKnownOrBlockedFile(
+            fileUriStr: String,
+            absNormalizedLower: String,
+            canonicalFileLower: String
+        ): Boolean {
+            if (hasVaultPathSegment(absNormalizedLower) || hasVaultPathSegment(canonicalFileLower)) return true
+            if (blockedVaultDirs.any { vaultDir ->
+                    canonicalFileLower.startsWith("${vaultDir.lowercase(Locale.US)}/") ||
+                        absNormalizedLower.startsWith("${vaultDir.lowercase(Locale.US)}/")
+                }
+            ) {
+                return true
+            }
+            if (fileUriStr in deletedUris || fileUriStr in vaultHiddenUris) return true
+            if (absNormalizedLower in deletedUris || canonicalFileLower in deletedUris) return true
+            if (absNormalizedLower in vaultHiddenUris || canonicalFileLower in vaultHiddenUris) return true
+            if (fileUriStr.lowercase(Locale.US) in blockedFileKeysLower ||
+                absNormalizedLower in blockedFileKeysLower ||
+                canonicalFileLower in blockedFileKeysLower
+            ) {
+                return true
+            }
+            if (fileUriStr.lowercase(Locale.US) in knownMediaKeysLower ||
+                absNormalizedLower in knownMediaKeysLower ||
+                canonicalFileLower in knownMediaKeysLower
+            ) {
+                return true
+            }
+            return false
+        }
+    }
+
+    /**
+     * Permission-safe supplemental walk over user-facing storage directories (Download, Movies,
+     * DCIM, Videos, Documents, and standard top-level user folders) to discover valid local videos
+     * that Android's MediaStore has not indexed yet (e.g., freshly downloaded/torrented `.mkv` files).
+     *
+     * Never requests or prompts for permissions; returns empty immediately unless direct filesystem
+     * access is already granted. Verifies unindexed candidates via [MediaMetadataRetriever] before
+     * surfacing them so incomplete/corrupted downloads are skipped cleanly.
+     */
+    suspend fun scanUnindexedUserVideos(
+        existingVideos: List<VideoItem>,
+        enabledExts: Set<String> = prefs.globalSettings.enabledFileExtensions,
+        showHiddenFolders: Boolean = prefs.globalSettings.showHiddenFolders,
+        newThresholdSec: Long = prefs.globalSettings.newTagPeriod.durationSeconds
+    ): UnindexedSupplementResult = withContext(Dispatchers.IO) {
+        if (!hasDirectFilesystemAccess()) {
+            return@withContext UnindexedSupplementResult(emptyList(), emptyList(), emptyList())
+        }
+        currentCoroutineContext().ensureActive()
+        val roots = resolveExternalStorageRoots()
+        if (roots.isEmpty()) {
+            return@withContext UnindexedSupplementResult(emptyList(), emptyList(), emptyList())
+        }
+        OnyxVideoMetadataCache.ensureLoaded(context)
+
+        val scanCtx = buildSupplementScanContext(
+            existingVideos = existingVideos,
+            enabledExts = enabledExts,
+            showHiddenFolders = showHiddenFolders,
+            newThresholdSec = newThresholdSec
+        )
+
+        val priorityTasks = ArrayList<RootTopDirTask>()
+        val otherTopTasks = ArrayList<RootTopDirTask>()
+        for (root in roots) {
+            currentCoroutineContext().ensureActive()
+            val rootNormalized = (canonicalOrNull(root) ?: root.absolutePath)
+                .replace('\\', '/')
+                .trimEnd('/')
+            val topDirs = listImmediateChildDirectories(root)
+            for (dir in topDirs) {
+                currentCoroutineContext().ensureActive()
+                val dirName = dir.name
+                val absNorm = dir.absolutePath.replace('\\', '/').trimEnd('/')
+                val isVault = scanCtx.isVaultDirectoryFast(dirName, absNorm)
+                if (shouldSkipSupplementDirectory(
+                        dirName = dirName,
+                        hasNomedia = false,
+                        showHiddenFolders = showHiddenFolders,
+                        isVaultDir = isVault
+                    )
+                ) {
+                    continue
+                }
+                if (scanCtx.isHeavyExcludedPath(absNorm, rootNormalized)) continue
+                val task = RootTopDirTask(dir = dir, rootNormalized = rootNormalized)
+                if (dirName.lowercase(Locale.US) in PHASE1_TOP_USER_FOLDERS) {
+                    priorityTasks.add(task)
+                } else {
+                    otherTopTasks.add(task)
+                }
+            }
+        }
+
+        val orderedTasks = priorityTasks + otherTopTasks
+        if (orderedTasks.isEmpty()) {
+            return@withContext UnindexedSupplementResult(emptyList(), emptyList(), emptyList())
+        }
+
+        val allCandidates = coroutineScope {
+            orderedTasks.map { task ->
+                async(supplementScanDispatcher) {
+                    collectUnindexedCandidatesInTopDir(task.dir, task.rootNormalized, scanCtx)
+                }
+            }.awaitAll().flatten()
+        }
+        currentCoroutineContext().ensureActive()
+        if (allCandidates.isEmpty()) {
+            return@withContext UnindexedSupplementResult(emptyList(), emptyList(), emptyList())
+        }
+
+        // Verify playability strictly for unindexed candidate files (never slows down MediaStore items)
+        val verifiedItems = coroutineScope {
+            allCandidates.chunked(8).flatMap { chunk ->
+                currentCoroutineContext().ensureActive()
+                chunk.map { candidate ->
+                    async(supplementProbeDispatcher) {
+                        verifyAndBuildSupplementVideoItem(candidate, scanCtx)
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        }
+
+        val regular = ArrayList<VideoItem>(verifiedItems.size)
+        val hiddenBoundary = ArrayList<VideoItem>()
+        val pathsToIndex = ArrayList<Pair<String, String>>(verifiedItems.size)
+        for ((video, isHiddenBoundary) in verifiedItems) {
+            if (isHiddenBoundary) {
+                hiddenBoundary.add(video)
+            } else {
+                regular.add(video)
+            }
+            if (video.path.isNotBlank()) {
+                pathsToIndex.add(video.path to video.mimeType)
+            }
+        }
+
+        UnindexedSupplementResult(
+            regularVideos = regular,
+            hiddenNomediaVideos = hiddenBoundary,
+            newlyDiscoveredPathsToIndex = pathsToIndex
+        )
+    }
+
+    /**
+     * Asynchronously submits newly discovered valid unindexed video paths to Android's
+     * [MediaScannerConnection] so MediaStore indexes them natively for future launches.
+     * Debounced per `(path, size, lastModified)` within the process to prevent redundant broadcasts.
+     */
+    fun requestMediaStoreIndexingAsync(pathsAndMimes: List<Pair<String, String>>) {
+        if (pathsAndMimes.isEmpty()) return
+        val pendingPaths = ArrayList<String>(pathsAndMimes.size)
+        val pendingMimes = ArrayList<String>(pathsAndMimes.size)
+        for ((path, mime) in pathsAndMimes) {
+            if (path.isBlank()) continue
+            val file = File(path)
+            if (!file.isFile) continue
+            val sigKey = "${path.lowercase(Locale.US)}|${file.length()}|${file.lastModified()}"
+            if (mediaScannerRequestedSignatures.add(sigKey)) {
+                pendingPaths.add(path)
+                pendingMimes.add(mime.ifBlank { "video/*" })
+            }
+        }
+        if (pendingPaths.isEmpty()) return
+        try {
+            MediaScannerConnection.scanFile(
+                context.applicationContext,
+                pendingPaths.toTypedArray(),
+                pendingMimes.toTypedArray(),
+                null
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildSupplementScanContext(
+        existingVideos: List<VideoItem>,
+        enabledExts: Set<String>,
+        showHiddenFolders: Boolean,
+        newThresholdSec: Long
+    ): SupplementScanContext {
+        val knownMediaKeysLower = HashSet<String>(existingVideos.size * 3 + 32)
+        val existingBucketByDirLower = HashMap<String, Pair<String, String>>()
+        val dirCanonicalLookup = HashMap<String, String>()
+
+        for (video in existingVideos) {
+            val uriLower = video.uri.toString().lowercase(Locale.US)
+            knownMediaKeysLower.add(uriLower)
+            val rawPath = video.path
+            if (rawPath.isNotBlank() &&
+                !rawPath.startsWith("content://", ignoreCase = true) &&
+                !rawPath.startsWith("http://", ignoreCase = true) &&
+                !rawPath.startsWith("https://", ignoreCase = true)
+            ) {
+                val normPath = normalizeFolderPath(rawPath)
+                knownMediaKeysLower.add(normPath.lowercase(Locale.US))
+
+                val slashIdx = normPath.lastIndexOf('/')
+                if (slashIdx > 0) {
+                    val parentNorm = normPath.substring(0, slashIdx)
+                    val fileName = normPath.substring(slashIdx + 1)
+                    val canonicalParent = dirCanonicalLookup.getOrPut(parentNorm) {
+                        val resolved = canonicalOrNull(File(parentNorm)) ?: parentNorm
+                        normalizeFolderPath(resolved)
+                    }
+                    val canonicalFile = "$canonicalParent/$fileName"
+                    canonicalPathCache.putIfAbsent(rawPath, canonicalFile)
+                    knownMediaKeysLower.add(canonicalFile.lowercase(Locale.US))
+
+                    val canonicalDirLower = canonicalParent.lowercase(Locale.US)
+                    if (video.bucketId.isNotBlank() && !existingBucketByDirLower.containsKey(canonicalDirLower)) {
+                        existingBucketByDirLower[canonicalDirLower] = video.bucketId to video.bucketName
+                    }
+                }
+            }
+        }
+
+        val primaryVaultFile = OnyxVaultHeaderLock.primaryVaultDir()
+        val legacyVaultFile = OnyxVaultHeaderLock.legacyVaultDir(context)
+        val blockedVaultDirs = LinkedHashSet<String>().apply {
+            add(primaryVaultFile.absolutePath.replace('\\', '/').trimEnd('/'))
+            canonicalOrNull(primaryVaultFile)?.let { add(it.replace('\\', '/').trimEnd('/')) }
+            add(legacyVaultFile.absolutePath.replace('\\', '/').trimEnd('/'))
+            canonicalOrNull(legacyVaultFile)?.let { add(it.replace('\\', '/').trimEnd('/')) }
+        }.filter { it.isNotBlank() }
+
+        val blockedFileKeysLower = HashSet<String>()
+        prefs.getVaultMediaEntries().forEach { entry ->
+            if (entry.originalUriString.isNotBlank()) {
+                blockedFileKeysLower.add(entry.originalUriString.lowercase(Locale.US))
+            }
+            if (entry.originalPath.isNotBlank()) {
+                val norm = normalizeFolderPath(entry.originalPath)
+                blockedFileKeysLower.add(norm.lowercase(Locale.US))
+                resolveAndCacheCanonicalPath(entry.originalPath)?.let {
+                    blockedFileKeysLower.add(normalizeFolderPath(it).lowercase(Locale.US))
+                }
+            }
+            if (entry.vaultFilePath.isNotBlank()) {
+                val norm = normalizeFolderPath(entry.vaultFilePath)
+                blockedFileKeysLower.add(norm.lowercase(Locale.US))
+            }
+        }
+
+        val deletedLower = prefs.deletedVideoUris.mapTo(HashSet()) { it.lowercase(Locale.US) }
+        val vaultHiddenLower = prefs.vaultHiddenUris.mapTo(HashSet()) { it.lowercase(Locale.US) }
+        val savedProgressMap = prefs.getAllSavedProgressMap()
+        val customTitlesMap = prefs.getCustomVideoTitlesSnapshot()
+
+        return SupplementScanContext(
+            enabledExts = enabledExts,
+            showHiddenFolders = showHiddenFolders,
+            blockedVaultDirs = blockedVaultDirs,
+            knownMediaKeysLower = knownMediaKeysLower,
+            existingBucketByDirLower = existingBucketByDirLower,
+            blockedFileKeysLower = blockedFileKeysLower,
+            deletedUris = deletedLower,
+            vaultHiddenUris = vaultHiddenLower,
+            savedProgressMap = savedProgressMap,
+            customTitlesMap = customTitlesMap,
+            hasCustomTitles = customTitlesMap.isNotEmpty(),
+            newThresholdSec = newThresholdSec
+        )
+    }
+
+    private suspend fun collectUnindexedCandidatesInTopDir(
+        topDir: File,
+        rootNormalized: String,
+        scanCtx: SupplementScanContext
+    ): List<UnindexedCandidate> {
+        val ctx = currentCoroutineContext()
+        ctx.ensureActive()
+        val candidates = ArrayList<UnindexedCandidate>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            collectUnindexedCandidatesNio(topDir, rootNormalized, scanCtx, ctx, candidates)
+        } else {
+            collectUnindexedCandidatesLegacy(
+                dir = topDir,
+                depthFromTopDir = 0,
+                rootNormalized = rootNormalized,
+                insideHiddenBoundary = false,
+                scanCtx = scanCtx,
+                out = candidates
+            )
+        }
+        return candidates
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun collectUnindexedCandidatesNio(
+        topDir: File,
+        rootNormalized: String,
+        scanCtx: SupplementScanContext,
+        coroutineContext: CoroutineContext,
+        out: MutableList<UnindexedCandidate>
+    ) {
+        val startPath = try {
+            topDir.toPath()
+        } catch (_: Exception) {
+            return
+        }
+        val startNameCount = startPath.nameCount
+        var currentDirPathKey = ""
+        var currentCanonicalDir = ""
+        var currentBucketName = topDir.name.ifBlank { "Internal Storage" }
+        var firstHiddenDepth: Int? = null
+
+        try {
+            Files.walkFileTree(
+                startPath,
+                EnumSet.noneOf(FileVisitOption::class.java),
+                MAX_SUPPLEMENT_DEPTH + 1,
+                object : SimpleFileVisitor<Path>() {
+                    override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                        if (!coroutineContext.isActive) throw CancellationException()
+                        if (attrs.isSymbolicLink) return FileVisitResult.SKIP_SUBTREE
+
+                        val depth = dir.nameCount - startNameCount
+                        if (depth > MAX_SUPPLEMENT_DEPTH) return FileVisitResult.SKIP_SUBTREE
+
+                        val dirFile = dir.toFile()
+                        val dirName = dir.fileName?.toString().orEmpty()
+                        val absNormalized = dir.toString().replace('\\', '/').trimEnd('/')
+                        if (scanCtx.isHeavyExcludedPath(absNormalized, rootNormalized)) {
+                            return FileVisitResult.SKIP_SUBTREE
+                        }
+
+                        val canonicalDir = (canonicalOrNull(dirFile) ?: absNormalized)
+                            .replace('\\', '/')
+                            .trimEnd('/')
+                        val isVault = scanCtx.isVaultDirectoryFast(dirName, absNormalized) ||
+                            scanCtx.isVaultPathCanonical(canonicalDir)
+                        val hasNomedia = try {
+                            File(dirFile, ".nomedia").exists()
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (shouldSkipSupplementDirectory(
+                                dirName = dirName,
+                                hasNomedia = hasNomedia,
+                                showHiddenFolders = scanCtx.showHiddenFolders,
+                                isVaultDir = isVault
+                            )
+                        ) {
+                            return FileVisitResult.SKIP_SUBTREE
+                        }
+                        if (!scanCtx.visitedCanonicalDirsLower.add(canonicalDir.lowercase(Locale.US))) {
+                            return FileVisitResult.SKIP_SUBTREE
+                        }
+
+                        if (firstHiddenDepth == null && (hasNomedia || dirName.startsWith("."))) {
+                            firstHiddenDepth = depth
+                        }
+                        currentDirPathKey = absNormalized
+                        currentCanonicalDir = canonicalDir
+                        currentBucketName = dirName.ifBlank { "Internal Storage" }
+                        return FileVisitResult.CONTINUE
+                    }
+
+                    override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                        val depth = dir.nameCount - startNameCount
+                        if (firstHiddenDepth == depth) {
+                            firstHiddenDepth = null
+                        }
+                        return FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                        if (!coroutineContext.isActive) throw CancellationException()
+                        if (!attrs.isRegularFile || attrs.isSymbolicLink) return FileVisitResult.CONTINUE
+                        val sizeBytes = attrs.size()
+                        val fileName = file.fileName?.toString() ?: return FileVisitResult.CONTINUE
+                        if (!isEligibleUnindexedVideoFile(fileName, sizeBytes, scanCtx.enabledExts)) {
+                            return FileVisitResult.CONTINUE
+                        }
+
+                        val parentPath = file.parent ?: return FileVisitResult.CONTINUE
+                        val parentNorm = parentPath.toString().replace('\\', '/').trimEnd('/')
+                        if (parentNorm != currentDirPathKey) {
+                            val canonicalDir = (canonicalOrNull(parentPath.toFile()) ?: parentNorm)
+                                .replace('\\', '/')
+                                .trimEnd('/')
+                            if (scanCtx.isVaultPathCanonical(canonicalDir)) return FileVisitResult.CONTINUE
+                            currentDirPathKey = parentNorm
+                            currentCanonicalDir = canonicalDir
+                            currentBucketName = parentPath.fileName?.toString()?.takeIf { it.isNotBlank() } ?: "Internal Storage"
+                        }
+
+                        val lastModifiedMs = attrs.lastModifiedTime()?.toMillis()?.coerceAtLeast(0L) ?: 0L
+                        buildCandidateIfUnindexed(
+                            file = file.toFile(),
+                            fileName = fileName,
+                            sizeBytes = sizeBytes,
+                            lastModifiedMs = lastModifiedMs,
+                            canonicalDir = currentCanonicalDir,
+                            bucketName = currentBucketName,
+                            isInsideHiddenBoundary = firstHiddenDepth != null,
+                            scanCtx = scanCtx
+                        )?.let { out.add(it) }
+                        return FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFileFailed(file: Path, exc: IOException?): FileVisitResult {
+                        return FileVisitResult.CONTINUE
+                    }
+                }
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+        }
+    }
+
+    private suspend fun collectUnindexedCandidatesLegacy(
+        dir: File,
+        depthFromTopDir: Int,
+        rootNormalized: String,
+        insideHiddenBoundary: Boolean,
+        scanCtx: SupplementScanContext,
+        out: MutableList<UnindexedCandidate>
+    ) {
+        currentCoroutineContext().ensureActive()
+        if (depthFromTopDir > MAX_SUPPLEMENT_DEPTH) return
+
+        val dirName = dir.name
+        val absNormalized = dir.absolutePath.replace('\\', '/').trimEnd('/')
+        if (scanCtx.isHeavyExcludedPath(absNormalized, rootNormalized)) return
+
+        val canonicalDir = (canonicalOrNull(dir) ?: absNormalized).replace('\\', '/').trimEnd('/')
+        val isVault = scanCtx.isVaultDirectoryFast(dirName, absNormalized) ||
+            scanCtx.isVaultPathCanonical(canonicalDir)
+        val hasNomedia = try {
+            File(dir, ".nomedia").exists()
+        } catch (_: Exception) {
+            false
+        }
+        if (shouldSkipSupplementDirectory(
+                dirName = dirName,
+                hasNomedia = hasNomedia,
+                showHiddenFolders = scanCtx.showHiddenFolders,
+                isVaultDir = isVault
+            )
+        ) {
+            return
+        }
+        if (!scanCtx.visitedCanonicalDirsLower.add(canonicalDir.lowercase(Locale.US))) {
+            return
+        }
+
+        val nowInsideHiddenBoundary = insideHiddenBoundary || hasNomedia || dirName.startsWith(".")
+        val children = try {
+            dir.listFiles()
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        } ?: return
+
+        val bucketName = dirName.ifBlank { "Internal Storage" }
+        for (child in children) {
+            currentCoroutineContext().ensureActive()
+            if (child.isDirectory) {
+                if (depthFromTopDir < MAX_SUPPLEMENT_DEPTH) {
+                    collectUnindexedCandidatesLegacy(
+                        dir = child,
+                        depthFromTopDir = depthFromTopDir + 1,
+                        rootNormalized = rootNormalized,
+                        insideHiddenBoundary = nowInsideHiddenBoundary,
+                        scanCtx = scanCtx,
+                        out = out
+                    )
+                }
+            } else if (child.isFile) {
+                val sizeBytes = try {
+                    child.length()
+                } catch (_: Exception) {
+                    0L
+                }
+                val fileName = child.name
+                if (!isEligibleUnindexedVideoFile(fileName, sizeBytes, scanCtx.enabledExts)) {
+                    continue
+                }
+                val lastModifiedMs = try {
+                    child.lastModified().coerceAtLeast(0L)
+                } catch (_: Exception) {
+                    0L
+                }
+                buildCandidateIfUnindexed(
+                    file = child,
+                    fileName = fileName,
+                    sizeBytes = sizeBytes,
+                    lastModifiedMs = lastModifiedMs,
+                    canonicalDir = canonicalDir,
+                    bucketName = bucketName,
+                    isInsideHiddenBoundary = nowInsideHiddenBoundary,
+                    scanCtx = scanCtx
+                )?.let { out.add(it) }
+            }
+        }
+    }
+
+    private fun buildCandidateIfUnindexed(
+        file: File,
+        fileName: String,
+        sizeBytes: Long,
+        lastModifiedMs: Long,
+        canonicalDir: String,
+        bucketName: String,
+        isInsideHiddenBoundary: Boolean,
+        scanCtx: SupplementScanContext
+    ): UnindexedCandidate? {
+        val dotIndex = fileName.lastIndexOf('.')
+        if (dotIndex <= 0 || dotIndex >= fileName.lastIndex) return null
+        val ext = fileName.substring(dotIndex + 1).lowercase(Locale.US)
+        val absPath = file.absolutePath
+        val absNormLower = normalizeFolderPath(absPath).lowercase(Locale.US)
+        val canonicalFile = "$canonicalDir/$fileName"
+        val canonicalFileLower = normalizeFolderPath(canonicalFile).lowercase(Locale.US)
+        val fileUriStr = Uri.fromFile(File(canonicalFile)).toString()
+
+        if (scanCtx.isKnownOrBlockedFile(fileUriStr, absNormLower, canonicalFileLower)) {
+            return null
+        }
+        val altFileUriStr = Uri.fromFile(file).toString()
+        if (altFileUriStr != fileUriStr && scanCtx.isKnownOrBlockedFile(altFileUriStr, absNormLower, canonicalFileLower)) {
+            return null
+        }
+        if (!scanCtx.claimedCanonicalFilesLower.add(canonicalFileLower)) {
+            return null
+        }
+
+        canonicalPathCache[absPath] = canonicalFile
+        canonicalPathCache[canonicalFile] = canonicalFile
+
+        return UnindexedCandidate(
+            file = file,
+            fileName = fileName,
+            absPath = absPath,
+            canonicalDir = canonicalDir,
+            canonicalFile = canonicalFile,
+            sizeBytes = sizeBytes,
+            lastModifiedMs = lastModifiedMs,
+            ext = ext,
+            bucketName = bucketName,
+            isInsideHiddenBoundary = isInsideHiddenBoundary
+        )
+    }
+
+    private fun verifyAndBuildSupplementVideoItem(
+        candidate: UnindexedCandidate,
+        scanCtx: SupplementScanContext
+    ): Pair<VideoItem, Boolean>? {
+        val cachedPersistent = OnyxVideoMetadataCache.get(candidate.canonicalFile, candidate.sizeBytes, candidate.lastModifiedMs)
+            ?: OnyxVideoMetadataCache.get(candidate.absPath, candidate.sizeBytes, candidate.lastModifiedMs)
+        val cachedRam = probedMetaCache[candidate.canonicalFile]?.takeIf {
+            it.sizeBytes == candidate.sizeBytes && it.lastModifiedMs == candidate.lastModifiedMs
+        }
+
+        val resolvedMeta = when {
+            cachedPersistent != null && isPlayableProbedMetadata(cachedPersistent.durationMs, cachedPersistent.width, cachedPersistent.height) -> {
+                ProbedVideoMeta(
+                    sizeBytes = candidate.sizeBytes,
+                    lastModifiedMs = candidate.lastModifiedMs,
+                    durationMs = cachedPersistent.durationMs,
+                    width = cachedPersistent.width,
+                    height = cachedPersistent.height,
+                    frameRate = cachedPersistent.frameRate
+                )
+            }
+            cachedRam != null && isPlayableProbedMetadata(cachedRam.durationMs, cachedRam.width, cachedRam.height) -> {
+                cachedRam
+            }
+            else -> {
+                val probed = probeVideoMetadata(candidate.file, candidate.sizeBytes, candidate.lastModifiedMs)
+                    ?: return null
+                if (!isPlayableProbedMetadata(probed.durationMs, probed.width, probed.height)) {
+                    return null
+                }
+                probedMetaCache[candidate.canonicalFile] = probed
+                OnyxVideoMetadataCache.put(
+                    context = context,
+                    path = candidate.canonicalFile,
+                    sizeBytes = candidate.sizeBytes,
+                    lastModifiedMs = candidate.lastModifiedMs,
+                    meta = CachedVideoMeta(
+                        durationMs = probed.durationMs,
+                        width = probed.width,
+                        height = probed.height,
+                        frameRate = probed.frameRate
+                    )
+                )
+                probed
+            }
+        }
+
+        val canonicalFileObj = File(candidate.canonicalFile)
+        val fileUri = Uri.fromFile(canonicalFileObj)
+        val fileUriStr = fileUri.toString()
+        val lastModifiedSec = (candidate.lastModifiedMs / 1000L).coerceAtLeast(0L)
+        val dotIndex = candidate.fileName.lastIndexOf('.')
+        val defaultTitle = if (dotIndex > 0) candidate.fileName.substring(0, dotIndex) else candidate.fileName
+        val title = if (scanCtx.hasCustomTitles) {
+            scanCtx.customTitlesMap[prefs.customTitleKeyFor(fileUriStr)] ?: defaultTitle
+        } else {
+            defaultTitle
+        }
+
+        val existingBucket = scanCtx.existingBucketByDirLower[candidate.canonicalDir.lowercase(Locale.US)]
+        val bucketId = existingBucket?.first?.takeIf { it.isNotBlank() }
+            ?: "sup_dir_${fnv1a64Hex(candidate.canonicalDir.lowercase(Locale.US))}"
+        val bucketName = existingBucket?.second?.takeIf { it.isNotBlank() }
+            ?: candidate.bucketName
+
+        val saved = scanCtx.savedProgressMap[fileUriStr]
+        val stableId = -((fnv1a64("sup:${candidate.canonicalFile}") and Long.MAX_VALUE).coerceAtLeast(1L))
+        val width = resolvedMeta.width.takeIf { it > 0 } ?: 1920
+        val height = resolvedMeta.height.takeIf { it > 0 } ?: 1080
+        val frameRate = resolvedMeta.frameRate.takeIf { it > 0f } ?: 60f
+
+        val video = VideoItem(
+            id = stableId,
+            uri = fileUri,
+            title = title,
+            displayName = candidate.fileName,
+            durationMs = resolvedMeta.durationMs,
+            sizeBytes = candidate.sizeBytes,
+            dateAddedSec = lastModifiedSec,
+            dateModifiedSec = lastModifiedSec,
+            width = width,
+            height = height,
+            frameRate = frameRate,
+            bucketId = bucketId,
+            bucketName = bucketName,
+            path = candidate.canonicalFile,
+            mimeType = mimeTypeForExtension(candidate.ext),
+            lastPositionMs = saved?.positionMs ?: 0L,
+            watchCount = saved?.watchCount ?: 0,
+            lastPlayedTimestamp = saved?.lastPlayedTimestamp ?: 0L,
+            isSampleStream = false,
+            explicitWatched = saved?.explicitWatched,
+            newThresholdSeconds = scanCtx.newThresholdSec
+        )
+        return video to candidate.isInsideHiddenBoundary
+    }
+
     private fun extractMetadataFromRetriever(
         retriever: MediaMetadataRetriever,
         sizeBytes: Long,
@@ -1748,9 +2465,17 @@ class VideoLibraryScanner(
     companion object {
         private const val MAX_HIDDEN_DISCOVERY_DEPTH = 4
         private const val MAX_INSIDE_DOT_FOLDER_DEPTH = 3
+        private const val MAX_SUPPLEMENT_DEPTH = 6
+        const val MIN_SUPPLEMENT_VIDEO_SIZE_BYTES = 256L * 1024L
 
         @OptIn(ExperimentalCoroutinesApi::class)
         private val hiddenScanDispatcher = Dispatchers.IO.limitedParallelism(4)
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val supplementScanDispatcher = Dispatchers.IO.limitedParallelism(4)
+
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val supplementProbeDispatcher = Dispatchers.IO.limitedParallelism(3)
 
         private val HIDDEN_VIDEO_ORDER: Comparator<VideoItem> =
             compareBy<VideoItem> { it.bucketId }.thenBy { it.path }
@@ -1762,6 +2487,105 @@ class VideoLibraryScanner(
             "documents",
             "videos"
         )
+
+        val STRICT_SUPPLEMENT_VIDEO_EXTENSIONS: Set<String> = setOf(
+            "mkv", "mp4", "m4v", "webm", "mov", "avi",
+            "ts", "m2ts", "flv", "3gp", "wmv", "mpg", "mpeg"
+        )
+
+        val EXTRA_SUPPLEMENT_VIDEO_EXTENSIONS: Set<String> = setOf(
+            "m2ts", "wmv", "mpg", "mpeg"
+        )
+
+        val TEMP_PARTIAL_FILE_SUFFIXES: List<String> = listOf(
+            ".part", ".tmp", ".!qb", ".crdownload", ".download"
+        )
+
+        private val SUPPLEMENT_ALWAYS_BLOCKED_DIR_NAMES: Set<String> = setOf(
+            "android",
+            "lost.dir",
+            "lost+found",
+            ".thumbnails",
+            ".trash",
+            "trash",
+            "cache",
+            "temp",
+            ".cache",
+            ".temp",
+            ".tmp",
+            ".exo",
+            ".okhttp",
+            ".onyxvault",
+            ".onyx_vault",
+            ".recyclebin",
+            ".recycle",
+            ".android_secure",
+            ".spotlight-v100",
+            ".fseventsd",
+            ".trashes",
+            ".temporaryitems"
+        )
+
+        private val mediaScannerRequestedSignatures = ConcurrentHashMap.newKeySet<String>()
+
+        internal fun isAlwaysBlockedSupplementDirName(dirName: String): Boolean {
+            if (dirName.isBlank()) return true
+            val lower = dirName.lowercase(Locale.US)
+            if (lower in SUPPLEMENT_ALWAYS_BLOCKED_DIR_NAMES) return true
+            if (EXCLUDED_DIR_PREFIXES.any { lower.startsWith(it) }) return true
+            return false
+        }
+
+        internal fun shouldSkipSupplementDirectory(
+            dirName: String,
+            hasNomedia: Boolean,
+            showHiddenFolders: Boolean,
+            isVaultDir: Boolean = false
+        ): Boolean {
+            if (isVaultDir) return true
+            if (isAlwaysBlockedSupplementDirName(dirName)) return true
+            if (dirName.startsWith(".") && !showHiddenFolders) return true
+            if (hasNomedia && !showHiddenFolders) return true
+            return false
+        }
+
+        internal fun isExtensionAllowedForSupplement(
+            extLower: String,
+            enabledExts: Set<String>
+        ): Boolean {
+            if (extLower !in STRICT_SUPPLEMENT_VIDEO_EXTENSIONS) return false
+            if (enabledExts.isEmpty()) return true
+            val normalizedEnabled = enabledExts
+                .map { it.trim().lowercase(Locale.US) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (normalizedEnabled.isEmpty()) return true
+            val disabledDefaults = NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS - normalizedEnabled
+            return extLower !in disabledDefaults
+        }
+
+        internal fun isEligibleUnindexedVideoFile(
+            fileName: String,
+            sizeBytes: Long,
+            enabledExts: Set<String> = NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS
+        ): Boolean {
+            if (fileName.isBlank()) return false
+            val trimmed = fileName.trim()
+            if (trimmed.startsWith(".")) return false
+            val lower = trimmed.lowercase(Locale.US)
+            if (lower.endsWith(OnyxVaultHeaderLock.VAULT_FILE_EXTENSION)) return false
+            if (TEMP_PARTIAL_FILE_SUFFIXES.any { lower.endsWith(it) }) return false
+            if (sizeBytes < MIN_SUPPLEMENT_VIDEO_SIZE_BYTES) return false
+
+            val dotIdx = trimmed.lastIndexOf('.')
+            if (dotIdx <= 0 || dotIdx >= trimmed.lastIndex) return false
+            val ext = trimmed.substring(dotIdx + 1).lowercase(Locale.US)
+            return isExtensionAllowedForSupplement(ext, enabledExts)
+        }
+
+        internal fun isPlayableProbedMetadata(durationMs: Long, width: Int, height: Int): Boolean {
+            return durationMs > 0L || (width > 0 && height > 0)
+        }
 
         private const val NON_EMPTY_VIDEO_SELECTION = "${MediaStore.Video.Media.SIZE} > 0"
         private const val SORT_ORDER_DATE_MODIFIED_DESC = "${MediaStore.Video.Media.DATE_MODIFIED} DESC"
