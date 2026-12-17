@@ -232,6 +232,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.data.OnyxShareHelper
 import com.example.data.OnyxThumbnailLoader
 import com.example.data.OnyxVaultHeaderLock
 import com.example.data.VideoThumbnailCache
@@ -1674,6 +1675,11 @@ fun NocturneLibraryScreen(
                     onTogglePinSelected = {
                         viewModel.togglePinVideos(selectedVideoUris.toList())
                         viewModel.clearMultiSelection()
+                    },
+                    onShareSelected = {
+                        if (selectedItems.isNotEmpty() && OnyxShareHelper.shareVideos(context, selectedItems)) {
+                            viewModel.clearMultiSelection()
+                        }
                     },
                     onRenameSelected = {
                         val singleTarget = selectedItems.firstOrNull()
@@ -5583,30 +5589,7 @@ private fun OnyxVideosCollectionContent(
 }
 
 private fun shareVideoWithSystemSheet(context: android.content.Context, video: VideoItem) {
-    try {
-        val uriStr = video.uri.toString()
-        val isHttpStream = video.isSampleStream ||
-            uriStr.startsWith("http://", ignoreCase = true) ||
-            uriStr.startsWith("https://", ignoreCase = true) ||
-            uriStr.startsWith("rtsp://", ignoreCase = true)
-        val sendIntent = if (!isHttpStream && video.uri.scheme == "content") {
-            Intent(Intent.ACTION_SEND).apply {
-                type = video.mimeType.ifBlank { "video/*" }
-                putExtra(Intent.EXTRA_STREAM, video.uri)
-                putExtra(Intent.EXTRA_TITLE, video.title)
-                putExtra(Intent.EXTRA_SUBJECT, video.title)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        } else {
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, video.title)
-                putExtra(Intent.EXTRA_TEXT, "${video.title}\n${video.uri}")
-            }
-        }
-        context.startActivity(Intent.createChooser(sendIntent, "Share Video"))
-    } catch (_: Exception) {
-    }
+    OnyxShareHelper.shareVideo(context, video)
 }
 
 private fun buildVideoListSwipeAction(
@@ -5717,10 +5700,12 @@ internal fun OnyxBorderlessVideoRow(
     onRenameVideo: () -> Unit,
     onDeleteVideo: () -> Unit,
     onInspectVideo: () -> Unit,
+    onShareVideo: (() -> Unit)? = null,
     removeFromPlaylistLabel: String? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val rowContext = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var showMenu by remember { mutableStateOf(false) }
 
@@ -6032,6 +6017,7 @@ internal fun OnyxBorderlessVideoRow(
                 onRename = onRenameVideo,
                 onDelete = onDeleteVideo,
                 onFileDetails = onInspectVideo,
+                onShare = { onShareVideo?.invoke() ?: OnyxShareHelper.shareVideo(rowContext, video) },
                 removeFromPlaylistLabel = removeFromPlaylistLabel,
                 onRemoveFromPlaylist = onRemoveFromPlaylist
             )
@@ -6061,9 +6047,11 @@ private fun OnyxCinemaGridCard(
     onToggleWatched: () -> Unit,
     onRenameVideo: () -> Unit,
     onDeleteVideo: () -> Unit,
-    onInspectVideo: () -> Unit
+    onInspectVideo: () -> Unit,
+    onShareVideo: (() -> Unit)? = null
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val cardContext = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var showMenu by remember { mutableStateOf(false) }
 
@@ -6354,7 +6342,8 @@ private fun OnyxCinemaGridCard(
                     onToggleWatched = onToggleWatched,
                     onRename = onRenameVideo,
                     onDelete = onDeleteVideo,
-                    onFileDetails = onInspectVideo
+                    onFileDetails = onInspectVideo,
+                    onShare = { onShareVideo?.invoke() ?: OnyxShareHelper.shareVideo(cardContext, video) }
                 )
             }
         }
@@ -6377,6 +6366,7 @@ private fun VideoRowActionsDropdown(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onFileDetails: () -> Unit,
+    onShare: (() -> Unit)? = null,
     removeFromPlaylistLabel: String? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
@@ -6463,6 +6453,18 @@ private fun VideoRowActionsDropdown(
                 onClick = {
                     onDismiss()
                     onRemoveFromPlaylist()
+                }
+            )
+        }
+        if (onShare != null) {
+            DropdownMenuItem(
+                text = { Text("Share", color = TextPrimary, fontSize = 13.sp) },
+                leadingIcon = {
+                    Icon(Icons.Default.Share, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
+                },
+                onClick = {
+                    onDismiss()
+                    onShare()
                 }
             )
         }
@@ -6922,6 +6924,7 @@ private fun OnyxHistoryVideoRow(
     onInspectVideo: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val historyRowContext = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
     val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
         RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
@@ -7050,6 +7053,16 @@ private fun OnyxHistoryVideoRow(
                     onClick = {
                         showMenu = false
                         onToggleFavorite()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Share", color = TextPrimary, fontSize = 13.sp) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Share, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(17.dp))
+                    },
+                    onClick = {
+                        showMenu = false
+                        OnyxShareHelper.shareVideo(historyRowContext, video)
                     }
                 )
                 DropdownMenuItem(
@@ -7465,6 +7478,7 @@ private fun MultiSelectBatchActionBar(
     onAddToPlaylist: () -> Unit,
     onToggleFavoriteSelected: () -> Unit,
     onTogglePinSelected: () -> Unit = {},
+    onShareSelected: () -> Unit = {},
     onRenameSelected: () -> Unit,
     onMoveToVault: () -> Unit,
     onDeleteSelected: () -> Unit,
@@ -7515,6 +7529,10 @@ private fun MultiSelectBatchActionBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                SelectionShareActionPill(
+                    onClick = onShareSelected,
+                    testTag = "batch_share_button"
+                )
                 SelectionPinActionPill(
                     allPinned = allSelectedPinned,
                     onClick = onTogglePinSelected,
@@ -7914,6 +7932,49 @@ private fun SelectionPinActionPill(
         )
         Text(
             text = label,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun SelectionShareActionPill(
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val haptic = LocalHapticFeedback.current
+    val contentColor = MaterialTheme.colorScheme.onSurface
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .heightIn(min = 30.dp)
+            .clip(CircleShape)
+            .background(OnyxActivePill)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 9.dp, vertical = 5.dp)
+            .semantics {
+                contentDescription = "Share selected"
+            }
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Share,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = "Share",
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 11.sp,

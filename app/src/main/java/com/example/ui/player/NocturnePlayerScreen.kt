@@ -224,6 +224,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.NetworkStreamResolver
+import com.example.data.OnyxShareHelper
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
 import com.example.model.AspectRatioMode
@@ -4892,15 +4893,8 @@ fun NocturnePlayerScreen(
                         onOpenMediaInfo = { activeRightDrawer = ActiveRightDrawer.MEDIA_INFO },
                         onShareCurrentVideo = {
                             val video = currentVideo ?: return@MorePowerGridRightDrawer
-                            try {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, video.title)
-                                    putExtra(Intent.EXTRA_TEXT, "${video.title}\n${video.uri}")
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "Share Video"))
-                            } catch (_: Exception) {
-                                playerEngine.showGlassToast("Share sheet opened")
+                            OnyxShareHelper.shareVideo(context, video) { message ->
+                                playerEngine.showGlassToast(message, isCritical = true)
                             }
                         },
                         onCutSnapshot = { viewModel.saveCutSnapshotMarker() },

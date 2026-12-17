@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.OnyxShareHelper
 import com.example.model.WatchStatus
 import com.example.model.isVideoSeenOrWatched
 import com.example.model.matchesPlaybackTargetStrings
@@ -182,6 +183,105 @@ class ExampleUnitTest {
         lastPlayedTimestamp = 0L,
         lastPositionMs = 0L
       )
+    )
+  }
+
+  @Test
+  fun onyxShareHelperClassifiesLocalContentFilesVaultAndStreams() {
+    assertEquals(
+      OnyxShareHelper.ShareSourceKind.LOCAL_CONTENT_URI,
+      OnyxShareHelper.classifyShareSource(
+        uriString = "content://media/external/video/media/1000698548",
+        filePath = "/storage/emulated/0/Download/stash_deck.mp4"
+      )
+    )
+    assertEquals(
+      OnyxShareHelper.ShareSourceKind.LOCAL_FILE_PATH,
+      OnyxShareHelper.classifyShareSource(
+        uriString = "file:///storage/emulated/0/.Hidden/episode.mkv",
+        filePath = "/storage/emulated/0/.Hidden/episode.mkv"
+      )
+    )
+    assertEquals(
+      OnyxShareHelper.ShareSourceKind.LOCAL_FILE_PATH,
+      OnyxShareHelper.classifyShareSource(
+        uriString = "/storage/emulated/0/Movies/sample.webm",
+        filePath = "/storage/emulated/0/Movies/sample.webm"
+      )
+    )
+    assertEquals(
+      OnyxShareHelper.ShareSourceKind.VAULT_PROTECTED,
+      OnyxShareHelper.classifyShareSource(
+        uriString = "file:///storage/emulated/0/.OnyxVault/locked_clip.oxv",
+        filePath = "/storage/emulated/0/.OnyxVault/locked_clip.oxv"
+      )
+    )
+    assertEquals(
+      OnyxShareHelper.ShareSourceKind.REMOTE_STREAM,
+      OnyxShareHelper.classifyShareSource(
+        uriString = "https://cdn.example.com/stream/playlist.m3u8",
+        filePath = ""
+      )
+    )
+    assertEquals(
+      OnyxShareHelper.ShareSourceKind.REMOTE_STREAM,
+      OnyxShareHelper.classifyShareSource(
+        uriString = "rtsp://192.168.1.20:554/live",
+        filePath = ""
+      )
+    )
+    assertEquals(
+      OnyxShareHelper.ShareSourceKind.REMOTE_STREAM,
+      OnyxShareHelper.classifyShareSource(
+        uriString = "content://media/external/video/media/42",
+        filePath = "",
+        isSampleStream = true
+      )
+    )
+  }
+
+  @Test
+  fun onyxShareHelperResolvesSpecificVideoMimeAndFallsBackSafely() {
+    assertEquals(
+      "video/x-matroska",
+      OnyxShareHelper.resolveShareMimeType(
+        rawMime = "video/x-matroska",
+        resolverMime = null,
+        pathOrUri = "/storage/emulated/0/Movies/episode.mkv"
+      )
+    )
+    assertEquals(
+      "video/mp4",
+      OnyxShareHelper.resolveShareMimeType(
+        rawMime = "application/octet-stream",
+        resolverMime = "video/*",
+        pathOrUri = "/storage/emulated/0/Movies/stash_deck.mp4"
+      )
+    )
+    assertEquals(
+      "video/webm",
+      OnyxShareHelper.resolveShareMimeType(
+        rawMime = "",
+        resolverMime = null,
+        pathOrUri = "file:///storage/emulated/0/Clips/demo.webm?foo=1"
+      )
+    )
+    assertEquals(
+      "video/*",
+      OnyxShareHelper.resolveShareMimeType(
+        rawMime = "",
+        resolverMime = null,
+        pathOrUri = "/storage/emulated/0/Clips/unknown_container",
+        systemMimeFromExtension = { null }
+      )
+    )
+    assertEquals(
+      "video/mp4",
+      OnyxShareHelper.resolveCommonVideoMimeType(listOf("video/mp4", "video/mp4"))
+    )
+    assertEquals(
+      "video/*",
+      OnyxShareHelper.resolveCommonVideoMimeType(listOf("video/mp4", "video/x-matroska"))
     )
   }
 }
