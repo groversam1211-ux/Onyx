@@ -194,6 +194,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -640,21 +642,22 @@ fun NocturneLibraryScreen(
             !isInAppPipActive &&
             !isSettingsSearchOpen
         val fabBottomClearance = if (hasFloatingGlassBottomBar) 94.dp else 0.dp
+        val showHiddenFoldersForResume by viewModel.showHiddenFolders.collectAsState()
+        val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
+            val uriStr = video.uri.toString()
+            !video.isExternalIntent &&
+                !video.isSampleStream &&
+                !uriStr.startsWith("http://", ignoreCase = true) &&
+                !uriStr.startsWith("https://", ignoreCase = true) &&
+                !OnyxVaultHeaderLock.isVaultPath(uriStr) &&
+                video.bucketId != "network_stream_transient" &&
+                uriStr !in viewModel.lockedVaultUris.value &&
+                (showHiddenFoldersForResume || !com.example.data.VideoLibraryScanner.isInsideDotFolderPath(video.path))
+        }
+        val effectiveLastPlayedVideo = localCurrentEngineVideo ?: lastPlayedVideo
 
         val renderResumeFabOverlay: @Composable BoxScope.() -> Unit = {
-            val showHiddenFoldersForResume by viewModel.showHiddenFolders.collectAsState()
-            val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
-                val uriStr = video.uri.toString()
-                !video.isExternalIntent &&
-                    !video.isSampleStream &&
-                    !uriStr.startsWith("http://", ignoreCase = true) &&
-                    !uriStr.startsWith("https://", ignoreCase = true) &&
-                    !OnyxVaultHeaderLock.isVaultPath(uriStr) &&
-                    video.bucketId != "network_stream_transient" &&
-                    uriStr !in viewModel.lockedVaultUris.value &&
-                    (showHiddenFoldersForResume || !com.example.data.VideoLibraryScanner.isInsideDotFolderPath(video.path))
-            }
-            val resumeTarget = localCurrentEngineVideo ?: lastPlayedVideo
+            val resumeTarget = effectiveLastPlayedVideo
             val canShowResumeFab = globalSettings.showFloatingResumeMiniBar &&
                 resumeTarget != null &&
                 !isPlayerOpen &&
@@ -761,7 +764,7 @@ fun NocturneLibraryScreen(
                                     folderViewMode = folderViewMode,
                                     folderLayoutStyles = folderLayoutStyles,
                                     globalSettings = globalSettings,
-                                    lastPlayedVideo = lastPlayedVideo,
+                                    lastPlayedVideo = effectiveLastPlayedVideo,
                                     selectedVideoUris = selectedVideoUris,
                                     selectedFolderBucketIds = selectedFolderBucketIds,
                                     favoriteVideoUris = favoriteVideoUris,
@@ -890,6 +893,7 @@ fun NocturneLibraryScreen(
                                     query = searchQuery,
                                     activePill = searchQuickFilter,
                                     globalSettings = globalSettings,
+                                    lastPlayedVideo = effectiveLastPlayedVideo,
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
                                     pinnedFolderIds = pinnedFolderIds,
@@ -1039,7 +1043,7 @@ fun NocturneLibraryScreen(
                                     allVideos = allVideos,
                                     layoutMode = layoutMode,
                                     globalSettings = globalSettings,
-                                    lastPlayedVideo = lastPlayedVideo,
+                                    lastPlayedVideo = effectiveLastPlayedVideo,
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
                                     pinnedVideoUris = pinnedVideoUris,
@@ -1079,7 +1083,7 @@ fun NocturneLibraryScreen(
                                     favoriteVideos = favoriteVideos,
                                     layoutMode = layoutMode,
                                     globalSettings = globalSettings,
-                                    lastPlayedVideo = lastPlayedVideo,
+                                    lastPlayedVideo = effectiveLastPlayedVideo,
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
                                     pinnedVideoUris = pinnedVideoUris,
@@ -1264,6 +1268,7 @@ fun NocturneLibraryScreen(
                                     favoriteVideoUris = favoriteVideoUris,
                                     customPlaylists = customPlaylists,
                                     globalSettings = globalSettings,
+                                    lastPlayedVideo = effectiveLastPlayedVideo,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
                                     onPlaylistDetailOpenChanged = { open -> isLibraryPlaylistDetailOpen = open },
                                     onPlayVideo = { video, queue ->
@@ -5139,9 +5144,9 @@ private fun OnyxVideosCollectionContent(
             }
         }
     }
-    LaunchedEffect(globalSettings.scrollToLastMedia, lastPlayedVideo?.uri) {
+    LaunchedEffect(globalSettings.scrollToLastMedia, lastPlayedVideo) {
         if (globalSettings.scrollToLastMedia && lastPlayedVideo != null) {
-            val idx = videos.indexOfFirst { it.uri == lastPlayedVideo.uri }
+            val idx = videos.indexOfFirst { it.matchesPlaybackTarget(lastPlayedVideo) }
             if (idx > 0) {
                 listState.scrollToItem(idx)
             }
@@ -5232,6 +5237,9 @@ private fun OnyxVideosCollectionContent(
                 val uriStr = video.uriString
                 val isSelected = uriStr in selectedVideoUris
                 val isFavorite = uriStr in favoriteVideoUris
+                val isLastPlayed = globalSettings.highlightLastMediaInFolder &&
+                    video.matchesPlaybackTarget(lastPlayedVideo)
+                val isSeen = !isLastPlayed && video.isSeenOrWatched()
                 val onCardClick = remember(video, uriStr, isGridMultiSelect, onToggleSelectVideo, onPlayVideo) {
                     {
                         if (isGridMultiSelect) {
@@ -5264,6 +5272,8 @@ private fun OnyxVideosCollectionContent(
                     isSelected = isSelected,
                     isFavorite = isFavorite,
                     isPinned = isPinned,
+                    isLastPlayed = isLastPlayed,
+                    isSeen = isSeen,
                     isMultiSelectMode = isGridMultiSelect,
                     onClick = onCardClick,
                     onLongClick = onCardLongClick,
@@ -5421,6 +5431,9 @@ private fun OnyxVideosCollectionContent(
                 val itemKey = video.stableItemKey
                 val isSelected = uriStr in selectedVideoUris
                 val isFavorite = uriStr in favoriteVideoUris
+                val isLastPlayed = globalSettings.highlightLastMediaInFolder &&
+                    video.matchesPlaybackTarget(lastPlayedVideo)
+                val isSeen = !isLastPlayed && video.isSeenOrWatched()
                 val handleSwipeLockInVault: (String) -> Unit = remember(itemKey, canInstantVaultMove, onLockInVault) {
                     { targetUri ->
                         if (canInstantVaultMove) {
@@ -5516,6 +5529,8 @@ private fun OnyxVideosCollectionContent(
                             isSelected = isSelected,
                             isFavorite = isFavorite,
                             isPinned = isPinned,
+                            isLastPlayed = isLastPlayed,
+                            isSeen = isSeen,
                             isMultiSelectMode = isListMultiSelect,
                             onClick = onRowClick,
                             onLongClick = onRowLongClick,
@@ -5531,11 +5546,13 @@ private fun OnyxVideosCollectionContent(
                             onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                         )
                     }
-                    HorizontalDivider(
-                        color = OnyxHairlineDivider,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = if (compact) 104.dp else 124.dp, end = 16.dp)
-                    )
+                    if (!isLastPlayed) {
+                        HorizontalDivider(
+                            color = OnyxHairlineDivider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = if (compact) 104.dp else 124.dp, end = 16.dp)
+                        )
+                    }
                 }
             }
             if (keyedPinnedListVideos.isNotEmpty()) {
@@ -5685,6 +5702,8 @@ internal fun OnyxBorderlessVideoRow(
     isSelected: Boolean,
     isFavorite: Boolean = false,
     isPinned: Boolean = false,
+    isLastPlayed: Boolean = false,
+    isSeen: Boolean = false,
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -5733,17 +5752,73 @@ internal fun OnyxBorderlessVideoRow(
     val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
         RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
     }
+    val rowHighlightShape = remember(onyxTheme.thumbnailCornerRadius) {
+        RoundedCornerShape((onyxTheme.thumbnailCornerRadius + 4.dp).coerceIn(10.dp, 18.dp))
+    }
     val rowVerticalPadding = if (compact) {
         (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
     } else {
         onyxTheme.rowVerticalPadding
+    }
+    val isWireframe = onyxTheme.appThemePalette.isWireframe
+    val lastAccentTextColor = when {
+        isWireframe -> TextPrimary
+        onyxTheme.isLightTheme && onyxTheme.accentColor.luminance() > 0.30f ->
+            lerp(onyxTheme.accentColor, Color(0xFF111318), 0.34f)
+        else -> onyxTheme.accentColor
+    }
+    val lastPillFillColor = if (isWireframe) {
+        Color.Transparent
+    } else {
+        onyxTheme.accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f)
+    }
+    val lastPillBorderColor = if (isWireframe) {
+        onyxTheme.badgeBorderColor
+    } else {
+        lastAccentTextColor.copy(alpha = if (onyxTheme.isLightTheme) 0.78f else 0.85f)
+    }
+    val lastRowHighlightFill = when {
+        isWireframe && onyxTheme.isLightTheme -> Color(0x0A111318)
+        isWireframe -> Color(0x0EFFFFFF)
+        onyxTheme.isLightTheme -> onyxTheme.accentColor.copy(alpha = 0.08f)
+        else -> onyxTheme.accentColor.copy(alpha = 0.09f)
+    }
+    val lastRowHighlightBorder = when {
+        isWireframe -> onyxTheme.badgeBorderColor.copy(alpha = 0.78f)
+        onyxTheme.isLightTheme -> lastAccentTextColor.copy(alpha = 0.32f)
+        else -> onyxTheme.accentColor.copy(alpha = 0.28f)
+    }
+    val showLastHighlightContainer = isLastPlayed && !isSelected
+    val titleColor = when {
+        isLastPlayed -> lerp(TextPrimary, lastAccentTextColor, if (isWireframe) 0f else 0.12f)
+        isSeen -> TextPrimary.copy(alpha = if (onyxTheme.isLightTheme) 0.62f else 0.66f)
+        else -> TextPrimary
+    }
+    val titleWeight = when {
+        isLastPlayed -> FontWeight.Bold
+        isSeen -> FontWeight.Medium
+        else -> FontWeight.SemiBold
     }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
+            .then(
+                if (showLastHighlightContainer) {
+                    Modifier
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .clip(rowHighlightShape)
+                        .background(lastRowHighlightFill)
+                        .border(
+                            width = if (isWireframe) 1.0.dp else 0.75.dp,
+                            color = lastRowHighlightBorder,
+                            shape = rowHighlightShape
+                        )
+                } else {
+                    Modifier.background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
+                }
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -5751,7 +5826,10 @@ internal fun OnyxBorderlessVideoRow(
                     onLongClick()
                 }
             )
-            .padding(horizontal = 16.dp, vertical = rowVerticalPadding)
+            .padding(
+                horizontal = if (showLastHighlightContainer) 8.dp else 16.dp,
+                vertical = if (showLastHighlightContainer) (rowVerticalPadding - 2.dp).coerceAtLeast(4.dp) else rowVerticalPadding
+            )
             .testTag("video_row_${video.id}")
     ) {
         if (isMultiSelectMode) {
@@ -5782,7 +5860,11 @@ internal fun OnyxBorderlessVideoRow(
                 .height(thumbH)
                 .clip(thumbShape)
                 .background(Color(0xFF141416))
-                .border(0.6.dp, Color.White.copy(alpha = 0.10f), thumbShape)
+                .border(
+                    width = if (isLastPlayed) 1.0.dp else 0.6.dp,
+                    color = if (isLastPlayed) lastRowHighlightBorder.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.10f),
+                    shape = thumbShape
+                )
                 .combinedClickable(
                     onClick = onThumbnailClick,
                     onLongClick = {
@@ -5842,9 +5924,9 @@ internal fun OnyxBorderlessVideoRow(
             Text(
                 text = video.title,
                 fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = titleWeight,
                 fontSize = if (compact) 14.sp else 15.sp,
-                color = TextPrimary,
+                color = titleColor,
                 maxLines = if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -5865,6 +5947,29 @@ internal fun OnyxBorderlessVideoRow(
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
                             color = TextPrimary
+                        )
+                    }
+                }
+                if (isLastPlayed) {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clip(OnyxListBadgeShape4Dp)
+                            .background(lastPillFillColor)
+                            .border(
+                                width = if (isWireframe) 1.0.dp else 0.75.dp,
+                                color = lastPillBorderColor,
+                                shape = OnyxListBadgeShape4Dp
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .testTag("video_last_badge_${video.id}")
+                    ) {
+                        Text(
+                            text = "LAST",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            color = lastAccentTextColor
                         )
                     }
                 }
@@ -5942,6 +6047,8 @@ private fun OnyxCinemaGridCard(
     isSelected: Boolean,
     isFavorite: Boolean = false,
     isPinned: Boolean = false,
+    isLastPlayed: Boolean = false,
+    isSeen: Boolean = false,
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -5960,9 +6067,66 @@ private fun OnyxCinemaGridCard(
     val haptic = LocalHapticFeedback.current
     var showMenu by remember { mutableStateOf(false) }
 
+    val gridShape = remember(onyxTheme.thumbnailCornerRadius) {
+        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    }
+    val isWireframe = onyxTheme.appThemePalette.isWireframe
+    val lastAccentTextColor = when {
+        isWireframe -> TextPrimary
+        onyxTheme.isLightTheme && onyxTheme.accentColor.luminance() > 0.30f ->
+            lerp(onyxTheme.accentColor, Color(0xFF111318), 0.34f)
+        else -> onyxTheme.accentColor
+    }
+    val lastPillFillColor = if (isWireframe) {
+        Color.Transparent
+    } else {
+        onyxTheme.accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f)
+    }
+    val lastPillBorderColor = if (isWireframe) {
+        onyxTheme.badgeBorderColor
+    } else {
+        lastAccentTextColor.copy(alpha = if (onyxTheme.isLightTheme) 0.78f else 0.85f)
+    }
+    val lastCardHighlightFill = when {
+        isWireframe && onyxTheme.isLightTheme -> Color(0x0A111318)
+        isWireframe -> Color(0x0EFFFFFF)
+        onyxTheme.isLightTheme -> onyxTheme.accentColor.copy(alpha = 0.08f)
+        else -> onyxTheme.accentColor.copy(alpha = 0.09f)
+    }
+    val lastCardHighlightBorder = when {
+        isWireframe -> onyxTheme.badgeBorderColor.copy(alpha = 0.78f)
+        onyxTheme.isLightTheme -> lastAccentTextColor.copy(alpha = 0.34f)
+        else -> onyxTheme.accentColor.copy(alpha = 0.30f)
+    }
+    val showLastCardHighlight = isLastPlayed && !isSelected
+    val titleColor = when {
+        isLastPlayed -> lerp(TextPrimary, lastAccentTextColor, if (isWireframe) 0f else 0.12f)
+        isSeen -> TextPrimary.copy(alpha = if (onyxTheme.isLightTheme) 0.62f else 0.66f)
+        else -> TextPrimary
+    }
+    val titleWeight = when {
+        isLastPlayed -> FontWeight.Bold
+        isSeen -> FontWeight.Medium
+        else -> FontWeight.SemiBold
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (showLastCardHighlight) {
+                    Modifier
+                        .clip(gridShape)
+                        .background(lastCardHighlightFill)
+                        .border(
+                            width = if (isWireframe) 1.0.dp else 0.85.dp,
+                            color = lastCardHighlightBorder,
+                            shape = gridShape
+                        )
+                } else {
+                    Modifier
+                }
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -5971,9 +6135,6 @@ private fun OnyxCinemaGridCard(
                 }
             )
     ) {
-        val gridShape = remember(onyxTheme.thumbnailCornerRadius) {
-            RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
-        }
         val durationLabel = video.formattedDuration
         val metaLine = if (
             globalSettings.showResolutionBadge &&
@@ -6004,8 +6165,16 @@ private fun OnyxCinemaGridCard(
                 .clip(gridShape)
                 .background(Color(0xFF141416))
                 .border(
-                    width = if (isSelected) 1.5.dp else 0.6.dp,
-                    color = if (isSelected) TextPrimary else Color.White.copy(alpha = 0.10f),
+                    width = when {
+                        isSelected -> 1.5.dp
+                        isLastPlayed -> 1.25.dp
+                        else -> 0.6.dp
+                    },
+                    color = when {
+                        isSelected -> TextPrimary
+                        isLastPlayed -> lastCardHighlightBorder.copy(alpha = 0.78f)
+                        else -> Color.White.copy(alpha = 0.10f)
+                    },
                     shape = gridShape
                 )
                 .combinedClickable(
@@ -6070,15 +6239,23 @@ private fun OnyxCinemaGridCard(
 
         Row(
             verticalAlignment = Alignment.Top,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (showLastCardHighlight) {
+                        Modifier.padding(start = 6.dp, end = 4.dp, bottom = 6.dp)
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = video.title,
                     fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = titleWeight,
                     fontSize = 13.sp,
-                    color = TextPrimary,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -6094,6 +6271,47 @@ private fun OnyxCinemaGridCard(
                         ) {
                             Text(
                                 text = "PIN",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                    if (isLastPlayed) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 5.dp)
+                                .clip(OnyxListBadgeShape4Dp)
+                                .background(lastPillFillColor)
+                                .border(
+                                    width = if (isWireframe) 1.0.dp else 0.75.dp,
+                                    color = lastPillBorderColor,
+                                    shape = OnyxListBadgeShape4Dp
+                                )
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .testTag("video_last_badge_${video.id}")
+                        ) {
+                            Text(
+                                text = "LAST",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                                color = lastAccentTextColor
+                            )
+                        }
+                    }
+                    if (globalSettings.showNewTag && video.isNew) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 5.dp)
+                                .clip(OnyxListBadgeShape4Dp)
+                                .background(onyxTheme.badgeFillColor)
+                                .border(onyxTheme.badgeBorderWidth, onyxTheme.badgeBorderColor, OnyxListBadgeShape4Dp)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "NEW",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp,
@@ -6879,6 +7097,7 @@ private fun OnyxSearchTabContent(
     query: String,
     activePill: SearchQuickFilterPill?,
     globalSettings: NocturneGlobalSettings,
+    lastPlayedVideo: VideoItem? = null,
     selectedVideoUris: Set<String>,
     favoriteVideoUris: Set<String> = emptySet(),
     pinnedFolderIds: Set<String> = emptySet(),
@@ -7102,6 +7321,9 @@ private fun OnyxSearchTabContent(
                 val searchItemKey = video.stableItemKey
                 val isSelected = uriStr in selectedVideoUris
                 val isFavorite = uriStr in favoriteVideoUris
+                val isLastPlayed = globalSettings.highlightLastMediaInFolder &&
+                    video.matchesPlaybackTarget(lastPlayedVideo)
+                val isSeen = !isLastPlayed && video.isSeenOrWatched()
                 val handleSearchSwipeLockInVault: (String) -> Unit = remember(searchItemKey, canInstantSearchVaultMove, onLockInVault) {
                     { targetUri ->
                         if (canInstantSearchVaultMove) {
@@ -7198,6 +7420,8 @@ private fun OnyxSearchTabContent(
                             isSelected = isSelected,
                             isFavorite = isFavorite,
                             isPinned = uriStr in pinnedVideoUris,
+                            isLastPlayed = isLastPlayed,
+                            isSeen = isSeen,
                             isMultiSelectMode = isSearchMultiSelect,
                             onClick = onRowClick,
                             onLongClick = onRowLongClick,
@@ -7213,11 +7437,13 @@ private fun OnyxSearchTabContent(
                             onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                         )
                     }
-                    HorizontalDivider(
-                        color = OnyxHairlineDivider,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                    )
+                    if (!isLastPlayed) {
+                        HorizontalDivider(
+                            color = OnyxHairlineDivider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 124.dp, end = 16.dp)
+                        )
+                    }
                 }
             }
         }

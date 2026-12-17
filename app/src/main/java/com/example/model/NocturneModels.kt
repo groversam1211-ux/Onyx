@@ -1272,6 +1272,93 @@ data class VideoItem(
     } else {
         ((System.currentTimeMillis() / 1000L) - dateModifiedSec) <= newThresholdSeconds
     }
+
+    fun matchesPlaybackTarget(target: VideoItem?): Boolean {
+        if (target == null) return false
+        return matchesPlaybackTargetStrings(
+            selfUri = uriString,
+            selfMatchedUri = matchedInternalUriString,
+            selfPath = path,
+            selfId = id,
+            selfBucketId = bucketId,
+            targetUri = target.uriString,
+            targetMatchedUri = target.matchedInternalUriString,
+            targetPath = target.path,
+            targetId = target.id,
+            targetBucketId = target.bucketId
+        )
+    }
+
+    fun isSeenOrWatched(): Boolean = isVideoSeenOrWatched(
+        explicitWatched = explicitWatched,
+        watchStatus = watchStatus,
+        watchCount = watchCount,
+        lastPlayedTimestamp = lastPlayedTimestamp,
+        lastPositionMs = lastPositionMs
+    )
+}
+
+internal fun normalizeMediaPathForMatch(rawPath: String?): String {
+    if (rawPath.isNullOrBlank()) return ""
+    val forward = rawPath.trim().replace('\\', '/')
+    val withoutScheme = if (forward.startsWith("file://", ignoreCase = true)) {
+        forward.removeRange(0, "file://".length)
+    } else {
+        forward
+    }
+    return withoutScheme.trimEnd('/').lowercase(Locale.US)
+}
+
+internal fun matchesPlaybackTargetStrings(
+    selfUri: String,
+    selfMatchedUri: String?,
+    selfPath: String,
+    selfId: Long,
+    selfBucketId: String,
+    targetUri: String,
+    targetMatchedUri: String?,
+    targetPath: String,
+    targetId: Long,
+    targetBucketId: String
+): Boolean {
+    val cleanSelfUri = selfUri.trim()
+    val cleanTargetUri = targetUri.trim()
+    if (cleanSelfUri.isNotEmpty() && cleanSelfUri == cleanTargetUri) return true
+
+    val cleanSelfMatched = selfMatchedUri?.trim().orEmpty()
+    val cleanTargetMatched = targetMatchedUri?.trim().orEmpty()
+    if (cleanSelfMatched.isNotEmpty() &&
+        (cleanSelfMatched == cleanTargetUri || cleanSelfMatched == cleanTargetMatched)
+    ) {
+        return true
+    }
+    if (cleanTargetMatched.isNotEmpty() && cleanSelfUri == cleanTargetMatched) {
+        return true
+    }
+
+    val normalizedSelfPath = normalizeMediaPathForMatch(selfPath)
+    val normalizedTargetPath = normalizeMediaPathForMatch(targetPath)
+    if (normalizedSelfPath.isNotEmpty() && normalizedTargetPath.isNotEmpty()) {
+        return normalizedSelfPath == normalizedTargetPath
+    }
+
+    if (selfId > 0L && targetId > 0L && selfId == targetId && selfBucketId == targetBucketId) {
+        return true
+    }
+    return false
+}
+
+internal fun isVideoSeenOrWatched(
+    explicitWatched: Boolean?,
+    watchStatus: WatchStatus,
+    watchCount: Int,
+    lastPlayedTimestamp: Long,
+    lastPositionMs: Long
+): Boolean {
+    if (explicitWatched == false) return false
+    if (explicitWatched == true) return true
+    if (watchStatus == WatchStatus.WATCHED) return true
+    return watchCount > 0 || lastPlayedTimestamp > 0L || lastPositionMs > 0L
 }
 
 @Immutable

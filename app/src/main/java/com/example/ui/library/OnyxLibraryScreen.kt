@@ -139,6 +139,7 @@ fun OnyxLibraryScreen(
     favoriteVideoUris: Set<String>,
     customPlaylists: List<VideoPlaylist>,
     globalSettings: NocturneGlobalSettings,
+    lastPlayedVideo: VideoItem? = null,
     onBackClick: () -> Unit,
     onPlaylistDetailOpenChanged: (Boolean) -> Unit,
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
@@ -268,6 +269,7 @@ fun OnyxLibraryScreen(
                                 favoriteVideos = favoriteVideos,
                                 favoriteVideoUris = favoriteVideoUris,
                                 globalSettings = globalSettings,
+                                lastPlayedVideo = lastPlayedVideo,
                                 bottomClearance = dockBottomClearance + 24.dp,
                                 onPlayVideo = { video -> onPlayVideo(video, favoriteVideos) },
                                 onPlayAll = { onPlayQueue(favoriteVideos, false) },
@@ -322,6 +324,7 @@ fun OnyxLibraryScreen(
                 allVideos = allVideos,
                 favoriteVideoUris = favoriteVideoUris,
                 globalSettings = globalSettings,
+                lastPlayedVideo = lastPlayedVideo,
                 bottomClearance = dockBottomClearance + 24.dp,
                 onBackClick = { selectedPlaylistId = null },
                 onPlayVideo = { video -> onPlayVideo(video, resolved.videos) },
@@ -714,6 +717,7 @@ private fun OnyxLibraryFavoritesTab(
     favoriteVideos: List<VideoItem>,
     favoriteVideoUris: Set<String>,
     globalSettings: NocturneGlobalSettings,
+    lastPlayedVideo: VideoItem? = null,
     bottomClearance: androidx.compose.ui.unit.Dp,
     onPlayVideo: (VideoItem) -> Unit,
     onPlayAll: () -> Unit,
@@ -841,6 +845,10 @@ private fun OnyxLibraryFavoritesTab(
                         globalSettings = globalSettings,
                         isSelected = false,
                         isFavorite = uriStr in favoriteVideoUris,
+                        isLastPlayed = globalSettings.highlightLastMediaInFolder &&
+                            video.matchesPlaybackTarget(lastPlayedVideo),
+                        isSeen = !(globalSettings.highlightLastMediaInFolder &&
+                            video.matchesPlaybackTarget(lastPlayedVideo)) && video.isSeenOrWatched(),
                         isMultiSelectMode = false,
                         onClick = { onPlayVideo(video) },
                         onLongClick = {},
@@ -855,11 +863,13 @@ private fun OnyxLibraryFavoritesTab(
                         onInspectVideo = { onInspectVideo(video) }
                     )
                 }
-                HorizontalDivider(
-                    color = OnyxHairlineDivider,
-                    thickness = 0.6.dp,
-                    modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                )
+                if (!(globalSettings.highlightLastMediaInFolder && video.matchesPlaybackTarget(lastPlayedVideo))) {
+                    HorizontalDivider(
+                        color = OnyxHairlineDivider,
+                        thickness = 0.6.dp,
+                        modifier = Modifier.padding(start = 124.dp, end = 16.dp)
+                    )
+                }
             }
         }
     }
@@ -1103,6 +1113,7 @@ private fun OnyxPlaylistDetailOverlay(
     allVideos: List<VideoItem>,
     favoriteVideoUris: Set<String>,
     globalSettings: NocturneGlobalSettings,
+    lastPlayedVideo: VideoItem? = null,
     bottomClearance: androidx.compose.ui.unit.Dp,
     onBackClick: () -> Unit,
     onPlayVideo: (VideoItem) -> Unit,
@@ -1369,6 +1380,10 @@ private fun OnyxPlaylistDetailOverlay(
                                 globalSettings = globalSettings,
                                 isSelected = false,
                                 isFavorite = uriStr in favoriteVideoUris,
+                                isLastPlayed = globalSettings.highlightLastMediaInFolder &&
+                                    video.matchesPlaybackTarget(lastPlayedVideo),
+                                isSeen = !(globalSettings.highlightLastMediaInFolder &&
+                                    video.matchesPlaybackTarget(lastPlayedVideo)) && video.isSeenOrWatched(),
                                 isMultiSelectMode = false,
                                 onClick = { onPlayVideo(video) },
                                 onLongClick = {},
@@ -1385,11 +1400,13 @@ private fun OnyxPlaylistDetailOverlay(
                                 onRemoveFromPlaylist = { onRemoveVideoFromThisPlaylist(video, index) }
                             )
                         }
-                        HorizontalDivider(
-                            color = OnyxHairlineDivider,
-                            thickness = 0.6.dp,
-                            modifier = Modifier.padding(start = 124.dp, end = 16.dp)
-                        )
+                        if (!(globalSettings.highlightLastMediaInFolder && video.matchesPlaybackTarget(lastPlayedVideo))) {
+                            HorizontalDivider(
+                                color = OnyxHairlineDivider,
+                                thickness = 0.6.dp,
+                                modifier = Modifier.padding(start = 124.dp, end = 16.dp)
+                            )
+                        }
                     }
                 }
             }
