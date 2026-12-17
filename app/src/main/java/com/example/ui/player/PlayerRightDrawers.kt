@@ -78,6 +78,7 @@ import com.example.model.SubtitleColorOption
 import com.example.model.SubtitleCustomization
 import com.example.model.TrackItem
 import com.example.model.formatSyncOffsetSec
+import com.example.model.withUniqueLazyKeys
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneCoral
@@ -341,13 +342,16 @@ fun AudioTrackRightDrawer(
         useLazyContainer = true,
         modifier = Modifier.testTag("audio_right_drawer")
     ) {
+        val keyedAudioTracks = remember(audioTracks) {
+            audioTracks.withUniqueLazyKeys { "audio_track_${it.id}" }
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            // 1. Active / Available Audio Tracks with stable key = { track -> track.id } and fixed height rows
-            if (audioTracks.isEmpty()) {
+            // 1. Active / Available Audio Tracks with stable key and fixed height rows
+            if (keyedAudioTracks.isEmpty()) {
                 item(key = "default_audio_track") {
                     val selected = !isAudioDisabled && externalAudioName == null
                     Row(
@@ -374,9 +378,9 @@ fun AudioTrackRightDrawer(
                 }
             } else {
                 items(
-                    items = audioTracks,
-                    key = { track -> track.id }
-                ) { track ->
+                    items = keyedAudioTracks,
+                    key = { it.second }
+                ) { (track, _) ->
                     val selected = track.isSelected && !isAudioDisabled && externalAudioName == null
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -677,12 +681,15 @@ fun SubtitleRightDrawer(
         useLazyContainer = true,
         modifier = Modifier.testTag("subtitle_right_drawer")
     ) {
+        val keyedSubtitleTracks = remember(subtitleTracks) {
+            subtitleTracks.withUniqueLazyKeys { "sub_track_${it.id}" }
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            if (externalSubtitleName != null || subtitleTracks.isEmpty()) {
+            if (externalSubtitleName != null || keyedSubtitleTracks.isEmpty()) {
                 item(key = "primary_subtitle_row") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -714,9 +721,9 @@ fun SubtitleRightDrawer(
             }
 
             items(
-                items = subtitleTracks,
-                key = { track -> track.id }
-            ) { track ->
+                items = keyedSubtitleTracks,
+                key = { it.second }
+            ) { (track, _) ->
                 val isTrackActive = track.isSelected && subtitlesEnabled
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

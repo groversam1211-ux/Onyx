@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.PlayerStatsSnapshot
 import com.example.model.VideoChapter
 import com.example.model.formatDuration
+import com.example.model.withUniqueLazyKeys
 import com.example.player.PlayerEngineManager
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NocturneAmber
@@ -539,6 +541,9 @@ fun ChaptersRightDrawer(
                 )
             }
         } else {
+            val keyedChapters = remember(chapters) {
+                chapters.withUniqueLazyKeys { "${it.index}_${it.startMs}" }
+            }
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -548,9 +553,9 @@ fun ChaptersRightDrawer(
                     .weight(1f)
             ) {
                 items(
-                    items = chapters,
-                    key = { "${it.index}_${it.startMs}" }
-                ) { chapter ->
+                    items = keyedChapters,
+                    key = { it.second }
+                ) { (chapter, _) ->
                     val isActive = chapter.index == activeChapter?.index
                     val chapterDurMs = (chapter.endMs - chapter.startMs).coerceAtLeast(0L)
                     val rowShape = RoundedCornerShape(12.dp)

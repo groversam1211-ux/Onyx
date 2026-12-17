@@ -38,6 +38,7 @@ import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
+import com.example.model.normalizeFolderPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -271,6 +272,7 @@ class VideoLibraryScanner(
 
         val results = ArrayList<VideoItem>(128)
         val seenUriStrings = HashSet<String>(192)
+        val seenNormalizedPaths = HashSet<String>(192)
 
         // 1. Fast MediaStore query with strict minimal projection & SQL SIZE > 0 filter
         // Zero File.exists(), zero File.canonicalPath, zero MediaMetadataRetriever, zero per-row JSON parsing!
@@ -325,11 +327,16 @@ class VideoLibraryScanner(
                     val bucketName = cursor.getString(bucketNameCol)?.takeIf { it.isNotBlank() }
                         ?: relativePath?.trim('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
                         ?: "Internal Storage"
-                    val bucketId = cursor.getString(bucketIdCol) ?: bucketName.lowercase(Locale.US)
-                    val path = cursor.getString(dataCol)
+                    val bucketId = cursor.getString(bucketIdCol)?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: bucketName.lowercase(Locale.US)
+                    val rawPath = cursor.getString(dataCol)
                         ?: if (!relativePath.isNullOrBlank()) "/storage/emulated/0/$relativePath$displayName"
                         else "/storage/emulated/0/$bucketName/$displayName"
+                    val path = normalizeFolderPath(rawPath).ifBlank { rawPath }
                     if (OnyxVaultHeaderLock.isVaultPath(path) || path in vaultHiddenUris) continue
+                    val normPathKey = path.lowercase(Locale.US)
+                    if (!seenUriStrings.add(uriString)) continue
+                    if (normPathKey.isNotEmpty() && !seenNormalizedPaths.add(normPathKey)) continue
 
                     val defaultTitle = if (dotIdx > 0) displayName.substring(0, dotIdx) else displayName
                     val title = if (hasCustomTitles) {
@@ -345,7 +352,6 @@ class VideoLibraryScanner(
                     val mime = cursor.getString(mimeCol) ?: "video/mp4"
 
                     val saved = savedProgressMap[uriString]
-                    seenUriStrings.add(uriString)
                     results.add(
                         VideoItem(
                             id = id,
@@ -1875,36 +1881,52 @@ class VideoLibraryScanner(
             hiddenVideos: List<VideoItem>,
             showHiddenFolders: Boolean
         ): List<VideoItem> {
-            if (!showHiddenFolders || hiddenVideos.isEmpty()) return normalVideos
-            val merged = ArrayList<VideoItem>(normalVideos.size + hiddenVideos.size)
-            val seenKeys = HashSet<String>((normalVideos.size + hiddenVideos.size) * 2 + 16)
+            val includeHidden = showHiddenFolders && hiddenVideos.isNotEmpty()
+            val estimatedSize = normalVideos.size + (if (includeHidden) hiddenVideos.size else 0)
+            if (estimatedSize == 0) return emptyList()
+            val merged = ArrayList<VideoItem>(estimatedSize)
+            val seenKeys = HashSet<String>(estimatedSize * 3 + 16)
 
             for (video in normalVideos) {
-                merged.add(video)
-                seenKeys.add(video.uri.toString())
-                if (video.path.isNotBlank()) {
-                    val normalizedPath = video.path.replace('\\', '/')
-                    seenKeys.add(normalizedPath)
-                    canonicalPathCache[video.path]?.let { seenKeys.add(it) }
+                val uriStr = video.uri.toString()
+                val normalizedPath = normalizeFolderPath(video.path).lowercase(Locale.US)
+                val cachedCanonical = if (video.path.isNotBlank()) {
+                    canonicalPathCache[video.path]?.let { normalizeFolderPath(it).lowercase(Locale.US) }
+                } else {
+                    null
                 }
-            }
-
-            for (hidden in hiddenVideos) {
-                val uriStr = hidden.uri.toString()
-                val rawPath = hidden.path
-                if (hasVaultPathSegment(rawPath) || hasVaultPathSegment(uriStr)) continue
-                val normalizedPath = rawPath.replace('\\', '/')
-                val cachedCanonical = if (rawPath.isNotBlank()) canonicalPathCache[rawPath] else null
-                if (cachedCanonical != null && hasVaultPathSegment(cachedCanonical)) continue
-
                 if (uriStr in seenKeys) continue
                 if (normalizedPath.isNotBlank() && normalizedPath in seenKeys) continue
                 if (cachedCanonical != null && cachedCanonical in seenKeys) continue
 
-                merged.add(hidden)
+                merged.add(video)
                 seenKeys.add(uriStr)
                 if (normalizedPath.isNotBlank()) seenKeys.add(normalizedPath)
                 if (cachedCanonical != null) seenKeys.add(cachedCanonical)
+            }
+
+            if (includeHidden) {
+                for (hidden in hiddenVideos) {
+                    val uriStr = hidden.uri.toString()
+                    val rawPath = hidden.path
+                    if (hasVaultPathSegment(rawPath) || hasVaultPathSegment(uriStr)) continue
+                    val normalizedPath = normalizeFolderPath(rawPath).lowercase(Locale.US)
+                    val cachedCanonical = if (rawPath.isNotBlank()) {
+                        canonicalPathCache[rawPath]?.let { normalizeFolderPath(it).lowercase(Locale.US) }
+                    } else {
+                        null
+                    }
+                    if (cachedCanonical != null && hasVaultPathSegment(cachedCanonical)) continue
+
+                    if (uriStr in seenKeys) continue
+                    if (normalizedPath.isNotBlank() && normalizedPath in seenKeys) continue
+                    if (cachedCanonical != null && cachedCanonical in seenKeys) continue
+
+                    merged.add(hidden)
+                    seenKeys.add(uriStr)
+                    if (normalizedPath.isNotBlank()) seenKeys.add(normalizedPath)
+                    if (cachedCanonical != null) seenKeys.add(cachedCanonical)
+                }
             }
 
             return merged
@@ -2037,20 +2059,111 @@ class VideoLibraryScanner(
     }
 
     fun groupIntoFolders(videos: List<VideoItem>, lastPlayedUri: String?): List<VideoFolder> {
-        return videos
-            .groupBy { it.bucketId to it.bucketName }
-            .map { (bucketPair, folderVideos) ->
-                val (bucketId, bucketName) = bucketPair
-                val samplePath = folderVideos.firstOrNull()?.path?.substringBeforeLast('/')
-                    ?: "/storage/emulated/0/$bucketName"
-                VideoFolder(
-                    bucketId = bucketId,
-                    name = bucketName,
-                    path = samplePath,
-                    videos = folderVideos,
-                    containsLastPlayed = lastPlayedUri != null && folderVideos.any { it.uri.toString() == lastPlayedUri }
+        if (videos.isEmpty()) return emptyList()
+
+        class FolderBucket(
+            val groupKey: String,
+            val rawBucketId: String,
+            var displayName: String,
+            val folderPath: String,
+            val videos: MutableList<VideoItem> = ArrayList(),
+            val seenVideoKeys: HashSet<String> = HashSet()
+        )
+
+        val buckets = LinkedHashMap<String, FolderBucket>()
+        for (video in videos) {
+            val rawFolderPath = if (
+                video.path.isNotBlank() &&
+                !video.path.startsWith("content://", ignoreCase = true) &&
+                !video.path.startsWith("http://", ignoreCase = true) &&
+                !video.path.startsWith("https://", ignoreCase = true)
+            ) {
+                normalizeFolderPath(
+                    video.path.replace('\\', '/').substringBeforeLast('/', missingDelimiterValue = "")
+                )
+            } else {
+                ""
+            }
+            val normPathLower = rawFolderPath.lowercase(Locale.US)
+            val rawBucketId = video.bucketId.trim()
+            val groupKey = if (normPathLower.isNotBlank()) {
+                "path:$normPathLower"
+            } else {
+                "bucket:${rawBucketId.lowercase(Locale.US)}"
+            }
+
+            val bucket = buckets.getOrPut(groupKey) {
+                val fallbackPath = rawFolderPath.ifBlank {
+                    normalizeFolderPath("/storage/emulated/0/${video.bucketName.ifBlank { "Internal Storage" }}")
+                }
+                FolderBucket(
+                    groupKey = groupKey,
+                    rawBucketId = rawBucketId,
+                    displayName = video.bucketName.ifBlank {
+                        fallbackPath.substringAfterLast('/', "Internal Storage").ifBlank { "Internal Storage" }
+                    },
+                    folderPath = fallbackPath
                 )
             }
+
+            if (bucket.displayName == "Internal Storage" &&
+                video.bucketName.isNotBlank() &&
+                video.bucketName != "Internal Storage"
+            ) {
+                bucket.displayName = video.bucketName
+            }
+
+            val uriDedupKey = "u:${video.uriString}"
+            val pathDedupKey = normalizeFolderPath(video.path).lowercase(Locale.US)
+            val isNewUri = bucket.seenVideoKeys.add(uriDedupKey)
+            val isNewPath = pathDedupKey.isBlank() || bucket.seenVideoKeys.add("p:$pathDedupKey")
+            if (isNewUri && isNewPath) {
+                bucket.videos.add(video)
+            }
+        }
+
+        // Disambiguate colliding bucketIds across genuinely distinct folder paths
+        // (e.g., cloned storage / secondary volumes or 32-bit MediaStore BUCKET_ID collisions).
+        val orderedBuckets = buckets.values.sortedWith(
+            compareByDescending<FolderBucket> {
+                it.folderPath.startsWith("/storage/emulated/0", ignoreCase = true)
+            }.thenBy { it.folderPath.length }
+        )
+        val usedBucketIds = HashSet<String>(orderedBuckets.size * 2)
+        val result = ArrayList<VideoFolder>(orderedBuckets.size)
+
+        for (bucket in orderedBuckets) {
+            val baseBucketId = bucket.rawBucketId.ifBlank {
+                "dir_${fnv1a64Hex(bucket.groupKey).take(8)}"
+            }
+            var resolvedBucketId = baseBucketId
+            if (!usedBucketIds.add(resolvedBucketId)) {
+                val pathSuffix = fnv1a64Hex(bucket.groupKey).take(8)
+                resolvedBucketId = "${baseBucketId}_$pathSuffix"
+                var counter = 1
+                while (!usedBucketIds.add(resolvedBucketId)) {
+                    resolvedBucketId = "${baseBucketId}_${pathSuffix}_$counter"
+                    counter++
+                }
+            }
+            val normalizedVideos = if (resolvedBucketId == bucket.rawBucketId) {
+                bucket.videos
+            } else {
+                bucket.videos.map { v ->
+                    if (v.bucketId == resolvedBucketId) v else v.copy(bucketId = resolvedBucketId)
+                }
+            }
+            result.add(
+                VideoFolder(
+                    bucketId = resolvedBucketId,
+                    name = bucket.displayName,
+                    path = bucket.folderPath,
+                    videos = normalizedVideos,
+                    containsLastPlayed = lastPlayedUri != null && normalizedVideos.any { it.uriString == lastPlayedUri }
+                )
+            )
+        }
+        return result
     }
 
     fun sortVideos(videos: List<VideoItem>, field: SortField, order: SortOrder): List<VideoItem> {

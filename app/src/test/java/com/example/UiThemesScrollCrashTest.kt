@@ -8,19 +8,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.model.AppBaseThemeMode
 import com.example.model.HudGlassStyle
 import com.example.model.SettingsCategory
+import com.example.model.withUniqueLazyKeys
 import com.example.ui.NocturneViewModel
 import com.example.ui.settings.NocturneSettingsScreen
 import com.example.ui.theme.LocalOnyxDockBottomClearance
@@ -272,4 +278,207 @@ class UiThemesScrollCrashTest {
             viewModel.playerEngine.release()
         }
     }
+
+    @Test
+    fun groupIntoFoldersMergesMismatchedBucketNamesAndDisambiguatesCollidingBucketIds() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val scanner = com.example.data.VideoLibraryScanner(app, com.example.data.NocturnePrefs(app))
+        val mkVideo: (Long, String, String, String, String) -> com.example.model.VideoItem =
+            { id, uriStr, bucketId, bucketName, path ->
+                com.example.model.VideoItem(
+                    id = id,
+                    uri = android.net.Uri.parse(uriStr),
+                    title = "clip_$id",
+                    displayName = "clip_$id.mp4",
+                    durationMs = 10_000L,
+                    sizeBytes = 1_000_000L,
+                    dateAddedSec = 1_700_000_000L + id,
+                    dateModifiedSec = 1_700_000_000L + id,
+                    width = 1920,
+                    height = 1080,
+                    frameRate = 60f,
+                    bucketId = bucketId,
+                    bucketName = bucketName,
+                    path = path
+                )
+            }
+
+        val videos = listOf(
+            // Same normalized folder path, different bucketName / casing -> MUST merge into 1 folder
+            mkVideo(1L, "content://media/external/video/media/1", "-1739773001", "Movies", "/storage/emulated/0/Movies/a.mp4"),
+            mkVideo(2L, "content://media/external/video/media/2", "-1739773001", "Internal Storage", "/storage/emulated/0/movies/b.mp4"),
+            // Same file duplicated by URI -> deduplicated
+            mkVideo(3L, "content://media/external/video/media/1", "-1739773001", "Movies", "/storage/emulated/0/Movies/a.mp4"),
+            // Distinct cloned/secondary path colliding on exact same raw bucketId "-1739773001" -> MUST produce distinct bucketId & stableFolderKey
+            mkVideo(4L, "content://media/external/video/media/4", "-1739773001", "Movies", "/storage/emulated/999/Movies/c.mp4")
+        )
+
+        val folders = scanner.groupIntoFolders(videos, lastPlayedUri = null)
+        assertEquals(2, folders.size)
+
+        // All bucketIds and stableFolderKeys must be globally unique
+        assertEquals(2, folders.map { it.bucketId }.toSet().size)
+        assertEquals(2, folders.map { it.stableFolderKey }.toSet().size)
+
+        val primaryFolder = folders.first { it.normalizedPath.equals("/storage/emulated/0/Movies", ignoreCase = true) }
+        val clonedFolder = folders.first { it.normalizedPath.equals("/storage/emulated/999/Movies", ignoreCase = true) }
+
+        assertEquals("-1739773001", primaryFolder.bucketId)
+        assertEquals(2, primaryFolder.videoCount)
+        assertEquals(1, clonedFolder.videoCount)
+        assertEquals(clonedFolder.bucketId, clonedFolder.videos.first().bucketId)
+    }
+
+    @Test
+    fun mergeAndDeduplicateVideosDeduplicatesNormalVideosEvenWhenHiddenDisabled() {
+        val v1 = com.example.model.VideoItem(
+            id = 1L,
+            uri = android.net.Uri.parse("content://media/external/video/media/10"),
+            title = "Clip",
+            displayName = "clip.mp4",
+            durationMs = 5_000L,
+            sizeBytes = 500_000L,
+            dateAddedSec = 100L,
+            dateModifiedSec = 100L,
+            width = 1280,
+            height = 720,
+            frameRate = 30f,
+            bucketId = "123",
+            bucketName = "Movies",
+            path = "/storage/emulated/0/Movies/clip.mp4"
+        )
+        val duplicateByPathAndCasing = v1.copy(
+            id = 2L,
+            uri = android.net.Uri.parse("file:///storage/emulated/0/Movies/clip.mp4"),
+            path = "/storage/emulated/0//movies\\clip.mp4"
+        )
+        val merged = com.example.data.VideoLibraryScanner.mergeAndDeduplicateVideos(
+            normalVideos = listOf(v1, duplicateByPathAndCasing),
+            hiddenVideos = emptyList(),
+            showHiddenFolders = false
+        )
+        assertEquals(1, merged.size)
+    }
+
+    @Test
+    fun withUniqueLazyKeysPreservesUniqueKeysAndDisambiguatesDuplicates() {
+        val raw = listOf("a", "b", "a", "a", "b", "")
+        val keyed = raw.withUniqueLazyKeys { it }
+        assertEquals(
+            listOf("a", "b", "a#dup1", "a#dup2", "b#dup1", "empty"),
+            keyed.map { it.second }
+        )
+    }
+
+    @Test
+    fun homeFolderListsHandleCollidingBucketIdsAndFastScrollWithoutCrash() {
+        val mkFolder: (Int, String, String) -> com.example.model.VideoFolder = { idx, bucketId, path ->
+            val video = com.example.model.VideoItem(
+                id = idx.toLong(),
+                uri = android.net.Uri.parse("content://media/external/video/media/$idx"),
+                title = "Video $idx",
+                displayName = "video_$idx.mp4",
+                durationMs = 60_000L,
+                sizeBytes = 2_000_000L,
+                dateAddedSec = 1_700_000_000L + idx,
+                dateModifiedSec = 1_700_000_000L + idx,
+                width = 1920,
+                height = 1080,
+                frameRate = 60f,
+                bucketId = bucketId,
+                bucketName = "Folder $idx",
+                path = "$path/video_$idx.mp4"
+            )
+            com.example.model.VideoFolder(
+                bucketId = bucketId,
+                name = "Folder $idx",
+                path = path,
+                videos = listOf(video)
+            )
+        }
+
+        // Deliberately inject duplicate bucketId "-1739773001" AND even identical path/bucketId entries
+        // across 25 folders so fast-scrolling down must survive without IllegalArgumentException.
+        val folders = buildList {
+            add(mkFolder(1, "-1739773001", "/storage/emulated/0/Movies"))
+            add(mkFolder(2, "-1739773001", "/storage/emulated/999/Movies"))
+            add(mkFolder(3, "-1739773001", "/storage/emulated/0/Movies"))
+            for (i in 4..25) {
+                add(mkFolder(i, "bucket_$i", "/storage/emulated/0/Dir$i"))
+            }
+        }
+        val listState = androidx.compose.foundation.lazy.LazyListState()
+        val gridState = androidx.compose.foundation.lazy.grid.LazyGridState()
+        var currentMode by androidx.compose.runtime.mutableStateOf(com.example.model.FolderViewMode.CLEAN_LIST)
+
+        composeRule.setContent {
+            com.example.ui.theme.MyApplicationTheme(globalSettings = com.example.model.NocturneGlobalSettings()) {
+                val saveableStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                com.example.ui.library.OnyxHomeTabContent(
+                    folderSaveableStateHolder = saveableStateHolder,
+                    foldersListState = listState,
+                    foldersGridState = gridState,
+                    hasCheckedPermissions = true,
+                    hasStoragePermission = true,
+                    isInitialScanComplete = true,
+                    isScanning = false,
+                    allVideos = folders.flatMap { it.videos },
+                    folders = folders,
+                    selectedFolder = null,
+                    viewMode = com.example.model.ViewMode.ALL_FOLDERS,
+                    layoutMode = com.example.model.LayoutMode.LIST,
+                    folderViewMode = currentMode,
+                    globalSettings = com.example.model.NocturneGlobalSettings(),
+                    lastPlayedVideo = null,
+                    selectedVideoUris = emptySet(),
+                    pinnedFolderIds = setOf("-1739773001"),
+                    isRefreshing = false,
+                    onPullToRefresh = {},
+                    onRequestPermission = {},
+                    onOpenAppSettings = {},
+                    onOpenFolder = {},
+                    onPlayVideo = { _, _ -> },
+                    onToggleSelectVideo = {},
+                    onAddToPlaylist = {},
+                    onLockInVault = {},
+                    onToggleWatched = {},
+                    onRenameVideo = {},
+                    onDeleteVideo = {},
+                    onInspectVideo = {},
+                    onRefreshScan = {},
+                    onPickExternalVideo = {},
+                    onOpenNetworkStream = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        // Fast-scroll Clean List all the way down
+        composeRule.runOnIdle {
+            assertEquals(true, listState.layoutInfo.totalItemsCount >= 25)
+        }
+        composeRule.onNodeWithTag("folders_list")
+            .performScrollToIndex(24)
+        composeRule.onNodeWithTag("folders_list")
+            .performTouchInput { swipeUp(); swipeUp(); swipeUp() }
+        composeRule.waitForIdle()
+
+        // Switch to Cinema Cards and Glass Pockets grids and fast-scroll them too
+        currentMode = com.example.model.FolderViewMode.CINEMA_CARDS
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("folders_cinema_cards_list")
+            .performScrollToIndex(24)
+        composeRule.onNodeWithTag("folders_cinema_cards_list")
+            .performTouchInput { swipeUp(); swipeUp(); swipeUp() }
+        composeRule.waitForIdle()
+
+        currentMode = com.example.model.FolderViewMode.GLASS_POCKETS
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("folders_glass_pockets_grid")
+            .performScrollToIndex(24)
+        composeRule.onNodeWithTag("folders_glass_pockets_grid")
+            .performTouchInput { swipeUp(); swipeUp(); swipeUp() }
+        composeRule.waitForIdle()
+    }
 }
+

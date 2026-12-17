@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.NocturnePrefs
+import com.example.model.withUniqueLazyKeys
 import com.example.player.OnlineSubtitleDownloadResult
 import com.example.player.OnlineSubtitleManager
 import com.example.player.OnlineSubtitleOutcome
@@ -563,6 +564,9 @@ fun OnlineSubtitleSearchRightDrawer(
             }
 
             else -> {
+                val keyedResults = remember(results) {
+                    results.withUniqueLazyKeys { "${it.subtitleId}_${it.fileId}" }
+                }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 12.dp),
@@ -571,9 +575,9 @@ fun OnlineSubtitleSearchRightDrawer(
                         .weight(1f)
                 ) {
                     items(
-                        items = results,
-                        key = { "${it.subtitleId}_${it.fileId}" }
-                    ) { item ->
+                        items = keyedResults,
+                        key = { it.second }
+                    ) { (item, _) ->
                         val isRowDownloading = downloadingFileId == item.fileId
                         val rowShape = RoundedCornerShape(12.dp)
                         Row(

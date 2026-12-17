@@ -62,6 +62,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
 import com.example.model.formatDuration
+import com.example.model.withUniqueLazyKeys
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
 import com.example.ui.theme.LocalOnyxThemeState
@@ -441,6 +442,11 @@ fun VideoPlaylistsScreen(
             }
         }
     } else {
+        val (keyedSmartPlaylists, keyedCustomPlaylists) = remember(smartPlaylists, customPlaylists) {
+            val sharedCounts = HashMap<String, Int>((smartPlaylists.size + customPlaylists.size) * 2)
+            smartPlaylists.withUniqueLazyKeys(sharedCounts) { "smart_${it.id}" } to
+                customPlaylists.withUniqueLazyKeys(sharedCounts) { "custom_${it.id}" }
+        }
         // Main Playlists Hub Screen
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
@@ -491,7 +497,7 @@ fun VideoPlaylistsScreen(
             }
 
             // 3 Pinned Smart Auto-Playlists
-            items(smartPlaylists, key = { it.id }) { smartPl ->
+            items(keyedSmartPlaylists, key = { it.second }) { (smartPl, _) ->
                 PlaylistMosaicRowCard(
                     playlist = smartPl,
                     allVideos = allVideos,
@@ -521,7 +527,7 @@ fun VideoPlaylistsScreen(
                 )
             }
 
-            items(customPlaylists, key = { it.id }) { customPl ->
+            items(keyedCustomPlaylists, key = { it.second }) { (customPl, _) ->
                 PlaylistMosaicRowCard(
                     playlist = customPl,
                     allVideos = allVideos,
@@ -816,13 +822,16 @@ fun AddVideosToPlaylistDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            val keyedAddSheetPlaylists = remember(customPlaylists) {
+                customPlaylists.withUniqueLazyKeys { it.id }
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(160.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(customPlaylists, key = { it.id }) { pl ->
+                items(keyedAddSheetPlaylists, key = { it.second }) { (pl, _) ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -970,13 +979,16 @@ private fun CreateOrEditPlaylistDialog(
                     color = TextMuted
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                val keyedInitialVideos = remember(allVideos) {
+                    allVideos.withUniqueLazyKeys { it.stableItemKey }
+                }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(150.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(allVideos, key = { it.uri.toString() }) { v ->
+                    items(keyedInitialVideos, key = { it.second }) { (v, _) ->
                         val uriStr = v.uri.toString()
                         val checked = uriStr in selectedUris
                         Row(
@@ -1088,13 +1100,16 @@ private fun AddTracksToSinglePlaylistDialog(
                 color = TextPrimary
             )
             Spacer(modifier = Modifier.height(10.dp))
+            val keyedPickerVideos = remember(allVideos) {
+                allVideos.withUniqueLazyKeys { it.stableItemKey }
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(240.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                items(allVideos, key = { it.uri.toString() }) { v ->
+                items(keyedPickerVideos, key = { it.second }) { (v, _) ->
                     val uriStr = v.uri.toString()
                     val checked = uriStr in selected
                     Row(

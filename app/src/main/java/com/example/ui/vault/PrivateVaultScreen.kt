@@ -92,6 +92,7 @@ import com.example.data.OnyxThumbnailLoader
 import com.example.model.VideoItem
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
+import com.example.model.withUniqueLazyKeys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -421,16 +422,19 @@ fun PrivateVaultScreen(
                             }
                     }
 
+                    val keyedVaultVideos = remember(visibleVaultVideos) {
+                        visibleVaultVideos.withUniqueLazyKeys { it.stableItemKey }
+                    }
                     LazyColumn(
                         state = vaultListState,
                         contentPadding = PaddingValues(bottom = listBottomPadding),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(
-                            items = visibleVaultVideos,
-                            key = { it.stableItemKey },
+                            items = keyedVaultVideos,
+                            key = { it.second },
                             contentType = { "vault_video_row" }
-                        ) { video ->
+                        ) { (video, _) ->
                             val uriStr = video.uriString
                             val itemKey = video.stableItemKey
                             val isSelected = uriStr in selectedVaultUris
@@ -1507,6 +1511,9 @@ private fun SelectVideosForVaultDialog(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val keyedPublicVideos = remember(publicVideos) {
+                publicVideos.withUniqueLazyKeys { it.stableItemKey }
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1514,10 +1521,10 @@ private fun SelectVideosForVaultDialog(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(
-                    items = publicVideos,
-                    key = { "${it.path.ifBlank { it.uri.toString() }}|${it.uri}" },
+                    items = keyedPublicVideos,
+                    key = { it.second },
                     contentType = { "vault_picker_video_row" }
-                ) { video ->
+                ) { (video, _) ->
                     val uriStr = remember(video.uri) { video.uri.toString() }
                     val checked = uriStr in selectedUris
                     val subtitle = remember(video.bucketName, video.durationMs) {

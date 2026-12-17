@@ -72,6 +72,7 @@ import com.example.model.VideoPlaylist
 import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
+import com.example.model.withUniqueLazyKeys
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
 import com.example.ui.theme.LocalOnyxDockBottomClearance
@@ -123,6 +124,10 @@ fun NetworkStreamHubScreen(
         if (dockBottomClearance > 0.dp) dockBottomClearance + 34.dp else navBarInset + 32.dp,
         128.dp + navBarInset
     )
+
+    val keyedRecentStreams = remember(recentStreams) {
+        recentStreams.withUniqueLazyKeys { it.uriString }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(
@@ -297,7 +302,7 @@ fun NetworkStreamHubScreen(
                 }
             }
         } else {
-            items(recentStreams, key = { it.uriString }) { entry ->
+            items(keyedRecentStreams, key = { it.second }) { (entry, _) ->
                 val isFav = entry.uriString in favoriteStreamUris
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -550,11 +555,14 @@ fun MediaManagerScreen(
             }
         }
 
+        val keyedDisplayedVideos = remember(displayedVideos) {
+            displayedVideos.withUniqueLazyKeys { it.stableItemKey }
+        }
         LazyColumn(
             contentPadding = PaddingValues(vertical = 8.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(displayedVideos, key = { it.uri.toString() }) { video ->
+            items(keyedDisplayedVideos, key = { it.second }) { (video, _) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -645,6 +653,12 @@ fun BackgroundMusicModeScreen(
     val onyxTheme = LocalOnyxThemeState.current
     val onAccentColor = if (onyxTheme.isLightTheme) contrastContentColor(accent) else OledBlack
 
+    val (keyedMusicFolders, keyedMusicPlaylists) = remember(folders, playlists) {
+        val sharedCounts = HashMap<String, Int>((folders.size + playlists.size) * 2)
+        folders.withUniqueLazyKeys(sharedCounts) { "music_folder_${it.stableFolderKey}" } to
+            playlists.withUniqueLazyKeys(sharedCounts) { "music_pl_${it.id}" }
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -713,7 +727,7 @@ fun BackgroundMusicModeScreen(
             )
         }
 
-        items(folders, key = { it.bucketId }) { folder ->
+        items(keyedMusicFolders, key = { it.second }) { (folder, _) ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -778,7 +792,7 @@ fun BackgroundMusicModeScreen(
                 )
             }
 
-            items(playlists, key = { it.id }) { pl ->
+            items(keyedMusicPlaylists, key = { it.second }) { (pl, _) ->
                 val map = allVideos.associateBy { it.uri.toString() }
                 val tracks = pl.videoUris.mapNotNull { map[it] }
                 Row(

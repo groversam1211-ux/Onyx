@@ -1282,6 +1282,14 @@ data class VideoFolder(
     val videos: List<VideoItem>,
     val containsLastPlayed: Boolean = false
 ) {
+    val normalizedPath: String = normalizeFolderPath(path)
+
+    val stableFolderKey: String = if (normalizedPath.isNotBlank()) {
+        "${bucketId}_${normalizedPath.lowercase(Locale.US)}"
+    } else {
+        "${bucketId}_${name.trim().lowercase(Locale.US)}"
+    }
+
     val videoCount: Int = videos.size
 
     val videoCountLabel: String = if (videoCount == 1) "1 video" else "$videoCount videos"
@@ -1330,6 +1338,34 @@ data class VideoFolder(
             return top
         }
     }
+}
+
+fun normalizeFolderPath(raw: String?): String {
+    if (raw.isNullOrBlank()) return ""
+    val forward = raw.trim().replace('\\', '/')
+    val collapsed = if (forward.contains("//")) forward.replace(Regex("/+"), "/") else forward
+    return if (collapsed.length > 1) collapsed.trimEnd('/') else collapsed
+}
+
+fun <T> List<T>.withUniqueLazyKeys(keySelector: (T) -> String): List<Pair<T, String>> {
+    if (isEmpty()) return emptyList()
+    return withUniqueLazyKeys(HashMap(size * 2), keySelector)
+}
+
+fun <T> List<T>.withUniqueLazyKeys(
+    sharedCounts: MutableMap<String, Int>,
+    keySelector: (T) -> String
+): List<Pair<T, String>> {
+    if (isEmpty()) return emptyList()
+    val result = ArrayList<Pair<T, String>>(size)
+    for (item in this) {
+        val base = keySelector(item).ifBlank { "empty" }
+        val count = sharedCounts[base] ?: 0
+        sharedCounts[base] = count + 1
+        val uniqueKey = if (count == 0) base else "${base}#dup$count"
+        result.add(item to uniqueKey)
+    }
+    return result
 }
 
 @Immutable

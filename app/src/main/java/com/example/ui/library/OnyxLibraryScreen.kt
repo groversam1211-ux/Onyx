@@ -95,6 +95,7 @@ import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
 import com.example.model.formatDuration
+import com.example.model.withUniqueLazyKeys
 import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
@@ -763,6 +764,9 @@ private fun OnyxLibraryFavoritesTab(
         }
     }
 
+    val keyedFavorites = remember(visibleFavoriteVideos) {
+        visibleFavoriteVideos.withUniqueLazyKeys { "fav_${it.stableItemKey}" }
+    }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(bottom = bottomClearance),
@@ -800,10 +804,10 @@ private fun OnyxLibraryFavoritesTab(
         }
 
         itemsIndexed(
-            items = visibleFavoriteVideos,
-            key = { _, video -> "fav_${video.uri}|${video.path}" },
+            items = keyedFavorites,
+            key = { _, (_, uniqueKey) -> uniqueKey },
             contentType = { _, _ -> "favorite_video_row" }
-        ) { index, video ->
+        ) { index, (video, _) ->
             val uriStr = remember(video.uri) { video.uri.toString() }
             val favKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
             val removeFavSwipe = remember(video, index, favKey) {
@@ -888,6 +892,9 @@ private fun OnyxLibraryPlaylistsTab(
         return
     }
 
+    val keyedPlaylists = remember(playlists) {
+        playlists.withUniqueLazyKeys { it.playlist.id }
+    }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(
@@ -902,10 +909,10 @@ private fun OnyxLibraryPlaylistsTab(
             .testTag("library_playlists_list")
     ) {
         items(
-            items = playlists,
-            key = { it.playlist.id },
+            items = keyedPlaylists,
+            key = { it.second },
             contentType = { "playlist_card" }
-        ) { resolved ->
+        ) { (resolved, _) ->
             OnyxPlaylistCard(
                 resolved = resolved,
                 onClick = { onOpenPlaylist(resolved) },
@@ -1314,6 +1321,9 @@ private fun OnyxPlaylistDetailOverlay(
                     resolvedPlaylist.videos.filterNot { "${it.uri}|${it.path}" in optimisticallyRemovedItemKeys }
                 }
             }
+            val keyedPlaylistVideos = remember(visiblePlaylistVideos, resolvedPlaylist.playlist.id) {
+                visiblePlaylistVideos.withUniqueLazyKeys { "pl_${resolvedPlaylist.playlist.id}_${it.stableItemKey}" }
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = bottomClearance),
@@ -1322,10 +1332,10 @@ private fun OnyxPlaylistDetailOverlay(
                     .testTag("playlist_detail_video_list")
             ) {
                 itemsIndexed(
-                    items = visiblePlaylistVideos,
-                    key = { _, video -> "pl_${resolvedPlaylist.playlist.id}_${video.uri}|${video.path}" },
+                    items = keyedPlaylistVideos,
+                    key = { _, (_, uniqueKey) -> uniqueKey },
                     contentType = { _, _ -> "playlist_video_row" }
-                ) { index, video ->
+                ) { index, (video, _) ->
                     val uriStr = remember(video.uri) { video.uri.toString() }
                     val itemKey = remember(video.uri, video.path) { "${video.uri}|${video.path}" }
                     val removeSwipe = remember(video, index, resolvedPlaylist.playlist.id, itemKey) {
@@ -1633,13 +1643,16 @@ fun OnyxAddToPlaylistBottomSheet(
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
             } else {
+                val keyedSheetPlaylists = remember(customPlaylists) {
+                    customPlaylists.withUniqueLazyKeys { it.id }
+                }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 320.dp)
                 ) {
-                    items(customPlaylists, key = { it.id }) { pl ->
+                    items(keyedSheetPlaylists, key = { it.second }) { (pl, _) ->
                         val isAllPresent = targetSet.isNotEmpty() && targetSet.all { it in pl.videoUris }
                         val countLabel = if (pl.videoUris.size == 1) "1 video" else "${pl.videoUris.size} videos"
                         Row(
@@ -1831,6 +1844,9 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
                     modifier = Modifier.padding(vertical = 24.dp)
                 )
             } else {
+                val keyedAvailableVideos = remember(availableVideos) {
+                    availableVideos.withUniqueLazyKeys { "pick_${it.stableItemKey}" }
+                }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
@@ -1838,10 +1854,10 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
                         .heightIn(max = 360.dp)
                 ) {
                     items(
-                        items = availableVideos,
-                        key = { "pick_${it.uri}|${it.path}" },
+                        items = keyedAvailableVideos,
+                        key = { it.second },
                         contentType = { "picker_video_row" }
-                    ) { video ->
+                    ) { (video, _) ->
                         val uriStr = video.uri.toString()
                         val checked = uriStr in selectedUris
                         val thumbShape = RoundedCornerShape(8.dp)

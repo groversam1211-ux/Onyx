@@ -256,6 +256,7 @@ import com.example.model.ViewMode
 import com.example.model.WatchStatus
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
+import com.example.model.withUniqueLazyKeys
 import com.example.ui.NocturneViewModel
 import com.example.ui.components.OnyxBottomNavigationPill
 import com.example.ui.components.OnyxOverlayTransition
@@ -3309,7 +3310,7 @@ private fun OnyxInAppPipFloatingWindow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OnyxHomeTabContent(
+internal fun OnyxHomeTabContent(
     folderSaveableStateHolder: SaveableStateHolder,
     foldersListState: LazyListState = rememberOnyxLazyListState(prefetchItemCount = 3),
     foldersGridState: LazyGridState = rememberOnyxLazyGridState(prefetchLineCount = 2),
@@ -3476,15 +3477,18 @@ private fun OnyxHomeTabContent(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    val folderVideos = remember(displayedFolder.bucketId, folders) {
-                        folders.firstOrNull { it.bucketId == displayedFolder.bucketId }?.videos.orEmpty()
+                    val folderVideos = remember(displayedFolder.stableFolderKey, displayedFolder.bucketId, folders) {
+                        folders.firstOrNull {
+                            it.stableFolderKey == displayedFolder.stableFolderKey ||
+                                it.bucketId == displayedFolder.bucketId
+                        }?.videos.orEmpty()
                     }
                     LaunchedEffect(displayedFolder.bucketId, folderVideos.isEmpty()) {
                         if (folderVideos.isEmpty() && selectedFolder?.bucketId == displayedFolder.bucketId) {
                             onCloseFolder()
                         }
                     }
-                    folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${displayedFolder.bucketId}") {
+                    folderSaveableStateHolder.SaveableStateProvider(key = "home_folder_${displayedFolder.stableFolderKey}") {
                         OnyxVideosCollectionContent(
                             videos = folderVideos,
                             layoutMode = layoutMode,
@@ -3521,7 +3525,7 @@ private fun OnyxHomeTabContent(
         onDismiss = onCloseFolder,
         backEnabled = isFolderBackEnabled,
         isBlockedByOverlay = isBlockedByOverlay,
-        overlayKey = { it.bucketId },
+        overlayKey = { it.stableFolderKey },
         modifier = Modifier.fillMaxSize(),
         overlayContent = renderFolderOverlay,
         backgroundContent = {
@@ -3671,6 +3675,11 @@ private fun OnyxHomeTabContent(
                     visibleFolders.partition { it.bucketId in pinnedFolderIds }
                 }
             }
+            val (keyedPinnedFolders, keyedUnpinnedFolders) = remember(pinnedVisibleFolders, unpinnedVisibleFolders) {
+                val sharedCounts = HashMap<String, Int>((pinnedVisibleFolders.size + unpinnedVisibleFolders.size) * 2)
+                pinnedVisibleFolders.withUniqueLazyKeys(sharedCounts) { it.stableFolderKey } to
+                    unpinnedVisibleFolders.withUniqueLazyKeys(sharedCounts) { it.stableFolderKey }
+            }
             val handleSwipeHideFolder: (VideoFolder) -> Unit = remember(onHideFolder) {
                 { folder ->
                     optimisticallyHiddenBucketIds = optimisticallyHiddenBucketIds + folder.bucketId
@@ -3760,7 +3769,7 @@ private fun OnyxHomeTabContent(
                                 onLongClick = onCardLongClick
                             )
                         }
-                        if (pinnedVisibleFolders.isNotEmpty()) {
+                        if (keyedPinnedFolders.isNotEmpty()) {
                             item(
                                 key = "folders_header_pinned_glass_pockets",
                                 span = { GridItemSpan(maxLineSpan) },
@@ -3773,11 +3782,11 @@ private fun OnyxHomeTabContent(
                                     bottomPadding = 2.dp
                                 )
                             }
-                            items(pinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
+                            items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_glass_pocket_card" }) { (folder, _) ->
                                 renderGlassPocketItem(folder, true)
                             }
                         }
-                        if (unpinnedVisibleFolders.isNotEmpty()) {
+                        if (keyedUnpinnedFolders.isNotEmpty()) {
                             item(
                                 key = "folders_header_glass_pockets",
                                 span = { GridItemSpan(maxLineSpan) },
@@ -3790,7 +3799,7 @@ private fun OnyxHomeTabContent(
                                     bottomPadding = 2.dp
                                 )
                             }
-                            items(unpinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_glass_pocket_card" }) { folder ->
+                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_glass_pocket_card" }) { (folder, _) ->
                                 renderGlassPocketItem(folder, false)
                             }
                         }
@@ -3922,7 +3931,7 @@ private fun OnyxHomeTabContent(
                                 )
                             }
                         }
-                        if (pinnedVisibleFolders.isNotEmpty()) {
+                        if (keyedPinnedFolders.isNotEmpty()) {
                             item(key = "folders_header_pinned_cinema", contentType = "section_header") {
                                 OnyxSectionOverlineHeader(
                                     title = "PINNED",
@@ -3931,11 +3940,11 @@ private fun OnyxHomeTabContent(
                                     bottomPadding = 0.dp
                                 )
                             }
-                            items(pinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
+                            items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_cinema_banner" }) { (folder, _) ->
                                 renderCinemaFolderItem(folder, true)
                             }
                         }
-                        if (unpinnedVisibleFolders.isNotEmpty()) {
+                        if (keyedUnpinnedFolders.isNotEmpty()) {
                             item(key = "folders_header_cinema", contentType = "section_header") {
                                 OnyxSectionOverlineHeader(
                                     title = "DEVICE FOLDERS",
@@ -3944,7 +3953,7 @@ private fun OnyxHomeTabContent(
                                     bottomPadding = 0.dp
                                 )
                             }
-                            items(unpinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_cinema_banner" }) { folder ->
+                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_cinema_banner" }) { (folder, _) ->
                                 renderCinemaFolderItem(folder, false)
                             }
                         }
@@ -4091,19 +4100,19 @@ private fun OnyxHomeTabContent(
                                 }
                             }
                         }
-                        if (pinnedVisibleFolders.isNotEmpty()) {
+                        if (keyedPinnedFolders.isNotEmpty()) {
                             item(key = "folders_header_pinned_list", contentType = "section_header") {
                                 OnyxSectionOverlineHeader(title = "PINNED")
                             }
-                            items(pinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
+                            items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_list_row" }) { (folder, _) ->
                                 renderListFolderItem(folder, true)
                             }
                         }
-                        if (unpinnedVisibleFolders.isNotEmpty()) {
+                        if (keyedUnpinnedFolders.isNotEmpty()) {
                             item(key = "folders_header_list", contentType = "section_header") {
                                 OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
                             }
-                            items(unpinnedVisibleFolders, key = { it.bucketId }, contentType = { "folder_list_row" }) { folder ->
+                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_list_row" }) { (folder, _) ->
                                 renderListFolderItem(folder, false)
                             }
                         }
@@ -5184,6 +5193,26 @@ private fun OnyxVideosCollectionContent(
                 videos.partition { it.uriString in pinnedVideoUris }
             }
         }
+        val (keyedPinnedGridVideos, keyedUnpinnedGridVideos, keyedAllGridVideos) = remember(
+            pinnedGridVideos,
+            unpinnedGridVideos,
+            videos
+        ) {
+            if (pinnedGridVideos.isNotEmpty()) {
+                val sharedCounts = HashMap<String, Int>(videos.size * 2)
+                Triple(
+                    pinnedGridVideos.withUniqueLazyKeys(sharedCounts) { it.stableItemKey },
+                    unpinnedGridVideos.withUniqueLazyKeys(sharedCounts) { it.stableItemKey },
+                    emptyList<Pair<VideoItem, String>>()
+                )
+            } else {
+                Triple(
+                    emptyList(),
+                    emptyList(),
+                    videos.withUniqueLazyKeys { it.stableItemKey }
+                )
+            }
+        }
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(2),
@@ -5250,7 +5279,7 @@ private fun OnyxVideosCollectionContent(
                     onInspectVideo = remember(video, onInspectVideo) { { onInspectVideo(video) } }
                 )
             }
-            if (pinnedGridVideos.isNotEmpty()) {
+            if (keyedPinnedGridVideos.isNotEmpty()) {
                 item(
                     key = "videos_pinned_grid_header",
                     span = { GridItemSpan(maxLineSpan) },
@@ -5263,10 +5292,10 @@ private fun OnyxVideosCollectionContent(
                         bottomPadding = 0.dp
                     )
                 }
-                items(pinnedGridVideos, key = { it.stableItemKey }, contentType = { "video_grid_card" }) { video ->
+                items(keyedPinnedGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
                     renderVideoGridCard(video, true)
                 }
-                if (unpinnedGridVideos.isNotEmpty()) {
+                if (keyedUnpinnedGridVideos.isNotEmpty()) {
                     item(
                         key = "videos_section_grid_header",
                         span = { GridItemSpan(maxLineSpan) },
@@ -5279,12 +5308,12 @@ private fun OnyxVideosCollectionContent(
                             bottomPadding = 0.dp
                         )
                     }
-                    items(unpinnedGridVideos, key = { it.stableItemKey }, contentType = { "video_grid_card" }) { video ->
+                    items(keyedUnpinnedGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
                         renderVideoGridCard(video, false)
                     }
                 }
             } else {
-                items(videos, key = { it.stableItemKey }, contentType = { "video_grid_card" }) { video ->
+                items(keyedAllGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
                     renderVideoGridCard(video, video.uriString in pinnedVideoUris)
                 }
             }
@@ -5358,6 +5387,26 @@ private fun OnyxVideosCollectionContent(
                 emptyList<VideoItem>() to visibleVideos
             } else {
                 visibleVideos.partition { it.uriString in pinnedVideoUris }
+            }
+        }
+        val (keyedPinnedListVideos, keyedUnpinnedListVideos, keyedVisibleListVideos) = remember(
+            pinnedListVideos,
+            unpinnedListVideos,
+            visibleVideos
+        ) {
+            if (pinnedListVideos.isNotEmpty()) {
+                val sharedCounts = HashMap<String, Int>(visibleVideos.size * 2)
+                Triple(
+                    pinnedListVideos.withUniqueLazyKeys(sharedCounts) { it.stableItemKey },
+                    unpinnedListVideos.withUniqueLazyKeys(sharedCounts) { it.stableItemKey },
+                    emptyList<Pair<VideoItem, String>>()
+                )
+            } else {
+                Triple(
+                    emptyList(),
+                    emptyList(),
+                    visibleVideos.withUniqueLazyKeys { it.stableItemKey }
+                )
             }
         }
         LazyColumn(
@@ -5489,18 +5538,18 @@ private fun OnyxVideosCollectionContent(
                     )
                 }
             }
-            if (pinnedListVideos.isNotEmpty()) {
+            if (keyedPinnedListVideos.isNotEmpty()) {
                 item(key = "videos_pinned_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "PINNED")
                 }
-                items(pinnedListVideos, key = { it.stableItemKey }, contentType = { "video_list_row" }) { video ->
+                items(keyedPinnedListVideos, key = { it.second }, contentType = { "video_list_row" }) { (video, _) ->
                     renderVideoListRow(video, true)
                 }
-                if (unpinnedListVideos.isNotEmpty()) {
+                if (keyedUnpinnedListVideos.isNotEmpty()) {
                     item(key = "videos_section_header", contentType = "section_header") {
                         OnyxSectionOverlineHeader(title = sectionHeaderTitle)
                     }
-                    items(unpinnedListVideos, key = { it.stableItemKey }, contentType = { "video_list_row" }) { video ->
+                    items(keyedUnpinnedListVideos, key = { it.second }, contentType = { "video_list_row" }) { (video, _) ->
                         renderVideoListRow(video, false)
                     }
                 }
@@ -5508,7 +5557,7 @@ private fun OnyxVideosCollectionContent(
                 item(key = "videos_section_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = sectionHeaderTitle)
                 }
-                items(visibleVideos, key = { it.stableItemKey }, contentType = { "video_list_row" }) { video ->
+                items(keyedVisibleListVideos, key = { it.second }, contentType = { "video_list_row" }) { (video, _) ->
                     renderVideoListRow(video, video.uriString in pinnedVideoUris)
                 }
             }
@@ -6444,6 +6493,18 @@ private fun OnyxHistoryTabContent(
                     }
                 }
         }
+        val (keyedTodayVideos, keyedYesterdayVideos, keyedEarlierVideos) = remember(
+            todayVideos,
+            yesterdayVideos,
+            earlierVideos
+        ) {
+            val sharedCounts = HashMap<String, Int>((todayVideos.size + yesterdayVideos.size + earlierVideos.size) * 2)
+            Triple(
+                todayVideos.withUniqueLazyKeys(sharedCounts) { "today_${it.stableItemKey}" },
+                yesterdayVideos.withUniqueLazyKeys(sharedCounts) { "yesterday_${it.stableItemKey}" },
+                earlierVideos.withUniqueLazyKeys(sharedCounts) { "earlier_${it.stableItemKey}" }
+            )
+        }
         LazyColumn(
             state = historyListState,
             contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
@@ -6451,9 +6512,9 @@ private fun OnyxHistoryTabContent(
                 .fillMaxSize()
                 .testTag("history_list")
         ) {
-            if (todayVideos.isNotEmpty()) {
+            if (keyedTodayVideos.isNotEmpty()) {
                 item(key = "history_hdr_today", contentType = "history_section_header") { HistorySectionHeader("Today") }
-                items(todayVideos, key = { "today_${it.stableItemKey}" }, contentType = { "history_video_row" }) { video ->
+                items(keyedTodayVideos, key = { it.second }, contentType = { "history_video_row" }) { (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
@@ -6506,9 +6567,9 @@ private fun OnyxHistoryTabContent(
                     }
                 }
             }
-            if (yesterdayVideos.isNotEmpty()) {
+            if (keyedYesterdayVideos.isNotEmpty()) {
                 item(key = "history_hdr_yesterday", contentType = "history_section_header") { HistorySectionHeader("Yesterday") }
-                items(yesterdayVideos, key = { "yesterday_${it.stableItemKey}" }, contentType = { "history_video_row" }) { video ->
+                items(keyedYesterdayVideos, key = { it.second }, contentType = { "history_video_row" }) { (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
@@ -6561,9 +6622,9 @@ private fun OnyxHistoryTabContent(
                     }
                 }
             }
-            if (earlierVideos.isNotEmpty()) {
+            if (keyedEarlierVideos.isNotEmpty()) {
                 item(key = "history_hdr_earlier", contentType = "history_section_header") { HistorySectionHeader("Earlier") }
-                items(earlierVideos, key = { "earlier_${it.stableItemKey}" }, contentType = { "history_video_row" }) { video ->
+                items(keyedEarlierVideos, key = { it.second }, contentType = { "history_video_row" }) { (video, _) ->
                     val uriStr = video.uriString
                     val itemKey = video.stableItemKey
                     val restartAction = remember(video, visibleHistoryVideos, onPlayVideoFromStart) {
@@ -7000,16 +7061,21 @@ private fun OnyxSearchTabContent(
                     }
                 }
         }
+        val (keyedSearchFolders, keyedSearchVideos) = remember(filteredFolders, visibleSearchVideos) {
+            val sharedCounts = HashMap<String, Int>((filteredFolders.size + visibleSearchVideos.size) * 2)
+            filteredFolders.withUniqueLazyKeys(sharedCounts) { "search_folder_${it.stableFolderKey}" } to
+                visibleSearchVideos.withUniqueLazyKeys(sharedCounts) { "search_video_${it.stableItemKey}" }
+        }
         LazyColumn(
             state = searchListState,
             contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
             modifier = Modifier.fillMaxSize()
         ) {
-            if (filteredFolders.isNotEmpty()) {
+            if (keyedSearchFolders.isNotEmpty()) {
                 item(key = "search_folders_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "MATCHING FOLDERS")
                 }
-                items(filteredFolders, key = { "search_folder_${it.bucketId}" }, contentType = { "search_folder_row" }) { folder ->
+                items(keyedSearchFolders, key = { it.second }, contentType = { "search_folder_row" }) { (folder, _) ->
                     OnyxBorderlessFolderRow(
                         folder = folder,
                         globalSettings = globalSettings,
@@ -7025,13 +7091,13 @@ private fun OnyxSearchTabContent(
                 }
             }
 
-            if (visibleSearchVideos.isNotEmpty()) {
+            if (keyedSearchVideos.isNotEmpty()) {
                 item(key = "search_videos_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "MATCHING LOCAL VIDEOS")
                 }
             }
 
-            items(visibleSearchVideos, key = { "search_video_${it.stableItemKey}" }, contentType = { "search_video_row" }) { video ->
+            items(keyedSearchVideos, key = { it.second }, contentType = { "search_video_row" }) { (video, _) ->
                 val uriStr = video.uriString
                 val searchItemKey = video.stableItemKey
                 val isSelected = uriStr in selectedVideoUris

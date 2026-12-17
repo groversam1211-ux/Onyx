@@ -194,6 +194,7 @@ import com.example.model.SettingsCategory
 import com.example.model.SubtitleBorderStyle
 import com.example.model.ThumbnailCornerStyle
 import com.example.model.VideoFolder
+import com.example.model.withUniqueLazyKeys
 import com.example.data.NocturneBackupManager
 import com.example.data.NocturnePrefs
 import com.example.data.ParsedOnyxBackup
@@ -5592,6 +5593,9 @@ private fun OpenSourceLicensesDialog(
                         }
                     }
                     else -> {
+                        val keyedNotices = remember(notices) {
+                            notices.withUniqueLazyKeys { it.first }
+                        }
                         LazyColumn(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
@@ -5599,9 +5603,10 @@ private fun OpenSourceLicensesDialog(
                                 .heightIn(max = 360.dp)
                         ) {
                             items(
-                                items = notices,
-                                key = { it.first }
-                            ) { (fileName, noticeText) ->
+                                items = keyedNotices,
+                                key = { it.second }
+                            ) { (notice, _) ->
+                                val (fileName, noticeText) = notice
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
@@ -5869,6 +5874,9 @@ private fun FolderWhitelistDialog(
                         )
                     }
                 } else {
+                    val keyedWhitelistFolders = remember(folders) {
+                        folders.withUniqueLazyKeys { it.stableFolderKey }
+                    }
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(vertical = 2.dp),
@@ -5878,10 +5886,10 @@ private fun FolderWhitelistDialog(
                             .testTag("folder_whitelist_lazy_list")
                     ) {
                         items(
-                            items = folders,
-                            key = { it.bucketId },
+                            items = keyedWhitelistFolders,
+                            key = { it.second },
                             contentType = { "folder_whitelist_row" }
-                        ) { folder ->
+                        ) { (folder, _) ->
                             val folderNormPath = folder.path.trim().trimEnd('/').lowercase()
                             val isVisible = folder.bucketId !in hiddenBucketIds &&
                                 (folderNormPath.isEmpty() || folderNormPath !in normalizedHiddenPaths)
@@ -6484,13 +6492,16 @@ private fun OnyxLanguagePickerDialog(
                         .testTag("language_picker_search_input")
                 )
 
+                val keyedFilteredLanguages = remember(filteredEntries) {
+                    filteredEntries.withUniqueLazyKeys { it.code.ifEmpty { "auto_default" } }
+                }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 340.dp)
                 ) {
-                    if (filteredEntries.isEmpty()) {
+                    if (keyedFilteredLanguages.isEmpty()) {
                         item(key = "language_picker_empty", contentType = "language_picker_empty") {
                             Text(
                                 text = "No matching languages found",
@@ -6501,10 +6512,10 @@ private fun OnyxLanguagePickerDialog(
                         }
                     } else {
                         items(
-                            items = filteredEntries,
-                            key = { it.code.ifEmpty { "auto_default" } },
+                            items = keyedFilteredLanguages,
+                            key = { it.second },
                             contentType = { "language_picker_row" }
-                        ) { entry ->
+                        ) { (entry, _) ->
                             val isSelected = normalizedSelected == entry.code
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -8939,6 +8950,9 @@ fun OnyxSettingsSearchOverlay(
                 }
 
                 else -> {
+                    val keyedSearchResults = remember(results) {
+                        results.withUniqueLazyKeys { it.id }
+                    }
                     LazyColumn(
                         contentPadding = PaddingValues(
                             start = 16.dp,
@@ -8963,10 +8977,10 @@ fun OnyxSettingsSearchOverlay(
                             )
                         }
                         items(
-                            items = results,
-                            key = { it.id },
+                            items = keyedSearchResults,
+                            key = { it.second },
                             contentType = { "settings_search_result_row" }
-                        ) { item ->
+                        ) { (item, _) ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,

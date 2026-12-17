@@ -634,6 +634,7 @@ class NocturneViewModel @JvmOverloads constructor(
         .map { videos ->
             val watched = videos
                 .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
+                .distinctBy { it.stableItemKey }
                 .sortedByDescending { it.lastPlayedTimestamp }
             if (watched.isEmpty()) {
                 HistoryGroupsState()
@@ -708,8 +709,8 @@ class NocturneViewModel @JvmOverloads constructor(
             }
         }
         SearchResultsState(
-            filteredFolders = filteredFolders,
-            filteredVideos = filteredVideos
+            filteredFolders = filteredFolders.distinctBy { it.stableFolderKey },
+            filteredVideos = filteredVideos.distinctBy { it.stableItemKey }
         )
     }
         .flowOn(Dispatchers.Default)
@@ -1920,6 +1921,7 @@ class NocturneViewModel @JvmOverloads constructor(
             )
             val sorted = withContext(Dispatchers.Default) {
                 scanner.sortVideos(fastResult.videos, sortField, sortOrder)
+                    .distinctBy { it.stableItemKey }
             }
             val merged = mergeScannedVideosPreservingUnchanged(_vaultVideos.value, sorted)
             if (merged != _vaultVideos.value) {
