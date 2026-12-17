@@ -1,12 +1,14 @@
 package com.example
 
 import com.example.data.OnyxShareHelper
+import com.example.model.SubtitleCustomization
 import com.example.model.WatchStatus
 import com.example.model.isVideoSeenOrWatched
 import com.example.model.matchesPlaybackTargetStrings
 import com.example.model.normalizeFolderPath
 import com.example.model.normalizeMediaPathForMatch
 import com.example.model.withUniqueLazyKeys
+import com.example.player.OnyxAssSupport
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -282,6 +284,35 @@ class ExampleUnitTest {
     assertEquals(
       "video/*",
       OnyxShareHelper.resolveCommonVideoMimeType(listOf("video/mp4", "video/x-matroska"))
+    )
+  }
+
+  @Test
+  fun nativeAssStylingDefaultsOnAndTimingComputesSyncAndSpeed() {
+    assertTrue(SubtitleCustomization().nativeAssStylingEnabled)
+    assertEquals(
+      10_000_000L,
+      OnyxAssSupport.computeEffectiveAssTimeUs(
+        mediaTimeUs = 10_000_000L,
+        syncOffsetMs = 0L,
+        speedMultiplier = 1.0f
+      )
+    )
+    assertEquals(
+      11_400_000L,
+      OnyxAssSupport.computeEffectiveAssTimeUs(
+        mediaTimeUs = 10_000_000L,
+        syncOffsetMs = 500L,
+        speedMultiplier = 1.2f
+      )
+    )
+    assertEquals(
+      0L,
+      OnyxAssSupport.computeEffectiveAssTimeUs(
+        mediaTimeUs = 200_000L,
+        syncOffsetMs = 500L,
+        speedMultiplier = 1.0f
+      )
     )
   }
 }

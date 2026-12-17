@@ -8,6 +8,9 @@
 -keep class io.github.anilbeesetti.nextlib.** { *; }
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
 
+# Native ASS/SSA renderer (libass / ass-media JNI & native callbacks)
+-keep class io.github.peerless2012.ass.** { *; }
+
 # Keep enum lookup methods for persisted settings enums in com.example.**
 -keepclassmembers enum com.example.** {
     public static **[] values();

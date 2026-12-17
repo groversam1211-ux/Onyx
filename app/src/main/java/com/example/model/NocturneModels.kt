@@ -346,7 +346,8 @@ data class SubtitleCustomization(
     val backgroundOpacity: Float = 0f,
     val bottomMarginDp: Float = 42f,
     val subtitleVerticalPosition: Float = 0.10f,
-    val isBold: Boolean = true
+    val isBold: Boolean = true,
+    val nativeAssStylingEnabled: Boolean = true
 )
 
 enum class VideoPicturePreset(

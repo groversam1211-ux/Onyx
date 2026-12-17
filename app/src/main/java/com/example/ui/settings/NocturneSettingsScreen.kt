@@ -3742,8 +3742,9 @@ private fun SubtitleSettingsSubScreen(
             "sub_style_presets" -> 0
             "sub_font_size", "sub_text_color", "sub_bg_opacity", "sub_bottom_margin" -> 1
             "sub_preferred_language" -> 2
-            "sub_autoload_srt" -> 3
-            "sub_opensubtitles" -> 4
+            "sub_native_ass" -> 3
+            "sub_autoload_srt" -> 4
+            "sub_opensubtitles" -> 5
             else -> null
         }
         if (targetIndex != null) {
@@ -3990,6 +3991,25 @@ private fun SubtitleSettingsSubScreen(
                         tint = TextSecondary
                     )
                 }
+            }
+        }
+
+        item {
+            SettingsSectionCard(
+                title = "NATIVE ASS / SSA RENDERING",
+                isHighlighted = highlightedSettingId == "sub_native_ass"
+            ) {
+                SettingsCheckboxRow(
+                    title = "Native ASS/SSA Styling",
+                    subtitle = "Render anime signs, positioning & embedded fonts via libass",
+                    checked = subtitleCustomization.nativeAssStylingEnabled,
+                    accentColor = accentColor,
+                    isHighlighted = highlightedSettingId == "sub_native_ass",
+                    onCheckedChange = { checked ->
+                        onUpdateSub { it.copy(nativeAssStylingEnabled = checked) }
+                    },
+                    testTag = "setting_native_ass_styling"
+                )
             }
         }
 
@@ -5493,9 +5513,19 @@ private fun OpenSourceLicensesDialog(
                 "Extended software audio/video decoding, resampling, and scaling via NextLib"
             ),
             Triple(
-                "libass & Text Shaping Stack",
-                "ISC • FTL • LGPL-2.1 • MIT • zlib",
-                "ASS/SSA subtitle rendering bundled via NextLib (libass, FreeType, FriBidi, HarfBuzz, Fontconfig, Expat, libunibreak)"
+                "libass",
+                "ISC License",
+                "Portable native ASS/SSA subtitle renderer with anime typesetting, positioning, karaoke, and font shaping"
+            ),
+            Triple(
+                "ass-media (io.github.peerless2012:ass-media)",
+                "MIT License",
+                "AndroidX Media3 integration and Matroska embedded font bridge for libass"
+            ),
+            Triple(
+                "NextLib & Bundled Text Shaping Stack",
+                "FTL • LGPL-2.1 • MIT • zlib",
+                "FreeType, FriBidi, HarfBuzz, Fontconfig, Expat, and libunibreak native libraries"
             ),
             Triple(
                 "dav1d",
@@ -8392,6 +8422,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
             "hindi", "spanish", "off", "disabled", "captions"
         ),
         dialog = SettingsSearchDialog.PREFERRED_SUBTITLE_LANG
+    ),
+    SettingsSearchItem(
+        id = "sub_native_ass",
+        title = "Native ASS/SSA Styling",
+        subtitle = "Render anime signs, positioning & embedded fonts via libass",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("ass", "ssa", "libass", "anime", "signs", "fonts", "native", "styling", "subtitle")
     ),
     SettingsSearchItem(
         id = "sub_autoload_srt",

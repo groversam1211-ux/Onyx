@@ -597,6 +597,9 @@ fun NocturnePlayerScreen(
     val externalSubtitleName by playerEngine.externalSubtitleName.collectAsState()
     val subtitleSyncOffsetMs by playerEngine.subtitleSyncOffsetMs.collectAsState()
     val subtitleSpeedMultiplier by playerEngine.subtitleSpeedMultiplier.collectAsState()
+    val assHandler by playerEngine.assHandlerFlow.collectAsState()
+    val isAssTrackRenderedByLibass by playerEngine.isActiveAssTrackRenderedByLibass.collectAsState()
+    val assOverlayRebindGeneration by playerEngine.assOverlayRebindGeneration.collectAsState()
 
     val rawAudioTracks by playerEngine.audioTracks.collectAsState()
     val rawSubtitleTracks by playerEngine.subtitleTracks.collectAsState()
@@ -1448,6 +1451,9 @@ fun NocturnePlayerScreen(
                                 }
                                 pv.onResume()
                             }
+                        }
+                        if (event == Lifecycle.Event.ON_RESUME && !inPip && pv != null) {
+                            playerEngine.requestAssOverlayRebind()
                         }
                     } else if (pv != null) {
                         if (activeExo != null && pv.player !== activeExo) {
@@ -2495,109 +2501,127 @@ fun NocturnePlayerScreen(
                             }
                         }
                     }
-                    AndroidView(
-                        factory = { ctx ->
-                            createConfiguredPlayerView(
-                                context = ctx,
-                                useTextureView = useTextureSurface
-                            ).apply {
-                                addOnLayoutChangeListener(layoutChangeListener)
-                                val sv = videoSurfaceView as? SurfaceView
-                                val tv = videoSurfaceView as? TextureView
-                                tv?.addOnLayoutChangeListener(textureLayoutChangeListener)
-                                player = exoPlayer
-                                onResume()
-                                activeVideoSurfaceView = sv
-                                playerEngine.registerBoundSurfaceView(sv)
-                                playerViewRef = this
-                                if (tv != null) {
-                                    applyTextureSurfaceColorAndGeometry(
-                                        playerView = this,
-                                        settings = latestDisplaySettings,
-                                        viewportW = latestVideoViewportWf,
-                                        viewportH = latestVideoViewportHf
+                            val activeAssHandler = assHandler
+                            val showAssOverlayNow = subtitlesEnabled &&
+                                !isSystemPipMode &&
+                                !isAnyScrubbing &&
+                                isAssTrackRenderedByLibass
+                            AndroidView(
+                                factory = { ctx ->
+                                    createConfiguredPlayerView(
+                                        context = ctx,
+                                        useTextureView = useTextureSurface
+                                    ).apply {
+                                        addOnLayoutChangeListener(layoutChangeListener)
+                                        val sv = videoSurfaceView as? SurfaceView
+                                        val tv = videoSurfaceView as? TextureView
+                                        tv?.addOnLayoutChangeListener(textureLayoutChangeListener)
+                                        player = exoPlayer
+                                        onResume()
+                                        activeVideoSurfaceView = sv
+                                        playerEngine.registerBoundSurfaceView(sv)
+                                        playerViewRef = this
+                                        com.example.player.OnyxAssSupport.syncAssOverlayInPlayerView(
+                                            playerView = this,
+                                            assHandler = activeAssHandler,
+                                            visible = showAssOverlayNow
+                                        )
+                                        if (tv != null) {
+                                            applyTextureSurfaceColorAndGeometry(
+                                                playerView = this,
+                                                settings = latestDisplaySettings,
+                                                viewportW = latestVideoViewportWf,
+                                                viewportH = latestVideoViewportHf
+                                            )
+                                        }
+                                    }
+                                },
+                                update = { pv ->
+                                    @Suppress("UNUSED_VARIABLE")
+                                    val launchToken = activeLaunchId
+                                    @Suppress("UNUSED_VARIABLE")
+                                    val activeUri = currentVideo?.uri
+                                    @Suppress("UNUSED_VARIABLE")
+                                    val configToken = orientationTransitionKey
+                                    @Suppress("UNUSED_VARIABLE")
+                                    val viewportTokenW = videoViewportW
+                                    @Suppress("UNUSED_VARIABLE")
+                                    val viewportTokenH = videoViewportH
+                                    @Suppress("UNUSED_VARIABLE")
+                                    val activeAspectMode = aspectRatioMode
+                                    @Suppress("UNUSED_VARIABLE")
+                                    val assRebindToken = assOverlayRebindGeneration
+                                    val activeDisplaySettings = effectiveDisplaySettings
+                                    val currentPlayer = exoPlayer
+                                    val sv = pv.videoSurfaceView as? SurfaceView
+                                    val tv = pv.videoSurfaceView as? TextureView
+                                    pv.clipChildren = false
+                                    pv.clipToPadding = false
+                                    pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
+                                        clipChildren = false
+                                        clipToPadding = false
+                                    }
+                                    (pv.videoSurfaceView?.parent as? ViewGroup)?.apply {
+                                        clipChildren = false
+                                        clipToPadding = false
+                                    }
+                                    (pv.parent as? ViewGroup)?.apply {
+                                        clipChildren = false
+                                        clipToPadding = false
+                                    }
+                                    if (pv.player !== currentPlayer) {
+                                        if (sv != null) {
+                                            runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+                                        } else if (tv != null) {
+                                            runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
+                                        }
+                                        pv.player = null
+                                        pv.player = currentPlayer
+                                        pv.onResume()
+                                    }
+                                    forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectForLayout)
+                                    activeVideoSurfaceView = sv
+                                    playerEngine.registerBoundSurfaceView(sv)
+                                    playerViewRef = pv
+                                    com.example.player.OnyxAssSupport.syncAssOverlayInPlayerView(
+                                        playerView = pv,
+                                        assHandler = activeAssHandler,
+                                        visible = showAssOverlayNow
                                     )
-                                }
-                            }
-                        },
-                        update = { pv ->
-                            @Suppress("UNUSED_VARIABLE")
-                            val launchToken = activeLaunchId
-                            @Suppress("UNUSED_VARIABLE")
-                            val activeUri = currentVideo?.uri
-                            @Suppress("UNUSED_VARIABLE")
-                            val configToken = orientationTransitionKey
-                            @Suppress("UNUSED_VARIABLE")
-                            val viewportTokenW = videoViewportW
-                            @Suppress("UNUSED_VARIABLE")
-                            val viewportTokenH = videoViewportH
-                            @Suppress("UNUSED_VARIABLE")
-                            val activeAspectMode = aspectRatioMode
-                            val activeDisplaySettings = effectiveDisplaySettings
-                            val currentPlayer = exoPlayer
-                            val sv = pv.videoSurfaceView as? SurfaceView
-                            val tv = pv.videoSurfaceView as? TextureView
-                            pv.clipChildren = false
-                            pv.clipToPadding = false
-                            pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
-                                clipChildren = false
-                                clipToPadding = false
-                            }
-                            (pv.videoSurfaceView?.parent as? ViewGroup)?.apply {
-                                clipChildren = false
-                                clipToPadding = false
-                            }
-                            (pv.parent as? ViewGroup)?.apply {
-                                clipChildren = false
-                                clipToPadding = false
-                            }
-                            if (pv.player !== currentPlayer) {
-                                if (sv != null) {
-                                    runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
-                                } else if (tv != null) {
-                                    runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
-                                }
-                                pv.player = null
-                                pv.player = currentPlayer
-                                pv.onResume()
-                            }
-                            forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectForLayout)
-                            activeVideoSurfaceView = sv
-                            playerEngine.registerBoundSurfaceView(sv)
-                            playerViewRef = pv
-                            if (tv != null) {
-                                applyTextureSurfaceColorAndGeometry(
-                                    playerView = pv,
-                                    settings = activeDisplaySettings,
-                                    viewportW = videoViewportWf,
-                                    viewportH = videoViewportHf
-                                )
-                            }
-                        },
-                        onRelease = { pv ->
-                            pv.removeOnLayoutChangeListener(layoutChangeListener)
-                            val sv = pv.videoSurfaceView as? SurfaceView
-                            val tv = pv.videoSurfaceView as? TextureView
-                            tv?.removeOnLayoutChangeListener(textureLayoutChangeListener)
-                            if (sv != null) {
-                                runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
-                            } else if (tv != null) {
-                                OnyxVideoColorPipeline.releaseResources(tv)
-                                runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
-                            }
-                            pv.player = null
-                            pv.onPause()
-                            if (playerViewRef === pv) {
-                                playerViewRef = null
-                            }
-                            if (sv != null && activeVideoSurfaceView === sv) {
-                                activeVideoSurfaceView = null
-                                playerEngine.registerBoundSurfaceView(null)
-                            } else if (sv == null) {
-                                activeVideoSurfaceView = null
-                                playerEngine.registerBoundSurfaceView(null)
-                            }
-                        },
+                                    if (tv != null) {
+                                        applyTextureSurfaceColorAndGeometry(
+                                            playerView = pv,
+                                            settings = activeDisplaySettings,
+                                            viewportW = videoViewportWf,
+                                            viewportH = videoViewportHf
+                                        )
+                                    }
+                                },
+                                onRelease = { pv ->
+                                    pv.removeOnLayoutChangeListener(layoutChangeListener)
+                                    val sv = pv.videoSurfaceView as? SurfaceView
+                                    val tv = pv.videoSurfaceView as? TextureView
+                                    tv?.removeOnLayoutChangeListener(textureLayoutChangeListener)
+                                    com.example.player.OnyxAssSupport.removeAssOverlayFromPlayerView(pv)
+                                    if (sv != null) {
+                                        runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
+                                    } else if (tv != null) {
+                                        OnyxVideoColorPipeline.releaseResources(tv)
+                                        runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
+                                    }
+                                    pv.player = null
+                                    pv.onPause()
+                                    if (playerViewRef === pv) {
+                                        playerViewRef = null
+                                    }
+                                    if (sv != null && activeVideoSurfaceView === sv) {
+                                        activeVideoSurfaceView = null
+                                        playerEngine.registerBoundSurfaceView(null)
+                                    } else if (sv == null) {
+                                        activeVideoSurfaceView = null
+                                        playerEngine.registerBoundSurfaceView(null)
+                                    }
+                                },
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {

@@ -737,7 +737,8 @@ class NocturnePrefs(context: Context) {
                 backgroundOpacity = prefs.getFloat("stage2_sub_bg_opacity", 0f),
                 bottomMarginDp = savedBottomMargin,
                 subtitleVerticalPosition = verticalPosition,
-                isBold = prefs.getBoolean("stage2_sub_bold", true)
+                isBold = prefs.getBoolean("stage2_sub_bold", true),
+                nativeAssStylingEnabled = prefs.getBoolean("stage2_sub_native_ass_enabled", true)
             )
         }
         set(value) {
@@ -751,6 +752,7 @@ class NocturnePrefs(context: Context) {
                 .putFloat("stage2_sub_bottom_margin", value.bottomMarginDp)
                 .putFloat("stage2_sub_vertical_position", value.subtitleVerticalPosition.coerceIn(0f, 1.0f))
                 .putBoolean("stage2_sub_bold", value.isBold)
+                .putBoolean("stage2_sub_native_ass_enabled", value.nativeAssStylingEnabled)
                 .apply()
         }
 

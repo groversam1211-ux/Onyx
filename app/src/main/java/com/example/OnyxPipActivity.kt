@@ -28,6 +28,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.player.OnyxAssSupport
 import com.example.player.OnyxPipSessionHolder
 import com.example.player.OnyxSystemPipController
 import kotlinx.coroutines.flow.combine
@@ -213,6 +214,25 @@ class OnyxPipActivity : ComponentActivity() {
                 updateSubtitleOverlay(enabled, text, bitmapCues)
             }
         }
+
+        // Keep native libass ASS/SSA subtitles synchronized inside System PiP.
+        lifecycleScope.launch {
+            combine(
+                engine.assHandlerFlow,
+                engine.subtitlesEnabled,
+                engine.isActiveAssTrackRenderedByLibass
+            ) { assHandler, enabled, assActive ->
+                Pair(assHandler, enabled && assActive)
+            }.collect { (assHandler, visible) ->
+                if (!hasHandledExit && !isFinishing && !isDestroyed) {
+                    OnyxAssSupport.syncAssOverlayInPlayerView(
+                        playerView = playerView,
+                        assHandler = assHandler,
+                        visible = visible
+                    )
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -355,6 +375,8 @@ class OnyxPipActivity : ComponentActivity() {
 
     private fun detachPlayerViewSafely() {
         val pv = playerView ?: return
+        OnyxAssSupport.removeAssOverlayFromPlayerView(pv)
+        OnyxPipSessionHolder.currentSession()?.playerEngine?.requestAssOverlayRebind()
         val sv = pv.videoSurfaceView as? SurfaceView
         val attachedExo = pv.player as? ExoPlayer
         if (sv != null && attachedExo != null) {

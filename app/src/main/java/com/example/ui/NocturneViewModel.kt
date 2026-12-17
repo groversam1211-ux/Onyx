@@ -6531,6 +6531,9 @@ class NocturneViewModel @JvmOverloads constructor(
         }
         _subtitleCustomization.value = synced
         prefs.subtitleCustomization = synced
+        if (prev.nativeAssStylingEnabled != synced.nativeAssStylingEnabled) {
+            playerEngine.setNativeAssStylingEnabled(synced.nativeAssStylingEnabled)
+        }
     }
 
     fun updateVideoDisplaySettings(transform: (VideoDisplaySettings) -> VideoDisplaySettings) {

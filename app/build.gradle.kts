@@ -138,6 +138,11 @@ android {
       isUniversalApk = true
     }
   }
+  packaging {
+    jniLibs {
+      pickFirsts += "**/libass.so"
+    }
+  }
 }
 
 secrets {
@@ -170,6 +175,7 @@ dependencies {
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.session)
   implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0")
+  implementation("io.github.peerless2012:ass-media:0.5.1")
   implementation("dev.chrisbanes.haze:haze:1.6.10")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
