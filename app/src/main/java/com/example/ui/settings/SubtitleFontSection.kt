@@ -58,6 +58,7 @@ import com.example.model.SubtitleCustomization
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
+import com.example.ui.theme.RawRobotoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.resolveBuiltInFontFamily
@@ -192,7 +193,7 @@ internal fun SubtitleFontSettingsContent(
         ) {
             AppFontPreset.BUILT_IN_PRESETS.forEach { preset ->
                 val isSelected = subtitleCustomization.fontPreset == preset ||
-                    (subtitleCustomization.fontPreset == AppFontPreset.CUSTOM && !hasActiveCustomFile && preset == AppFontPreset.SYSTEM_DEFAULT)
+                    (subtitleCustomization.fontPreset == AppFontPreset.CUSTOM && !hasActiveCustomFile && preset == AppFontPreset.DEFAULT)
                 val previewFamily = remember(preset) { resolveBuiltInFontFamily(preset) }
                 val isOnyxDune = preset == AppFontPreset.ONYX_DUNE
                 val rowShape = RoundedCornerShape(14.dp)
@@ -237,7 +238,7 @@ internal fun SubtitleFontSettingsContent(
                             )
                         )
                         Text(
-                            text = "${preset.subtitle}  •  01:42:18",
+                            text = "${preset.subtitle} • 01:42:18",
                             fontFamily = previewFamily,
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp,
@@ -297,7 +298,7 @@ internal fun SubtitleFontSettingsContent(
                 savedFonts.forEach { saved ->
                     val customFamily = remember(saved.fileName) {
                         OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName)
-                            ?: FontFamily.Default
+                            ?: RawRobotoFontFamily
                     }
                     val isSelected = subtitleCustomization.fontPreset == AppFontPreset.CUSTOM &&
                         subtitleCustomization.customFontFileName == saved.fileName

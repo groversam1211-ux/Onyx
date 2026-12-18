@@ -5621,9 +5621,9 @@ private fun OpenSourceLicensesDialog(
                 "Real-time frosted glass blur surfaces for floating controls and dock"
             ),
             Triple(
-                "Inter, Space Grotesk & JetBrains Mono Fonts",
-                "SIL Open Font License 1.1 (OFL-1.1)",
-                "Bundled local UI, display, and monospace typefaces"
+                "Roboto (Apache 2.0) & Onyx Dune, Plus Jakarta Sans, Space Grotesk, Sora, JetBrains Mono (SIL OFL 1.1)",
+                "Apache 2.0 / SIL OFL 1.1",
+                "Bundled local UI, display, subtitle, and monospace typefaces"
             ),
             Triple(
                 "OpenSubtitles REST API",

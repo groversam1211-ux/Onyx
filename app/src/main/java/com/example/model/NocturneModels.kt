@@ -411,7 +411,7 @@ data class SubtitleCustomization(
     val subtitleVerticalPosition: Float = 0.10f,
     val isBold: Boolean = true,
     val nativeAssStylingEnabled: Boolean = true,
-    val fontPreset: AppFontPreset = AppFontPreset.SYSTEM_DEFAULT,
+    val fontPreset: AppFontPreset = AppFontPreset.DEFAULT,
     val customFontFileName: String = "",
     val customFontDisplayName: String = ""
 )
@@ -942,9 +942,9 @@ enum class AppFontPreset(
     val subtitle: String,
     val isBuiltIn: Boolean = true
 ) {
-    SYSTEM_DEFAULT("System Default", "Clean device typeface"),
-    ONYX_DUNE("Onyx Dune", "Signature circular arches & tabular digits"),
-    INTER("Inter", "Balanced UI sans-serif"),
+    DEFAULT("Default", "Clean standard Onyx typeface"),
+    DEVICE_FONT("Device Font", "Matches your phone's system font"),
+    ONYX_DUNE("Onyx Dune", "Signature circular arches"),
     PLUS_JAKARTA_SANS("Plus Jakarta Sans", "Warm modern geometric"),
     SPACE_GROTESK("Space Grotesk", "Editorial technical sans"),
     SORA("Sora", "Wide architectural geometric"),
@@ -955,8 +955,12 @@ enum class AppFontPreset(
         val BUILT_IN_PRESETS: List<AppFontPreset> = entries.filter { it.isBuiltIn }
 
         fun fromStorageName(raw: String?): AppFontPreset {
-            if (raw.isNullOrBlank()) return SYSTEM_DEFAULT
-            return entries.find { it.name.equals(raw, ignoreCase = true) } ?: SYSTEM_DEFAULT
+            if (raw.isNullOrBlank()) return DEFAULT
+            // Safe migration for removed/renamed legacy presets
+            if (raw.equals("INTER", ignoreCase = true) || raw.equals("SYSTEM_DEFAULT", ignoreCase = true)) {
+                return DEFAULT
+            }
+            return entries.find { it.name.equals(raw, ignoreCase = true) } ?: DEFAULT
         }
     }
 }
@@ -981,7 +985,7 @@ data class NocturneGlobalSettings(
     val navBarHeightPercent: Int = 100,
     val navBarMaxWidthPercent: Int = 100,
     val navBarButtonSpacingDp: Int = 8,
-    val appFontPreset: AppFontPreset = AppFontPreset.SYSTEM_DEFAULT,
+    val appFontPreset: AppFontPreset = AppFontPreset.DEFAULT,
     val customFontFileName: String = "",
     val customFontDisplayName: String = "",
 

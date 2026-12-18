@@ -6848,7 +6848,7 @@ class NocturneViewModel @JvmOverloads constructor(
             updateGlobalSettings {
                 it.copy(
                     appFontPreset = if (it.appFontPreset == com.example.model.AppFontPreset.CUSTOM) {
-                        com.example.model.AppFontPreset.SYSTEM_DEFAULT
+                        com.example.model.AppFontPreset.DEFAULT
                     } else {
                         it.appFontPreset
                     },
@@ -6861,7 +6861,7 @@ class NocturneViewModel @JvmOverloads constructor(
             updateSubtitleCustomization {
                 it.copy(
                     fontPreset = if (it.fontPreset == com.example.model.AppFontPreset.CUSTOM) {
-                        com.example.model.AppFontPreset.SYSTEM_DEFAULT
+                        com.example.model.AppFontPreset.DEFAULT
                     } else {
                         it.fontPreset
                     },

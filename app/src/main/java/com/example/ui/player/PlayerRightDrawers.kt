@@ -1030,7 +1030,7 @@ fun SubtitleRightDrawer(
                         key = { "built_in_${it.name}" }
                     ) { preset ->
                         val active = customization.fontPreset == preset ||
-                            (customization.fontPreset == AppFontPreset.CUSTOM && !hasActiveCustom && preset == AppFontPreset.SYSTEM_DEFAULT)
+                            (customization.fontPreset == AppFontPreset.CUSTOM && !hasActiveCustom && preset == AppFontPreset.DEFAULT)
                         val chipFamily = remember(preset) { resolveBuiltInFontFamily(preset) }
                         val isOnyxDune = preset == AppFontPreset.ONYX_DUNE
                         Box(
@@ -1073,7 +1073,7 @@ fun SubtitleRightDrawer(
                             customization.customFontFileName == saved.fileName
                         val chipFamily = remember(saved.fileName) {
                             OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName)
-                                ?: FontFamily.Default
+                                ?: com.example.ui.theme.RawRobotoFontFamily
                         }
                         Box(
                             contentAlignment = Alignment.Center,

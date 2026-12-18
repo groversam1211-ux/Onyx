@@ -386,6 +386,19 @@ object OnyxCustomFontManager {
         }
     }
 
+    private fun loadDefaultRobotoTypeface(appContext: Context, isBold: Boolean): Typeface {
+        return runCatching {
+            ResourcesCompat.getFont(
+                appContext,
+                if (isBold) R.font.roboto_bold else R.font.roboto
+            )
+        }.getOrNull() ?: if (isBold) {
+            Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        } else {
+            Typeface.SANS_SERIF
+        }
+    }
+
     /**
      * Resolves a cached android.graphics.Typeface for subtitle rendering (e.g. Media3 SubtitleView,
      * CaptionStyleCompat, and System PiP TextView) reusing existing res/font/ assets (0 KB bloat).
@@ -400,32 +413,32 @@ object OnyxCustomFontManager {
         val cacheKey = "${preset.name}#${if (preset == AppFontPreset.CUSTOM) customFileName else ""}#$isBold"
         typefaceCache[cacheKey]?.let { return it }
 
-        val baseTypeface: Typeface = when (preset) {
-            AppFontPreset.SYSTEM_DEFAULT -> Typeface.SANS_SERIF
+        val styled: Typeface = when (preset) {
+            AppFontPreset.DEFAULT -> loadDefaultRobotoTypeface(appContext, isBold)
+            AppFontPreset.DEVICE_FONT -> {
+                if (isBold) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
+            }
             AppFontPreset.ONYX_DUNE ->
-                runCatching { ResourcesCompat.getFont(appContext, R.font.onyx_dune) }.getOrNull() ?: Typeface.SANS_SERIF
-            AppFontPreset.INTER ->
-                runCatching {
-                    ResourcesCompat.getFont(appContext, if (isBold) R.font.inter_semibold else R.font.inter)
-                }.getOrNull() ?: Typeface.SANS_SERIF
+                runCatching { ResourcesCompat.getFont(appContext, R.font.onyx_dune) }.getOrNull()
+                    ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.PLUS_JAKARTA_SANS ->
                 runCatching {
                     ResourcesCompat.getFont(
                         appContext,
                         if (isBold) R.font.plus_jakarta_sans_semibold else R.font.plus_jakarta_sans
                     )
-                }.getOrNull() ?: Typeface.SANS_SERIF
+                }.getOrNull() ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.SPACE_GROTESK ->
                 runCatching {
                     ResourcesCompat.getFont(
                         appContext,
                         if (isBold) R.font.space_grotesk_semibold else R.font.space_grotesk
                     )
-                }.getOrNull() ?: Typeface.SANS_SERIF
+                }.getOrNull() ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.SORA ->
                 runCatching {
                     ResourcesCompat.getFont(appContext, if (isBold) R.font.sora_semibold else R.font.sora)
-                }.getOrNull() ?: Typeface.SANS_SERIF
+                }.getOrNull() ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.JETBRAINS_MONO ->
                 runCatching {
                     ResourcesCompat.getFont(
@@ -433,16 +446,14 @@ object OnyxCustomFontManager {
                         if (isBold) R.font.jetbrains_mono_semibold else R.font.jetbrains_mono
                     )
                 }.getOrNull() ?: Typeface.MONOSPACE
-            AppFontPreset.CUSTOM ->
-                loadCachedCustomTypeface(appContext, customFileName) ?: Typeface.SANS_SERIF
-        }
-
-        val styled = if (isBold && preset == AppFontPreset.SYSTEM_DEFAULT) {
-            Typeface.create(baseTypeface, Typeface.BOLD)
-        } else if (isBold && preset == AppFontPreset.CUSTOM) {
-            Typeface.create(baseTypeface, Typeface.BOLD)
-        } else {
-            baseTypeface
+            AppFontPreset.CUSTOM -> {
+                val customTf = loadCachedCustomTypeface(appContext, customFileName)
+                if (customTf != null) {
+                    if (isBold) Typeface.create(customTf, Typeface.BOLD) else customTf
+                } else {
+                    loadDefaultRobotoTypeface(appContext, isBold)
+                }
+            }
         }
         typefaceCache[cacheKey] = styled
         return styled

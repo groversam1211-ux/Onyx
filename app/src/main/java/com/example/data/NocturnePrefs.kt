@@ -743,7 +743,7 @@ class NocturnePrefs(context: Context) {
                 isBold = prefs.getBoolean("stage2_sub_bold", true),
                 nativeAssStylingEnabled = prefs.getBoolean("stage2_sub_native_ass_enabled", true),
                 fontPreset = AppFontPreset.fromStorageName(
-                    prefs.getString("stage2_sub_font_preset", AppFontPreset.SYSTEM_DEFAULT.name)
+                    prefs.getString("stage2_sub_font_preset", AppFontPreset.DEFAULT.name)
                 ),
                 customFontFileName = prefs.getString("stage2_sub_custom_font_file", "")?.trim().orEmpty(),
                 customFontDisplayName = prefs.getString("stage2_sub_custom_font_name", "")?.trim().orEmpty()
@@ -1616,7 +1616,7 @@ class NocturnePrefs(context: Context) {
                 navBarMaxWidthPercent = prefs.getInt("onyx_nav_bar_max_width_percent_v1", 100).coerceIn(65, 100),
                 navBarButtonSpacingDp = prefs.getInt("onyx_nav_bar_button_spacing_dp_v1", 8).coerceIn(0, 32),
                 appFontPreset = AppFontPreset.fromStorageName(
-                    prefs.getString("onyx_app_font_preset_v1", AppFontPreset.SYSTEM_DEFAULT.name)
+                    prefs.getString("onyx_app_font_preset_v1", AppFontPreset.DEFAULT.name)
                 ),
                 customFontFileName = prefs.getString("onyx_custom_font_file_v1", "")?.trim().orEmpty(),
                 customFontDisplayName = prefs.getString("onyx_custom_font_name_v1", "")?.trim().orEmpty(),

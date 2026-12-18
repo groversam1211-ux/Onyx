@@ -1231,20 +1231,21 @@ fun MyApplicationTheme(
     val effectiveFontPreset = if (
         globalSettings.appFontPreset == AppFontPreset.CUSTOM && activeCustomFamily == null
     ) {
-        AppFontPreset.SYSTEM_DEFAULT
+        AppFontPreset.DEFAULT
     } else {
         globalSettings.appFontPreset
     }
     val activeTypography = remember(effectiveFontPreset, activeCustomFamily) {
         val primaryFamily = when (effectiveFontPreset) {
-            AppFontPreset.CUSTOM -> activeCustomFamily ?: FontFamily.Default
+            AppFontPreset.CUSTOM -> activeCustomFamily ?: RawRobotoFontFamily
             else -> resolveBuiltInFontFamily(effectiveFontPreset)
         }
         val monoFamily = when (effectiveFontPreset) {
             AppFontPreset.ONYX_DUNE -> RawOnyxDuneFontFamily
             AppFontPreset.JETBRAINS_MONO -> RawJetBrainsMonoFontFamily
             AppFontPreset.CUSTOM -> activeCustomFamily ?: RawJetBrainsMonoFontFamily
-            AppFontPreset.SYSTEM_DEFAULT -> RawJetBrainsMonoFontFamily
+            AppFontPreset.DEFAULT -> RawJetBrainsMonoFontFamily
+            AppFontPreset.DEVICE_FONT -> FontFamily.Default
             else -> primaryFamily
         }
         updateActiveAppFont(effectiveFontPreset, activeCustomFamily)
