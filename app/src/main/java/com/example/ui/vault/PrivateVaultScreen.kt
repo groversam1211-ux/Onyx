@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,7 +35,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import com.example.ui.components.rememberOnyxLazyGridState
 import com.example.ui.components.rememberOnyxLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,15 +48,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.rounded.Close
@@ -58,6 +67,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +76,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -138,6 +150,8 @@ fun PrivateVaultScreen(
     onDeleteVaultVideos: (List<VideoItem>) -> Unit = {},
     onLockPublicVideosInVault: (List<String>) -> Unit,
     listSwipeGesturesEnabled: Boolean = true,
+    isGridView: Boolean = false,
+    onToggleGridView: () -> Unit = {},
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit,
     isScrollSyncEnabled: Boolean = true
 ) {
@@ -250,6 +264,35 @@ fun PrivateVaultScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    IconButton(
+                        onClick = onToggleGridView,
+                        modifier = Modifier.testTag("vault_view_toggle_button")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(onyxTheme.glassSurfaceColor)
+                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = if (isGridView) {
+                                    Icons.AutoMirrored.Filled.FormatListBulleted
+                                } else {
+                                    Icons.Default.GridView
+                                },
+                                contentDescription = if (isGridView) {
+                                    "Switch to List View"
+                                } else {
+                                    "Switch to Grid View"
+                                },
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
                     if (vaultVideos.isNotEmpty()) {
                         IconButton(
                             onClick = { showAddVideosDialog = true },
@@ -389,50 +432,299 @@ fun PrivateVaultScreen(
                         listBaseBottomPadding
                     }
 
-                    val vaultListState = rememberOnyxLazyListState(prefetchItemCount = 4)
                     val vaultContext = LocalContext.current
                     val latestVaultVideos by rememberUpdatedState(visibleVaultVideos)
-                    LaunchedEffect(vaultListState) {
-                        snapshotFlow {
-                            if (vaultListState.isScrollInProgress) {
-                                null
-                            } else {
-                                vaultListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                    val keyedVaultVideos = remember(visibleVaultVideos) {
+                        visibleVaultVideos.withUniqueLazyKeys { it.stableItemKey }
+                    }
+
+                    if (isGridView) {
+                        val vaultGridState = rememberOnyxLazyGridState(prefetchLineCount = 2)
+                        LaunchedEffect(vaultGridState) {
+                            snapshotFlow {
+                                if (vaultGridState.isScrollInProgress) {
+                                    null
+                                } else {
+                                    vaultGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                                }
                             }
+                                .distinctUntilChanged()
+                                .collectLatest { lastVisibleIdx ->
+                                    if (lastVisibleIdx == null) return@collectLatest
+                                    delay(70L)
+                                    if (vaultGridState.isScrollInProgress) return@collectLatest
+                                    val currentList = latestVaultVideos
+                                    if (lastVisibleIdx >= 0 && lastVisibleIdx + 1 < currentList.size) {
+                                        val endIdx = (lastVisibleIdx + 4).coerceAtMost(currentList.lastIndex)
+                                        val targets = currentList.subList(lastVisibleIdx + 1, endIdx + 1).toList()
+                                        withContext(Dispatchers.IO) {
+                                            targets.forEach { target ->
+                                                if (OnyxThumbnailLoader.getFromMemory(target, isVault = true) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(
+                                                        context = vaultContext,
+                                                        video = target,
+                                                        isVault = true
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                         }
-                            .distinctUntilChanged()
-                            .collectLatest { lastVisibleIdx ->
-                                if (lastVisibleIdx == null) return@collectLatest
-                                delay(70L)
-                                if (vaultListState.isScrollInProgress) return@collectLatest
-                                val currentList = latestVaultVideos
-                                if (lastVisibleIdx >= 0 && lastVisibleIdx + 1 < currentList.size) {
-                                    val endIdx = (lastVisibleIdx + 4).coerceAtMost(currentList.lastIndex)
-                                    val targets = currentList.subList(lastVisibleIdx + 1, endIdx + 1).toList()
-                                    withContext(Dispatchers.IO) {
-                                        targets.forEach { target ->
-                                            if (OnyxThumbnailLoader.getFromMemory(target, isVault = true) == null) {
-                                                OnyxThumbnailLoader.loadThumbnail(
-                                                    context = vaultContext,
-                                                    video = target,
-                                                    isVault = true
+                        OnyxAutoHideScrollStateSync(gridState = vaultGridState, enabled = isScrollSyncEnabled)
+                        LazyVerticalGrid(
+                            state = vaultGridState,
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = listBottomPadding
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("vault_videos_grid")
+                        ) {
+                            items(
+                                items = keyedVaultVideos,
+                                key = { it.second },
+                                contentType = { "vault_video_grid_card" }
+                            ) { (video, _) ->
+                                val uriStr = video.uriString
+                                val itemKey = video.stableItemKey
+                                val isSelected = uriStr in selectedVaultUris
+                                val durationLabel = video.formattedDuration
+                                val metaLabel = video.vaultMetaLine
+                                val toggleSelection: () -> Unit = remember(uriStr, isSelected) {
+                                    {
+                                        selectedVaultUris = if (isSelected) {
+                                            selectedVaultUris - uriStr
+                                        } else {
+                                            selectedVaultUris + uriStr
+                                        }
+                                    }
+                                }
+                                var showCardMenu by remember(itemKey) { mutableStateOf(false) }
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = OnyxSwipeFadeInSpec,
+                                            fadeOutSpec = OnyxSwipeFadeOutSpec,
+                                            placementSpec = OnyxSwipePlacementSpec
+                                        )
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (isVaultSelectionActive) {
+                                                    toggleSelection()
+                                                } else {
+                                                    onPlayVaultVideo(video, vaultVideos)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                toggleSelection()
+                                            }
+                                        )
+                                        .testTag("vault_grid_item_${video.id}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(16f / 9f)
+                                            .clip(thumbShape)
+                                            .background(Color(0xFF141416))
+                                            .border(
+                                                width = if (isSelected) 1.5.dp else 0.6.dp,
+                                                color = if (isSelected) accent else Color.White.copy(alpha = 0.10f),
+                                                shape = thumbShape
+                                            )
+                                    ) {
+                                        thumbnailContent(video, Modifier.fillMaxSize())
+                                        if (isVaultSelectionActive) {
+                                            Icon(
+                                                imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                                contentDescription = "Select Vault Video",
+                                                tint = if (isSelected) accent else Color.White,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(6.dp)
+                                                    .size(18.dp)
+                                            )
+                                        }
+                                        if (durationLabel.isNotEmpty()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(6.dp)
+                                                    .clip(badgeShape4Dp)
+                                                    .background(OledBlack.copy(alpha = 0.82f))
+                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = durationLabel,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 10.sp,
+                                                    color = Color.White
                                                 )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = video.title,
+                                                fontFamily = SpaceGroteskFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.sp,
+                                                color = TextPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (metaLabel.isNotEmpty()) {
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = metaLabel,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 10.5.sp,
+                                                    color = TextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+
+                                        if (!isVaultSelectionActive) {
+                                            Box {
+                                                Box(
+                                                    contentAlignment = Alignment.TopEnd,
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .clip(CircleShape)
+                                                        .clickable { showCardMenu = true }
+                                                        .padding(4.dp)
+                                                        .testTag("vault_grid_more_${video.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.MoreVert,
+                                                        contentDescription = "Vault Video Actions",
+                                                        tint = TextSecondary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                                DropdownMenu(
+                                                    expanded = showCardMenu,
+                                                    onDismissRequest = { showCardMenu = false },
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    containerColor = if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else onyxTheme.glassSurfaceColor,
+                                                    tonalElevation = 0.dp,
+                                                    shadowElevation = 0.dp,
+                                                    border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Play", color = TextPrimary, fontSize = 13.sp) },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                Icons.Default.PlayArrow,
+                                                                contentDescription = null,
+                                                                tint = TextPrimary,
+                                                                modifier = Modifier.size(17.dp)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showCardMenu = false
+                                                            onPlayVaultVideo(video, vaultVideos)
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Restore to Public", color = TextPrimary, fontSize = 13.sp) },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                Icons.Default.LockOpen,
+                                                                contentDescription = null,
+                                                                tint = TextPrimary,
+                                                                modifier = Modifier.size(17.dp)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showCardMenu = false
+                                                            optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                                                            onRestoreVideoToPublic(video)
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Delete", color = NocturneCoral, fontSize = 13.sp) },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                Icons.Default.DeleteOutline,
+                                                                contentDescription = null,
+                                                                tint = NocturneCoral,
+                                                                modifier = Modifier.size(17.dp)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showCardMenu = false
+                                                            vaultVideosToDelete = listOf(video)
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                    }
+                        }
+                    } else {
+                        val vaultListState = rememberOnyxLazyListState(prefetchItemCount = 4)
+                        LaunchedEffect(vaultListState) {
+                            snapshotFlow {
+                                if (vaultListState.isScrollInProgress) {
+                                    null
+                                } else {
+                                    vaultListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                                }
+                            }
+                                .distinctUntilChanged()
+                                .collectLatest { lastVisibleIdx ->
+                                    if (lastVisibleIdx == null) return@collectLatest
+                                    delay(70L)
+                                    if (vaultListState.isScrollInProgress) return@collectLatest
+                                    val currentList = latestVaultVideos
+                                    if (lastVisibleIdx >= 0 && lastVisibleIdx + 1 < currentList.size) {
+                                        val endIdx = (lastVisibleIdx + 4).coerceAtMost(currentList.lastIndex)
+                                        val targets = currentList.subList(lastVisibleIdx + 1, endIdx + 1).toList()
+                                        withContext(Dispatchers.IO) {
+                                            targets.forEach { target ->
+                                                if (OnyxThumbnailLoader.getFromMemory(target, isVault = true) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(
+                                                        context = vaultContext,
+                                                        video = target,
+                                                        isVault = true
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                        }
 
-                    val keyedVaultVideos = remember(visibleVaultVideos) {
-                        visibleVaultVideos.withUniqueLazyKeys { it.stableItemKey }
-                    }
-                    OnyxAutoHideScrollStateSync(listState = vaultListState, enabled = isScrollSyncEnabled)
-                    LazyColumn(
-                        state = vaultListState,
-                        contentPadding = PaddingValues(bottom = listBottomPadding),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
+                        OnyxAutoHideScrollStateSync(listState = vaultListState, enabled = isScrollSyncEnabled)
+                        LazyColumn(
+                            state = vaultListState,
+                            contentPadding = PaddingValues(bottom = listBottomPadding),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("vault_videos_list")
+                        ) {
                         items(
                             items = keyedVaultVideos,
                             key = { it.second },
@@ -608,6 +900,7 @@ fun PrivateVaultScreen(
                                 )
                             }
                         }
+                    }
                     }
 
                     // Floating Vault Multi-Select Batch Action Bar positioned cleanly ABOVE the floating bottom nav pill

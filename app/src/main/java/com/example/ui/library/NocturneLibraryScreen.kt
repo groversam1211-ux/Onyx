@@ -372,6 +372,7 @@ fun NocturneLibraryScreen(
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val vaultVideos by viewModel.vaultVideos.collectAsState()
+    val isVaultGridView by viewModel.isVaultGridView.collectAsState()
     val customStreamEntries by viewModel.customStreamEntries.collectAsState()
     val favoriteStreamUris by viewModel.favoriteStreamUris.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
@@ -1063,7 +1064,11 @@ fun NocturneLibraryScreen(
                                     },
                                     onFolderLongClick = { folder -> folderForOptionsSheet = folder },
                                     onPlayVideo = { video, queue ->
-                                        viewModel.openLibraryVideoSafely(video, queue)
+                                        viewModel.openLibraryVideoSafely(
+                                            video = video,
+                                            queue = queue,
+                                            preserveExplicitQueue = true
+                                        )
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = toggleFavoriteWithSnackbar,
@@ -1160,6 +1165,8 @@ fun NocturneLibraryScreen(
                                         requestLockInVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
+                                    isGridView = isVaultGridView,
+                                    onToggleGridView = { viewModel.toggleVaultGridView() },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) },
                                     isScrollSyncEnabled = isDisplayTabActive
                                 )
@@ -1430,6 +1437,8 @@ fun NocturneLibraryScreen(
                                         requestLockInVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
+                                    isGridView = isVaultGridView,
+                                    onToggleGridView = { viewModel.toggleVaultGridView() },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) },
                                     isScrollSyncEnabled = targetSubScreen == LibrarySubScreen.PRIVATE_VAULT
                                 )
@@ -1624,7 +1633,11 @@ fun NocturneLibraryScreen(
                                     },
                                     onFolderLongClick = { folder -> folderForOptionsSheet = folder },
                                     onPlayVideo = { video, queue ->
-                                        viewModel.openLibraryVideoSafely(video, queue)
+                                        viewModel.openLibraryVideoSafely(
+                                            video = video,
+                                            queue = queue,
+                                            preserveExplicitQueue = true
+                                        )
                                     },
                                     onToggleSelectVideo = { viewModel.toggleSelectVideo(it) },
                                     onToggleFavorite = toggleFavoriteWithSnackbar,
@@ -7687,12 +7700,12 @@ private fun OnyxSearchTabContent(
                         onInspectVideo = onInspectVideo
                     )
                 }
-                val onRowClick = remember(video, uriStr, isSearchMultiSelect, filteredVideos, onToggleSelectVideo, onPlayVideo) {
+                val onRowClick = remember(video, uriStr, isSearchMultiSelect, visibleSearchVideos, onToggleSelectVideo, onPlayVideo) {
                     {
                         if (isSearchMultiSelect) {
                             onToggleSelectVideo(uriStr)
                         } else {
-                            onPlayVideo(video, filteredVideos)
+                            onPlayVideo(video, visibleSearchVideos)
                         }
                     }
                 }
@@ -7702,7 +7715,7 @@ private fun OnyxSearchTabContent(
                     uriStr,
                     isSearchMultiSelect,
                     globalSettings.selectThumbnailToMultiSelect,
-                    filteredVideos,
+                    visibleSearchVideos,
                     onToggleSelectVideo,
                     onPlayVideo
                 ) {
@@ -7710,7 +7723,7 @@ private fun OnyxSearchTabContent(
                         if (globalSettings.selectThumbnailToMultiSelect || isSearchMultiSelect) {
                             onToggleSelectVideo(uriStr)
                         } else {
-                            onPlayVideo(video, filteredVideos)
+                            onPlayVideo(video, visibleSearchVideos)
                         }
                     }
                 }
@@ -7739,7 +7752,7 @@ private fun OnyxSearchTabContent(
                             onClick = onRowClick,
                             onLongClick = onRowLongClick,
                             onThumbnailClick = onRowThumbClick,
-                            onPlay = remember(video, filteredVideos, onPlayVideo) { { onPlayVideo(video, filteredVideos) } },
+                            onPlay = remember(video, visibleSearchVideos, onPlayVideo) { { onPlayVideo(video, visibleSearchVideos) } },
                             onToggleFavorite = remember(uriStr, onToggleFavorite) { { onToggleFavorite(uriStr) } },
                             onTogglePin = remember(uriStr, onTogglePinVideo) { { onTogglePinVideo(uriStr) } },
                             onAddToPlaylist = remember(uriStr, onAddToPlaylist) { { onAddToPlaylist(uriStr) } },

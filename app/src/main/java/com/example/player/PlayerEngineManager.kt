@@ -130,6 +130,129 @@ import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+import kotlin.random.Random
+
+/**
+ * Tracks unplayed indices and played history strictly within the active playback queue
+ * so Shuffle never repeats immediately, never jumps outside the scoped queue (Search results,
+ * single Folder, or Private Vault), and handles 1-item queues and Loop modes cleanly.
+ */
+internal class OnyxQueueShuffleTracker {
+    private var trackedKeys: List<String> = emptyList()
+    private val unplayedIndices: MutableList<Int> = mutableListOf()
+    private val historyIndices: MutableList<Int> = mutableListOf()
+
+    fun syncQueue(queueKeys: List<String>, currentIdx: Int) {
+        if (queueKeys != trackedKeys) {
+            trackedKeys = queueKeys.toList()
+            historyIndices.clear()
+            unplayedIndices.clear()
+            for (i in queueKeys.indices) {
+                if (i != currentIdx) {
+                    unplayedIndices.add(i)
+                }
+            }
+        } else if (currentIdx in queueKeys.indices) {
+            unplayedIndices.remove(currentIdx)
+        }
+    }
+
+    fun onShuffleToggled(enabled: Boolean, queueKeys: List<String>, currentIdx: Int) {
+        trackedKeys = queueKeys.toList()
+        historyIndices.clear()
+        unplayedIndices.clear()
+        if (enabled) {
+            for (i in queueKeys.indices) {
+                if (i != currentIdx) {
+                    unplayedIndices.add(i)
+                }
+            }
+        }
+    }
+
+    fun onQueueItemMoved(newQueueKeys: List<String>, fromIndex: Int, toIndex: Int) {
+        fun remap(idx: Int): Int = when {
+            idx == fromIndex -> toIndex
+            fromIndex < toIndex && idx in (fromIndex + 1)..toIndex -> idx - 1
+            fromIndex > toIndex && idx in toIndex until fromIndex -> idx + 1
+            else -> idx
+        }
+        trackedKeys = newQueueKeys.toList()
+        val remappedUnplayed = unplayedIndices.map(::remap).filter { it in newQueueKeys.indices }.distinct()
+        unplayedIndices.clear()
+        unplayedIndices.addAll(remappedUnplayed)
+        val remappedHistory = historyIndices.map(::remap).filter { it in newQueueKeys.indices }
+        historyIndices.clear()
+        historyIndices.addAll(remappedHistory)
+    }
+
+    fun onQueueItemRemovedKeys(newQueueKeys: List<String>, removedIndex: Int, currentIdx: Int) {
+        fun shift(idx: Int): Int? = when {
+            idx == removedIndex -> null
+            idx > removedIndex -> idx - 1
+            else -> idx
+        }
+        trackedKeys = newQueueKeys.toList()
+        val shiftedUnplayed = unplayedIndices.mapNotNull(::shift)
+            .filter { it in newQueueKeys.indices && it != currentIdx }
+            .distinct()
+        unplayedIndices.clear()
+        unplayedIndices.addAll(shiftedUnplayed)
+        val shiftedHistory = historyIndices.mapNotNull(::shift)
+            .filter { it in newQueueKeys.indices }
+        historyIndices.clear()
+        historyIndices.addAll(shiftedHistory)
+    }
+
+    fun nextShuffledIndex(
+        queueKeys: List<String>,
+        currentIdx: Int,
+        allowRefill: Boolean,
+        randomPick: (Int) -> Int
+    ): Int? {
+        if (queueKeys.isEmpty()) return null
+        if (queueKeys.size == 1) {
+            return if (allowRefill) 0 else null
+        }
+        syncQueue(queueKeys, currentIdx)
+        unplayedIndices.remove(currentIdx)
+        if (unplayedIndices.isEmpty()) {
+            if (!allowRefill) return null
+            for (i in queueKeys.indices) {
+                if (i != currentIdx) {
+                    unplayedIndices.add(i)
+                }
+            }
+            if (unplayedIndices.isEmpty()) return null
+        }
+        val chosenPos = randomPick(unplayedIndices.size).coerceIn(0, unplayedIndices.lastIndex)
+        val nextIdx = unplayedIndices.removeAt(chosenPos)
+        if (currentIdx in queueKeys.indices && currentIdx != nextIdx) {
+            historyIndices.add(currentIdx)
+        }
+        return nextIdx
+    }
+
+    fun previousShuffledIndex(queueKeys: List<String>, currentIdx: Int): Int? {
+        if (queueKeys.size <= 1) return null
+        syncQueue(queueKeys, currentIdx)
+        while (historyIndices.isNotEmpty()) {
+            val prevIdx = historyIndices.removeAt(historyIndices.lastIndex)
+            if (prevIdx in queueKeys.indices && prevIdx != currentIdx) {
+                if (currentIdx in queueKeys.indices && currentIdx !in unplayedIndices) {
+                    unplayedIndices.add(currentIdx)
+                }
+                return prevIdx
+            }
+        }
+        return null
+    }
+
+    fun hasHistory(queueKeys: List<String>, currentIdx: Int): Boolean {
+        if (queueKeys != trackedKeys) return false
+        return historyIndices.any { it in queueKeys.indices && it != currentIdx }
+    }
+}
 
 /**
  * Adaptive RAM-aware local-storage DefaultLoadControl tuned for high-bitrate 4K UHD Blu-ray
@@ -848,6 +971,7 @@ class PlayerEngineManager(
 
     private val _playlistQueue = MutableStateFlow<List<VideoItem>>(emptyList())
     val playlistQueue: StateFlow<List<VideoItem>> = _playlistQueue.asStateFlow()
+    private val shuffleTracker = OnyxQueueShuffleTracker()
 
     private val _activeDecoder = MutableStateFlow(prefs.defaultDecoderMode)
     val activeDecoder: StateFlow<DecoderMode> = _activeDecoder.asStateFlow()
@@ -2366,6 +2490,31 @@ class PlayerEngineManager(
             .build()
     }
 
+    private fun setScopedPlaylistQueue(rawQueue: List<VideoItem>, currentVideo: VideoItem?) {
+        val targetVideo = currentVideo ?: _currentVideo.value
+        val sanitizedQueue = when {
+            rawQueue.isEmpty() -> if (targetVideo != null) listOf(targetVideo) else emptyList()
+            targetVideo != null -> {
+                val targetIsVault = isVaultVideo(targetVideo)
+                val isolated = if (targetIsVault) {
+                    rawQueue.filter { isVaultVideo(it) }
+                } else {
+                    rawQueue.filterNot { isVaultVideo(it) }
+                }
+                when {
+                    isolated.isEmpty() -> listOf(targetVideo)
+                    isolated.any { it.uri == targetVideo.uri } -> isolated
+                    else -> listOf(targetVideo) + isolated
+                }
+            }
+            else -> rawQueue
+        }
+        _playlistQueue.value = sanitizedQueue
+        val keys = sanitizedQueue.map { it.uri.toString() }
+        val activeIdx = targetVideo?.let { vid -> sanitizedQueue.indexOfFirst { it.uri == vid.uri } } ?: -1
+        shuffleTracker.syncQueue(keys, activeIdx)
+    }
+
     private fun hasQueueNext(): Boolean {
         val queue = _playlistQueue.value
         if (queue.size <= 1) return false
@@ -2379,6 +2528,10 @@ class PlayerEngineManager(
         if (queue.isEmpty()) return false
         if (_currentPositionMs.value > 4_000L) return true
         val currentIdx = queue.indexOfFirst { it.uri == _currentVideo.value?.uri }
+        if (_isShuffleEnabled.value && queue.size > 1) {
+            val keys = queue.map { it.uri.toString() }
+            if (shuffleTracker.hasHistory(keys, currentIdx)) return true
+        }
         return currentIdx > 0
     }
 
@@ -2478,10 +2631,20 @@ class PlayerEngineManager(
         }
 
         // 6. Shuffle
+        val prevShuffle = _isShuffleEnabled.value
         if (rem.shuffle) {
             _isShuffleEnabled.value = prefs.savedShuffleEnabled
         } else if (isNewPlayerSession) {
             _isShuffleEnabled.value = false
+        }
+        if (_isShuffleEnabled.value != prevShuffle) {
+            val queue = _playlistQueue.value
+            val currentIdx = queue.indexOfFirst { it.uri == video.uri }
+            shuffleTracker.onShuffleToggled(
+                enabled = _isShuffleEnabled.value,
+                queueKeys = queue.map { it.uri.toString() },
+                currentIdx = currentIdx
+            )
         }
 
         // 7. Mute
@@ -2567,9 +2730,9 @@ class PlayerEngineManager(
 
     fun updateScopedQueueIfNeeded(scopedQueue: List<VideoItem>) {
         if (scopedQueue.isEmpty()) return
-        val currentUri = _currentVideo.value?.uri ?: return
-        if (scopedQueue.any { it.uri == currentUri }) {
-            _playlistQueue.value = scopedQueue
+        val currentVid = _currentVideo.value ?: return
+        if (scopedQueue.any { it.uri == currentVid.uri }) {
+            setScopedPlaylistQueue(scopedQueue, currentVid)
         }
     }
 
@@ -2646,7 +2809,7 @@ class PlayerEngineManager(
         )
 
         _currentVideo.value = video
-        _playlistQueue.value = if (queue.isNotEmpty()) queue else listOf(video)
+        setScopedPlaylistQueue(queue, video)
         activeStreamQuality = streamQuality
         if (video.width > 0 && video.height > 0) {
             _videoWidth.value = video.width
@@ -2763,7 +2926,7 @@ class PlayerEngineManager(
         warmLoadedVideoUri = null
 
         _currentVideo.value = video
-        _playlistQueue.value = if (queue.isNotEmpty()) queue else listOf(video)
+        setScopedPlaylistQueue(queue, video)
         activeStreamQuality = streamQuality
         if (video.width > 0 && video.height > 0) {
             _videoWidth.value = video.width
@@ -2858,7 +3021,7 @@ class PlayerEngineManager(
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = isNewPlayerSession)
 
         _currentVideo.value = video
-        _playlistQueue.value = if (queue.isNotEmpty()) queue else listOf(video)
+        setScopedPlaylistQueue(queue, video)
         activeStreamQuality = streamQuality
         if (video.width > 0 && video.height > 0) {
             _videoWidth.value = video.width
@@ -3280,7 +3443,7 @@ class PlayerEngineManager(
             return false
         }
         if (queue.isNotEmpty()) {
-            _playlistQueue.value = queue
+            setScopedPlaylistQueue(queue, _currentVideo.value)
         }
         _currentVideo.value?.let { vid ->
             applyRememberedStatesBeforePlayback(video = vid, isNewPlayerSession = true)
@@ -3396,9 +3559,9 @@ class PlayerEngineManager(
         applyRememberedStatesBeforePlayback(video = video, isNewPlayerSession = true)
         _currentVideo.value = video
         if (queue.isNotEmpty()) {
-            _playlistQueue.value = queue
+            setScopedPlaylistQueue(queue, video)
         } else if (_playlistQueue.value.isEmpty()) {
-            _playlistQueue.value = listOf(video)
+            setScopedPlaylistQueue(listOf(video), video)
         }
         if (video.width > 0 && video.height > 0) {
             _videoWidth.value = video.width
@@ -4837,6 +5000,14 @@ class PlayerEngineManager(
         if (prefs.globalSettings.rememberState.shuffle) {
             prefs.savedShuffleEnabled = next
         }
+        val queue = _playlistQueue.value
+        val currentUri = _currentVideo.value?.uri
+        val currentIdx = queue.indexOfFirst { it.uri == currentUri }
+        shuffleTracker.onShuffleToggled(
+            enabled = next,
+            queueKeys = queue.map { it.uri.toString() },
+            currentIdx = currentIdx
+        )
         return next
     }
 
@@ -6137,6 +6308,11 @@ class PlayerEngineManager(
         val item = current.removeAt(fromIndex)
         current.add(toIndex, item)
         _playlistQueue.value = current
+        shuffleTracker.onQueueItemMoved(
+            newQueueKeys = current.map { it.uri.toString() },
+            fromIndex = fromIndex,
+            toIndex = toIndex
+        )
     }
 
     fun removeFromQueue(index: Int) {
@@ -6144,19 +6320,56 @@ class PlayerEngineManager(
         if (index !in current.indices || current.size <= 1) return
         current.removeAt(index)
         _playlistQueue.value = current
+        val currentUri = _currentVideo.value?.uri
+        val currentIdx = current.indexOfFirst { it.uri == currentUri }
+        shuffleTracker.onQueueItemRemovedKeys(
+            newQueueKeys = current.map { it.uri.toString() },
+            removedIndex = index,
+            currentIdx = currentIdx
+        )
     }
 
     fun playNext() {
+        playNextInternal(fromAutoAdvance = false)
+    }
+
+    private fun playNextInternal(fromAutoAdvance: Boolean) {
         val queue = _playlistQueue.value
-        if (queue.isEmpty()) return
+        if (queue.isEmpty()) {
+            if (fromAutoAdvance) _isPlaying.value = false
+            return
+        }
         val currentUri = _currentVideo.value?.uri
         val currentIdx = queue.indexOfFirst { it.uri == currentUri }.coerceAtLeast(0)
-        val nextIdx = if (_isShuffleEnabled.value && queue.size > 1) {
-            queue.indices.filter { it != currentIdx }.random()
+        val nextIdx = if (queue.size <= 1) {
+            if (_loopMode.value == LoopMode.LOOP_FOLDER) {
+                0
+            } else {
+                if (fromAutoAdvance) _isPlaying.value = false
+                return
+            }
+        } else if (_isShuffleEnabled.value) {
+            val allowRefill = (_loopMode.value == LoopMode.LOOP_FOLDER) || !fromAutoAdvance
+            val picked = shuffleTracker.nextShuffledIndex(
+                queueKeys = queue.map { it.uri.toString() },
+                currentIdx = currentIdx,
+                allowRefill = allowRefill,
+                randomPick = { bound -> Random.nextInt(bound) }
+            )
+            if (picked == null) {
+                if (fromAutoAdvance) _isPlaying.value = false
+                return
+            }
+            picked
         } else {
             val candidate = currentIdx + 1
             if (candidate > queue.lastIndex) {
-                if (_loopMode.value == LoopMode.LOOP_FOLDER) 0 else return
+                if (_loopMode.value == LoopMode.LOOP_FOLDER) {
+                    0
+                } else {
+                    if (fromAutoAdvance) _isPlaying.value = false
+                    return
+                }
             } else {
                 candidate
             }
@@ -6178,7 +6391,22 @@ class PlayerEngineManager(
         }
         val currentUri = _currentVideo.value?.uri
         val currentIdx = queue.indexOfFirst { it.uri == currentUri }.coerceAtLeast(0)
-        val prevIdx = (currentIdx - 1).coerceAtLeast(0)
+        val prevIdx = if (_isShuffleEnabled.value && queue.size > 1) {
+            shuffleTracker.previousShuffledIndex(
+                queueKeys = queue.map { it.uri.toString() },
+                currentIdx = currentIdx
+            ) ?: if (_loopMode.value == LoopMode.LOOP_FOLDER) {
+                (currentIdx - 1 + queue.size) % queue.size
+            } else {
+                (currentIdx - 1).coerceAtLeast(0)
+            }
+        } else {
+            if (_loopMode.value == LoopMode.LOOP_FOLDER && currentIdx == 0 && queue.size > 1) {
+                queue.lastIndex
+            } else {
+                (currentIdx - 1).coerceAtLeast(0)
+            }
+        }
         loadAndPlayVideo(
             video = queue[prevIdx],
             queue = queue,
@@ -6226,16 +6454,10 @@ class PlayerEngineManager(
                 play()
             }
             LoopMode.LOOP_FOLDER -> {
-                playNext()
+                playNextInternal(fromAutoAdvance = true)
             }
             LoopMode.OFF -> {
-                val queue = _playlistQueue.value
-                val currentIdx = queue.indexOfFirst { it.uri == current?.uri }
-                if (currentIdx in 0 until queue.lastIndex) {
-                    playNext()
-                } else {
-                    _isPlaying.value = false
-                }
+                playNextInternal(fromAutoAdvance = true)
             }
         }
     }

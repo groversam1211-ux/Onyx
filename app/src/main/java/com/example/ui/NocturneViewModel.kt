@@ -901,6 +901,9 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _lockedVaultUris = MutableStateFlow(prefs.lockedVaultUris)
     val lockedVaultUris: StateFlow<Set<String>> = _lockedVaultUris.asStateFlow()
 
+    private val _isVaultGridView = MutableStateFlow(prefs.isVaultGridView)
+    val isVaultGridView: StateFlow<Boolean> = _isVaultGridView.asStateFlow()
+
     private val _selectedVideoUris = MutableStateFlow<Set<String>>(emptySet())
     val selectedVideoUris: StateFlow<Set<String>> = _selectedVideoUris.asStateFlow()
 
@@ -2989,12 +2992,15 @@ class NocturneViewModel @JvmOverloads constructor(
         _searchQuickFilter.value = if (_searchQuickFilter.value == pill) null else pill
     }
 
-    private fun isVaultVideoItem(video: VideoItem): Boolean {
+    private fun isVaultMediaItem(video: VideoItem): Boolean {
         val rawUriStr = video.uri.toString()
-        return isVaultContextOpen() ||
-            OnyxVaultHeaderLock.isVaultPath(rawUriStr) ||
+        return OnyxVaultHeaderLock.isVaultPath(rawUriStr) ||
             OnyxVaultHeaderLock.isVaultPath(video.path) ||
             rawUriStr in _lockedVaultUris.value
+    }
+
+    private fun isVaultVideoItem(video: VideoItem): Boolean {
+        return isVaultContextOpen() || isVaultMediaItem(video)
     }
 
     /**
@@ -3026,12 +3032,21 @@ class NocturneViewModel @JvmOverloads constructor(
             return listOf(video)
         }
 
+        fun ensurePublicOnly(list: List<VideoItem>): List<VideoItem> {
+            val filtered = list.filterNot { isVaultMediaItem(it) }
+            return when {
+                filtered.isEmpty() -> listOf(video)
+                filtered.any { it.uri == video.uri } -> filtered
+                else -> listOf(video) + filtered
+            }
+        }
+
         // Lookup 1: Pre-indexed by bucketId
         val byBucket = video.bucketId
             .takeIf { it.isNotBlank() && it != "restored_session" }
             ?.let { folderVideosByBucketId[it] }
         if (!byBucket.isNullOrEmpty()) {
-            return if (byBucket.any { it.uri == video.uri }) byBucket else listOf(video) + byBucket
+            return ensurePublicOnly(byBucket)
         }
 
         // Lookup 2: Pre-indexed by normalized parent directory path
@@ -3040,7 +3055,7 @@ class NocturneViewModel @JvmOverloads constructor(
             ?.let { File(it).parent?.trim()?.trimEnd('/')?.lowercase(Locale.US) }
         val byParent = normalizedParent?.let { folderVideosByParentPath[it] }
         if (!byParent.isNullOrEmpty()) {
-            return if (byParent.any { it.uri == video.uri }) byParent else listOf(video) + byParent
+            return ensurePublicOnly(byParent)
         }
 
         // Lookup 3: Pre-indexed by folder display name
@@ -3049,7 +3064,7 @@ class NocturneViewModel @JvmOverloads constructor(
             .takeIf { it.isNotBlank() && it != "restored" }
             ?.let { folderVideosByName[it] }
         if (!byName.isNullOrEmpty()) {
-            return if (byName.any { it.uri == video.uri }) byName else listOf(video) + byName
+            return ensurePublicOnly(byName)
         }
 
         // Fallback: Check in-memory _allVideos for matching video to discover its bucketId
@@ -3057,7 +3072,7 @@ class NocturneViewModel @JvmOverloads constructor(
         if (matchedLibraryItem != null) {
             val matchedByBucket = folderVideosByBucketId[matchedLibraryItem.bucketId]
             if (!matchedByBucket.isNullOrEmpty()) {
-                return matchedByBucket
+                return ensurePublicOnly(matchedByBucket)
             }
         }
 
@@ -3149,11 +3164,31 @@ class NocturneViewModel @JvmOverloads constructor(
 
         _isPlayingFromVault.value = isFromVault
 
-        // Point 2A: Strictly scope active queue to External Intent (single item), Vault (if Vault), or current video's folder
+        // Point 2A: Strictly scope active queue to External Intent (single item), Vault (if Vault),
+        // explicit filtered queue (e.g. Search results / Playlists), or current video's folder
         val scopedQueue = when {
             video.isExternalIntent -> listOf(video)
-            preserveExplicitQueue && !isFromVault && queue.isNotEmpty() -> queue
-            else -> resolveScopedPlaylistForVideo(video = video, isFromVault = isFromVault)
+            isFromVault -> {
+                if (preserveExplicitQueue && queue.isNotEmpty()) {
+                    val vaultOnly = queue.filter { isVaultMediaItem(it) }
+                    when {
+                        vaultOnly.isEmpty() -> listOf(video)
+                        vaultOnly.any { it.uri == video.uri } -> vaultOnly
+                        else -> listOf(video) + vaultOnly
+                    }
+                } else {
+                    resolveScopedPlaylistForVideo(video = video, isFromVault = true)
+                }
+            }
+            preserveExplicitQueue && queue.isNotEmpty() -> {
+                val publicOnly = queue.filterNot { isVaultMediaItem(it) }
+                when {
+                    publicOnly.isEmpty() -> listOf(video)
+                    publicOnly.any { it.uri == video.uri } -> publicOnly
+                    else -> listOf(video) + publicOnly
+                }
+            }
+            else -> resolveScopedPlaylistForVideo(video = video, isFromVault = false)
         }
 
         // Point 1: Apply ViewModel-owned Remember State toggles on fresh launch
@@ -4143,7 +4178,8 @@ class NocturneViewModel @JvmOverloads constructor(
     fun openLibraryVideoSafely(
         video: VideoItem,
         queue: List<VideoItem> = _allVideos.value,
-        startFromBeginning: Boolean = false
+        startFromBeginning: Boolean = false,
+        preserveExplicitQueue: Boolean = false
     ) {
         val uriStr = video.uri.toString()
         val isHttpStream = video.isSampleStream ||
@@ -4151,7 +4187,12 @@ class NocturneViewModel @JvmOverloads constructor(
             uriStr.startsWith("https://", ignoreCase = true) ||
             uriStr.startsWith("rtsp://", ignoreCase = true)
         if (isHttpStream || isVaultVideoItem(video)) {
-            openVideoInPlayer(video, queue, startFromBeginning = startFromBeginning)
+            openVideoInPlayer(
+                video = video,
+                queue = queue,
+                startFromBeginning = startFromBeginning,
+                preserveExplicitQueue = preserveExplicitQueue
+            )
             return
         }
         if (!isResolvingLibraryTap.compareAndSet(false, true)) return
@@ -4164,6 +4205,7 @@ class NocturneViewModel @JvmOverloads constructor(
                         video = video,
                         queue = queue,
                         startFromBeginning = startFromBeginning,
+                        preserveExplicitQueue = preserveExplicitQueue,
                         isFileVerified = true
                     )
                     return@launch
@@ -5210,6 +5252,16 @@ class NocturneViewModel @JvmOverloads constructor(
         if (currentPlayingUri != null && (currentPlayingUri in _lockedVaultUris.value || OnyxVaultHeaderLock.isVaultPath(currentPlayingUri))) {
             playerEngine.pause()
         }
+    }
+
+    fun setVaultGridView(enabled: Boolean) {
+        if (_isVaultGridView.value == enabled) return
+        prefs.isVaultGridView = enabled
+        _isVaultGridView.value = enabled
+    }
+
+    fun toggleVaultGridView() {
+        setVaultGridView(!_isVaultGridView.value)
     }
 
     fun moveVideosToPrivateVault(

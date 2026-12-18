@@ -1022,6 +1022,12 @@ class NocturnePrefs(context: Context) {
             lockedVaultUris = value
         }
 
+    var isVaultGridView: Boolean
+        get() = prefs.getBoolean(KEY_VAULT_LAYOUT_MODE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_VAULT_LAYOUT_MODE, value).apply()
+        }
+
     fun lockVideosInVault(uris: Collection<String>): Set<String> {
         val updated = lockedVaultUris.toMutableSet().apply { addAll(uris) }
         lockedVaultUris = updated
@@ -2537,6 +2543,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_AUTO_CHECK_UPDATES = "onyx_auto_check_updates_v1"
         private const val KEY_IGNORED_NOTICE_IDS = "onyx_ignored_notice_ids_v1"
         private const val KEY_RECENT_SETTINGS_SEARCHES = "onyx_recent_settings_searches_v1"
+        private const val KEY_VAULT_LAYOUT_MODE = "onyx_vault_layout_mode_v1"
         internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
         private const val MAX_RECENT_SETTINGS_SEARCHES = 6
 

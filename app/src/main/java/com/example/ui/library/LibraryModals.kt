@@ -80,12 +80,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -126,6 +131,28 @@ import com.example.ui.theme.onyxGlassSurface
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/**
+ * Consumes remaining unconsumed vertical scroll and fling velocity from the inner
+ * scrollable content of Sort & View bottom sheets so fast scroll-up to the top edge
+ * never leaks downward drag/fling momentum into ModalBottomSheet's swipe-to-dismiss handler.
+ */
+internal fun createSortSheetScrollGuard(): NestedScrollConnection = object : NestedScrollConnection {
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+    ): Offset {
+        return if (available.y != 0f) Offset(0f, available.y) else Offset.Zero
+    }
+
+    override suspend fun onPostFling(
+        consumed: Velocity,
+        available: Velocity
+    ): Velocity {
+        return if (available.y != 0f) Velocity(0f, available.y) else Velocity.Zero
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun OnyxSortAndViewBottomSheet(
@@ -153,6 +180,7 @@ fun OnyxSortAndViewBottomSheet(
     val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val contentScrollState = rememberScrollState()
+    val contentScrollGuard = remember { createSortSheetScrollGuard() }
     var isDismissing by remember { mutableStateOf(false) }
 
     val dismissSmoothly: () -> Unit = {
@@ -242,9 +270,11 @@ fun OnyxSortAndViewBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
+                    .nestedScroll(contentScrollGuard)
                     .verticalScroll(contentScrollState)
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp)
+                    .testTag("onyx_sort_view_sheet_body")
             ) {
 
             // 1. View Mode Selector: ONLY shown on root Homepage (Cases A & B); hidden inside a specific folder (Case C)
