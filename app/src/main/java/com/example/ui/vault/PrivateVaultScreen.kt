@@ -98,6 +98,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+import com.example.ui.components.OnyxAutoHideScrollStateSync
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
@@ -425,6 +426,7 @@ fun PrivateVaultScreen(
                     val keyedVaultVideos = remember(visibleVaultVideos) {
                         visibleVaultVideos.withUniqueLazyKeys { it.stableItemKey }
                     }
+                    OnyxAutoHideScrollStateSync(listState = vaultListState)
                     LazyColumn(
                         state = vaultListState,
                         contentPadding = PaddingValues(bottom = listBottomPadding),

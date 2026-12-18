@@ -1,7 +1,10 @@
 package com.example
 
+import androidx.compose.ui.unit.dp
 import com.example.data.OnyxShareHelper
 import com.example.data.VideoLibraryScanner
+import com.example.model.BottomTab
+import com.example.model.NavigationBarMode
 import com.example.model.NocturneGlobalSettings
 import com.example.model.SubtitleCustomization
 import com.example.model.WatchStatus
@@ -11,6 +14,9 @@ import com.example.model.normalizeFolderPath
 import com.example.model.normalizeMediaPathForMatch
 import com.example.model.withUniqueLazyKeys
 import com.example.player.OnyxAssSupport
+import com.example.ui.components.OnyxAutoHideScrollTracker
+import com.example.ui.components.onyxDockClearanceAboveNavBarDp
+import com.example.ui.components.onyxDockPillHeightDp
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -472,5 +478,108 @@ class ExampleUnitTest {
     assertTrue(VideoLibraryScanner.isPlayableProbedMetadata(durationMs = 0L, width = 1920, height = 1080))
     assertFalse(VideoLibraryScanner.isPlayableProbedMetadata(durationMs = 0L, width = 0, height = 0))
     assertFalse(VideoLibraryScanner.isPlayableProbedMetadata(durationMs = 0L, width = 1920, height = 0))
+  }
+
+  @Test
+  fun bottomTabSanitizeTabsLocksHomeAtIndex0AndAlwaysPreservesSettings() {
+    assertEquals(BottomTab.DEFAULT_TABS, BottomTab.sanitizeTabs(null))
+    assertEquals(BottomTab.DEFAULT_TABS, BottomTab.sanitizeTabs(emptyList()))
+    assertEquals(BottomTab.DEFAULT_TABS, BottomTab.sanitizeTabs(listOf("UNKNOWN_TAB")))
+
+    // Legacy user missing both HOME and SETTINGS gets both restored (HOME pinned first, SETTINGS preserved)
+    assertEquals(
+      listOf(BottomTab.HOME, BottomTab.HISTORY, BottomTab.SETTINGS),
+      BottomTab.sanitizeTabs(listOf("HISTORY"))
+    )
+
+    // Legacy user with HOME not at index 0 gets HOME moved to index 0
+    assertEquals(
+      listOf(BottomTab.HOME, BottomTab.SEARCH, BottomTab.SETTINGS),
+      BottomTab.sanitizeTabs(listOf("SEARCH", "HOME", "SETTINGS"))
+    )
+
+    // Legacy user with 5 non-Home tabs missing SETTINGS keeps 3 non-Home tabs + injected SETTINGS within max 5
+    assertEquals(
+      listOf(BottomTab.HOME, BottomTab.HISTORY, BottomTab.SEARCH, BottomTab.VAULT, BottomTab.SETTINGS),
+      BottomTab.sanitizeTabs(listOf("HISTORY", "SEARCH", "VAULT", "PLAYLISTS", "FAVORITES"))
+    )
+
+    // Deduplication and SETTINGS preservation when SETTINGS was at position > 5
+    assertEquals(
+      listOf(BottomTab.HOME, BottomTab.HISTORY, BottomTab.SEARCH, BottomTab.VAULT, BottomTab.SETTINGS),
+      BottomTab.sanitizeTabs(listOf("HOME", "HISTORY", "HISTORY", "SEARCH", "VAULT", "PLAYLISTS", "SETTINGS"))
+    )
+
+    // 5 valid tabs including HOME and SETTINGS preserves order
+    assertEquals(
+      listOf(BottomTab.HOME, BottomTab.PLAYLISTS, BottomTab.SETTINGS, BottomTab.SEARCH, BottomTab.FAVORITES),
+      BottomTab.sanitizeTabs(listOf("HOME", "PLAYLISTS", "SETTINGS", "SEARCH", "FAVORITES"))
+    )
+
+    assertTrue(BottomTab.HOME.isLocked)
+    assertTrue(BottomTab.SETTINGS.isLocked)
+    assertFalse(BottomTab.HISTORY.isLocked)
+  }
+
+  @Test
+  fun navigationBarModeAndDockPillSizingBehaveAsExpected() {
+    assertEquals(NavigationBarMode.FIXED, NavigationBarMode.fromStorageName(null))
+    assertEquals(NavigationBarMode.FIXED, NavigationBarMode.fromStorageName("invalid"))
+    assertEquals(NavigationBarMode.AUTO_HIDE, NavigationBarMode.fromStorageName("auto_hide"))
+    assertEquals(NavigationBarMode.HIDDEN, NavigationBarMode.fromStorageName("HIDDEN"))
+
+    assertEquals(70.dp, onyxDockPillHeightDp(showLabels = true, compactHeight = false))
+    assertEquals(58.dp, onyxDockPillHeightDp(showLabels = true, compactHeight = true))
+    assertEquals(58.dp, onyxDockPillHeightDp(showLabels = false, compactHeight = false))
+    assertEquals(52.dp, onyxDockPillHeightDp(showLabels = false, compactHeight = true))
+
+    assertEquals(94.dp, onyxDockClearanceAboveNavBarDp(showLabels = true, compactHeight = false))
+    assertEquals(82.dp, onyxDockClearanceAboveNavBarDp(showLabels = false, compactHeight = false))
+    assertEquals(76.dp, onyxDockClearanceAboveNavBarDp(showLabels = false, compactHeight = true))
+  }
+
+  @Test
+  fun onyxAutoHideScrollTrackerAppliesThresholdIgnoresHorizontalAndResetsOnReversal() {
+    val tracker = OnyxAutoHideScrollTracker(thresholdPx = 40f)
+    assertTrue(tracker.isVisible)
+
+    // Horizontal gesture (|x| >= |y|) and sub-0.5f noise must not affect accumulator or visibility
+    tracker.onPostScroll(consumedX = -50f, consumedY = -45f)
+    tracker.onPostScroll(consumedX = 0f, consumedY = -0.5f)
+    assertTrue(tracker.isVisible)
+    assertEquals(0f, tracker.accumulatedDeltaY, 0.01f)
+
+    // Sub-threshold downward scroll leaves dock visible
+    tracker.onPostScroll(consumedX = 0f, consumedY = -25f)
+    assertTrue(tracker.isVisible)
+
+    // Crossing threshold hides dock
+    tracker.onPostScroll(consumedX = 0f, consumedY = -20f)
+    assertFalse(tracker.isVisible)
+
+    // Partial upward scroll, then reversal cancels partial upward progress
+    tracker.onPostScroll(consumedX = 0f, consumedY = 25f)
+    assertFalse(tracker.isVisible)
+    tracker.onPostScroll(consumedX = 0f, consumedY = -10f)
+    assertFalse(tracker.isVisible)
+
+    // Upward scroll crossing threshold reveals dock
+    tracker.onPostScroll(consumedX = 0f, consumedY = 30f)
+    assertFalse(tracker.isVisible)
+    tracker.onPostScroll(consumedX = 0f, consumedY = 15f)
+    assertTrue(tracker.isVisible)
+
+    // Gesture end clears partial accumulation so tiny leftover deltas don't carry over
+    tracker.onPostScroll(consumedX = 0f, consumedY = -30f)
+    tracker.onGestureEnd()
+    assertEquals(0f, tracker.accumulatedDeltaY, 0.01f)
+    tracker.onPostScroll(consumedX = 0f, consumedY = -15f)
+    assertTrue(tracker.isVisible)
+
+    // Hide then force reveal
+    tracker.onPostScroll(consumedX = 0f, consumedY = -30f)
+    assertFalse(tracker.isVisible)
+    tracker.reveal()
+    assertTrue(tracker.isVisible)
   }
 }

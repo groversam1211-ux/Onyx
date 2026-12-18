@@ -122,6 +122,22 @@ enum class QuickFilter(val label: String) {
     URL_STREAM("Network Stream")
 }
 
+enum class NavigationBarMode(
+    val label: String,
+    val description: String
+) {
+    FIXED("Fixed", "Always visible floating dock"),
+    AUTO_HIDE("Auto-Hide", "Hides on scroll down, returns on scroll up"),
+    HIDDEN("Hidden", "Removes bottom dock; opens tabs from Home ⋮ menu");
+
+    companion object {
+        fun fromStorageName(raw: String?): NavigationBarMode {
+            val token = raw?.trim().orEmpty()
+            return entries.firstOrNull { it.name.equals(token, ignoreCase = true) } ?: FIXED
+        }
+    }
+}
+
 enum class BottomTab(
     val label: String,
     val description: String
@@ -135,6 +151,9 @@ enum class BottomTab(
     ALL_VIDEOS("All Videos", "Every video in one feed"),
     FAVORITES("Favorites", "Hearted quick-access videos");
 
+    val isLocked: Boolean
+        get() = this == HOME || this == SETTINGS
+
     companion object {
         const val MIN_ACTIVE_TABS = 2
         const val MAX_ACTIVE_TABS = 5
@@ -146,16 +165,32 @@ enum class BottomTab(
             SETTINGS
         )
 
+        fun isLocked(tab: BottomTab): Boolean = tab.isLocked
+
         fun sanitizeTabs(rawIds: List<String>?): List<BottomTab> {
             if (rawIds.isNullOrEmpty()) return DEFAULT_TABS
             val seen = LinkedHashSet<BottomTab>()
             for (token in rawIds) {
                 val matched = entries.firstOrNull { it.name.equals(token.trim(), ignoreCase = true) }
-                if (matched != null && seen.size < MAX_ACTIVE_TABS) {
+                if (matched != null) {
                     seen.add(matched)
                 }
             }
-            return if (seen.size < MIN_ACTIVE_TABS) DEFAULT_TABS else seen.toList()
+            if (seen.isEmpty()) return DEFAULT_TABS
+
+            val nonHome = seen.filter { it != HOME }
+            val maxNonHomeSlots = MAX_ACTIVE_TABS - 1
+            val normalizedOthers = if (SETTINGS in nonHome) {
+                val capped = nonHome.take(maxNonHomeSlots)
+                if (SETTINGS in capped) {
+                    capped
+                } else {
+                    nonHome.filter { it != SETTINGS }.take(maxNonHomeSlots - 1) + SETTINGS
+                }
+            } else {
+                nonHome.take(maxNonHomeSlots - 1) + SETTINGS
+            }
+            return listOf(HOME) + normalizedOthers
         }
     }
 }
@@ -886,6 +921,9 @@ data class NocturneGlobalSettings(
     val topAtmosphericHeaderGlow: Boolean = true,
     val showFloatingResumeMiniBar: Boolean = true,
     val bottomNavTabs: List<BottomTab> = BottomTab.DEFAULT_TABS,
+    val navBarMode: NavigationBarMode = NavigationBarMode.FIXED,
+    val navBarShowLabels: Boolean = true,
+    val navBarCompactHeight: Boolean = false,
 
     // A. Settings -> List & Metadata Customization
     val highlightLastMediaInFolder: Boolean = true,

@@ -1,5 +1,6 @@
 package com.example.ui.playlists
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,9 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,8 +68,10 @@ import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
 import com.example.model.formatDuration
 import com.example.model.withUniqueLazyKeys
+import com.example.ui.components.OnyxAutoHideScrollStateSync
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNocturneAccent
+import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.NocturneAmber
 import com.example.ui.theme.NocturneBorder
@@ -103,6 +110,19 @@ fun VideoPlaylistsScreen(
     var showCreateModal by remember { mutableStateOf(false) }
     var editingPlaylist by remember { mutableStateOf<VideoPlaylist?>(null) }
     var showAddTracksModalForId by remember { mutableStateOf<String?>(null) }
+    val dockBottomClearance = LocalOnyxDockBottomClearance.current
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val listBottomPadding = if (dockBottomClearance > 0.dp) {
+        dockBottomClearance + 28.dp
+    } else {
+        navBarInset + 24.dp
+    }
+    val detailListState = rememberLazyListState()
+    val hubListState = rememberLazyListState()
+
+    BackHandler(enabled = selectedPlaylistId != null) {
+        selectedPlaylistId = null
+    }
 
     // Build the 3 Smart Auto-Playlists
     val favoritesSmart = remember(allVideos, favoriteUris) {
@@ -332,8 +352,10 @@ fun VideoPlaylistsScreen(
                 }
             }
 
+            OnyxAutoHideScrollStateSync(listState = detailListState)
             LazyColumn(
-                contentPadding = PaddingValues(vertical = 8.dp),
+                state = detailListState,
+                contentPadding = PaddingValues(top = 8.dp, bottom = listBottomPadding),
                 modifier = Modifier.fillMaxSize()
             ) {
                 itemsIndexed(resolvedVideos, key = { idx, v -> "${v.uri}_$idx" }) { index, video ->
@@ -448,8 +470,15 @@ fun VideoPlaylistsScreen(
                 customPlaylists.withUniqueLazyKeys(sharedCounts) { "custom_${it.id}" }
         }
         // Main Playlists Hub Screen
+        OnyxAutoHideScrollStateSync(listState = hubListState)
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            state = hubListState,
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 10.dp,
+                bottom = listBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxSize()

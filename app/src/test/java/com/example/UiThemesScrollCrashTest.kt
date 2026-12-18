@@ -148,7 +148,7 @@ class UiThemesScrollCrashTest {
     }
 
     @Test
-    fun removeSettingsFromBottomNavWhileInNavigationBarSettingsDoesNotCrash() {
+    fun navigationBarSettingsLocksHomeAndSettingsAndTogglesModesWithoutCrash() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val viewModel = NocturneViewModel(app)
         try {
@@ -163,19 +163,66 @@ class UiThemesScrollCrashTest {
             }
 
             composeRule.waitForIdle()
+
+            // Home and Settings have lock indicators instead of remove buttons
             composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
-                .performScrollToNode(hasTestTag("nav_bar_remove_settings"))
-            composeRule.onNodeWithTag("nav_bar_remove_settings", useUnmergedTree = true).performClick()
+                .performScrollToNode(hasTestTag("nav_bar_locked_home"))
+            composeRule.onNodeWithTag("nav_bar_locked_home", useUnmergedTree = true).assertExists()
+            composeRule.onNodeWithTag("nav_bar_remove_home", useUnmergedTree = true).assertDoesNotExist()
+
+            composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("nav_bar_locked_settings"))
+            composeRule.onNodeWithTag("nav_bar_locked_settings", useUnmergedTree = true).assertExists()
+            composeRule.onNodeWithTag("nav_bar_remove_settings", useUnmergedTree = true).assertDoesNotExist()
+
+            // Non-locked tabs can still be removed cleanly without crash
+            composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("nav_bar_remove_history"))
+            composeRule.onNodeWithTag("nav_bar_remove_history", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
 
             assertEquals(
-                com.example.model.LibrarySubScreen.SETTINGS_SUITE,
+                com.example.model.BottomTab.SETTINGS,
+                viewModel.activeTab.value
+            )
+            assertEquals(
+                com.example.model.LibrarySubScreen.NONE,
                 viewModel.activeSubScreen.value
             )
             assertEquals(
-                false,
-                com.example.model.BottomTab.SETTINGS in viewModel.globalSettings.value.bottomNavTabs
+                SettingsCategory.NAVIGATION_BAR,
+                viewModel.activeSettingsCategory.value
             )
+            assertEquals(com.example.model.BottomTab.HOME, viewModel.globalSettings.value.bottomNavTabs.first())
+            assertEquals(true, com.example.model.BottomTab.SETTINGS in viewModel.globalSettings.value.bottomNavTabs)
+            assertEquals(false, com.example.model.BottomTab.HISTORY in viewModel.globalSettings.value.bottomNavTabs)
+
+            // Toggle Show Labels and Compact Height
+            composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("nav_bar_show_labels_row"))
+            composeRule.onNodeWithTag("nav_bar_show_labels_row", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(false, viewModel.globalSettings.value.navBarShowLabels)
+
+            composeRule.onNodeWithTag("nav_bar_compact_height_row", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(true, viewModel.globalSettings.value.navBarCompactHeight)
+
+            // Switch Bar Modes (Auto-Hide -> Hidden -> Fixed)
+            composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("nav_bar_mode_auto_hide"))
+            composeRule.onNodeWithTag("nav_bar_mode_auto_hide", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(com.example.model.NavigationBarMode.AUTO_HIDE, viewModel.globalSettings.value.navBarMode)
+
+            composeRule.onNodeWithTag("nav_bar_mode_hidden", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(com.example.model.NavigationBarMode.HIDDEN, viewModel.globalSettings.value.navBarMode)
+            composeRule.onNodeWithTag("nav_bar_locked_home", useUnmergedTree = true).assertDoesNotExist()
+
+            composeRule.onNodeWithTag("nav_bar_mode_fixed", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(com.example.model.NavigationBarMode.FIXED, viewModel.globalSettings.value.navBarMode)
         } finally {
             viewModel.playerEngine.release()
         }

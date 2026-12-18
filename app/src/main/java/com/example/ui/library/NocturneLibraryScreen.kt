@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,6 +63,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -177,6 +179,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -199,8 +202,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -249,6 +254,7 @@ import com.example.model.HistoryGroupsState
 import com.example.model.LayoutMode
 import com.example.model.LibrarySubScreen
 import com.example.model.ListSwipeAction
+import com.example.model.NavigationBarMode
 import com.example.model.NocturneGlobalSettings
 import com.example.model.SearchQuickFilterPill
 import com.example.model.SearchResultsState
@@ -261,6 +267,8 @@ import com.example.model.formatDuration
 import com.example.model.formatFileSize
 import com.example.model.withUniqueLazyKeys
 import com.example.ui.NocturneViewModel
+import com.example.ui.components.LocalOnyxAutoHideScrollController
+import com.example.ui.components.OnyxAutoHideScrollStateSync
 import com.example.ui.components.OnyxBottomNavigationPill
 import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
@@ -269,6 +277,9 @@ import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.OnyxSwipeFadeInSpec
 import com.example.ui.components.OnyxSwipeFadeOutSpec
 import com.example.ui.components.OnyxSwipePlacementSpec
+import com.example.ui.components.navIcon
+import com.example.ui.components.onyxDockClearanceAboveNavBarDp
+import com.example.ui.components.rememberOnyxAutoHideScrollController
 import com.example.ui.components.rememberOnyxLazyGridState
 import com.example.ui.components.rememberOnyxLazyListState
 import com.example.ui.player.ControlsAndGesturesDialog
@@ -559,6 +570,13 @@ fun NocturneLibraryScreen(
     }
     val rootTab = activeBottomTabs.firstOrNull() ?: BottomTab.HOME
     val isSettingsInBottomBar = BottomTab.SETTINGS in activeBottomTabs
+    val navBarMode = globalSettings.navBarMode
+    val isHiddenNavMode = navBarMode == NavigationBarMode.HIDDEN
+    val isAutoHideNavMode = navBarMode == NavigationBarMode.AUTO_HIDE
+    val fixedDockClearanceDp = onyxDockClearanceAboveNavBarDp(
+        showLabels = globalSettings.navBarShowLabels,
+        compactHeight = globalSettings.navBarCompactHeight
+    )
     var isSettingsSearchOpen by rememberSaveable { mutableStateOf(false) }
     var pendingSettingsSearchSelection by remember {
         mutableStateOf<SettingsSearchResultSelection?>(null)
@@ -586,14 +604,69 @@ fun NocturneLibraryScreen(
     val homeFoldersListState = rememberOnyxLazyListState(prefetchItemCount = 3)
     val homeFoldersGridState = rememberOnyxLazyGridState(prefetchLineCount = 2)
 
+    val autoHideController = rememberOnyxAutoHideScrollController()
+    LaunchedEffect(
+        activeTab,
+        activeSubScreen,
+        selectedFolder?.stableFolderKey,
+        activeSettingsCategory,
+        viewMode,
+        folderViewMode,
+        layoutMode,
+        navBarMode
+    ) {
+        autoHideController.reveal()
+    }
+    LaunchedEffect(isRefreshing) {
+        if (isRefreshing) {
+            autoHideController.reveal()
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    val isImeVisible = WindowInsets.isImeVisible
     val hasFloatingGlassBottomBar = onyxTheme.glassStyle.hasFloatingGlassBottomBar
     val hazeState = remember { HazeState() }
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val dockBottomClearance = if (hasFloatingGlassBottomBar) 94.dp + navBarBottomInset else 0.dp
+    val usesStaticBottomColumnFrame = navBarMode == NavigationBarMode.FIXED && !hasFloatingGlassBottomBar
+    val dockBottomClearance = if (navBarMode == NavigationBarMode.FIXED && hasFloatingGlassBottomBar) {
+        fixedDockClearanceDp + navBarBottomInset
+    } else {
+        0.dp
+    }
+
+    val shouldShowBottomDock = !isHiddenNavMode &&
+        !isSettingsSearchDockHidden &&
+        !isImeVisible &&
+        !isMultiSelectActive &&
+        !isFolderMultiSelectActive &&
+        (navBarMode == NavigationBarMode.FIXED || autoHideController.isVisible)
+    val dockVisibilityProgress by animateFloatAsState(
+        targetValue = if (shouldShowBottomDock) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.88f,
+            stiffness = 520f
+        ),
+        label = "OnyxBottomDockAutoHide"
+    )
+    val canAutoHideFab = isAutoHideNavMode || isHiddenNavMode
+    val shouldShowScrollSensitiveFab = !isImeVisible &&
+        !isMultiSelectActive &&
+        !isFolderMultiSelectActive &&
+        (!canAutoHideFab || autoHideController.isVisible)
+    val fabVisibilityProgress by animateFloatAsState(
+        targetValue = if (shouldShowScrollSensitiveFab) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.88f,
+            stiffness = 520f
+        ),
+        label = "OnyxFabAutoHide"
+    )
 
     CompositionLocalProvider(
         LocalOnyxHazeState provides hazeState,
-        LocalOnyxDockBottomClearance provides dockBottomClearance
+        LocalOnyxDockBottomClearance provides dockBottomClearance,
+        LocalOnyxAutoHideScrollController provides autoHideController
     ) {
     Box(
         modifier = Modifier
@@ -637,12 +710,16 @@ fun NocturneLibraryScreen(
             )
         }
 
-        // Screen-layer FAB state (exact bottom clearance above floating bottom nav pill in all glass styles)
+        // Screen-layer FAB state (exact bottom clearance above floating bottom nav pill or system nav bar)
         val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
         val canShowSettingsSearchFab = !isPlayerOpen &&
             !isInAppPipActive &&
             !isSettingsSearchOpen
-        val fabBottomClearance = if (hasFloatingGlassBottomBar) 94.dp else 0.dp
+        val fabBottomClearance = when {
+            isHiddenNavMode -> 16.dp
+            hasFloatingGlassBottomBar || isAutoHideNavMode -> fixedDockClearanceDp
+            else -> 0.dp
+        }
         val showHiddenFoldersForResume by viewModel.showHiddenFolders.collectAsState()
         val localCurrentEngineVideo = currentEngineVideo?.takeIf { video ->
             val uriStr = video.uri.toString()
@@ -662,30 +739,44 @@ fun NocturneLibraryScreen(
             val canShowResumeFab = globalSettings.showFloatingResumeMiniBar &&
                 resumeTarget != null &&
                 !isPlayerOpen &&
-                !isMultiSelectActive &&
-                !isFolderMultiSelectActive &&
                 !isInAppPipActive
             if (canShowResumeFab && resumeTarget != null) {
+                val fabScale = 0.84f + 0.16f * fabVisibilityProgress
                 OnyxLiveResumeFabHost(
                     viewModel = viewModel,
                     resumeTarget = resumeTarget,
                     localCurrentEngineVideo = localCurrentEngineVideo,
+                    isInteractable = shouldShowScrollSensitiveFab && fabVisibilityProgress > 0.6f,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(end = 16.dp, bottom = fabBottomClearance)
+                        .graphicsLayer {
+                            alpha = fabVisibilityProgress.coerceIn(0f, 1f)
+                            scaleX = fabScale
+                            scaleY = fabScale
+                            translationY = 24.dp.toPx() * (1f - fabVisibilityProgress)
+                        }
                 )
             }
         }
 
         val renderSettingsSearchFabOverlay: @Composable BoxScope.() -> Unit = {
-            if (canShowSettingsSearchFab) {
+            if (canShowSettingsSearchFab && !isImeVisible) {
+                val fabScale = 0.84f + 0.16f * fabVisibilityProgress
                 OnyxFloatingSettingsSearchFab(
                     onClick = { isSettingsSearchOpen = true },
+                    isInteractable = shouldShowScrollSensitiveFab && fabVisibilityProgress > 0.6f,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(end = 16.dp, bottom = fabBottomClearance)
+                        .graphicsLayer {
+                            alpha = fabVisibilityProgress.coerceIn(0f, 1f)
+                            scaleX = fabScale
+                            scaleY = fabScale
+                            translationY = 24.dp.toPx() * (1f - fabVisibilityProgress)
+                        }
                 )
             }
         }
@@ -725,13 +816,20 @@ fun NocturneLibraryScreen(
                                 BottomTab.SEARCH -> "Search"
                                 else -> "Onyx"
                             },
-                            showBackArrow = false,
-                            onBackClick = {},
+                            showBackArrow = isHiddenNavMode,
+                            onBackClick = {
+                                if (isHiddenNavMode) {
+                                    viewModel.selectTab(BottomTab.HOME)
+                                }
+                            },
                             showSortAndViewAction = false,
                             onSortAndViewClick = { showSortAndViewSheet = true },
                             onMoreClick = { topOverflowMenuState.toggle() }
                         )
                     }
+
+                    val isDisplayTabActive = activeSubScreen == LibrarySubScreen.NONE &&
+                        activeTab == displayTab
 
                     val renderTabBody: @Composable () -> Unit = {
                         when (displayTab) {
@@ -746,6 +844,7 @@ fun NocturneLibraryScreen(
                                     foldersListState = homeFoldersListState,
                                     foldersGridState = homeFoldersGridState,
                                     isFolderBackEnabled = isFolderBackEnabled,
+                                    isHomeTabActive = isDisplayTabActive,
                                     isBlockedByOverlay = { topOverflowMenuState.expanded },
                                     onCloseFolder = { viewModel.openFolder(null) },
                                     onSortAndViewClick = { showSortAndViewSheet = true },
@@ -861,6 +960,7 @@ fun NocturneLibraryScreen(
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled &&
                                         globalSettings.swipeHistoryEnabled &&
                                         selectedVideoUris.isEmpty(),
+                                    isScrollSyncEnabled = isDisplayTabActive,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HISTORY) tabScrollToTopTick.second else 0,
                                     onPlayVideo = { video, queue ->
                                         viewModel.openLibraryVideoSafely(video, queue)
@@ -899,6 +999,7 @@ fun NocturneLibraryScreen(
                                     favoriteVideoUris = favoriteVideoUris,
                                     pinnedFolderIds = pinnedFolderIds,
                                     pinnedVideoUris = pinnedVideoUris,
+                                    isScrollSyncEnabled = isDisplayTabActive,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.SEARCH) tabScrollToTopTick.second else 0,
                                     onQueryChange = { viewModel.setSearchQuery(it) },
                                     onPillToggle = { viewModel.setSearchQuickFilter(it) },
@@ -953,8 +1054,12 @@ fun NocturneLibraryScreen(
                                     embeddedRootHeader = {
                                         OnyxCleanHeaderBar(
                                             title = "Settings",
-                                            showBackArrow = false,
-                                            onBackClick = {},
+                                            showBackArrow = isHiddenNavMode,
+                                            onBackClick = {
+                                                if (isHiddenNavMode) {
+                                                    viewModel.selectTab(BottomTab.HOME)
+                                                }
+                                            },
                                             showSortAndViewAction = false,
                                             showSearchAction = false,
                                             onSortAndViewClick = { showSortAndViewSheet = true },
@@ -1049,6 +1154,7 @@ fun NocturneLibraryScreen(
                                     favoriteVideoUris = favoriteVideoUris,
                                     pinnedVideoUris = pinnedVideoUris,
                                     isRefreshing = isRefreshing,
+                                    isScrollSyncEnabled = isDisplayTabActive,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.ALL_VIDEOS) tabScrollToTopTick.second else 0,
                                     onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
                                     onRequestPermission = requestVideoPermission,
@@ -1088,6 +1194,7 @@ fun NocturneLibraryScreen(
                                     selectedVideoUris = selectedVideoUris,
                                     favoriteVideoUris = favoriteVideoUris,
                                     pinnedVideoUris = pinnedVideoUris,
+                                    isScrollSyncEnabled = isDisplayTabActive,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.FAVORITES) tabScrollToTopTick.second else 0,
                                     onPlayVideo = { video ->
                                         viewModel.openLibraryVideoSafely(video, favoriteVideos)
@@ -1157,8 +1264,10 @@ fun NocturneLibraryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(autoHideController.nestedScrollConnection)
                 .then(
-                    if (hasFloatingGlassBottomBar) Modifier else Modifier.padding(bottom = 94.dp)
+                    if (usesStaticBottomColumnFrame) Modifier.padding(bottom = fixedDockClearanceDp)
+                    else Modifier
                 )
         ) {
             // Single-Animatable unified overlay transition for Sub-Screens (Private Vault, Network Stream,
@@ -1490,17 +1599,19 @@ fun NocturneLibraryScreen(
         }
 
         // 3A. FLOATING BOTTOM NAVIGATION BAR — Independent sibling pinned at Alignment.BottomCenter
-        // Fixed-height bottom navigation dock container (16dp horizontal margin aligns with thumbnails and chevrons)
-        // For the 3 new backdrop glass styles: ZERO opaque footer, ZERO backing strip, ZERO dark bottom gradient scrim.
-        // For the 4 original styles: exact existing bottom vertical gradient scrim preserved untouched.
-        AnimatedVisibility(
-            visible = !isSettingsSearchDockHidden,
-            enter = fadeIn(tween(durationMillis = 120, easing = FastOutSlowInEasing)),
-            exit = ExitTransition.None,
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
+        // Hidden mode omits the bottom dock completely; Fixed & Auto-Hide animate purely on the GPU via graphicsLayer.
+        if (!isHiddenNavMode) {
+            var dockHeightPx by remember { mutableIntStateOf(0) }
+            val isDockInteractable = shouldShowBottomDock && dockVisibilityProgress > 0.6f
             Box(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { dockHeightPx = it.height }
+                    .graphicsLayer {
+                        val travelPx = if (dockHeightPx > 0) dockHeightPx.toFloat() + 32.dp.toPx() else 140.dp.toPx()
+                        translationY = travelPx * (1f - dockVisibilityProgress)
+                        alpha = dockVisibilityProgress.coerceIn(0f, 1f)
+                    }
                     .fillMaxWidth()
                     .then(
                         if (hasFloatingGlassBottomBar) {
@@ -1524,6 +1635,9 @@ fun NocturneLibraryScreen(
                 OnyxBottomNavigationPill(
                     tabs = activeBottomTabs,
                     activeTab = activeTab,
+                    showLabels = globalSettings.navBarShowLabels,
+                    compactHeight = globalSettings.navBarCompactHeight,
+                    isInteractable = isDockInteractable,
                     onSelectTab = { tab ->
                         viewModel.onBottomTabClicked(tab)
                     }
@@ -1564,7 +1678,11 @@ fun NocturneLibraryScreen(
                 .zIndex(3f)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 16.dp, end = 16.dp, bottom = 96.dp)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = if (shouldShowBottomDock) fixedDockClearanceDp + 2.dp else 16.dp
+                )
         ) { snackbarData ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1615,15 +1733,15 @@ fun NocturneLibraryScreen(
             }
         }
 
-        // 3C. MULTI-SELECT BATCH ACTION BAR — Independent sibling pinned at Alignment.BottomCenter above bottom nav
-        // (bottom = 92dp above navigationBars: 12dp + 70dp pill + 10dp gap) on higher zIndex(2f).
+        // 3C. MULTI-SELECT BATCH ACTION BAR — Independent sibling pinned at Alignment.BottomCenter.
+        // Because the floating bottom dock hides during multi-select, drop cleanly to 16.dp above navigationBars.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .zIndex(2f)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 16.dp, end = 16.dp, bottom = 92.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         ) {
             AnimatedVisibility(
                 visible = isMultiSelectActive,
@@ -2360,7 +2478,15 @@ fun NocturneLibraryScreen(
         // 6. ISOLATED TOP-RIGHT 3-DOT OVERFLOW MENU OVERLAY (Zero PopupWindow lag, 100% GPU-driven)
         OnyxTopOverflowMenuOverlay(
             state = topOverflowMenuState,
-            showSettingsOverflowItem = !isSettingsInBottomBar,
+            isHiddenNavMode = isHiddenNavMode,
+            navShortcutTabs = if (isHiddenNavMode) {
+                activeBottomTabs.filter { it != BottomTab.HOME }
+            } else {
+                emptyList()
+            },
+            activeTab = activeTab,
+            showSettingsOverflowItem = !isSettingsInBottomBar && !isHiddenNavMode,
+            onSelectNavTab = { tab -> viewModel.onBottomTabClicked(tab) },
             onOpenVaultClick = { viewModel.openSubScreen(LibrarySubScreen.PRIVATE_VAULT) },
             onOpenLibraryClick = { viewModel.openSubScreen(LibrarySubScreen.LIBRARY_HUB) },
             onOpenNetworkStreamClick = { viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) },
@@ -2397,6 +2523,7 @@ private fun OnyxLiveResumeFabHost(
     viewModel: NocturneViewModel,
     resumeTarget: VideoItem,
     localCurrentEngineVideo: VideoItem?,
+    isInteractable: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val currentEnginePosMs by viewModel.playerEngine.currentPositionMs.collectAsState()
@@ -2413,6 +2540,7 @@ private fun OnyxLiveResumeFabHost(
 
     OnyxFloatingResumeFab(
         progressFraction = liveProgress,
+        isInteractable = isInteractable,
         onClick = {
             // Point 4: Unified resume pipeline guarantees ExoPlayer always prepares & seeks cleanly
             viewModel.reopenActivePlayer()
@@ -2424,7 +2552,11 @@ private fun OnyxLiveResumeFabHost(
 @Composable
 private fun OnyxTopOverflowMenuOverlay(
     state: OnyxTopOverflowMenuState,
+    isHiddenNavMode: Boolean,
+    navShortcutTabs: List<BottomTab>,
+    activeTab: BottomTab,
     showSettingsOverflowItem: Boolean,
+    onSelectNavTab: (BottomTab) -> Unit,
     onOpenVaultClick: () -> Unit,
     onOpenLibraryClick: () -> Unit,
     onOpenNetworkStreamClick: () -> Unit,
@@ -2506,15 +2638,37 @@ private fun OnyxTopOverflowMenuOverlay(
                 .padding(vertical = 6.dp)
                 .testTag("top_overflow_menu_card")
         ) {
-            OnyxOverflowMenuRow(
-                label = "Vault",
-                icon = Icons.Default.Lock,
-                onClick = {
-                    state.close()
-                    onOpenVaultClick()
-                },
-                modifier = Modifier.testTag("capsule_menu_vault")
-            )
+            if (isHiddenNavMode && navShortcutTabs.isNotEmpty()) {
+                navShortcutTabs.forEach { tab ->
+                    val isCurrent = activeTab == tab
+                    OnyxOverflowMenuRow(
+                        label = tab.label,
+                        icon = tab.navIcon(),
+                        tint = if (isCurrent) onyxTheme.accentColor else TextPrimary,
+                        onClick = {
+                            state.close()
+                            onSelectNavTab(tab)
+                        },
+                        modifier = Modifier.testTag("capsule_menu_nav_${tab.name.lowercase()}")
+                    )
+                }
+                HorizontalDivider(
+                    color = onyxTheme.glassBorderColor.copy(alpha = 0.55f),
+                    thickness = 0.7.dp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+            if (!(isHiddenNavMode && BottomTab.VAULT in navShortcutTabs)) {
+                OnyxOverflowMenuRow(
+                    label = "Vault",
+                    icon = Icons.Default.Lock,
+                    onClick = {
+                        state.close()
+                        onOpenVaultClick()
+                    },
+                    modifier = Modifier.testTag("capsule_menu_vault")
+                )
+            }
             OnyxOverflowMenuRow(
                 label = "Library",
                 icon = Icons.Default.VideoLibrary,
@@ -2552,6 +2706,7 @@ private fun OnyxTopOverflowMenuOverlay(
 private fun OnyxOverflowMenuRow(
     label: String,
     icon: ImageVector,
+    tint: Color = TextPrimary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2566,7 +2721,7 @@ private fun OnyxOverflowMenuRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = TextPrimary,
+            tint = tint,
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -2575,7 +2730,7 @@ private fun OnyxOverflowMenuRow(
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
-            color = TextPrimary,
+            color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -2843,6 +2998,7 @@ private fun OnyxDuneWordmark(
 @Composable
 private fun OnyxFloatingResumeFab(
     progressFraction: Float,
+    isInteractable: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2857,7 +3013,7 @@ private fun OnyxFloatingResumeFab(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
+        targetValue = if (isPressed && isInteractable) 0.92f else 1f,
         animationSpec = spring(
             dampingRatio = 0.65f,
             stiffness = Spring.StiffnessHigh
@@ -2926,16 +3082,23 @@ private fun OnyxFloatingResumeFab(
                     Modifier
                 }
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(
-                    bounded = true,
-                    radius = 28.dp,
-                    color = if (isLight) Color(0xFF111318) else Color.White
-                ),
-                onClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    onClick()
+            .focusProperties { canFocus = isInteractable }
+            .then(
+                if (isInteractable) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(
+                            bounded = true,
+                            radius = 28.dp,
+                            color = if (isLight) Color(0xFF111318) else Color.White
+                        ),
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            onClick()
+                        }
+                    )
+                } else {
+                    Modifier
                 }
             )
             .testTag("floating_resume_fab")
@@ -3028,6 +3191,7 @@ private fun OnyxFloatingResumeFab(
 @Composable
 private fun OnyxFloatingSettingsSearchFab(
     onClick: () -> Unit,
+    isInteractable: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -3079,14 +3243,21 @@ private fun OnyxFloatingSettingsSearchFab(
                     Modifier
                 }
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(
-                    bounded = true,
-                    radius = 28.dp,
-                    color = if (isLight) Color(0xFF111318) else Color.White
-                ),
-                onClick = onClick
+            .focusProperties { canFocus = isInteractable }
+            .then(
+                if (isInteractable) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(
+                            bounded = true,
+                            radius = 28.dp,
+                            color = if (isLight) Color(0xFF111318) else Color.White
+                        ),
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier
+                }
             )
             .testTag("floating_settings_search_fab")
     ) {
@@ -3326,6 +3497,7 @@ internal fun OnyxHomeTabContent(
     foldersListState: LazyListState = rememberOnyxLazyListState(prefetchItemCount = 3),
     foldersGridState: LazyGridState = rememberOnyxLazyGridState(prefetchLineCount = 2),
     isFolderBackEnabled: Boolean = true,
+    isHomeTabActive: Boolean = true,
     isBlockedByOverlay: () -> Boolean = { false },
     onCloseFolder: () -> Unit = {},
     onSortAndViewClick: () -> Unit = {},
@@ -3509,6 +3681,7 @@ internal fun OnyxHomeTabContent(
                             favoriteVideoUris = favoriteVideoUris,
                             pinnedVideoUris = pinnedVideoUris,
                             showEmptyState = false,
+                            isScrollSyncEnabled = isHomeTabActive,
                             scrollToTopTick = scrollToTopTick,
                             onPlayVideo = { video -> onPlayVideo(video, folderVideos) },
                             onToggleSelectVideo = onToggleSelectVideo,
@@ -3637,6 +3810,7 @@ internal fun OnyxHomeTabContent(
                 selectedVideoUris = selectedVideoUris,
                 favoriteVideoUris = favoriteVideoUris,
                 pinnedVideoUris = pinnedVideoUris,
+                isScrollSyncEnabled = isHomeTabActive && selectedFolder == null,
                 scrollToTopTick = scrollToTopTick,
                 onPlayVideo = { video -> onPlayVideo(video, allVideos) },
                 onToggleSelectVideo = onToggleSelectVideo,
@@ -3740,6 +3914,10 @@ internal fun OnyxHomeTabContent(
                                 }
                             }
                     }
+                    OnyxAutoHideScrollStateSync(
+                        gridState = foldersGridState,
+                        enabled = isHomeTabActive && selectedFolder == null
+                    )
                     LazyVerticalGrid(
                         state = foldersGridState,
                         columns = GridCells.Fixed(if (isThreeCol) 3 else 2),
@@ -3854,6 +4032,10 @@ internal fun OnyxHomeTabContent(
                                 }
                             }
                     }
+                    OnyxAutoHideScrollStateSync(
+                        listState = foldersListState,
+                        enabled = isHomeTabActive && selectedFolder == null
+                    )
                     LazyColumn(
                         state = foldersListState,
                         contentPadding = PaddingValues(
@@ -4015,6 +4197,10 @@ internal fun OnyxHomeTabContent(
                                 }
                             }
                     }
+                    OnyxAutoHideScrollStateSync(
+                        listState = foldersListState,
+                        enabled = isHomeTabActive && selectedFolder == null
+                    )
                     LazyColumn(
                         state = foldersListState,
                         contentPadding = PaddingValues(bottom = folderBottomPadding),
@@ -4146,7 +4332,7 @@ private fun homeMeasuredBottomContentPadding(isSelectionBarActive: Boolean): Dp 
     val measuredDockPadding = if (dockBottomClearance > 0.dp) {
         dockBottomClearance + 28.dp
     } else {
-        navBarInset + 32.dp
+        navBarInset + 24.dp
     }
     return if (isSelectionBarActive) measuredDockPadding + 84.dp else measuredDockPadding
 }
@@ -4904,6 +5090,7 @@ private fun OnyxAllVideosTabContent(
     favoriteVideoUris: Set<String>,
     pinnedVideoUris: Set<String> = emptySet(),
     isRefreshing: Boolean,
+    isScrollSyncEnabled: Boolean = true,
     scrollToTopTick: Int = 0,
     onPullToRefresh: () -> Unit,
     onRequestPermission: () -> Unit,
@@ -4964,6 +5151,7 @@ private fun OnyxAllVideosTabContent(
             isInitialScanComplete = isInitialScanComplete,
             isScanning = isScanning,
             sectionHeaderTitle = "ALL LOCAL VIDEOS",
+            isScrollSyncEnabled = isScrollSyncEnabled,
             onPlayVideo = onPlayVideo,
             onToggleSelectVideo = onToggleSelectVideo,
             onToggleFavorite = onToggleFavorite,
@@ -4991,6 +5179,7 @@ private fun OnyxFavoritesTabContent(
     selectedVideoUris: Set<String>,
     favoriteVideoUris: Set<String>,
     pinnedVideoUris: Set<String> = emptySet(),
+    isScrollSyncEnabled: Boolean = true,
     scrollToTopTick: Int = 0,
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
@@ -5072,6 +5261,7 @@ private fun OnyxFavoritesTabContent(
         pinnedVideoUris = pinnedVideoUris,
         enablePinSections = false,
         sectionHeaderTitle = "FAVORITE VIDEOS",
+        isScrollSyncEnabled = isScrollSyncEnabled,
         onPlayVideo = onPlayVideo,
         onToggleSelectVideo = onToggleSelectVideo,
         onToggleFavorite = onToggleFavorite,
@@ -5103,6 +5293,7 @@ private fun OnyxVideosCollectionContent(
     isScanning: Boolean = false,
     showEmptyState: Boolean = true,
     sectionHeaderTitle: String = "ALL LOCAL VIDEOS",
+    isScrollSyncEnabled: Boolean = true,
     onPlayVideo: (VideoItem) -> Unit,
     onToggleSelectVideo: (String) -> Unit,
     onToggleFavorite: (String) -> Unit = {},
@@ -5224,6 +5415,10 @@ private fun OnyxVideosCollectionContent(
                 )
             }
         }
+        OnyxAutoHideScrollStateSync(
+            gridState = gridState,
+            enabled = isScrollSyncEnabled
+        )
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(2),
@@ -5425,6 +5620,10 @@ private fun OnyxVideosCollectionContent(
                 )
             }
         }
+        OnyxAutoHideScrollStateSync(
+            listState = listState,
+            enabled = isScrollSyncEnabled
+        )
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = videosBottomPadding),
@@ -6536,6 +6735,7 @@ private fun OnyxHistoryTabContent(
     historyGroups: HistoryGroupsState,
     favoriteVideoUris: Set<String> = emptySet(),
     listSwipeGesturesEnabled: Boolean = true,
+    isScrollSyncEnabled: Boolean = true,
     scrollToTopTick: Int = 0,
     onPlayVideo: (VideoItem, List<VideoItem>) -> Unit,
     onPlayVideoFromStart: (VideoItem, List<VideoItem>) -> Unit = onPlayVideo,
@@ -6725,9 +6925,19 @@ private fun OnyxHistoryTabContent(
                 earlierVideos.withUniqueLazyKeys(sharedCounts) { "earlier_${it.stableItemKey}" }
             )
         }
+        val historyNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val historyBottomPadding = if (dockBottomClearance > 0.dp) {
+            dockBottomClearance + 28.dp
+        } else {
+            historyNavBarInset + 24.dp
+        }
+        OnyxAutoHideScrollStateSync(
+            listState = historyListState,
+            enabled = isScrollSyncEnabled
+        )
         LazyColumn(
             state = historyListState,
-            contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
+            contentPadding = PaddingValues(bottom = historyBottomPadding),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("history_list")
@@ -7115,6 +7325,7 @@ private fun OnyxSearchTabContent(
     favoriteVideoUris: Set<String> = emptySet(),
     pinnedFolderIds: Set<String> = emptySet(),
     pinnedVideoUris: Set<String> = emptySet(),
+    isScrollSyncEnabled: Boolean = true,
     scrollToTopTick: Int = 0,
     onQueryChange: (String) -> Unit,
     onPillToggle: (SearchQuickFilterPill) -> Unit,
@@ -7298,9 +7509,19 @@ private fun OnyxSearchTabContent(
             filteredFolders.withUniqueLazyKeys(sharedCounts) { "search_folder_${it.stableFolderKey}" } to
                 visibleSearchVideos.withUniqueLazyKeys(sharedCounts) { "search_video_${it.stableItemKey}" }
         }
+        val searchNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val searchBottomPadding = if (dockBottomClearance > 0.dp) {
+            dockBottomClearance + 28.dp
+        } else {
+            searchNavBarInset + 24.dp
+        }
+        OnyxAutoHideScrollStateSync(
+            listState = searchListState,
+            enabled = isScrollSyncEnabled
+        )
         LazyColumn(
             state = searchListState,
-            contentPadding = PaddingValues(bottom = 28.dp + dockBottomClearance),
+            contentPadding = PaddingValues(bottom = searchBottomPadding),
             modifier = Modifier.fillMaxSize()
         ) {
             if (keyedSearchFolders.isNotEmpty()) {

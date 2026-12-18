@@ -182,6 +182,7 @@ import com.example.model.GestureCustomizationConfig
 import com.example.model.HudGlassStyle
 import com.example.model.ListRowDensity
 import com.example.model.ListSwipeAction
+import com.example.model.NavigationBarMode
 import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
 import com.example.model.OnyxMediaLanguages
@@ -209,6 +210,7 @@ import kotlin.math.sin
 import com.example.BuildConfig
 import com.example.diagnostics.OnyxCrashLogger
 import com.example.ui.NocturneViewModel
+import com.example.ui.components.OnyxAutoHideScrollStateSync
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.player.ControlsAndGesturesDialog
 import com.example.ui.theme.InterFontFamily
@@ -242,7 +244,7 @@ internal fun settingsBottomContentPadding(): Dp {
     return if (dockClearance > 0.dp) {
         dockClearance + 28.dp
     } else {
-        navBarInset + 32.dp
+        navBarInset + 24.dp
     }
 }
 
@@ -466,8 +468,16 @@ fun NocturneSettingsScreen(
                     fontSize = 22.sp,
                     color = TextPrimary
                 )
+                val resolvedSubtitle = if (
+                    category == SettingsCategory.NAVIGATION_BAR &&
+                    globalSettings.navBarMode == NavigationBarMode.HIDDEN
+                ) {
+                    "Customize top menu shortcuts"
+                } else {
+                    category.subtitle
+                }
                 Text(
-                    text = category.subtitle,
+                    text = resolvedSubtitle,
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
                     color = TextSecondary
@@ -553,10 +563,10 @@ fun NocturneSettingsScreen(
 
                 SettingsCategory.NAVIGATION_BAR -> {
                     NavigationBarSettingsSubScreen(
-                        activeTabs = globalSettings.bottomNavTabs,
+                        settings = globalSettings,
                         accentColor = accentColor,
-                        onUpdateTabs = { newTabs ->
-                            viewModel.updateGlobalSettings { it.copy(bottomNavTabs = newTabs) }
+                        onUpdateSettings = { updater ->
+                            viewModel.updateGlobalSettings(updater)
                         }
                     )
                 }
@@ -1080,7 +1090,11 @@ private fun SettingsRootOverview(
         )
     }
 
+    val rootListState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = rootListState)
+
     LazyColumn(
+        state = rootListState,
         contentPadding = PaddingValues(
             start = 18.dp,
             end = 18.dp,
@@ -1200,6 +1214,7 @@ private fun UiAndThemesSettingsSubScreen(
             listState.animateScrollToItem(targetIndex)
         }
     }
+    OnyxAutoHideScrollStateSync(listState = listState)
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(
@@ -1321,8 +1336,13 @@ private fun UiAndThemesSettingsSubScreen(
 
         // 3. NAVIGATION BAR (DIRECTLY BELOW APP THEMES)
         item {
-            val activeTabLabels = remember(settings.bottomNavTabs) {
-                "${settings.bottomNavTabs.size} tabs • ${settings.bottomNavTabs.joinToString(", ") { it.label }}"
+            val activeTabLabels = remember(settings.bottomNavTabs, settings.navBarMode) {
+                if (settings.navBarMode == NavigationBarMode.HIDDEN) {
+                    val menuItems = settings.bottomNavTabs.filter { it != com.example.model.BottomTab.HOME }
+                    "Hidden dock • Menu: ${menuItems.joinToString(", ") { it.label }}"
+                } else {
+                    "${settings.navBarMode.label} • ${settings.bottomNavTabs.size} tabs • ${settings.bottomNavTabs.joinToString(", ") { it.label }}"
+                }
             }
             val cardShape = RoundedCornerShape(18.dp)
             Row(

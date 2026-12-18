@@ -29,6 +29,7 @@ import com.example.model.LayoutMode
 import com.example.model.ListSwipeAction
 import com.example.model.LongPressAction
 import com.example.model.LoopMode
+import com.example.model.NavigationBarMode
 import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
 import com.example.model.OnyxSubtitleStyle
@@ -1580,6 +1581,11 @@ class NocturnePrefs(context: Context) {
                 bottomNavTabs = BottomTab.sanitizeTabs(
                     prefs.getString("onyx_bottom_nav_tabs_v1", null)?.split(",")
                 ),
+                navBarMode = NavigationBarMode.fromStorageName(
+                    prefs.getString("onyx_nav_bar_mode_v1", NavigationBarMode.FIXED.name)
+                ),
+                navBarShowLabels = prefs.getBoolean("onyx_nav_bar_show_labels_v1", true),
+                navBarCompactHeight = prefs.getBoolean("onyx_nav_bar_compact_height_v1", false),
                 newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
                 hiddenFolderBucketIds = hiddenFolders,
                 hiddenFolderPaths = hiddenFolderPaths,
@@ -1717,6 +1723,9 @@ class NocturnePrefs(context: Context) {
                     "onyx_bottom_nav_tabs_v1",
                     BottomTab.sanitizeTabs(value.bottomNavTabs.map { it.name }).joinToString(",") { it.name }
                 )
+                .putString("onyx_nav_bar_mode_v1", value.navBarMode.name)
+                .putBoolean("onyx_nav_bar_show_labels_v1", value.navBarShowLabels)
+                .putBoolean("onyx_nav_bar_compact_height_v1", value.navBarCompactHeight)
                 .putString("stage3_set_new_tag", value.newTagPeriod.name)
                 .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
                 .putStringSet("onyx_hidden_folder_paths_v1", value.hiddenFolderPaths)
