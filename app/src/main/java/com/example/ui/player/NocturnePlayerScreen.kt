@@ -2726,6 +2726,24 @@ fun NocturnePlayerScreen(
             label = "subtitleHudLift"
         )
 
+        val hudBottomClearanceFraction = if (viewportHeightPx > 0) {
+            (1f - (hudAboveSliderBottomPx / viewportHeightPx.toFloat())).coerceIn(0.58f, 0.72f)
+        } else {
+            com.example.player.OnyxBitmapCueTransformer.DEFAULT_HUD_BOTTOM_CLEARANCE_FRACTION
+        }
+        LaunchedEffect(
+            showFullHud,
+            subtitleCustomization.fontSizeSp,
+            subtitleCustomization.subtitleVerticalPosition,
+            hudBottomClearanceFraction
+        ) {
+            playerEngine.updateBitmapSubtitlePresentation(
+                customization = subtitleCustomization,
+                isHudVisible = showFullHud,
+                hudBottomClearanceFraction = hudBottomClearanceFraction
+            )
+        }
+
         // 3. LIVE 60FPS BUILT-IN SUBTITLE OVERLAY LAYER (Scoped leaf composable + 144Hz GPU-only just-above-slider lift)
         // Z-Order: zIndex(10f) stays strictly ABOVE bottom dark HUD scrim (zIndex 5f),
         // and strictly BELOW notification pills (zIndex 15f), right-side menus (zIndex 20f), and Customization modal (zIndex 25f).
@@ -2733,6 +2751,7 @@ fun NocturnePlayerScreen(
         if (subtitlesEnabled && !isSystemPipMode && !isAnyScrubbing) {
             BitmapSubtitleOverlayLeaf(
                 playerEngine = playerEngine,
+                customization = subtitleCustomization,
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(9f)
@@ -5565,10 +5584,14 @@ fun NocturnePlayerScreen(
 @Composable
 private fun BitmapSubtitleOverlayLeaf(
     playerEngine: com.example.player.PlayerEngineManager,
+    customization: SubtitleCustomization,
     modifier: Modifier = Modifier
 ) {
     val bitmapCues by playerEngine.activeBitmapCues.collectAsState()
     if (bitmapCues.isEmpty()) return
+    val fallbackScale = com.example.player.OnyxBitmapCueTransformer.computeBitmapScaleFactor(
+        customization.fontSizeSp
+    )
     BoxWithConstraints(modifier = modifier) {
         val containerWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val containerHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -5576,16 +5599,23 @@ private fun BitmapSubtitleOverlayLeaf(
         bitmapCues.forEach { cue ->
             val bmp = cue.bitmap ?: return@forEach
             val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-            val widthFraction = if (cue.size != Cue.DIMEN_UNSET && cue.size > 0f) {
-                cue.size.coerceIn(0.05f, 1.0f)
+            val hasExplicitFractions = cue.size != Cue.DIMEN_UNSET && cue.size > 0f &&
+                cue.bitmapHeight != Cue.DIMEN_UNSET && cue.bitmapHeight > 0f
+            val widthFraction: Float
+            val heightFraction: Float
+            if (hasExplicitFractions) {
+                widthFraction = cue.size.coerceIn(0.05f, 1.0f)
+                heightFraction = cue.bitmapHeight.coerceIn(0.02f, 1.0f)
             } else {
-                (bmp.width.toFloat() / containerWidthPx).coerceIn(0.1f, 0.92f)
-            }
-            val heightFraction = if (cue.bitmapHeight != Cue.DIMEN_UNSET && cue.bitmapHeight > 0f) {
-                cue.bitmapHeight.coerceIn(0.02f, 1.0f)
-            } else {
+                val baseWidthFraction = (bmp.width.toFloat() / containerWidthPx).coerceIn(0.1f, 0.92f)
                 val aspect = if (bmp.width > 0) bmp.height.toFloat() / bmp.width.toFloat() else 0.15f
-                ((widthFraction * containerWidthPx * aspect) / containerHeightPx).coerceIn(0.02f, 0.85f)
+                val baseHeightFraction = ((baseWidthFraction * containerWidthPx * aspect) / containerHeightPx)
+                    .coerceIn(0.02f, 0.85f)
+                val maxByW = com.example.player.OnyxBitmapCueTransformer.MAX_BITMAP_WIDTH_FRACTION / baseWidthFraction
+                val maxByH = com.example.player.OnyxBitmapCueTransformer.MAX_BITMAP_HEIGHT_FRACTION / baseHeightFraction
+                val effectiveScale = minOf(fallbackScale, maxByW, maxByH).coerceAtLeast(0.10f)
+                widthFraction = (baseWidthFraction * effectiveScale).coerceIn(0.05f, 1.0f)
+                heightFraction = (baseHeightFraction * effectiveScale).coerceIn(0.02f, 1.0f)
             }
             val cueWidthPx = widthFraction * containerWidthPx
             val cueHeightPx = heightFraction * containerHeightPx

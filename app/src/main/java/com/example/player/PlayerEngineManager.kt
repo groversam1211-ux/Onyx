@@ -94,6 +94,7 @@ import com.example.model.SavedVideoSubtitlePreference
 import com.example.model.StereoMode
 import com.example.model.StreamQualityOption
 import com.example.model.SubtitleCue
+import com.example.model.SubtitleCustomization
 import com.example.model.TrackItem
 import com.example.model.VideoChapter
 import com.example.model.VideoItem
@@ -974,6 +975,65 @@ class PlayerEngineManager(
     private val _activeBitmapCues = MutableStateFlow<List<Cue>>(emptyList())
     val activeBitmapCues: StateFlow<List<Cue>> = _activeBitmapCues.asStateFlow()
 
+    @Volatile
+    private var cachedRawExoCues: List<Cue> = emptyList()
+
+    @Volatile
+    private var latestBitmapCustomization: SubtitleCustomization = prefs.subtitleCustomization
+
+    @Volatile
+    private var isBitmapHudControlsVisible: Boolean = false
+
+    @Volatile
+    private var bitmapHudBottomClearanceFraction: Float =
+        OnyxBitmapCueTransformer.DEFAULT_HUD_BOTTOM_CLEARANCE_FRACTION
+
+    private fun clearBitmapCueState() {
+        cachedRawExoCues = emptyList()
+        _activeBitmapCues.value = emptyList()
+    }
+
+    private fun recomputeActiveBitmapCuesFromCache() {
+        if (!_subtitlesEnabled.value ||
+            parsedExternalSubtitles.isNotEmpty() ||
+            _isActiveAssTrackRenderedByLibass.value
+        ) {
+            _activeBitmapCues.value = emptyList()
+            return
+        }
+        val raw = cachedRawExoCues
+        if (raw.none { it.bitmap != null }) {
+            _activeBitmapCues.value = emptyList()
+            return
+        }
+        val transformed = OnyxBitmapCueTransformer.transformBitmapCues(
+            cues = raw,
+            customization = latestBitmapCustomization,
+            isHudVisible = isBitmapHudControlsVisible,
+            hudBottomClearanceFraction = bitmapHudBottomClearanceFraction
+        )
+        _activeBitmapCues.value = transformed.filter { it.bitmap != null }
+    }
+
+    fun updateBitmapSubtitlePresentation(
+        customization: SubtitleCustomization = prefs.subtitleCustomization,
+        isHudVisible: Boolean = isBitmapHudControlsVisible,
+        hudBottomClearanceFraction: Float = bitmapHudBottomClearanceFraction
+    ) {
+        latestBitmapCustomization = customization
+        isBitmapHudControlsVisible = isHudVisible
+        bitmapHudBottomClearanceFraction = hudBottomClearanceFraction
+        // Strict bitmap-only gate: skip completely when no raw bitmap cues are currently cached
+        if (cachedRawExoCues.none { it.bitmap != null }) return
+        if (!_subtitlesEnabled.value ||
+            parsedExternalSubtitles.isNotEmpty() ||
+            _isActiveAssTrackRenderedByLibass.value
+        ) {
+            return
+        }
+        recomputeActiveBitmapCuesFromCache()
+    }
+
     private val _assHandlerFlow = MutableStateFlow<AssHandler?>(null)
     val assHandlerFlow: StateFlow<AssHandler?> = _assHandlerFlow.asStateFlow()
 
@@ -1555,17 +1615,14 @@ class PlayerEngineManager(
         override fun onCues(cueGroup: CueGroup) {
             if (isUserScrubbing) return
             if (_isActiveAssTrackRenderedByLibass.value && parsedExternalSubtitles.isEmpty()) {
-                _activeBitmapCues.value = emptyList()
+                clearBitmapCueState()
                 exoNativeCueText = null
                 _activeSubtitleText.value = null
                 return
             }
-            val bitmapCues = cueGroup.cues.filter { it.bitmap != null }
-            _activeBitmapCues.value = if (_subtitlesEnabled.value && parsedExternalSubtitles.isEmpty()) {
-                bitmapCues
-            } else {
-                emptyList()
-            }
+            cachedRawExoCues = cueGroup.cues
+            latestBitmapCustomization = prefs.subtitleCustomization
+            recomputeActiveBitmapCuesFromCache()
             exoNativeCueText = OnyxAssSupport.formatSanitizedFallbackCuesText(cueGroup.cues)
             updateActiveSubtitleCue(_currentPositionMs.value)
         }
@@ -2540,7 +2597,7 @@ class PlayerEngineManager(
         )
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
-        _activeBitmapCues.value = emptyList()
+        clearBitmapCueState()
         pendingRemoteProbeJob?.cancel()
         pendingRemoteProbeJob = null
         clearPlaybackError()
@@ -2574,7 +2631,7 @@ class PlayerEngineManager(
         extractionRetryStage = initialExtractionRetryStageFor(video, streamQuality)
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
-        _activeBitmapCues.value = emptyList()
+        clearBitmapCueState()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
@@ -2630,7 +2687,7 @@ class PlayerEngineManager(
         totalDroppedVideoFrames = 0L
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
-        _activeBitmapCues.value = emptyList()
+        clearBitmapCueState()
         clearPlaybackError()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
@@ -2673,7 +2730,7 @@ class PlayerEngineManager(
         totalDroppedVideoFrames = 0L
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
-        _activeBitmapCues.value = emptyList()
+        clearBitmapCueState()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
@@ -2776,7 +2833,7 @@ class PlayerEngineManager(
         )
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
-        _activeBitmapCues.value = emptyList()
+        clearBitmapCueState()
         _isActiveAssTrackRenderedByLibass.value = false
         OnyxAssSupport.pushImmediateAssVideoTime(activeAssHandler, -1L)
         _externalSubtitleName.value = null
@@ -3328,7 +3385,7 @@ class PlayerEngineManager(
         totalDroppedVideoFrames = 0L
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
-        _activeBitmapCues.value = emptyList()
+        clearBitmapCueState()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
@@ -3713,7 +3770,7 @@ class PlayerEngineManager(
         lastVideoUsedSwDecoder = false
         totalDroppedVideoFrames = 0L
         _chapters.value = emptyList()
-        _activeBitmapCues.value = emptyList()
+        clearBitmapCueState()
         _hasRenderedFirstFrame.value = false
         _playbackState.value = Player.STATE_IDLE
         _playWhenReady.value = false
@@ -4928,6 +4985,8 @@ class PlayerEngineManager(
         _subtitlesEnabled.value = enabled
         if (!enabled) {
             _activeBitmapCues.value = emptyList()
+        } else {
+            recomputeActiveBitmapCuesFromCache()
         }
         hasRestoredSubtitlesForCurrentVideo = true
         val player = _exoPlayerFlow.value
@@ -5397,7 +5456,7 @@ class PlayerEngineManager(
             parsedExternalSubtitles = emptyList()
             exoNativeCueText = null
             _activeSubtitleText.value = null
-            _activeBitmapCues.value = emptyList()
+            clearBitmapCueState()
             _externalSubtitleName.value = null
             currentExternalSubtitleUriString = null
             hasRestoredSubtitlesForCurrentVideo = true
@@ -7151,7 +7210,7 @@ class PlayerEngineManager(
         activeAudioDecoderName = null
         totalDroppedVideoFrames = 0L
         _chapters.value = emptyList()
-        _activeBitmapCues.value = emptyList()
+        clearBitmapCueState()
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
         _playbackState.value = Player.STATE_IDLE

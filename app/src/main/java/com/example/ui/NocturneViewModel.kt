@@ -6705,6 +6705,11 @@ class NocturneViewModel @JvmOverloads constructor(
         }
         _subtitleCustomization.value = synced
         prefs.subtitleCustomization = synced
+        if (prev.fontSizeSp != synced.fontSizeSp ||
+            prev.subtitleVerticalPosition != synced.subtitleVerticalPosition
+        ) {
+            playerEngine.updateBitmapSubtitlePresentation(customization = synced)
+        }
         if (prev.nativeAssStylingEnabled != synced.nativeAssStylingEnabled) {
             playerEngine.setNativeAssStylingEnabled(synced.nativeAssStylingEnabled)
         }
