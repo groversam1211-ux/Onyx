@@ -3,8 +3,6 @@ package com.example.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,8 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,7 +119,8 @@ fun OnyxSettingsModalDialog(
                     .widthIn(max = maxWidth)
             ) {
                 val maxDialogHeight = (maxHeight * 0.88f).coerceAtMost(maxHeightCap)
-                Column(
+                val cardCatcherInteraction = remember { MutableInteractionSource() }
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = maxDialogHeight)
@@ -133,25 +130,20 @@ fun OnyxSettingsModalDialog(
                             useLiveBackdropBlur = false,
                             isModal = true
                         )
-                        // Consume any unconsumed pointer events inside the modal card on Main pass
-                        // so taps on non-clickable surface areas never leak to the backdrop scrim,
-                        // without adding a clickable semantic node that interferes with child tags.
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Main)
-                                    event.changes.forEach { change ->
-                                        if (!change.isConsumed) {
-                                            change.consume()
-                                        }
-                                    }
-                                    if (event.changes.all { !it.pressed }) break
-                                }
-                            }
-                        }
                         .then(if (dialogTestTag != null) Modifier.testTag(dialogTestTag) else Modifier)
                 ) {
+                    // Sibling surface layer behind Column stops clicks on blank modal areas from
+                    // leaking to the backdrop scrim without wrapping child Sliders or Buttons.
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable(
+                                interactionSource = cardCatcherInteraction,
+                                indication = null,
+                                onClick = {}
+                            )
+                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
                     // Unified Modal Header
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -286,6 +278,7 @@ fun OnyxSettingsModalDialog(
                             }
                         }
                     }
+                }
                 }
             }
         }

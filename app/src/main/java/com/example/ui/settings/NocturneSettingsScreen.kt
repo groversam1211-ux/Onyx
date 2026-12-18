@@ -8390,18 +8390,26 @@ fun OnyxSettingsSearchOverlay(
         val finalBottomClearance = effectiveBottomInset + 36.dp
         val overlayInteractionSource = remember { MutableInteractionSource() }
 
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(onyxTheme.canvasBackgroundBrush)
-                .clickable(
-                    interactionSource = overlayInteractionSource,
-                    indication = null,
-                    onClick = {}
-                )
-                .statusBarsPadding()
                 .testTag("settings_search_overlay")
         ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(
+                        interactionSource = overlayInteractionSource,
+                        indication = null,
+                        onClick = {}
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
             // Top Search Bar Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -8794,6 +8802,7 @@ fun OnyxSettingsSearchOverlay(
                     }
                 }
             }
+        }
         }
     }
 }

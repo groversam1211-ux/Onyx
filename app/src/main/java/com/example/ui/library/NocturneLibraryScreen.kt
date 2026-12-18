@@ -73,6 +73,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -690,7 +691,7 @@ fun NocturneLibraryScreen(
         derivedStateOf {
             val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
                 navBarSizePreview.isOpen ||
-                autoHideController.hideProgress.value <= 0.9f
+                autoHideController.hideProgress.value < 0.5f
             scrollVisible && dockGateAnim.value > 0.6f
         }
     }
@@ -699,7 +700,7 @@ fun NocturneLibraryScreen(
         derivedStateOf {
             val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
                 navBarSizePreview.isOpen ||
-                autoHideController.hideProgress.value <= 0.9f
+                autoHideController.hideProgress.value < 0.5f
             scrollVisible && fabGateAnim.value > 0.6f
         }
     }
@@ -758,13 +759,10 @@ fun NocturneLibraryScreen(
                 !isPlayerOpen &&
                 !isInAppPipActive
             if (canShowResumeFab && resumeTarget != null) {
-                OnyxLiveResumeFabHost(
-                    viewModel = viewModel,
-                    resumeTarget = resumeTarget,
-                    localCurrentEngineVideo = localCurrentEngineVideo,
-                    isInteractable = isFabInteractable,
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .wrapContentSize()
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(end = 16.dp, bottom = fabBottomClearance)
                         .graphicsLayer {
@@ -780,17 +778,23 @@ fun NocturneLibraryScreen(
                             scaleY = fabScale
                             translationY = 32.dp.toPx() * (1f - combinedProgress)
                         }
-                )
+                ) {
+                    OnyxLiveResumeFabHost(
+                        viewModel = viewModel,
+                        resumeTarget = resumeTarget,
+                        localCurrentEngineVideo = localCurrentEngineVideo,
+                        isInteractable = isFabInteractable
+                    )
+                }
             }
         }
 
         val renderSettingsSearchFabOverlay: @Composable BoxScope.() -> Unit = {
             if (canShowSettingsSearchFab && !isImeVisible) {
-                OnyxFloatingSettingsSearchFab(
-                    onClick = { isSettingsSearchOpen = true },
-                    isInteractable = isFabInteractable,
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .wrapContentSize()
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(end = 16.dp, bottom = fabBottomClearance)
                         .graphicsLayer {
@@ -806,7 +810,12 @@ fun NocturneLibraryScreen(
                             scaleY = fabScale
                             translationY = 32.dp.toPx() * (1f - combinedProgress)
                         }
-                )
+                ) {
+                    OnyxFloatingSettingsSearchFab(
+                        onClick = { isSettingsSearchOpen = true },
+                        isInteractable = isFabInteractable
+                    )
+                }
             }
         }
 
@@ -1295,7 +1304,13 @@ fun NocturneLibraryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(autoHideController.nestedScrollConnection)
+                .then(
+                    if (isAutoHideNavMode && !navBarSizePreview.isOpen) {
+                        Modifier.nestedScroll(autoHideController.nestedScrollConnection)
+                    } else {
+                        Modifier
+                    }
+                )
                 .then(
                     if (usesStaticBottomColumnFrame) Modifier.padding(bottom = fixedDockClearanceDp)
                     else Modifier
@@ -1639,6 +1654,7 @@ fun NocturneLibraryScreen(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .wrapContentSize()
                     .onSizeChanged { dockHeightPx = it.height }
                     .graphicsLayer {
                         val scrollVisibleProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
@@ -1654,7 +1670,6 @@ fun NocturneLibraryScreen(
                         scaleY = scale
                         alpha = combinedProgress
                     }
-                    .fillMaxWidth()
                     .then(
                         if (hasFloatingGlassBottomBar) {
                             Modifier

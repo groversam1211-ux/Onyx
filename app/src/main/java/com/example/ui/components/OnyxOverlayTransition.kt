@@ -7,6 +7,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,8 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import com.example.ui.theme.LocalOnyxThemeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -279,16 +279,20 @@ fun <T : Any> OnyxOverlayTransition(
                         }
                     }
                     .background(onyxTheme.canvasBackgroundBrush)
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(PointerEventPass.Main)
-                                    .changes
-                                    .forEach { it.consume() }
-                            }
-                        }
-                    }
             ) {
+                // Strictly behind overlayContent: absorbs stray clicks on non-interactive gaps
+                // so they never reach backgroundContent, without wrapping or consuming pointer
+                // events for child Sliders, Buttons, SwipeRows, or LazyLists.
+                val blockerInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = blockerInteraction,
+                            indication = null,
+                            onClick = {}
+                        )
+                )
                 overlayContent(activeOverlay)
             }
         }

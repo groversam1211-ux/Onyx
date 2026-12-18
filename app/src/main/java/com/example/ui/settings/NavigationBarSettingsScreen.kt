@@ -1,11 +1,6 @@
 package com.example.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -58,8 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -705,19 +699,15 @@ internal fun NavigationBarSettingsSubScreen(
         }
 
         // 5. LIVE BAR SIZE CUSTOMIZATION FLOATING CARD
-        // Rendered inside this sub-screen (below the sibling live bottom dock in NocturneLibraryScreen),
-        // so the scrim dims only the settings content above while the real bottom dock remains crisp and un-dimmed.
-        AnimatedVisibility(
-            visible = barSizePreview.isOpen,
-            enter = fadeIn() + scaleIn(initialScale = 0.96f),
-            exit = fadeOut() + scaleOut(targetScale = 0.96f),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            BackHandler(enabled = barSizePreview.isOpen) {
+        // Mounted strictly when open; dismiss scrim is a sibling BEHIND the card so it never
+        // blocks sliders or buttons, and no ancestor pointerInput loop steals touch/drag events.
+        if (barSizePreview.isOpen) {
+            BackHandler(enabled = true) {
                 onCancelBarSizeMenu()
             }
 
             val scrimInteraction = remember { MutableInteractionSource() }
+            val cardCatcherInteraction = remember { MutableInteractionSource() }
             val cardShape = RoundedCornerShape(22.dp)
             val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val liveDockClearance = if (settings.navBarMode != NavigationBarMode.HIDDEN) {
@@ -730,18 +720,22 @@ internal fun NavigationBarSettingsSubScreen(
             }
             val cardBottomPadding = liveDockClearance + 12.dp
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = if (onyxTheme.isLightTheme) 0.20f else 0.48f))
-                    .clickable(
-                        interactionSource = scrimInteraction,
-                        indication = null,
-                        onClick = onCancelBarSizeMenu
-                    )
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Scrim sits strictly BEHIND the Bar Size card
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (onyxTheme.isLightTheme) 0.20f else 0.48f))
+                        .clickable(
+                            interactionSource = scrimInteraction,
+                            indication = null,
+                            onClick = onCancelBarSizeMenu
+                        )
+                        .testTag("nav_bar_size_scrim")
+                )
+
+                // Floating Bar Size card sits strictly ABOVE the scrim
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(
@@ -752,21 +746,29 @@ internal fun NavigationBarSettingsSubScreen(
                         )
                         .widthIn(max = 460.dp)
                         .fillMaxWidth()
+                        .wrapContentHeight()
                         .clip(cardShape)
                         .background(onyxTheme.modalSurfaceColor)
                         .border(1.dp, onyxTheme.glassBorderColor, cardShape)
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent(PointerEventPass.Main)
-                                        .changes
-                                        .forEach { it.consume() }
-                                }
-                            }
-                        }
-                        .padding(16.dp)
                         .testTag("nav_bar_size_card")
                 ) {
+                    // Sibling surface layer behind Column absorbs stray taps on blank card space
+                    // without wrapping sliders or Reset/Cancel/OK buttons.
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable(
+                                interactionSource = cardCatcherInteraction,
+                                indication = null,
+                                onClick = {}
+                            )
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Bar Size",
@@ -866,6 +868,7 @@ internal fun NavigationBarSettingsSubScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
                 }
             }
         }

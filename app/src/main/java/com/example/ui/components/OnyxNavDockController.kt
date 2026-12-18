@@ -172,6 +172,13 @@ class OnyxAutoHideScrollController(
                 return Offset.Zero
             }
             val currentProgress = hideProgress.value
+            // Fast-path exit when already clamped at 0f/1f so steady-state scrolling allocates nothing.
+            if (!hideProgress.isRunning &&
+                ((available.y < 0f && currentProgress >= 1f) ||
+                    (available.y > 0f && currentProgress <= 0f))
+            ) {
+                return Offset.Zero
+            }
             val next = computeNextAutoHideProgress(
                 currentProgress = currentProgress,
                 availableDeltaX = available.x,
@@ -184,53 +191,36 @@ class OnyxAutoHideScrollController(
                     hideProgress.snapTo(next)
                 }
             }
-            if (!canListScrollForward && available.y < 0f && currentProgress < 1f) {
-                val deltaProgress = (next - currentProgress).coerceAtLeast(0f)
-                val consumedY = (-(deltaProgress * travelDistancePx.coerceAtLeast(1f)))
-                    .coerceIn(available.y, 0f)
-                if (consumedY < 0f) {
-                    return Offset(x = 0f, y = consumedY)
-                }
-            }
             return Offset.Zero
         }
 
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            if (shouldStayVisible() || !canListScroll || (isScrollAtTop && available.y >= 0f)) {
-                if (hideProgress.value != 0f || hideProgress.targetValue != 0f) {
-                    coroutineScope.launch {
-                        hideProgress.animateTo(0f, settleSpring)
-                    }
-                }
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource
+        ): Offset = Offset.Zero
+
+        override suspend fun onPreFling(available: Velocity): Velocity = Velocity.Zero
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (shouldStayVisible() || !canListScroll) {
+                reveal()
+                return Velocity.Zero
+            }
+            val totalVelocityY = consumed.y + available.y
+            if (isScrollAtTop && totalVelocityY >= 0f) {
+                reveal()
                 return Velocity.Zero
             }
             val currentProgress = hideProgress.value
             val target = resolveAutoHideSettleTarget(
                 currentProgress = currentProgress,
-                velocityY = available.y,
+                velocityY = totalVelocityY,
                 fastFlingThresholdPxPerSec = fastFlingThresholdPxPerSec
             )
-            coroutineScope.launch {
-                hideProgress.animateTo(target, settleSpring)
-            }
-            if (!canListScrollForward && available.y < 0f && currentProgress < 1f && target == 1f) {
-                return Velocity(x = 0f, y = available.y)
-            }
-            return Velocity.Zero
-        }
-
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (shouldStayVisible() || !canListScroll || isScrollAtTop) {
-                if (hideProgress.value != 0f || hideProgress.targetValue != 0f) {
-                    coroutineScope.launch {
-                        hideProgress.animateTo(0f, settleSpring)
-                    }
-                }
-                return Velocity.Zero
-            }
-            if (!canListScrollForward && available.y < -fastFlingThresholdPxPerSec && hideProgress.targetValue < 1f) {
+            if (abs(currentProgress - target) > 0.001f || hideProgress.isRunning) {
                 coroutineScope.launch {
-                    hideProgress.animateTo(1f, settleSpring)
+                    hideProgress.animateTo(target, settleSpring)
                 }
             }
             return Velocity.Zero

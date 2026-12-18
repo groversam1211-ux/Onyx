@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,9 +21,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -609,55 +612,68 @@ class UiThemesScrollCrashTest {
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         assertEquals(0f, controller.hideProgress.value, 0.001f)
-        assertEquals(0f, nonScrollConsumed.y, 0.001f)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, nonScrollConsumed)
 
         // 2. Scrollable screen restored to the very bottom (!canScrollForward, canScrollBackward == true -> canScroll == true)
+        // Passive NestedScrollConnection advances hideProgress smoothly while ALWAYS returning Offset.Zero
         controller.updateScrollMetrics(atTop = false, canScroll = true, canScrollForward = false)
         val firstDragConsumed = connection.onPreScroll(
             available = androidx.compose.ui.geometry.Offset(0f, -24f),
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         assertEquals(true, controller.hideProgress.value > 0f)
-        assertEquals(-24f, firstDragConsumed.y, 0.01f)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, firstDragConsumed)
 
-        // Finish sliding to 1f: once at 1f, excess delta is no longer consumed
+        // Finish sliding to 1f: never steals any delta from LazyColumn/Slider
         val finishDragConsumed = connection.onPreScroll(
             available = androidx.compose.ui.geometry.Offset(0f, -300f),
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         assertEquals(1f, controller.hideProgress.value, 0.001f)
-        assertEquals(true, finishDragConsumed.y < 0f && finishDragConsumed.y > -300f)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, finishDragConsumed)
 
-        val alreadyHiddenConsumed = connection.onPreScroll(
+        val postScrollConsumed = connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -30f),
             available = androidx.compose.ui.geometry.Offset(0f, -30f),
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
-        assertEquals(0f, alreadyHiddenConsumed.y, 0.001f)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, postScrollConsumed)
 
-        // 3. Reveal and perform a fast upward flick via onPreFling at the bottom edge -> springs cleanly to 1f
+        // 3. Reveal, confirm onPreFling is passive (Velocity.Zero), and confirm onPostFling settles via spring while returning Velocity.Zero
         controller.reveal()
         composeRule.waitForIdle()
         assertEquals(0f, controller.hideProgress.value, 0.001f)
 
+        var preFlingResult = androidx.compose.ui.unit.Velocity(99f, 99f)
+        var postFlingResult = androidx.compose.ui.unit.Velocity(99f, 99f)
         scope.launch {
-            connection.onPreFling(androidx.compose.ui.unit.Velocity(0f, -2400f))
-        }
-        composeRule.waitForIdle()
-        assertEquals(1f, controller.hideProgress.value, 0.01f)
-
-        // 4. Reveal and perform a fast upward flick arriving at onPostFling -> also springs cleanly to 1f
-        controller.reveal()
-        composeRule.waitForIdle()
-        assertEquals(0f, controller.hideProgress.value, 0.001f)
-
-        scope.launch {
-            connection.onPostFling(
-                consumed = androidx.compose.ui.unit.Velocity.Zero,
-                available = androidx.compose.ui.unit.Velocity(0f, -2400f)
+            preFlingResult = connection.onPreFling(androidx.compose.ui.unit.Velocity(0f, -2400f))
+            postFlingResult = connection.onPostFling(
+                consumed = androidx.compose.ui.unit.Velocity(0f, -2400f),
+                available = androidx.compose.ui.unit.Velocity.Zero
             )
         }
         composeRule.waitForIdle()
+        assertEquals(androidx.compose.ui.unit.Velocity.Zero, preFlingResult)
+        assertEquals(androidx.compose.ui.unit.Velocity.Zero, postFlingResult)
         assertEquals(1f, controller.hideProgress.value, 0.01f)
+
+        // 4. Reveal and perform a fast downward fling via onPostFling -> settles smoothly to 0f
+        controller.reveal()
+        composeRule.waitForIdle()
+        scope.launch {
+            connection.onPreScroll(
+                available = androidx.compose.ui.geometry.Offset(0f, -150f),
+                source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+            )
+            postFlingResult = connection.onPostFling(
+                consumed = androidx.compose.ui.unit.Velocity.Zero,
+                available = androidx.compose.ui.unit.Velocity(0f, 2400f)
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(androidx.compose.ui.unit.Velocity.Zero, postFlingResult)
+        assertEquals(0f, controller.hideProgress.value, 0.01f)
     }
 
     @Test
@@ -835,6 +851,141 @@ class UiThemesScrollCrashTest {
         assertEquals(0, composeRule.onAllNodesWithText("/storage/emulated/0", substring = true).fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("list_swipe_editor_done_button").performClick()
         assertEquals(5, dismissedCount)
+    }
+
+    @Test
+    fun barSizeSlidersAndButtonsAndOverlayControlsRespondOnFirstTouch() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("nocturne_prefs", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .putString("onyx_nav_bar_mode_v1", com.example.model.NavigationBarMode.AUTO_HIDE.name)
+            .commit()
+
+        val viewModel = NocturneViewModel(app)
+        try {
+            viewModel.selectTab(com.example.model.BottomTab.SETTINGS)
+            viewModel.openSettingsCategory(SettingsCategory.NAVIGATION_BAR)
+
+            composeRule.setContent {
+                val settings by viewModel.globalSettings.collectAsState()
+                MyApplicationTheme(globalSettings = settings) {
+                    com.example.ui.library.NocturneLibraryScreen(viewModel = viewModel)
+                }
+            }
+            composeRule.waitForIdle()
+
+            // First-tap opens the Bar Size menu inside the real OnyxOverlayTransition + NocturneLibraryScreen stack
+            composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag("nav_bar_size_row"))
+            composeRule.onNodeWithTag("nav_bar_size_row", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_bar_size_card", useUnmergedTree = true).assertExists()
+            composeRule.onNodeWithTag("nav_bar_size_scrim", useUnmergedTree = true).assertExists()
+
+            // All 3 Sliders MUST respond immediately on the very first touch drag
+            composeRule.onNodeWithTag("nav_bar_size_height_slider", useUnmergedTree = true)
+                .performTouchInput {
+                    swipe(
+                        start = center,
+                        end = androidx.compose.ui.geometry.Offset(right * 0.9f, centerY)
+                    )
+                }
+            composeRule.waitForIdle()
+            assertEquals(
+                "heightPercent did not increase: ${viewModel.navBarSizePreview.value}",
+                true,
+                viewModel.navBarSizePreview.value.heightPercent > 100
+            )
+
+            composeRule.onNodeWithTag("nav_bar_size_width_slider", useUnmergedTree = true)
+                .performScrollTo()
+                .performTouchInput {
+                    swipe(
+                        start = center,
+                        end = androidx.compose.ui.geometry.Offset(right * 0.15f, centerY)
+                    )
+                }
+            composeRule.waitForIdle()
+            assertEquals(
+                "maxWidthPercent did not decrease: ${viewModel.navBarSizePreview.value}",
+                true,
+                viewModel.navBarSizePreview.value.maxWidthPercent < 100
+            )
+
+            composeRule.onNodeWithTag("nav_bar_size_spacing_slider", useUnmergedTree = true)
+                .performScrollTo()
+                .performTouchInput {
+                    swipe(
+                        start = center,
+                        end = androidx.compose.ui.geometry.Offset(right * 0.9f, centerY)
+                    )
+                }
+            composeRule.waitForIdle()
+            assertEquals(true, viewModel.navBarSizePreview.value.buttonSpacingDp > 8)
+
+            // OK button saves live preview on first tap and immediately unmounts the Bar Size card
+            val chosenHeight = viewModel.navBarSizePreview.value.heightPercent
+            val chosenWidth = viewModel.navBarSizePreview.value.maxWidthPercent
+            val chosenSpacing = viewModel.navBarSizePreview.value.buttonSpacingDp
+            composeRule.onNodeWithTag("nav_bar_size_ok_button", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("nav_bar_size_card", useUnmergedTree = true).assertDoesNotExist()
+            composeRule.onNodeWithTag("nav_bar_size_scrim", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(chosenHeight, viewModel.globalSettings.value.navBarHeightPercent)
+            assertEquals(chosenWidth, viewModel.globalSettings.value.navBarMaxWidthPercent)
+            assertEquals(chosenSpacing, viewModel.globalSettings.value.navBarButtonSpacingDp)
+
+            // Re-open, tap Reset -> defaults, verify blank card tap stays open, then tap exposed Scrim -> cancels without saving
+            composeRule.onNodeWithTag("nav_bar_size_row", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_bar_size_reset_button", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(100, viewModel.navBarSizePreview.value.heightPercent)
+            composeRule.onNodeWithTag("nav_bar_size_card", useUnmergedTree = true)
+                .performTouchInput {
+                    click(androidx.compose.ui.geometry.Offset(centerX, 12f))
+                }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_bar_size_card", useUnmergedTree = true).assertExists()
+
+            composeRule.onNodeWithTag("nav_bar_size_scrim", useUnmergedTree = true)
+                .performTouchInput {
+                    click(androidx.compose.ui.geometry.Offset(centerX, 6f))
+                }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_bar_size_card", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(chosenHeight, viewModel.globalSettings.value.navBarHeightPercent)
+
+            // Re-open and verify Cancel button dismisses on first tap
+            composeRule.onNodeWithTag("nav_bar_size_row", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_bar_size_cancel_button", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_bar_size_card", useUnmergedTree = true).assertDoesNotExist()
+
+            // Verify scrollable list inside Navigation Bar Settings responds on first touch drag
+            // (swipeUp hides dock in Auto-Hide mode, swipeDown reveals it again cleanly)
+            composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
+                .performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
+                .performTouchInput {
+                    swipe(
+                        start = androidx.compose.ui.geometry.Offset(centerX, centerY * 0.4f),
+                        end = androidx.compose.ui.geometry.Offset(centerX, centerY * 1.4f)
+                    )
+                }
+            composeRule.waitForIdle()
+
+            // Bottom pill Home button responds on the very first tap once dock is revealed
+            composeRule.onNodeWithTag("bottom_tab_home", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(com.example.model.BottomTab.HOME, viewModel.activeTab.value)
+        } finally {
+            viewModel.playerEngine.release()
+        }
     }
 }
 
