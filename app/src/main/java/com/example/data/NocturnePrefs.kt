@@ -741,7 +741,12 @@ class NocturnePrefs(context: Context) {
                 bottomMarginDp = savedBottomMargin,
                 subtitleVerticalPosition = verticalPosition,
                 isBold = prefs.getBoolean("stage2_sub_bold", true),
-                nativeAssStylingEnabled = prefs.getBoolean("stage2_sub_native_ass_enabled", true)
+                nativeAssStylingEnabled = prefs.getBoolean("stage2_sub_native_ass_enabled", true),
+                fontPreset = AppFontPreset.fromStorageName(
+                    prefs.getString("stage2_sub_font_preset", AppFontPreset.SYSTEM_DEFAULT.name)
+                ),
+                customFontFileName = prefs.getString("stage2_sub_custom_font_file", "")?.trim().orEmpty(),
+                customFontDisplayName = prefs.getString("stage2_sub_custom_font_name", "")?.trim().orEmpty()
             )
         }
         set(value) {
@@ -756,6 +761,9 @@ class NocturnePrefs(context: Context) {
                 .putFloat("stage2_sub_vertical_position", value.subtitleVerticalPosition.coerceIn(0f, 1.0f))
                 .putBoolean("stage2_sub_bold", value.isBold)
                 .putBoolean("stage2_sub_native_ass_enabled", value.nativeAssStylingEnabled)
+                .putString("stage2_sub_font_preset", value.fontPreset.name)
+                .putString("stage2_sub_custom_font_file", value.customFontFileName.trim())
+                .putString("stage2_sub_custom_font_name", value.customFontDisplayName.trim())
                 .apply()
         }
 

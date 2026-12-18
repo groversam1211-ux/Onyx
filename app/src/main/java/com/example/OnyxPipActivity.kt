@@ -28,6 +28,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.data.NocturnePrefs
+import com.example.data.OnyxCustomFontManager
 import com.example.player.OnyxAssSupport
 import com.example.player.OnyxPipSessionHolder
 import com.example.player.OnyxSystemPipController
@@ -122,7 +124,13 @@ class OnyxPipActivity : ComponentActivity() {
         val subTextView = TextView(this).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            val subCust = NocturnePrefs(this@OnyxPipActivity).subtitleCustomization
+            typeface = OnyxCustomFontManager.resolveSubtitleTypeface(
+                context = this@OnyxPipActivity,
+                preset = subCust.fontPreset,
+                customFileName = subCust.customFontFileName,
+                isBold = subCust.isBold
+            )
             gravity = Gravity.CENTER
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END

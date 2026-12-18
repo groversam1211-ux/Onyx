@@ -410,7 +410,10 @@ data class SubtitleCustomization(
     val bottomMarginDp: Float = 42f,
     val subtitleVerticalPosition: Float = 0.10f,
     val isBold: Boolean = true,
-    val nativeAssStylingEnabled: Boolean = true
+    val nativeAssStylingEnabled: Boolean = true,
+    val fontPreset: AppFontPreset = AppFontPreset.SYSTEM_DEFAULT,
+    val customFontFileName: String = "",
+    val customFontDisplayName: String = ""
 )
 
 enum class VideoPicturePreset(

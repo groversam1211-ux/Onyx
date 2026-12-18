@@ -29,18 +29,23 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.OnyxCustomFontManager
+import com.example.model.AppFontPreset
 import com.example.model.OnyxSubtitleStyle
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
-import com.example.ui.theme.RawInterFontFamily
+import com.example.ui.theme.resolveBuiltInFontFamily
 
 /**
  * Shared 7-Style Architectural Onyx Subtitle Renderer used both live inside
@@ -66,6 +71,25 @@ fun OnyxStyledSubtitleCue(
     val bgOpacity = customization.backgroundOpacity.coerceIn(0f, 1.0f)
     val borderStyle = customization.borderStyle
     val isGlassPillBorder = !isMiniPreview && borderStyle == SubtitleBorderStyle.GLASS_PILL
+    val context = LocalContext.current
+    val resolvedFontFamily = remember(
+        customization.fontPreset,
+        customization.customFontFileName
+    ) {
+        when (customization.fontPreset) {
+            AppFontPreset.CUSTOM ->
+                OnyxCustomFontManager.loadCachedCustomFont(
+                    context = context,
+                    fileName = customization.customFontFileName
+                ) ?: FontFamily.Default
+            else -> resolveBuiltInFontFamily(customization.fontPreset)
+        }
+    }
+    val subtitlePlatformStyle = if (customization.fontPreset == AppFontPreset.ONYX_DUNE) {
+        PlatformTextStyle(includeFontPadding = true)
+    } else {
+        null
+    }
     val resolvedFontWeight = if (isMiniPreview) {
         when (customization.style) {
             OnyxSubtitleStyle.CHAMFERED_PLATE, OnyxSubtitleStyle.PURE_FLOATING -> FontWeight.SemiBold
@@ -123,7 +147,8 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = RawInterFontFamily,
+                        fontFamily = resolvedFontFamily,
+                        platformStyle = subtitlePlatformStyle,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center
@@ -193,7 +218,8 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = RawInterFontFamily,
+                        fontFamily = resolvedFontFamily,
+                        platformStyle = subtitlePlatformStyle,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center
@@ -256,7 +282,8 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = RawInterFontFamily,
+                        fontFamily = resolvedFontFamily,
+                        platformStyle = subtitlePlatformStyle,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Start
@@ -326,7 +353,8 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = RawInterFontFamily,
+                        fontFamily = resolvedFontFamily,
+                        platformStyle = subtitlePlatformStyle,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center
@@ -421,7 +449,8 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = RawInterFontFamily,
+                        fontFamily = resolvedFontFamily,
+                        platformStyle = subtitlePlatformStyle,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center
@@ -502,7 +531,8 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = RawInterFontFamily,
+                        fontFamily = resolvedFontFamily,
+                        platformStyle = subtitlePlatformStyle,
                         fontWeight = resolvedFontWeight,
                         letterSpacing = 0.25.sp,
                         fontSize = effectiveSizeSp.sp,
@@ -558,7 +588,8 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = RawInterFontFamily,
+                        fontFamily = resolvedFontFamily,
+                        platformStyle = subtitlePlatformStyle,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center

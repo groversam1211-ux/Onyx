@@ -608,7 +608,8 @@ fun NocturneSettingsScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
                         isSyncEnabled = activeCategory == SettingsCategory.APP_FONT,
-                        onUpdate = { viewModel.updateGlobalSettings(it) }
+                        onUpdate = { viewModel.updateGlobalSettings(it) },
+                        onDeleteCustomFont = { viewModel.deleteSavedCustomFont(it) }
                     )
                 }
 
@@ -714,6 +715,7 @@ fun NocturneSettingsScreen(
                     highlightScrollToken = highlightScrollToken,
                     onUpdateGlobal = { viewModel.updateGlobalSettings(it) },
                     onUpdateSub = { viewModel.updateSubtitleCustomization(it) },
+                    onDeleteCustomFont = { viewModel.deleteSavedCustomFont(it) },
                     onOpenPreferredSubtitleLanguage = { showPreferredSubtitleLangDialog = true }
                 )
             }
@@ -3777,6 +3779,7 @@ private fun SubtitleSettingsSubScreen(
     highlightScrollToken: Int = 0,
     onUpdateGlobal: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onUpdateSub: ((com.example.model.SubtitleCustomization) -> com.example.model.SubtitleCustomization) -> Unit,
+    onDeleteCustomFont: (String) -> Unit,
     onOpenPreferredSubtitleLanguage: () -> Unit
 ) {
     val swatches = listOf(
@@ -3789,11 +3792,12 @@ private fun SubtitleSettingsSubScreen(
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
             "sub_style_presets" -> 0
-            "sub_font_size", "sub_text_color", "sub_bg_opacity", "sub_bottom_margin" -> 1
-            "sub_preferred_language" -> 2
-            "sub_native_ass" -> 3
-            "sub_autoload_srt" -> 4
-            "sub_opensubtitles" -> 5
+            "sub_font_family" -> 1
+            "sub_font_size", "sub_text_color", "sub_bg_opacity", "sub_bottom_margin" -> 2
+            "sub_preferred_language" -> 3
+            "sub_native_ass" -> 4
+            "sub_autoload_srt" -> 5
+            "sub_opensubtitles" -> 6
             else -> null
         }
         if (targetIndex != null) {
@@ -3848,6 +3852,21 @@ private fun SubtitleSettingsSubScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Subtitle Font (7 built-in + shared permanent custom font library)
+        item {
+            SettingsSectionCard(
+                title = "SUBTITLE FONT",
+                isHighlighted = highlightedSettingId == "sub_font_family"
+            ) {
+                SubtitleFontSettingsContent(
+                    subtitleCustomization = subtitleCustomization,
+                    accentColor = accentColor,
+                    onUpdateSub = onUpdateSub,
+                    onDeleteCustomFont = onDeleteCustomFont
+                )
             }
         }
 
@@ -8181,6 +8200,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
             "hindi", "spanish", "off", "disabled", "captions"
         ),
         dialog = SettingsSearchDialog.PREFERRED_SUBTITLE_LANG
+    ),
+    SettingsSearchItem(
+        id = "sub_font_family",
+        title = "Subtitle Font",
+        subtitle = "Choose from 7 built-in fonts or saved custom .ttf / .otf fonts for SRT/VTT",
+        breadcrumb = "Settings › Subtitles",
+        category = SettingsCategory.SUBTITLE,
+        keywords = listOf("subtitle", "font", "typeface", "onyx dune", "inter", "sora", "mono", "ttf", "otf", "custom", "srt", "vtt")
     ),
     SettingsSearchItem(
         id = "sub_native_ass",

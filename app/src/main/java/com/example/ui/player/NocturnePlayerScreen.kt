@@ -1590,6 +1590,45 @@ fun NocturnePlayerScreen(
         }
     }
 
+    // Quick Custom Subtitle Font Picker (.ttf, .otf) — copies permanently into filesDir/custom_fonts/
+    val customSubtitleFontLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            uiScope.launch {
+                val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    com.example.data.OnyxCustomFontManager.importFontFromUri(
+                        context = context,
+                        uri = uri
+                    )
+                }
+                when (result) {
+                    is com.example.data.CustomFontImportResult.Success -> {
+                        viewModel.updateSubtitleCustomization {
+                            it.copy(
+                                fontPreset = com.example.model.AppFontPreset.CUSTOM,
+                                customFontFileName = result.storedFileName,
+                                customFontDisplayName = result.displayName
+                            )
+                        }
+                        android.widget.Toast.makeText(
+                            context,
+                            "Applied subtitle font: ${result.displayName}",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    is com.example.data.CustomFontImportResult.Failure -> {
+                        android.widget.Toast.makeText(
+                            context,
+                            result.message,
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
     // Android 13+ Notification permission for foreground media controls when Background Play is enabled
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -4846,6 +4885,20 @@ fun NocturnePlayerScreen(
                         onResetSubtitleSync = { playerEngine.resetSubtitleSyncOffset() },
                         onSubtitleSpeedChange = { playerEngine.setSubtitleSpeedMultiplier(it) },
                         onUpdateCustomization = { viewModel.updateSubtitleCustomization(it) },
+                        onImportCustomSubtitleFont = {
+                            runCatching {
+                                customSubtitleFontLauncher.launch(
+                                    arrayOf(
+                                        "font/ttf",
+                                        "font/otf",
+                                        "application/x-font-ttf",
+                                        "application/x-font-opentype",
+                                        "application/octet-stream",
+                                        "*/*"
+                                    )
+                                )
+                            }
+                        },
                         onClose = {
                             activeRightDrawer = ActiveRightDrawer.NONE
                             lastOverlayDismissRealtimeMs = android.os.SystemClock.elapsedRealtime()

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Remove
@@ -50,6 +52,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,12 +70,18 @@ import androidx.compose.foundation.layout.heightIn
 import com.example.player.resolveLanguageName
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.OnyxCustomFontManager
+import com.example.model.AppFontPreset
 import com.example.model.StereoMode
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleColorOption
@@ -86,6 +96,9 @@ import com.example.ui.theme.NocturneCyan
 import com.example.ui.theme.NocturneViolet
 import com.example.ui.theme.OledBlack
 import com.example.ui.theme.SpaceGroteskFontFamily
+import com.example.ui.theme.resolveBuiltInFontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -654,10 +667,25 @@ fun SubtitleRightDrawer(
     onResetSubtitleSync: () -> Unit,
     onSubtitleSpeedChange: (Float) -> Unit,
     onUpdateCustomization: ((SubtitleCustomization) -> SubtitleCustomization) -> Unit,
+    onImportCustomSubtitleFont: () -> Unit = {},
     onClose: () -> Unit
 ) {
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var customizationExpanded by remember { mutableStateOf(false) }
+    val savedFonts by OnyxCustomFontManager.savedFonts.collectAsState()
+
+    LaunchedEffect(customizationExpanded, customization.customFontFileName) {
+        if (customizationExpanded) {
+            withContext(Dispatchers.IO) {
+                OnyxCustomFontManager.ensureLibraryLoaded(
+                    context = context,
+                    legacyFileName = customization.customFontFileName,
+                    legacyDisplayName = customization.customFontDisplayName
+                )
+            }
+        }
+    }
 
     // Point 3.2: Pre-compute & remember Subtitle Track labels & language names outside composition scroll frames
     val subtitleTracks = remember(tracks) {
@@ -986,6 +1014,140 @@ fun SubtitleRightDrawer(
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 12.dp)
             ) {
+                // Subtitle Font Chip Row (7 built-in + saved custom fonts + quick Import)
+                Text("Font", fontSize = 13.sp, color = Color.White.copy(alpha = 0.75f))
+                Spacer(modifier = Modifier.height(6.dp))
+                val hasActiveCustom = customization.fontPreset == AppFontPreset.CUSTOM &&
+                    savedFonts.any { it.fileName == customization.customFontFileName }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("player_subtitle_font_row")
+                ) {
+                    items(
+                        items = AppFontPreset.BUILT_IN_PRESETS,
+                        key = { "built_in_${it.name}" }
+                    ) { preset ->
+                        val active = customization.fontPreset == preset ||
+                            (customization.fontPreset == AppFontPreset.CUSTOM && !hasActiveCustom && preset == AppFontPreset.SYSTEM_DEFAULT)
+                        val chipFamily = remember(preset) { resolveBuiltInFontFamily(preset) }
+                        val isOnyxDune = preset == AppFontPreset.ONYX_DUNE
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .clip(CircleShape)
+                                .background(if (active) Color.White else Color.White.copy(alpha = 0.08f))
+                                .border(
+                                    1.dp,
+                                    Color.White.copy(alpha = if (active) 1f else 0.28f),
+                                    CircleShape
+                                )
+                                .clickable {
+                                    onUpdateCustomization { it.copy(fontPreset = preset) }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("player_sub_font_${preset.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = preset.label,
+                                fontFamily = chipFamily,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) Color.Black else Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    platformStyle = if (isOnyxDune) PlatformTextStyle(includeFontPadding = true) else null
+                                )
+                            )
+                        }
+                    }
+
+                    items(
+                        items = savedFonts,
+                        key = { "custom_${it.fileName}" }
+                    ) { saved ->
+                        val active = customization.fontPreset == AppFontPreset.CUSTOM &&
+                            customization.customFontFileName == saved.fileName
+                        val chipFamily = remember(saved.fileName) {
+                            OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName)
+                                ?: FontFamily.Default
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .clip(CircleShape)
+                                .background(if (active) Color.White else Color.White.copy(alpha = 0.08f))
+                                .border(
+                                    1.dp,
+                                    Color.White.copy(alpha = if (active) 1f else 0.28f),
+                                    CircleShape
+                                )
+                                .clickable {
+                                    onUpdateCustomization {
+                                        it.copy(
+                                            fontPreset = AppFontPreset.CUSTOM,
+                                            customFontFileName = saved.fileName,
+                                            customFontDisplayName = saved.displayName
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("player_sub_custom_font_${saved.fileName}")
+                        ) {
+                            Text(
+                                text = saved.displayName,
+                                fontFamily = chipFamily,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) Color.Black else Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    item(key = "import_font_chip") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                .clickable(onClick = onImportCustomSubtitleFont)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("player_sub_font_import_chip")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FileUpload,
+                                contentDescription = "Import custom font",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Import",
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = "Applies to SRT, VTT & plain-text subtitles. Styled ASS/SSA tracks keep embedded fonts.",
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = Color.White.copy(alpha = 0.52f)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
                 // Font Size Slider (14.sp to 42.sp)
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,

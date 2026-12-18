@@ -6840,6 +6840,38 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    fun deleteSavedCustomFont(fileName: String) {
+        val cleanName = fileName.trim()
+        if (cleanName.isEmpty()) return
+        com.example.data.OnyxCustomFontManager.deleteFontFromLibrary(getApplication(), cleanName)
+        if (_globalSettings.value.customFontFileName == cleanName) {
+            updateGlobalSettings {
+                it.copy(
+                    appFontPreset = if (it.appFontPreset == com.example.model.AppFontPreset.CUSTOM) {
+                        com.example.model.AppFontPreset.SYSTEM_DEFAULT
+                    } else {
+                        it.appFontPreset
+                    },
+                    customFontFileName = "",
+                    customFontDisplayName = ""
+                )
+            }
+        }
+        if (_subtitleCustomization.value.customFontFileName == cleanName) {
+            updateSubtitleCustomization {
+                it.copy(
+                    fontPreset = if (it.fontPreset == com.example.model.AppFontPreset.CUSTOM) {
+                        com.example.model.AppFontPreset.SYSTEM_DEFAULT
+                    } else {
+                        it.fontPreset
+                    },
+                    customFontFileName = "",
+                    customFontDisplayName = ""
+                )
+            }
+        }
+    }
+
     fun updateVideoDisplaySettings(transform: (VideoDisplaySettings) -> VideoDisplaySettings) {
         val prev = _videoDisplaySettings.value
         val updated = transform(prev)
