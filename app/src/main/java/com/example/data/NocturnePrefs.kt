@@ -29,6 +29,7 @@ import com.example.model.LayoutMode
 import com.example.model.ListSwipeAction
 import com.example.model.LongPressAction
 import com.example.model.LoopMode
+import com.example.model.NavBarScrollSensitivity
 import com.example.model.NavigationBarMode
 import com.example.model.NewTagPeriod
 import com.example.model.NocturneGlobalSettings
@@ -1583,6 +1584,9 @@ class NocturnePrefs(context: Context) {
                 navBarMode = NavigationBarMode.fromStorageName(
                     prefs.getString("onyx_nav_bar_mode_v1", NavigationBarMode.FIXED.name)
                 ),
+                navBarScrollSensitivity = NavBarScrollSensitivity.fromStorageName(
+                    prefs.getString("onyx_nav_bar_scroll_sensitivity_v1", NavBarScrollSensitivity.BALANCED.name)
+                ),
                 navBarShowLabels = prefs.getBoolean("onyx_nav_bar_show_labels_v1", true),
                 navBarHeightPercent = run {
                     if (prefs.contains("onyx_nav_bar_height_percent_v1")) {
@@ -1733,6 +1737,7 @@ class NocturnePrefs(context: Context) {
                     BottomTab.sanitizeTabs(value.bottomNavTabs.map { it.name }).joinToString(",") { it.name }
                 )
                 .putString("onyx_nav_bar_mode_v1", value.navBarMode.name)
+                .putString("onyx_nav_bar_scroll_sensitivity_v1", value.navBarScrollSensitivity.name)
                 .putBoolean("onyx_nav_bar_show_labels_v1", value.navBarShowLabels)
                 .putInt("onyx_nav_bar_height_percent_v1", value.navBarHeightPercent.coerceIn(75, 130))
                 .putInt("onyx_nav_bar_max_width_percent_v1", value.navBarMaxWidthPercent.coerceIn(65, 100))

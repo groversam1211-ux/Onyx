@@ -202,16 +202,15 @@ fun OnyxBottomNavigationPill(
                             .height(innerItemHeight)
                             .clip(innerPillShape)
                             .focusProperties { canFocus = isInteractable }
-                            .then(
+                            .clickable(
+                                enabled = isInteractable,
+                                interactionSource = tabInteractionSource,
+                                indication = null
+                            ) {
                                 if (isInteractable) {
-                                    Modifier.clickable(
-                                        interactionSource = tabInteractionSource,
-                                        indication = null
-                                    ) { onSelectTab(tab) }
-                                } else {
-                                    Modifier
+                                    onSelectTab(tab)
                                 }
-                            )
+                            }
                             .padding(horizontal = if (isDenseFiveTabLayout) 2.dp else 4.dp)
                             .testTag(
                                 if (isPreview) "preview_bottom_tab_${tab.name.lowercase()}"

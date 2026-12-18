@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BottomTab
+import com.example.model.NavBarScrollSensitivity
 import com.example.model.NavBarSizePreviewState
 import com.example.model.NavigationBarMode
 import com.example.model.NocturneGlobalSettings
@@ -111,6 +112,7 @@ internal fun NavigationBarSettingsSubScreen(
         BottomTab.sanitizeTabs(settings.bottomNavTabs.map { it.name })
     }
     val isHiddenMode = settings.navBarMode == NavigationBarMode.HIDDEN
+    val isAutoHideMode = settings.navBarMode == NavigationBarMode.AUTO_HIDE
     val displayedActiveTabs = remember(sanitizedTabs, isHiddenMode) {
         if (isHiddenMode) sanitizedTabs.filter { it != BottomTab.HOME } else sanitizedTabs
     }
@@ -123,6 +125,7 @@ internal fun NavigationBarSettingsSubScreen(
     val currentButtonSpacingDp = settings.navBarButtonSpacingDp.coerceIn(0, 32)
     val isDefaultConfig = sanitizedTabs == BottomTab.DEFAULT_TABS &&
         settings.navBarMode == NavigationBarMode.FIXED &&
+        settings.navBarScrollSensitivity == NavBarScrollSensitivity.BALANCED &&
         settings.navBarShowLabels &&
         currentHeightPercent == 100 &&
         currentMaxWidthPercent == 100 &&
@@ -232,6 +235,96 @@ internal fun NavigationBarSettingsSubScreen(
                         fontSize = 11.5.sp,
                         color = TextSecondary
                     )
+
+                    // Scroll Sensitivity segmented pill selector (active when Auto-Hide is selected)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (isAutoHideMode) 1f else 0.45f)
+                    ) {
+                        Text(
+                            text = "SCROLL SENSITIVITY",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.sp,
+                            color = TextSecondary
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            NavBarScrollSensitivity.entries.forEach { sensitivity ->
+                                val selected = settings.navBarScrollSensitivity == sensitivity
+                                val sensitivityTag = when (sensitivity) {
+                                    NavBarScrollSensitivity.LOW -> "nav_bar_scroll_sensitivity_low"
+                                    NavBarScrollSensitivity.BALANCED -> "nav_bar_scroll_sensitivity_balanced"
+                                    NavBarScrollSensitivity.HIGH -> "nav_bar_scroll_sensitivity_high"
+                                }
+                                val chipBg = if (selected) {
+                                    if (onyxTheme.isLightTheme) {
+                                        lerp(onyxTheme.glassSurfaceColor, accentColor, 0.12f)
+                                    } else {
+                                        accentColor.copy(alpha = 0.20f)
+                                    }
+                                } else {
+                                    onyxTheme.glassElevatedColor
+                                }
+                                val chipBorderColor = if (selected) {
+                                    accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.26f else 0.48f)
+                                } else {
+                                    onyxTheme.glassBorderColor
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .background(chipBg)
+                                        .border(
+                                            width = if (selected) 1.dp else onyxTheme.glassBorderWidth,
+                                            color = chipBorderColor,
+                                            shape = CircleShape
+                                        )
+                                        .clickable(enabled = isAutoHideMode) {
+                                            if (!selected) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onUpdateSettings { it.copy(navBarScrollSensitivity = sensitivity) }
+                                            }
+                                        }
+                                        .padding(horizontal = 6.dp)
+                                        .testTag(sensitivityTag)
+                                ) {
+                                    Text(
+                                        text = sensitivity.label,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.5.sp,
+                                        color = if (selected) TextPrimary else TextSecondary,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = if (isAutoHideMode) {
+                                "How much scroll distance is needed to hide or show the bar"
+                            } else {
+                                "Applies when Bar Mode is set to Auto-Hide"
+                            },
+                            fontSize = 11.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
                     // Show Labels toggle (disabled in Hidden mode)
                     Row(
@@ -377,6 +470,7 @@ internal fun NavigationBarSettingsSubScreen(
                                     it.copy(
                                         bottomNavTabs = BottomTab.DEFAULT_TABS,
                                         navBarMode = NavigationBarMode.FIXED,
+                                        navBarScrollSensitivity = NavBarScrollSensitivity.BALANCED,
                                         navBarShowLabels = true,
                                         navBarHeightPercent = 100,
                                         navBarMaxWidthPercent = 100,

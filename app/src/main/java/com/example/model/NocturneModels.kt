@@ -138,6 +138,22 @@ enum class NavigationBarMode(
     }
 }
 
+enum class NavBarScrollSensitivity(
+    val label: String,
+    val thresholdDp: Float
+) {
+    LOW("Low", 110f),
+    BALANCED("Balanced", 64f),
+    HIGH("High", 32f);
+
+    companion object {
+        fun fromStorageName(raw: String?): NavBarScrollSensitivity {
+            val token = raw?.trim().orEmpty()
+            return entries.firstOrNull { it.name.equals(token, ignoreCase = true) } ?: BALANCED
+        }
+    }
+}
+
 enum class BottomTab(
     val label: String,
     val description: String
@@ -933,6 +949,7 @@ data class NocturneGlobalSettings(
     val showFloatingResumeMiniBar: Boolean = true,
     val bottomNavTabs: List<BottomTab> = BottomTab.DEFAULT_TABS,
     val navBarMode: NavigationBarMode = NavigationBarMode.FIXED,
+    val navBarScrollSensitivity: NavBarScrollSensitivity = NavBarScrollSensitivity.BALANCED,
     val navBarShowLabels: Boolean = true,
     val navBarHeightPercent: Int = 100,
     val navBarMaxWidthPercent: Int = 100,

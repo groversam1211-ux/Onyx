@@ -209,6 +209,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -624,6 +625,7 @@ fun NocturneLibraryScreen(
 
     val autoHideController = rememberOnyxAutoHideScrollController(
         barMode = navBarMode,
+        sensitivity = globalSettings.navBarScrollSensitivity,
         isForcedVisible = navBarSizePreview.isOpen
     )
     LaunchedEffect(
@@ -691,7 +693,7 @@ fun NocturneLibraryScreen(
         derivedStateOf {
             val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
                 navBarSizePreview.isOpen ||
-                autoHideController.hideProgress.value < 0.5f
+                !autoHideController.isBarHidden
             scrollVisible && dockGateAnim.value > 0.6f
         }
     }
@@ -700,7 +702,7 @@ fun NocturneLibraryScreen(
         derivedStateOf {
             val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
                 navBarSizePreview.isOpen ||
-                autoHideController.hideProgress.value < 0.5f
+                !autoHideController.isBarHidden
             scrollVisible && fabGateAnim.value > 0.6f
         }
     }
@@ -759,6 +761,10 @@ fun NocturneLibraryScreen(
                 !isPlayerOpen &&
                 !isInAppPipActive
             if (canShowResumeFab && resumeTarget != null) {
+                val fabDensity = LocalDensity.current
+                val navBarInsetPx = with(fabDensity) { navBarBottomInset.toPx() }
+                val fabBottomClearancePx = with(fabDensity) { fabBottomClearance.toPx() }
+                val fabHideProgressState = autoHideController.hideProgress
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -766,17 +772,20 @@ fun NocturneLibraryScreen(
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(end = 16.dp, bottom = fabBottomClearance)
                         .graphicsLayer {
-                            val scrollVisibleProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
-                                (1f - autoHideController.hideProgress.value).coerceIn(0f, 1f)
+                            val scrollHideProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
+                                fabHideProgressState.value.coerceIn(0f, 1f)
                             } else {
-                                1f
+                                0f
                             }
-                            val combinedProgress = (scrollVisibleProgress * fabGateAnim.value).coerceIn(0f, 1f)
-                            val fabScale = 0.85f + 0.15f * combinedProgress
-                            alpha = combinedProgress
+                            val gateHideProgress = (1f - fabGateAnim.value).coerceIn(0f, 1f)
+                            val hideProgress = maxOf(scrollHideProgress, gateHideProgress).coerceIn(0f, 1f)
+                            val offScreenTravelPx = (size.height + fabBottomClearancePx + navBarInsetPx + 24.dp.toPx())
+                                .coerceAtLeast(160.dp.toPx())
+                            val fabScale = 1f - (0.12f * hideProgress)
+                            alpha = (1f - hideProgress).coerceIn(0f, 1f)
                             scaleX = fabScale
                             scaleY = fabScale
-                            translationY = 32.dp.toPx() * (1f - combinedProgress)
+                            translationY = offScreenTravelPx * hideProgress
                         }
                 ) {
                     OnyxLiveResumeFabHost(
@@ -791,6 +800,10 @@ fun NocturneLibraryScreen(
 
         val renderSettingsSearchFabOverlay: @Composable BoxScope.() -> Unit = {
             if (canShowSettingsSearchFab && !isImeVisible) {
+                val fabDensity = LocalDensity.current
+                val navBarInsetPx = with(fabDensity) { navBarBottomInset.toPx() }
+                val fabBottomClearancePx = with(fabDensity) { fabBottomClearance.toPx() }
+                val fabHideProgressState = autoHideController.hideProgress
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -798,17 +811,20 @@ fun NocturneLibraryScreen(
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(end = 16.dp, bottom = fabBottomClearance)
                         .graphicsLayer {
-                            val scrollVisibleProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
-                                (1f - autoHideController.hideProgress.value).coerceIn(0f, 1f)
+                            val scrollHideProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
+                                fabHideProgressState.value.coerceIn(0f, 1f)
                             } else {
-                                1f
+                                0f
                             }
-                            val combinedProgress = (scrollVisibleProgress * fabGateAnim.value).coerceIn(0f, 1f)
-                            val fabScale = 0.85f + 0.15f * combinedProgress
-                            alpha = combinedProgress
+                            val gateHideProgress = (1f - fabGateAnim.value).coerceIn(0f, 1f)
+                            val hideProgress = maxOf(scrollHideProgress, gateHideProgress).coerceIn(0f, 1f)
+                            val offScreenTravelPx = (size.height + fabBottomClearancePx + navBarInsetPx + 24.dp.toPx())
+                                .coerceAtLeast(160.dp.toPx())
+                            val fabScale = 1f - (0.12f * hideProgress)
+                            alpha = (1f - hideProgress).coerceIn(0f, 1f)
                             scaleX = fabScale
                             scaleY = fabScale
-                            translationY = 32.dp.toPx() * (1f - combinedProgress)
+                            translationY = offScreenTravelPx * hideProgress
                         }
                 ) {
                     OnyxFloatingSettingsSearchFab(
@@ -1649,26 +1665,34 @@ fun NocturneLibraryScreen(
         // 3A. FLOATING BOTTOM NAVIGATION BAR — Independent sibling pinned at Alignment.BottomCenter
         // Hidden mode omits the bottom dock completely; Fixed & Auto-Hide animate purely on the GPU via graphicsLayer.
         if (!isHiddenNavMode) {
-            var dockHeightPx by remember { mutableIntStateOf(0) }
+            val dockDensity = LocalDensity.current
+            val navBarInsetPx = with(dockDensity) { navBarBottomInset.toPx() }
+            val dockHideProgressState = autoHideController.hideProgress
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .wrapContentSize()
-                    .onSizeChanged { dockHeightPx = it.height }
                     .graphicsLayer {
-                        val scrollVisibleProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
-                            (1f - autoHideController.hideProgress.value).coerceIn(0f, 1f)
+                        val scrollHideProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
+                            dockHideProgressState.value.coerceIn(0f, 1f)
                         } else {
-                            1f
+                            0f
                         }
-                        val combinedProgress = (scrollVisibleProgress * dockGateAnim.value).coerceIn(0f, 1f)
-                        val travelPx = if (dockHeightPx > 0) dockHeightPx.toFloat() + 32.dp.toPx() else 140.dp.toPx()
-                        translationY = travelPx * (1f - combinedProgress)
-                        val scale = 0.94f + 0.06f * combinedProgress
+                        val gateHideProgress = (1f - dockGateAnim.value).coerceIn(0f, 1f)
+                        val hideProgress = maxOf(scrollHideProgress, gateHideProgress).coerceIn(0f, 1f)
+                        val bottomMarginPx = 5.dp.toPx()
+                        val offScreenTravelPx = (size.height + bottomMarginPx + navBarInsetPx + 24.dp.toPx())
+                            .coerceAtLeast(160.dp.toPx())
+                        translationY = offScreenTravelPx * hideProgress
+                        val scale = 1f - (0.04f * hideProgress)
                         scaleX = scale
                         scaleY = scale
-                        alpha = combinedProgress
+                        alpha = if (gateHideProgress > scrollHideProgress) {
+                            (1f - gateHideProgress).coerceIn(0f, 1f)
+                        } else {
+                            (1f - (hideProgress * hideProgress * 0.65f)).coerceIn(0f, 1f)
+                        }
                     }
                     .then(
                         if (hasFloatingGlassBottomBar) {
@@ -3142,22 +3166,19 @@ private fun OnyxFloatingResumeFab(
                 }
             )
             .focusProperties { canFocus = isInteractable }
-            .then(
-                if (isInteractable) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(
-                            bounded = true,
-                            radius = 28.dp,
-                            color = if (isLight) Color(0xFF111318) else Color.White
-                        ),
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            onClick()
-                        }
-                    )
-                } else {
-                    Modifier
+            .clickable(
+                enabled = isInteractable,
+                interactionSource = interactionSource,
+                indication = ripple(
+                    bounded = true,
+                    radius = 28.dp,
+                    color = if (isLight) Color(0xFF111318) else Color.White
+                ),
+                onClick = {
+                    if (isInteractable) {
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        onClick()
+                    }
                 }
             )
             .testTag("floating_resume_fab")
@@ -3303,19 +3324,18 @@ private fun OnyxFloatingSettingsSearchFab(
                 }
             )
             .focusProperties { canFocus = isInteractable }
-            .then(
-                if (isInteractable) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(
-                            bounded = true,
-                            radius = 28.dp,
-                            color = if (isLight) Color(0xFF111318) else Color.White
-                        ),
-                        onClick = onClick
-                    )
-                } else {
-                    Modifier
+            .clickable(
+                enabled = isInteractable,
+                interactionSource = interactionSource,
+                indication = ripple(
+                    bounded = true,
+                    radius = 28.dp,
+                    color = if (isLight) Color(0xFF111318) else Color.White
+                ),
+                onClick = {
+                    if (isInteractable) {
+                        onClick()
+                    }
                 }
             )
             .testTag("floating_settings_search_fab")

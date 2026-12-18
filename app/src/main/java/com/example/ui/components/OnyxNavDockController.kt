@@ -1,7 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -14,7 +14,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -23,10 +22,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.example.model.NavBarScrollSensitivity
 import com.example.model.NavigationBarMode
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -114,81 +111,97 @@ class OnyxAutoHideScrollTracker(
     }
 }
 
+/**
+ * Plain mutable scroll-accumulator holder (NOT a Compose MutableState) so normal scrolling
+ * never triggers recompositions until the threshold is crossed.
+ */
+private class ScrollAccumulationHolder {
+    var accumulatedDeltaY: Float = 0f
+    var isScrollAtTop: Boolean = true
+    var canListScroll: Boolean = false
+    var canListScrollForward: Boolean = true
+}
+
 @Stable
 class OnyxAutoHideScrollController(
     private val barModeState: State<NavigationBarMode>,
     private val isForcedVisibleState: State<Boolean>,
-    private val travelDistancePx: Float,
-    private val fastFlingThresholdPxPerSec: Float,
-    private val coroutineScope: CoroutineScope
+    private val sensitivityThresholdPxState: State<Float>
 ) {
+    var isBarHidden by mutableStateOf(false)
+        private set
+
+    private val scrollHolder = ScrollAccumulationHolder()
+
+    private var _hideProgressState: State<Float>? = null
+    private val fallbackHideProgressState: State<Float> = derivedStateOf {
+        if (isBarHidden) 1f else 0f
+    }
+
     /**
-     * Continuous GPU-driven progress: `0f` = fully visible, `1f` = fully hidden.
-     * Read ONLY inside `graphicsLayer { ... }` and `derivedStateOf` hit-test gates.
+     * Smooth animated progress (`0f` = visible, `1f` = hidden) driven from [isBarHidden].
+     * Kept as `State<Float>` so callers read `.value` strictly inside `Modifier.graphicsLayer`.
      */
-    val hideProgress = Animatable(0f)
+    val hideProgress: State<Float>
+        get() = _hideProgressState ?: fallbackHideProgressState
 
-    var isScrollAtTop by mutableStateOf(true)
-        private set
-
-    var canListScroll by mutableStateOf(false)
-        private set
-
-    var canListScrollForward by mutableStateOf(true)
-        private set
-
-    private val settleSpring = spring<Float>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow
-    )
+    internal fun attachHideProgressState(state: State<Float>) {
+        _hideProgressState = state
+    }
 
     private fun shouldStayVisible(): Boolean {
         return barModeState.value != NavigationBarMode.AUTO_HIDE || isForcedVisibleState.value
     }
 
-    private fun snapVisibleImmediate() {
-        if (hideProgress.value != 0f || hideProgress.isRunning) {
-            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                hideProgress.snapTo(0f)
-            }
-        }
-    }
-
     val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             if (shouldStayVisible()) {
-                snapVisibleImmediate()
+                reveal()
                 return Offset.Zero
             }
             if (source != NestedScrollSource.UserInput) {
                 return Offset.Zero
             }
-            if (!canListScroll) {
-                snapVisibleImmediate()
+            if (!scrollHolder.canListScroll) {
+                reveal()
                 return Offset.Zero
             }
-            if (isScrollAtTop && available.y >= 0f) {
-                snapVisibleImmediate()
+            if (scrollHolder.isScrollAtTop && available.y >= 0f) {
+                reveal()
                 return Offset.Zero
             }
-            val currentProgress = hideProgress.value
-            // Fast-path exit when already clamped at 0f/1f so steady-state scrolling allocates nothing.
-            if (!hideProgress.isRunning &&
-                ((available.y < 0f && currentProgress >= 1f) ||
-                    (available.y > 0f && currentProgress <= 0f))
-            ) {
+            if (abs(available.y) <= abs(available.x) || abs(available.y) < 0.5f) {
                 return Offset.Zero
             }
-            val next = computeNextAutoHideProgress(
-                currentProgress = currentProgress,
-                availableDeltaX = available.x,
-                availableDeltaY = available.y,
-                travelDistancePx = travelDistancePx
-            ) ?: return Offset.Zero
 
-            if (abs(next - currentProgress) > 0.0001f || hideProgress.isRunning) {
-                coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    hideProgress.snapTo(next)
+            val thresholdPx = sensitivityThresholdPxState.value.coerceAtLeast(1f)
+            if (available.y < 0f) {
+                // Scrolling down the list (finger moving up) -> hide once threshold is exceeded
+                if (isBarHidden) {
+                    scrollHolder.accumulatedDeltaY = 0f
+                    return Offset.Zero
+                }
+                if (scrollHolder.accumulatedDeltaY > 0f) {
+                    scrollHolder.accumulatedDeltaY = 0f
+                }
+                scrollHolder.accumulatedDeltaY += available.y
+                if (scrollHolder.accumulatedDeltaY <= -thresholdPx) {
+                    isBarHidden = true
+                    scrollHolder.accumulatedDeltaY = 0f
+                }
+            } else {
+                // Scrolling up toward top (finger moving down) -> show once threshold is exceeded
+                if (!isBarHidden) {
+                    scrollHolder.accumulatedDeltaY = 0f
+                    return Offset.Zero
+                }
+                if (scrollHolder.accumulatedDeltaY < 0f) {
+                    scrollHolder.accumulatedDeltaY = 0f
+                }
+                scrollHolder.accumulatedDeltaY += available.y
+                if (scrollHolder.accumulatedDeltaY >= thresholdPx) {
+                    isBarHidden = false
+                    scrollHolder.accumulatedDeltaY = 0f
                 }
             }
             return Offset.Zero
@@ -203,25 +216,10 @@ class OnyxAutoHideScrollController(
         override suspend fun onPreFling(available: Velocity): Velocity = Velocity.Zero
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (shouldStayVisible() || !canListScroll) {
-                reveal()
-                return Velocity.Zero
-            }
+            scrollHolder.accumulatedDeltaY = 0f
             val totalVelocityY = consumed.y + available.y
-            if (isScrollAtTop && totalVelocityY >= 0f) {
+            if (shouldStayVisible() || !scrollHolder.canListScroll || (scrollHolder.isScrollAtTop && totalVelocityY >= 0f)) {
                 reveal()
-                return Velocity.Zero
-            }
-            val currentProgress = hideProgress.value
-            val target = resolveAutoHideSettleTarget(
-                currentProgress = currentProgress,
-                velocityY = totalVelocityY,
-                fastFlingThresholdPxPerSec = fastFlingThresholdPxPerSec
-            )
-            if (abs(currentProgress - target) > 0.001f || hideProgress.isRunning) {
-                coroutineScope.launch {
-                    hideProgress.animateTo(target, settleSpring)
-                }
             }
             return Velocity.Zero
         }
@@ -232,16 +230,15 @@ class OnyxAutoHideScrollController(
         canScroll: Boolean,
         canScrollForward: Boolean = true
     ) {
-        isScrollAtTop = atTop
-        canListScroll = canScroll
-        canListScrollForward = canScrollForward
+        scrollHolder.isScrollAtTop = atTop
+        scrollHolder.canListScroll = canScroll
+        scrollHolder.canListScrollForward = canScrollForward
     }
 
     fun reveal() {
-        if (hideProgress.value != 0f || hideProgress.targetValue != 0f || hideProgress.isRunning) {
-            coroutineScope.launch {
-                hideProgress.animateTo(0f, settleSpring)
-            }
+        scrollHolder.accumulatedDeltaY = 0f
+        if (isBarHidden) {
+            isBarHidden = false
         }
     }
 }
@@ -251,24 +248,32 @@ val LocalOnyxAutoHideScrollController = compositionLocalOf<OnyxAutoHideScrollCon
 @Composable
 fun rememberOnyxAutoHideScrollController(
     barMode: NavigationBarMode,
+    sensitivity: NavBarScrollSensitivity = NavBarScrollSensitivity.BALANCED,
     isForcedVisible: Boolean = false
 ): OnyxAutoHideScrollController {
     val barModeState = rememberUpdatedState(barMode)
     val isForcedVisibleState = rememberUpdatedState(isForcedVisible)
     val density = LocalDensity.current
-    val travelDistancePx = with(density) { 96.dp.toPx() }
-    val fastFlingThresholdPxPerSec = with(density) { 900.dp.toPx() }
-    val coroutineScope = rememberCoroutineScope()
+    val sensitivityThresholdPx = with(density) { sensitivity.thresholdDp.dp.toPx() }
+    val sensitivityThresholdPxState = rememberUpdatedState(sensitivityThresholdPx)
 
-    val controller = remember(travelDistancePx, fastFlingThresholdPxPerSec, coroutineScope) {
+    val controller = remember {
         OnyxAutoHideScrollController(
             barModeState = barModeState,
             isForcedVisibleState = isForcedVisibleState,
-            travelDistancePx = travelDistancePx,
-            fastFlingThresholdPxPerSec = fastFlingThresholdPxPerSec,
-            coroutineScope = coroutineScope
+            sensitivityThresholdPxState = sensitivityThresholdPxState
         )
     }
+
+    val hideProgressState = animateFloatAsState(
+        targetValue = if (controller.isBarHidden) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "AutoHideNavBarProgress"
+    )
+    controller.attachHideProgressState(hideProgressState)
 
     LaunchedEffect(controller, barMode, isForcedVisible) {
         if (barMode != NavigationBarMode.AUTO_HIDE || isForcedVisible) {
