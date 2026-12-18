@@ -158,6 +158,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -359,6 +360,7 @@ fun NocturneLibraryScreen(
     val lastPlayedVideo by viewModel.lastPlayedVideo.collectAsState()
     val gestureConfig by viewModel.gestureConfig.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
+    val navBarSizePreview by viewModel.navBarSizePreview.collectAsState()
     val selectedVideoUris by viewModel.selectedVideoUris.collectAsState()
     val customPlaylists by viewModel.customPlaylists.collectAsState()
     val favoriteVideoUris by viewModel.favoriteVideoUris.collectAsState()
@@ -568,14 +570,29 @@ fun NocturneLibraryScreen(
     val activeBottomTabs = remember(globalSettings.bottomNavTabs) {
         BottomTab.sanitizeTabs(globalSettings.bottomNavTabs.map { it.name })
     }
-    val rootTab = activeBottomTabs.firstOrNull() ?: BottomTab.HOME
+    val rootTab = BottomTab.HOME
     val isSettingsInBottomBar = BottomTab.SETTINGS in activeBottomTabs
     val navBarMode = globalSettings.navBarMode
     val isHiddenNavMode = navBarMode == NavigationBarMode.HIDDEN
     val isAutoHideNavMode = navBarMode == NavigationBarMode.AUTO_HIDE
+    val effectiveNavBarHeightPercent = if (navBarSizePreview.isOpen) {
+        navBarSizePreview.heightPercent
+    } else {
+        globalSettings.navBarHeightPercent
+    }
+    val effectiveNavBarMaxWidthPercent = if (navBarSizePreview.isOpen) {
+        navBarSizePreview.maxWidthPercent
+    } else {
+        globalSettings.navBarMaxWidthPercent
+    }
+    val effectiveNavBarButtonSpacingDp = if (navBarSizePreview.isOpen) {
+        navBarSizePreview.buttonSpacingDp
+    } else {
+        globalSettings.navBarButtonSpacingDp
+    }
     val fixedDockClearanceDp = onyxDockClearanceAboveNavBarDp(
         showLabels = globalSettings.navBarShowLabels,
-        compactHeight = globalSettings.navBarCompactHeight
+        heightPercent = effectiveNavBarHeightPercent
     )
     var isSettingsSearchOpen by rememberSaveable { mutableStateOf(false) }
     var pendingSettingsSearchSelection by remember {
@@ -604,7 +621,10 @@ fun NocturneLibraryScreen(
     val homeFoldersListState = rememberOnyxLazyListState(prefetchItemCount = 3)
     val homeFoldersGridState = rememberOnyxLazyGridState(prefetchLineCount = 2)
 
-    val autoHideController = rememberOnyxAutoHideScrollController()
+    val autoHideController = rememberOnyxAutoHideScrollController(
+        barMode = navBarMode,
+        isForcedVisible = navBarSizePreview.isOpen
+    )
     LaunchedEffect(
         activeTab,
         activeSubScreen,
@@ -613,7 +633,8 @@ fun NocturneLibraryScreen(
         viewMode,
         folderViewMode,
         layoutMode,
-        navBarMode
+        navBarMode,
+        navBarSizePreview.isOpen
     ) {
         autoHideController.reveal()
     }
@@ -635,33 +656,53 @@ fun NocturneLibraryScreen(
         0.dp
     }
 
-    val shouldShowBottomDock = !isHiddenNavMode &&
-        !isSettingsSearchDockHidden &&
-        !isImeVisible &&
-        !isMultiSelectActive &&
-        !isFolderMultiSelectActive &&
-        (navBarMode == NavigationBarMode.FIXED || autoHideController.isVisible)
-    val dockVisibilityProgress by animateFloatAsState(
-        targetValue = if (shouldShowBottomDock) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 520f
-        ),
-        label = "OnyxBottomDockAutoHide"
-    )
-    val canAutoHideFab = isAutoHideNavMode || isHiddenNavMode
-    val shouldShowScrollSensitiveFab = !isImeVisible &&
-        !isMultiSelectActive &&
-        !isFolderMultiSelectActive &&
-        (!canAutoHideFab || autoHideController.isVisible)
-    val fabVisibilityProgress by animateFloatAsState(
-        targetValue = if (shouldShowScrollSensitiveFab) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 520f
-        ),
-        label = "OnyxFabAutoHide"
-    )
+    val isDockBlocked = isHiddenNavMode ||
+        isSettingsSearchDockHidden ||
+        isImeVisible ||
+        isMultiSelectActive ||
+        isFolderMultiSelectActive
+    val dockGateAnim = remember { androidx.compose.animation.core.Animatable(if (!isDockBlocked) 1f else 0f) }
+    LaunchedEffect(isDockBlocked) {
+        dockGateAnim.animateTo(
+            targetValue = if (!isDockBlocked) 1f else 0f,
+            animationSpec = spring(
+                dampingRatio = 0.88f,
+                stiffness = 520f
+            )
+        )
+    }
+
+    val isFabBlocked = isImeVisible ||
+        isMultiSelectActive ||
+        isFolderMultiSelectActive
+    val fabGateAnim = remember { androidx.compose.animation.core.Animatable(if (!isFabBlocked) 1f else 0f) }
+    LaunchedEffect(isFabBlocked) {
+        fabGateAnim.animateTo(
+            targetValue = if (!isFabBlocked) 1f else 0f,
+            animationSpec = spring(
+                dampingRatio = 0.88f,
+                stiffness = 520f
+            )
+        )
+    }
+
+    val isDockInteractable by remember(navBarMode, navBarSizePreview.isOpen) {
+        derivedStateOf {
+            val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
+                navBarSizePreview.isOpen ||
+                autoHideController.hideProgress.value <= 0.9f
+            scrollVisible && dockGateAnim.value > 0.6f
+        }
+    }
+
+    val isFabInteractable by remember(navBarMode, navBarSizePreview.isOpen) {
+        derivedStateOf {
+            val scrollVisible = navBarMode != NavigationBarMode.AUTO_HIDE ||
+                navBarSizePreview.isOpen ||
+                autoHideController.hideProgress.value <= 0.9f
+            scrollVisible && fabGateAnim.value > 0.6f
+        }
+    }
 
     CompositionLocalProvider(
         LocalOnyxHazeState provides hazeState,
@@ -714,7 +755,8 @@ fun NocturneLibraryScreen(
         val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
         val canShowSettingsSearchFab = !isPlayerOpen &&
             !isInAppPipActive &&
-            !isSettingsSearchOpen
+            !isSettingsSearchOpen &&
+            !navBarSizePreview.isOpen
         val fabBottomClearance = when {
             isHiddenNavMode -> 16.dp
             hasFloatingGlassBottomBar || isAutoHideNavMode -> fixedDockClearanceDp
@@ -741,21 +783,27 @@ fun NocturneLibraryScreen(
                 !isPlayerOpen &&
                 !isInAppPipActive
             if (canShowResumeFab && resumeTarget != null) {
-                val fabScale = 0.84f + 0.16f * fabVisibilityProgress
                 OnyxLiveResumeFabHost(
                     viewModel = viewModel,
                     resumeTarget = resumeTarget,
                     localCurrentEngineVideo = localCurrentEngineVideo,
-                    isInteractable = shouldShowScrollSensitiveFab && fabVisibilityProgress > 0.6f,
+                    isInteractable = isFabInteractable,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(end = 16.dp, bottom = fabBottomClearance)
                         .graphicsLayer {
-                            alpha = fabVisibilityProgress.coerceIn(0f, 1f)
+                            val scrollVisibleProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
+                                (1f - autoHideController.hideProgress.value).coerceIn(0f, 1f)
+                            } else {
+                                1f
+                            }
+                            val combinedProgress = (scrollVisibleProgress * fabGateAnim.value).coerceIn(0f, 1f)
+                            val fabScale = 0.85f + 0.15f * combinedProgress
+                            alpha = combinedProgress
                             scaleX = fabScale
                             scaleY = fabScale
-                            translationY = 24.dp.toPx() * (1f - fabVisibilityProgress)
+                            translationY = 32.dp.toPx() * (1f - combinedProgress)
                         }
                 )
             }
@@ -763,19 +811,25 @@ fun NocturneLibraryScreen(
 
         val renderSettingsSearchFabOverlay: @Composable BoxScope.() -> Unit = {
             if (canShowSettingsSearchFab && !isImeVisible) {
-                val fabScale = 0.84f + 0.16f * fabVisibilityProgress
                 OnyxFloatingSettingsSearchFab(
                     onClick = { isSettingsSearchOpen = true },
-                    isInteractable = shouldShowScrollSensitiveFab && fabVisibilityProgress > 0.6f,
+                    isInteractable = isFabInteractable,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(end = 16.dp, bottom = fabBottomClearance)
                         .graphicsLayer {
-                            alpha = fabVisibilityProgress.coerceIn(0f, 1f)
+                            val scrollVisibleProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
+                                (1f - autoHideController.hideProgress.value).coerceIn(0f, 1f)
+                            } else {
+                                1f
+                            }
+                            val combinedProgress = (scrollVisibleProgress * fabGateAnim.value).coerceIn(0f, 1f)
+                            val fabScale = 0.85f + 0.15f * combinedProgress
+                            alpha = combinedProgress
                             scaleX = fabScale
                             scaleY = fabScale
-                            translationY = 24.dp.toPx() * (1f - fabVisibilityProgress)
+                            translationY = 32.dp.toPx() * (1f - combinedProgress)
                         }
                 )
             }
@@ -1106,7 +1160,8 @@ fun NocturneLibraryScreen(
                                         requestLockInVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
-                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) }
+                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) },
+                                    isScrollSyncEnabled = isDisplayTabActive
                                 )
                             }
 
@@ -1135,7 +1190,8 @@ fun NocturneLibraryScreen(
                                     onPlayQueue = { queue, shuffle, musicOnly ->
                                         viewModel.playPlaylistQueue(queue, shuffle = shuffle, musicOnly = musicOnly)
                                     },
-                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
+                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) },
+                                    isScrollSyncEnabled = isDisplayTabActive
                                 )
                             }
 
@@ -1368,7 +1424,8 @@ fun NocturneLibraryScreen(
                                         requestLockInVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
-                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) }
+                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) },
+                                    isScrollSyncEnabled = targetSubScreen == LibrarySubScreen.PRIVATE_VAULT
                                 )
                             }
 
@@ -1442,7 +1499,8 @@ fun NocturneLibraryScreen(
                                     onPlayQueue = { queue, shuffle, musicOnly ->
                                         viewModel.playPlaylistQueue(queue, shuffle = shuffle, musicOnly = musicOnly)
                                     },
-                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) }
+                                    thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod) },
+                                    isScrollSyncEnabled = targetSubScreen == LibrarySubScreen.VIDEO_PLAYLISTS
                                 )
                             }
 
@@ -1602,15 +1660,24 @@ fun NocturneLibraryScreen(
         // Hidden mode omits the bottom dock completely; Fixed & Auto-Hide animate purely on the GPU via graphicsLayer.
         if (!isHiddenNavMode) {
             var dockHeightPx by remember { mutableIntStateOf(0) }
-            val isDockInteractable = shouldShowBottomDock && dockVisibilityProgress > 0.6f
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { dockHeightPx = it.height }
                     .graphicsLayer {
+                        val scrollVisibleProgress = if (navBarMode == NavigationBarMode.AUTO_HIDE && !navBarSizePreview.isOpen) {
+                            (1f - autoHideController.hideProgress.value).coerceIn(0f, 1f)
+                        } else {
+                            1f
+                        }
+                        val combinedProgress = (scrollVisibleProgress * dockGateAnim.value).coerceIn(0f, 1f)
                         val travelPx = if (dockHeightPx > 0) dockHeightPx.toFloat() + 32.dp.toPx() else 140.dp.toPx()
-                        translationY = travelPx * (1f - dockVisibilityProgress)
-                        alpha = dockVisibilityProgress.coerceIn(0f, 1f)
+                        translationY = travelPx * (1f - combinedProgress)
+                        val scale = 0.94f + 0.06f * combinedProgress
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = combinedProgress
                     }
                     .fillMaxWidth()
                     .then(
@@ -1636,7 +1703,9 @@ fun NocturneLibraryScreen(
                     tabs = activeBottomTabs,
                     activeTab = activeTab,
                     showLabels = globalSettings.navBarShowLabels,
-                    compactHeight = globalSettings.navBarCompactHeight,
+                    heightPercent = effectiveNavBarHeightPercent,
+                    maxWidthPercent = effectiveNavBarMaxWidthPercent,
+                    buttonSpacingDp = effectiveNavBarButtonSpacingDp,
                     isInteractable = isDockInteractable,
                     onSelectTab = { tab ->
                         viewModel.onBottomTabClicked(tab)
@@ -1681,7 +1750,7 @@ fun NocturneLibraryScreen(
                 .padding(
                     start = 16.dp,
                     end = 16.dp,
-                    bottom = if (shouldShowBottomDock) fixedDockClearanceDp + 2.dp else 16.dp
+                    bottom = if (!isDockBlocked && isDockInteractable) fixedDockClearanceDp + 2.dp else 16.dp
                 )
         ) { snackbarData ->
             Row(

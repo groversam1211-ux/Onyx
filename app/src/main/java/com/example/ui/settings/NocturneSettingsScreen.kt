@@ -267,6 +267,7 @@ fun NocturneSettingsScreen(
 ) {
     val activeCategory by viewModel.activeSettingsCategory.collectAsState()
     val globalSettings by viewModel.globalSettings.collectAsState()
+    val navBarSizePreview by viewModel.navBarSizePreview.collectAsState()
     val displaySettings by viewModel.videoDisplaySettings.collectAsState()
     val gestureConfig by viewModel.gestureConfig.collectAsState()
     val subtitleCustomization by viewModel.subtitleCustomization.collectAsState()
@@ -541,6 +542,7 @@ fun NocturneSettingsScreen(
             when (targetCategory) {
                 SettingsCategory.ROOT -> {
                     SettingsRootOverview(
+                        isSyncEnabled = activeCategory == SettingsCategory.ROOT,
                         onSelectCategory = { viewModel.openSettingsCategory(it) }
                     )
                 }
@@ -549,6 +551,7 @@ fun NocturneSettingsScreen(
                     UiAndThemesSettingsSubScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
+                        isSyncEnabled = activeCategory == SettingsCategory.UI_THEMES,
                         highlightedSettingId = highlightedSettingId,
                         highlightScrollToken = highlightScrollToken,
                         onUpdate = { viewModel.updateGlobalSettings(it) },
@@ -565,9 +568,22 @@ fun NocturneSettingsScreen(
                     NavigationBarSettingsSubScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
+                        barSizePreview = navBarSizePreview,
+                        isSyncEnabled = activeCategory == SettingsCategory.NAVIGATION_BAR,
                         onUpdateSettings = { updater ->
                             viewModel.updateGlobalSettings(updater)
-                        }
+                        },
+                        onOpenBarSizeMenu = { viewModel.openNavBarSizeMenu() },
+                        onUpdateBarSizePreview = { height, width, spacing ->
+                            viewModel.updateNavBarSizePreview(
+                                heightPercent = height,
+                                maxWidthPercent = width,
+                                buttonSpacingDp = spacing
+                            )
+                        },
+                        onResetBarSizePreview = { viewModel.resetNavBarSizePreview() },
+                        onCancelBarSizeMenu = { viewModel.cancelNavBarSizeMenu() },
+                        onConfirmBarSizeMenu = { viewModel.confirmNavBarSizeMenu() }
                     )
                 }
 
@@ -789,7 +805,7 @@ fun NocturneSettingsScreen(
                         onClose()
                     }
                 },
-                backEnabled = !isSearchOpen,
+                backEnabled = !isSearchOpen && !navBarSizePreview.isOpen,
                 snapTransition = snapNextSettingsTransition,
                 isBlockedByOverlay = isBlockedByOverlay,
                 modifier = Modifier.fillMaxSize(),
@@ -1073,6 +1089,7 @@ fun NocturneSettingsScreen(
 
 @Composable
 private fun SettingsRootOverview(
+    isSyncEnabled: Boolean = true,
     onSelectCategory: (SettingsCategory) -> Unit
 ) {
     // Clean Main Settings Screen: ONLY shows the vertical list of Settings Category Folders
@@ -1091,7 +1108,7 @@ private fun SettingsRootOverview(
     }
 
     val rootListState = rememberLazyListState()
-    OnyxAutoHideScrollStateSync(listState = rootListState)
+    OnyxAutoHideScrollStateSync(listState = rootListState, enabled = isSyncEnabled)
 
     LazyColumn(
         state = rootListState,
@@ -1192,6 +1209,7 @@ private fun SettingsCategoryCard(
 private fun UiAndThemesSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
@@ -1214,7 +1232,7 @@ private fun UiAndThemesSettingsSubScreen(
             listState.animateScrollToItem(targetIndex)
         }
     }
-    OnyxAutoHideScrollStateSync(listState = listState)
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(

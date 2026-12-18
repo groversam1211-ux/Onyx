@@ -55,6 +55,7 @@ import com.example.model.HistoryGroupsState
 import com.example.model.HudSlotPosition
 import com.example.model.LayoutMode
 import com.example.model.LibrarySubScreen
+import com.example.model.NavBarSizePreviewState
 import com.example.model.NocturneGlobalSettings
 import com.example.model.QuickActionItem
 import com.example.model.QuickFilter
@@ -589,9 +590,7 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
-    private val _activeTab = MutableStateFlow(
-        prefs.globalSettings.bottomNavTabs.firstOrNull() ?: BottomTab.HOME
-    )
+    private val _activeTab = MutableStateFlow(BottomTab.HOME)
     val activeTab: StateFlow<BottomTab> = _activeTab.asStateFlow()
 
     private val _activeSubScreen = MutableStateFlow(LibrarySubScreen.NONE)
@@ -599,6 +598,9 @@ class NocturneViewModel @JvmOverloads constructor(
 
     private val _activeSettingsCategory = MutableStateFlow(SettingsCategory.ROOT)
     val activeSettingsCategory: StateFlow<SettingsCategory> = _activeSettingsCategory.asStateFlow()
+
+    private val _navBarSizePreview = MutableStateFlow(NavBarSizePreviewState())
+    val navBarSizePreview: StateFlow<NavBarSizePreviewState> = _navBarSizePreview.asStateFlow()
 
     private val _quickFilter = MutableStateFlow(QuickFilter.ALL_FOLDERS)
     val quickFilter: StateFlow<QuickFilter> = _quickFilter.asStateFlow()
@@ -2339,12 +2341,70 @@ class NocturneViewModel @JvmOverloads constructor(
 
     private fun defaultNonVaultTab(): BottomTab {
         val tabs = _globalSettings.value.bottomNavTabs
-        return tabs.firstOrNull { it != BottomTab.VAULT }
-            ?: tabs.firstOrNull()
-            ?: BottomTab.HOME
+        return if (BottomTab.HOME in tabs) {
+            BottomTab.HOME
+        } else {
+            tabs.firstOrNull { it != BottomTab.VAULT } ?: BottomTab.HOME
+        }
+    }
+
+    fun openNavBarSizeMenu() {
+        val current = _globalSettings.value
+        _navBarSizePreview.value = NavBarSizePreviewState(
+            isOpen = true,
+            heightPercent = current.navBarHeightPercent.coerceIn(75, 130),
+            maxWidthPercent = current.navBarMaxWidthPercent.coerceIn(65, 100),
+            buttonSpacingDp = current.navBarButtonSpacingDp.coerceIn(0, 32)
+        )
+    }
+
+    fun updateNavBarSizePreview(
+        heightPercent: Int? = null,
+        maxWidthPercent: Int? = null,
+        buttonSpacingDp: Int? = null
+    ) {
+        val current = _navBarSizePreview.value
+        if (!current.isOpen) return
+        _navBarSizePreview.value = current.copy(
+            heightPercent = (heightPercent ?: current.heightPercent).coerceIn(75, 130),
+            maxWidthPercent = (maxWidthPercent ?: current.maxWidthPercent).coerceIn(65, 100),
+            buttonSpacingDp = (buttonSpacingDp ?: current.buttonSpacingDp).coerceIn(0, 32)
+        )
+    }
+
+    fun resetNavBarSizePreview() {
+        if (!_navBarSizePreview.value.isOpen) return
+        _navBarSizePreview.value = NavBarSizePreviewState(
+            isOpen = true,
+            heightPercent = 100,
+            maxWidthPercent = 100,
+            buttonSpacingDp = 8
+        )
+    }
+
+    fun cancelNavBarSizeMenu() {
+        if (_navBarSizePreview.value.isOpen) {
+            _navBarSizePreview.value = NavBarSizePreviewState(isOpen = false)
+        }
+    }
+
+    fun confirmNavBarSizeMenu() {
+        val preview = _navBarSizePreview.value
+        if (!preview.isOpen) return
+        updateGlobalSettings { current ->
+            current.copy(
+                navBarHeightPercent = preview.heightPercent.coerceIn(75, 130),
+                navBarMaxWidthPercent = preview.maxWidthPercent.coerceIn(65, 100),
+                navBarButtonSpacingDp = preview.buttonSpacingDp.coerceIn(0, 32)
+            )
+        }
+        _navBarSizePreview.value = NavBarSizePreviewState(isOpen = false)
     }
 
     fun selectTab(tab: BottomTab) {
+        if (tab != BottomTab.SETTINGS) {
+            cancelNavBarSizeMenu()
+        }
         // Spec 7.3: Switching bottom tabs away from Private Vault locks the Vault immediately
         if (isVaultContextOpen() && tab != BottomTab.VAULT) {
             clearVaultMediaIfLoaded()
@@ -2419,6 +2479,7 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun navigateBackSettingsCategory(): Boolean {
+        cancelNavBarSizeMenu()
         return when (_activeSettingsCategory.value) {
             SettingsCategory.GESTURE_SENSITIVITY -> {
                 _activeSettingsCategory.value = SettingsCategory.PLAYER
@@ -2449,6 +2510,9 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun openSubScreen(subScreen: LibrarySubScreen) {
+        if (subScreen != LibrarySubScreen.SETTINGS_SUITE) {
+            cancelNavBarSizeMenu()
+        }
         // Spec 7.3: Exiting Private Vault to any other subScreen locks the Vault immediately
         if (isVaultContextOpen() && subScreen != LibrarySubScreen.PRIVATE_VAULT) {
             clearVaultMediaIfLoaded()
@@ -2827,6 +2891,9 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     fun openSettingsCategory(category: SettingsCategory) {
+        if (category != SettingsCategory.NAVIGATION_BAR) {
+            cancelNavBarSizeMenu()
+        }
         if (category == SettingsCategory.BACKGROUND_PIP) {
             backgroundPipSettingsParent = if (_activeSettingsCategory.value == SettingsCategory.PLAYER) {
                 SettingsCategory.PLAYER
@@ -6322,7 +6389,11 @@ class NocturneViewModel @JvmOverloads constructor(
             if (_activeTab.value == BottomTab.SETTINGS && _activeSubScreen.value == LibrarySubScreen.NONE) {
                 _activeSubScreen.value = LibrarySubScreen.SETTINGS_SUITE
             }
-            _activeTab.value = sanitizedBottomTabs.first()
+            _activeTab.value = if (BottomTab.HOME in sanitizedBottomTabs) {
+                BottomTab.HOME
+            } else {
+                sanitizedBottomTabs.first()
+            }
         }
         playerEngine.applyGlobalSettingsToPlayer(updated)
         val allowAutoBg = updated.backgroundPipBehavior ==

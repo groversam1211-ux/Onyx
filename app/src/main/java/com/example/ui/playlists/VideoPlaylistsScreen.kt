@@ -101,7 +101,8 @@ fun VideoPlaylistsScreen(
     onRemoveVideoFromPlaylist: (String, String) -> Unit,
     onMoveVideoInPlaylist: (String, Int, Int) -> Unit,
     onPlayQueue: (List<VideoItem>, Boolean, Boolean) -> Unit,
-    thumbnailContent: @Composable (VideoItem, Modifier) -> Unit
+    thumbnailContent: @Composable (VideoItem, Modifier) -> Unit,
+    isScrollSyncEnabled: Boolean = true
 ) {
     val accent = LocalNocturneAccent.current
     val onyxTheme = LocalOnyxThemeState.current
@@ -352,7 +353,7 @@ fun VideoPlaylistsScreen(
                 }
             }
 
-            OnyxAutoHideScrollStateSync(listState = detailListState)
+            OnyxAutoHideScrollStateSync(listState = detailListState, enabled = isScrollSyncEnabled)
             LazyColumn(
                 state = detailListState,
                 contentPadding = PaddingValues(top = 8.dp, bottom = listBottomPadding),
@@ -470,7 +471,7 @@ fun VideoPlaylistsScreen(
                 customPlaylists.withUniqueLazyKeys(sharedCounts) { "custom_${it.id}" }
         }
         // Main Playlists Hub Screen
-        OnyxAutoHideScrollStateSync(listState = hubListState)
+        OnyxAutoHideScrollStateSync(listState = hubListState, enabled = isScrollSyncEnabled)
         LazyColumn(
             state = hubListState,
             contentPadding = PaddingValues(

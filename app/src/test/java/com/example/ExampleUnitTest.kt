@@ -15,8 +15,10 @@ import com.example.model.normalizeMediaPathForMatch
 import com.example.model.withUniqueLazyKeys
 import com.example.player.OnyxAssSupport
 import com.example.ui.components.OnyxAutoHideScrollTracker
+import com.example.ui.components.computeNextAutoHideProgress
 import com.example.ui.components.onyxDockClearanceAboveNavBarDp
 import com.example.ui.components.onyxDockPillHeightDp
+import com.example.ui.components.resolveAutoHideSettleTarget
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -481,39 +483,43 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun bottomTabSanitizeTabsLocksHomeAtIndex0AndAlwaysPreservesSettings() {
+  fun bottomTabSanitizeTabsAllowsHomeReorderingAndAlwaysPreservesHomeAndSettings() {
     assertEquals(BottomTab.DEFAULT_TABS, BottomTab.sanitizeTabs(null))
     assertEquals(BottomTab.DEFAULT_TABS, BottomTab.sanitizeTabs(emptyList()))
     assertEquals(BottomTab.DEFAULT_TABS, BottomTab.sanitizeTabs(listOf("UNKNOWN_TAB")))
 
-    // Legacy user missing both HOME and SETTINGS gets both restored (HOME pinned first, SETTINGS preserved)
+    // User missing both HOME and SETTINGS gets both restored (HOME inserted at 0, SETTINGS appended)
     assertEquals(
       listOf(BottomTab.HOME, BottomTab.HISTORY, BottomTab.SETTINGS),
       BottomTab.sanitizeTabs(listOf("HISTORY"))
     )
 
-    // Legacy user with HOME not at index 0 gets HOME moved to index 0
+    // Reordered HOME position is strictly preserved
     assertEquals(
-      listOf(BottomTab.HOME, BottomTab.SEARCH, BottomTab.SETTINGS),
+      listOf(BottomTab.SEARCH, BottomTab.HOME, BottomTab.SETTINGS),
       BottomTab.sanitizeTabs(listOf("SEARCH", "HOME", "SETTINGS"))
     )
+    assertEquals(
+      listOf(BottomTab.HISTORY, BottomTab.SEARCH, BottomTab.SETTINGS, BottomTab.HOME),
+      BottomTab.sanitizeTabs(listOf("HISTORY", "SEARCH", "SETTINGS", "HOME"))
+    )
 
-    // Legacy user with 5 non-Home tabs missing SETTINGS keeps 3 non-Home tabs + injected SETTINGS within max 5
+    // Missing SETTINGS with 5 non-Settings tabs keeps HOME + SETTINGS while trimming non-locked tabs from right
     assertEquals(
       listOf(BottomTab.HOME, BottomTab.HISTORY, BottomTab.SEARCH, BottomTab.VAULT, BottomTab.SETTINGS),
       BottomTab.sanitizeTabs(listOf("HISTORY", "SEARCH", "VAULT", "PLAYLISTS", "FAVORITES"))
     )
 
-    // Deduplication and SETTINGS preservation when SETTINGS was at position > 5
+    // Deduplication and SETTINGS preservation when list exceeds MAX_ACTIVE_TABS
     assertEquals(
-      listOf(BottomTab.HOME, BottomTab.HISTORY, BottomTab.SEARCH, BottomTab.VAULT, BottomTab.SETTINGS),
-      BottomTab.sanitizeTabs(listOf("HOME", "HISTORY", "HISTORY", "SEARCH", "VAULT", "PLAYLISTS", "SETTINGS"))
+      listOf(BottomTab.HISTORY, BottomTab.HOME, BottomTab.SEARCH, BottomTab.VAULT, BottomTab.SETTINGS),
+      BottomTab.sanitizeTabs(listOf("HISTORY", "HOME", "HISTORY", "SEARCH", "VAULT", "PLAYLISTS", "SETTINGS"))
     )
 
     // 5 valid tabs including HOME and SETTINGS preserves order
     assertEquals(
-      listOf(BottomTab.HOME, BottomTab.PLAYLISTS, BottomTab.SETTINGS, BottomTab.SEARCH, BottomTab.FAVORITES),
-      BottomTab.sanitizeTabs(listOf("HOME", "PLAYLISTS", "SETTINGS", "SEARCH", "FAVORITES"))
+      listOf(BottomTab.PLAYLISTS, BottomTab.HOME, BottomTab.SETTINGS, BottomTab.SEARCH, BottomTab.FAVORITES),
+      BottomTab.sanitizeTabs(listOf("PLAYLISTS", "HOME", "SETTINGS", "SEARCH", "FAVORITES"))
     )
 
     assertTrue(BottomTab.HOME.isLocked)
@@ -528,14 +534,18 @@ class ExampleUnitTest {
     assertEquals(NavigationBarMode.AUTO_HIDE, NavigationBarMode.fromStorageName("auto_hide"))
     assertEquals(NavigationBarMode.HIDDEN, NavigationBarMode.fromStorageName("HIDDEN"))
 
-    assertEquals(70.dp, onyxDockPillHeightDp(showLabels = true, compactHeight = false))
-    assertEquals(58.dp, onyxDockPillHeightDp(showLabels = true, compactHeight = true))
-    assertEquals(58.dp, onyxDockPillHeightDp(showLabels = false, compactHeight = false))
-    assertEquals(52.dp, onyxDockPillHeightDp(showLabels = false, compactHeight = true))
+    assertEquals(70.dp, onyxDockPillHeightDp(showLabels = true, heightPercent = 100))
+    assertEquals(52.5.dp, onyxDockPillHeightDp(showLabels = true, heightPercent = 75))
+    assertEquals(91.dp, onyxDockPillHeightDp(showLabels = true, heightPercent = 130))
+    assertEquals(58.dp, onyxDockPillHeightDp(showLabels = false, heightPercent = 100))
+    assertEquals(43.5.dp, onyxDockPillHeightDp(showLabels = false, heightPercent = 75))
+    // Out-of-range percents clamp cleanly to 75..130
+    assertEquals(52.5.dp, onyxDockPillHeightDp(showLabels = true, heightPercent = 10))
+    assertEquals(91.dp, onyxDockPillHeightDp(showLabels = true, heightPercent = 999))
 
-    assertEquals(94.dp, onyxDockClearanceAboveNavBarDp(showLabels = true, compactHeight = false))
-    assertEquals(82.dp, onyxDockClearanceAboveNavBarDp(showLabels = false, compactHeight = false))
-    assertEquals(76.dp, onyxDockClearanceAboveNavBarDp(showLabels = false, compactHeight = true))
+    assertEquals(94.dp, onyxDockClearanceAboveNavBarDp(showLabels = true, heightPercent = 100))
+    assertEquals(82.dp, onyxDockClearanceAboveNavBarDp(showLabels = false, heightPercent = 100))
+    assertEquals(115.dp, onyxDockClearanceAboveNavBarDp(showLabels = true, heightPercent = 130))
   }
 
   @Test
@@ -581,5 +591,26 @@ class ExampleUnitTest {
     assertFalse(tracker.isVisible)
     tracker.reveal()
     assertTrue(tracker.isVisible)
+  }
+
+  @Test
+  fun continuousAutoHideProgressAndFlingSettleMathWork1To1() {
+    // Ignores horizontal jitter and tiny noise
+    assertNull(computeNextAutoHideProgress(0f, availableDeltaX = -40f, availableDeltaY = -30f, travelDistancePx = 100f))
+    assertNull(computeNextAutoHideProgress(0f, availableDeltaX = 0f, availableDeltaY = -0.3f, travelDistancePx = 100f))
+
+    // 1:1 tracking downward scroll (availableDeltaY < 0 increases hideProgress) and upward reveal
+    assertEquals(0.25f, computeNextAutoHideProgress(0f, 0f, -25f, 100f)!!, 0.001f)
+    assertEquals(1f, computeNextAutoHideProgress(0.8f, 0f, -50f, 100f)!!, 0.001f)
+    assertEquals(0.4f, computeNextAutoHideProgress(0.75f, 0f, 35f, 100f)!!, 0.001f)
+    assertEquals(0f, computeNextAutoHideProgress(0.2f, 0f, 50f, 100f)!!, 0.001f)
+
+    // Fast fling overrides partial progress immediately
+    assertEquals(1f, resolveAutoHideSettleTarget(0.15f, velocityY = -1800f, fastFlingThresholdPxPerSec = 900f), 0.001f)
+    assertEquals(0f, resolveAutoHideSettleTarget(0.9f, velocityY = 1800f, fastFlingThresholdPxPerSec = 900f), 0.001f)
+
+    // Gentle release settles around 0.45f threshold
+    assertEquals(0f, resolveAutoHideSettleTarget(0.44f, velocityY = 0f, fastFlingThresholdPxPerSec = 900f), 0.001f)
+    assertEquals(1f, resolveAutoHideSettleTarget(0.45f, velocityY = 0f, fastFlingThresholdPxPerSec = 900f), 0.001f)
   }
 }

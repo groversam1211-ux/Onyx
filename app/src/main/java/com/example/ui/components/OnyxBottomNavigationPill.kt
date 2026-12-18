@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,17 +56,17 @@ import com.example.ui.theme.onyxGlassSurface
 
 fun onyxDockPillHeightDp(
     showLabels: Boolean,
-    compactHeight: Boolean
-): Dp = when {
-    !showLabels && compactHeight -> 52.dp
-    !showLabels || compactHeight -> 58.dp
-    else -> 70.dp
+    heightPercent: Int = 100
+): Dp {
+    val baseDp = if (showLabels) 70f else 58f
+    val scale = heightPercent.coerceIn(75, 130) / 100f
+    return (baseDp * scale).dp
 }
 
 fun onyxDockClearanceAboveNavBarDp(
     showLabels: Boolean,
-    compactHeight: Boolean
-): Dp = onyxDockPillHeightDp(showLabels = showLabels, compactHeight = compactHeight) + 24.dp
+    heightPercent: Int = 100
+): Dp = onyxDockPillHeightDp(showLabels = showLabels, heightPercent = heightPercent) + 24.dp
 
 fun BottomTab.navIcon(): ImageVector = when (this) {
     BottomTab.HOME -> Icons.Rounded.Home
@@ -84,17 +86,24 @@ fun OnyxBottomNavigationPill(
     onSelectTab: (BottomTab) -> Unit,
     isPreview: Boolean = false,
     showLabels: Boolean = true,
-    compactHeight: Boolean = false,
+    heightPercent: Int = 100,
+    maxWidthPercent: Int = 100,
+    buttonSpacingDp: Int = 8,
     isInteractable: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val pillHeight = onyxDockPillHeightDp(showLabels = showLabels, compactHeight = compactHeight)
-    val innerItemHeight = when {
-        !showLabels && compactHeight -> 48.dp
-        !showLabels || compactHeight -> 48.dp
-        else -> 54.dp
-    }
+    val clampedHeightPercent = heightPercent.coerceIn(75, 130)
+    val clampedMaxWidthPercent = maxWidthPercent.coerceIn(65, 100)
+    val clampedSpacingDp = buttonSpacingDp.coerceIn(0, 32)
+    val heightScale = clampedHeightPercent / 100f
+
+    val pillHeight = onyxDockPillHeightDp(
+        showLabels = showLabels,
+        heightPercent = clampedHeightPercent
+    )
+    val rawInnerHeightDp = ((if (showLabels) 54f else 48f) * heightScale).dp
+    val innerItemHeight = rawInnerHeightDp.coerceIn(38.dp, (pillHeight - 8.dp).coerceAtLeast(38.dp))
     val outerCornerRadius = pillHeight / 2
     val innerCornerRadius = innerItemHeight / 2
     val navBarShape = RoundedCornerShape(outerCornerRadius)
@@ -115,10 +124,11 @@ fun OnyxBottomNavigationPill(
         label = "BottomNavPillGlide"
     )
 
+    val widthFraction = clampedMaxWidthPercent / 100f
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .fillMaxWidth()
+            .fillMaxWidth(widthFraction)
             .height(pillHeight)
             .clip(navBarShape)
             .onyxGlassSurface(
@@ -134,8 +144,17 @@ fun OnyxBottomNavigationPill(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.CenterStart
         ) {
-            val slotWidthDp = maxWidth / tabCount
-            val slotWidthPx = constraints.maxWidth.toFloat() / tabCount
+            val density = LocalDensity.current
+            val minSlotWidthDp = if (showLabels) 42.dp else 36.dp
+            val maxAllowedSpacingDp = if (tabCount > 1) {
+                ((maxWidth - (minSlotWidthDp * tabCount)) / (tabCount - 1)).coerceAtLeast(0.dp)
+            } else {
+                0.dp
+            }
+            val effectiveSpacingDp = clampedSpacingDp.dp.coerceAtMost(maxAllowedSpacingDp)
+            val totalSpacingDp = effectiveSpacingDp * (tabCount - 1)
+            val slotWidthDp = ((maxWidth - totalSpacingDp) / tabCount).coerceAtLeast(24.dp)
+            val slotStepPx = with(density) { (slotWidthDp + effectiveSpacingDp).toPx() }
 
             // Layer 1 (Background): Single shared active-tab squircle pill gliding on the GPU
             Box(
@@ -144,7 +163,7 @@ fun OnyxBottomNavigationPill(
                     .width(slotWidthDp)
                     .height(innerItemHeight)
                     .graphicsLayer {
-                        translationX = animatedTabIndex * slotWidthPx
+                        translationX = animatedTabIndex * slotStepPx
                         val travelFactor = kotlin.math.abs(selectedTabIndex - animatedTabIndex).coerceIn(0f, 1.2f)
                         scaleX = 1f + (travelFactor * 0.10f)
                         scaleY = 1f - (travelFactor * 0.03f)
@@ -160,10 +179,10 @@ fun OnyxBottomNavigationPill(
                     )
             )
 
-            // Layer 2 (Foreground): Equal-width tab items with smooth icon/label color transition & no ripple clash
+            // Layer 2 (Foreground): Equal-width tab items with safe dynamic spacing & no ripple clash
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(effectiveSpacingDp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 safeTabs.forEach { tab ->
@@ -179,6 +198,7 @@ fun OnyxBottomNavigationPill(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
+                            .minimumInteractiveComponentSize()
                             .height(innerItemHeight)
                             .clip(innerPillShape)
                             .focusProperties { canFocus = isInteractable }
@@ -199,11 +219,12 @@ fun OnyxBottomNavigationPill(
                             )
                     ) {
                         if (showLabels) {
-                            val iconSize = when {
-                                compactHeight -> if (isDenseFiveTabLayout) 19.dp else 21.dp
-                                isDenseFiveTabLayout -> 22.dp
-                                else -> 24.dp
-                            }
+                            val baseIconDp = if (isDenseFiveTabLayout) 22f else 24f
+                            val iconScale = heightScale.coerceIn(0.80f, 1.20f)
+                            val iconSize = (baseIconDp * iconScale).dp
+                            val labelSp = ((if (isDenseFiveTabLayout) 10f else 11f) * heightScale.coerceIn(0.86f, 1.15f)).sp
+                            val spacerDp = ((if (isDenseFiveTabLayout) 2.5f else 3.5f) * heightScale.coerceIn(0.65f, 1.25f)).dp
+
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
@@ -214,20 +235,12 @@ fun OnyxBottomNavigationPill(
                                     tint = contentColor,
                                     modifier = Modifier.size(iconSize)
                                 )
-                                Spacer(
-                                    modifier = Modifier.height(
-                                        if (compactHeight) 1.5.dp else if (isDenseFiveTabLayout) 3.dp else 4.dp
-                                    )
-                                )
+                                Spacer(modifier = Modifier.height(spacerDp))
                                 Text(
                                     text = tab.label,
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = when {
-                                        compactHeight -> 9.5.sp
-                                        isDenseFiveTabLayout -> 10.sp
-                                        else -> 11.sp
-                                    },
+                                    fontSize = labelSp,
                                     color = contentColor,
                                     maxLines = 1,
                                     softWrap = false,
@@ -235,17 +248,13 @@ fun OnyxBottomNavigationPill(
                                 )
                             }
                         } else {
+                            val baseIconDp = if (isDenseFiveTabLayout) 23f else 25f
+                            val iconSize = (baseIconDp * heightScale.coerceIn(0.82f, 1.24f)).dp
                             Icon(
                                 imageVector = tab.navIcon(),
                                 contentDescription = tab.label,
                                 tint = contentColor,
-                                modifier = Modifier.size(
-                                    when {
-                                        compactHeight -> 22.dp
-                                        isDenseFiveTabLayout -> 23.dp
-                                        else -> 25.dp
-                                    }
-                                )
+                                modifier = Modifier.size(iconSize)
                             )
                         }
                     }

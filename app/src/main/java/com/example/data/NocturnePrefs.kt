@@ -1585,7 +1585,18 @@ class NocturnePrefs(context: Context) {
                     prefs.getString("onyx_nav_bar_mode_v1", NavigationBarMode.FIXED.name)
                 ),
                 navBarShowLabels = prefs.getBoolean("onyx_nav_bar_show_labels_v1", true),
-                navBarCompactHeight = prefs.getBoolean("onyx_nav_bar_compact_height_v1", false),
+                navBarHeightPercent = run {
+                    if (prefs.contains("onyx_nav_bar_height_percent_v1")) {
+                        prefs.getInt("onyx_nav_bar_height_percent_v1", 100).coerceIn(75, 130)
+                    } else if (prefs.getBoolean("onyx_nav_bar_compact_height_v1", false)) {
+                        prefs.edit().putInt("onyx_nav_bar_height_percent_v1", 85).apply()
+                        85
+                    } else {
+                        100
+                    }
+                },
+                navBarMaxWidthPercent = prefs.getInt("onyx_nav_bar_max_width_percent_v1", 100).coerceIn(65, 100),
+                navBarButtonSpacingDp = prefs.getInt("onyx_nav_bar_button_spacing_dp_v1", 8).coerceIn(0, 32),
                 newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
                 hiddenFolderBucketIds = hiddenFolders,
                 hiddenFolderPaths = hiddenFolderPaths,
@@ -1725,7 +1736,9 @@ class NocturnePrefs(context: Context) {
                 )
                 .putString("onyx_nav_bar_mode_v1", value.navBarMode.name)
                 .putBoolean("onyx_nav_bar_show_labels_v1", value.navBarShowLabels)
-                .putBoolean("onyx_nav_bar_compact_height_v1", value.navBarCompactHeight)
+                .putInt("onyx_nav_bar_height_percent_v1", value.navBarHeightPercent.coerceIn(75, 130))
+                .putInt("onyx_nav_bar_max_width_percent_v1", value.navBarMaxWidthPercent.coerceIn(65, 100))
+                .putInt("onyx_nav_bar_button_spacing_dp_v1", value.navBarButtonSpacingDp.coerceIn(0, 32))
                 .putString("stage3_set_new_tag", value.newTagPeriod.name)
                 .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
                 .putStringSet("onyx_hidden_folder_paths_v1", value.hiddenFolderPaths)

@@ -138,7 +138,8 @@ fun PrivateVaultScreen(
     onDeleteVaultVideos: (List<VideoItem>) -> Unit = {},
     onLockPublicVideosInVault: (List<String>) -> Unit,
     listSwipeGesturesEnabled: Boolean = true,
-    thumbnailContent: @Composable (VideoItem, Modifier) -> Unit
+    thumbnailContent: @Composable (VideoItem, Modifier) -> Unit,
+    isScrollSyncEnabled: Boolean = true
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val accent = onyxTheme.accentColor
@@ -426,7 +427,7 @@ fun PrivateVaultScreen(
                     val keyedVaultVideos = remember(visibleVaultVideos) {
                         visibleVaultVideos.withUniqueLazyKeys { it.stableItemKey }
                     }
-                    OnyxAutoHideScrollStateSync(listState = vaultListState)
+                    OnyxAutoHideScrollStateSync(listState = vaultListState, enabled = isScrollSyncEnabled)
                     LazyColumn(
                         state = vaultListState,
                         contentPadding = PaddingValues(bottom = listBottomPadding),

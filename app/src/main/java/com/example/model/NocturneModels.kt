@@ -169,31 +169,43 @@ enum class BottomTab(
 
         fun sanitizeTabs(rawIds: List<String>?): List<BottomTab> {
             if (rawIds.isNullOrEmpty()) return DEFAULT_TABS
-            val seen = LinkedHashSet<BottomTab>()
+            val normalized = ArrayList<BottomTab>(rawIds.size + 2)
             for (token in rawIds) {
                 val matched = entries.firstOrNull { it.name.equals(token.trim(), ignoreCase = true) }
-                if (matched != null) {
-                    seen.add(matched)
+                if (matched != null && matched !in normalized) {
+                    normalized.add(matched)
                 }
             }
-            if (seen.isEmpty()) return DEFAULT_TABS
+            if (normalized.isEmpty()) return DEFAULT_TABS
 
-            val nonHome = seen.filter { it != HOME }
-            val maxNonHomeSlots = MAX_ACTIVE_TABS - 1
-            val normalizedOthers = if (SETTINGS in nonHome) {
-                val capped = nonHome.take(maxNonHomeSlots)
-                if (SETTINGS in capped) {
-                    capped
-                } else {
-                    nonHome.filter { it != SETTINGS }.take(maxNonHomeSlots - 1) + SETTINGS
-                }
-            } else {
-                nonHome.take(maxNonHomeSlots - 1) + SETTINGS
+            if (HOME !in normalized) {
+                normalized.add(0, HOME)
             }
-            return listOf(HOME) + normalizedOthers
+            if (SETTINGS !in normalized) {
+                normalized.add(SETTINGS)
+            }
+
+            if (normalized.size > MAX_ACTIVE_TABS) {
+                var idx = normalized.lastIndex
+                while (normalized.size > MAX_ACTIVE_TABS && idx >= 0) {
+                    if (!normalized[idx].isLocked) {
+                        normalized.removeAt(idx)
+                    }
+                    idx -= 1
+                }
+            }
+            return normalized.toList()
         }
     }
 }
+
+@androidx.compose.runtime.Immutable
+data class NavBarSizePreviewState(
+    val isOpen: Boolean = false,
+    val heightPercent: Int = 100,
+    val maxWidthPercent: Int = 100,
+    val buttonSpacingDp: Int = 8
+)
 
 typealias NavTab = BottomTab
 
@@ -923,7 +935,9 @@ data class NocturneGlobalSettings(
     val bottomNavTabs: List<BottomTab> = BottomTab.DEFAULT_TABS,
     val navBarMode: NavigationBarMode = NavigationBarMode.FIXED,
     val navBarShowLabels: Boolean = true,
-    val navBarCompactHeight: Boolean = false,
+    val navBarHeightPercent: Int = 100,
+    val navBarMaxWidthPercent: Int = 100,
+    val navBarButtonSpacingDp: Int = 8,
 
     // A. Settings -> List & Metadata Customization
     val highlightLastMediaInFolder: Boolean = true,

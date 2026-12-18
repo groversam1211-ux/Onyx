@@ -7,8 +7,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -22,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import com.example.ui.theme.LocalOnyxThemeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -89,7 +89,6 @@ fun <T : Any> OnyxOverlayTransition(
     val overlayAlpha = remember { Animatable(if (targetOverlay != null) 1f else 0f) }
     val isGestureActive = remember { mutableStateOf(false) }
     var cancelSettleJob by remember { mutableStateOf<Job?>(null) }
-    val touchBlockerInteractionSource = remember { MutableInteractionSource() }
 
     val targetKey = targetOverlay?.let(overlayKey)
 
@@ -280,11 +279,15 @@ fun <T : Any> OnyxOverlayTransition(
                         }
                     }
                     .background(onyxTheme.canvasBackgroundBrush)
-                    .clickable(
-                        interactionSource = touchBlockerInteractionSource,
-                        indication = null,
-                        onClick = {}
-                    )
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Main)
+                                    .changes
+                                    .forEach { it.consume() }
+                            }
+                        }
+                    }
             ) {
                 overlayContent(activeOverlay)
             }

@@ -36,6 +36,7 @@ import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.onyxGlassSurface
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -102,22 +103,32 @@ class UiThemesScrollCrashTest {
 
             composeRule.waitForIdle()
 
-            // Scroll past APP THEME (7 STYLES) into ACCENT COLOR & GLASS SURFACE STYLE & BORDER GLOW
+            // Scroll UI & Themes all the way to the very bottom, then open Visual Styling
             composeRule.onNodeWithTag("ui_themes_sub_screen")
+                .performScrollToNode(hasTestTag("list_density_compact"))
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("ui_themes_sub_screen")
+                .performScrollToNode(hasTestTag("setting_visual_styling_button"))
+            composeRule.onNodeWithTag("setting_visual_styling_button").performClick()
+            composeRule.waitForIdle()
+
+            // Scroll into GLASS SURFACE STYLE & BORDER GLOW inside Visual Styling
+            composeRule.onNodeWithTag("visual_styling_sub_screen")
                 .performScrollToNode(hasTestTag("slider_glass_border_glow"))
             composeRule.waitForIdle()
 
             // Select every single one of the 7 Glass Surface Styles
             HudGlassStyle.entries.forEach { style ->
                 val chipTag = "glass_style_${style.name.lowercase()}"
-                composeRule.onNodeWithTag("ui_themes_sub_screen")
+                composeRule.onNodeWithTag("visual_styling_sub_screen")
                     .performScrollToNode(hasTestTag(chipTag))
                 composeRule.onNodeWithTag(chipTag).performClick()
                 composeRule.waitForIdle()
                 assertEquals(style, viewModel.globalSettings.value.hudGlassStyle)
             }
 
-            // Exercise 0% and 100% glow across AMOLED, DARK, and LIGHT with all 4 backdrop glass styles
+            // Exercise 0%, 50%, and 100% glow across AMOLED, DARK, and LIGHT with all 4 backdrop glass styles
             listOf(
                 HudGlassStyle.SIMPLE_LIQUID_GLASS,
                 HudGlassStyle.SUSPENDED_LIQUID_GLASS,
@@ -137,11 +148,6 @@ class UiThemesScrollCrashTest {
                     }
                 }
             }
-
-            // Scroll all the way to the very bottom of UI & Themes
-            composeRule.onNodeWithTag("ui_themes_sub_screen")
-                .performScrollToNode(hasTestTag("list_density_compact"))
-            composeRule.waitForIdle()
         } finally {
             viewModel.playerEngine.release()
         }
@@ -150,8 +156,20 @@ class UiThemesScrollCrashTest {
     @Test
     fun navigationBarSettingsLocksHomeAndSettingsAndTogglesModesWithoutCrash() {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        // Verify legacy compactHeight == true migrates cleanly to 85% height on load
+        app.getSharedPreferences("nocturne_prefs", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .putBoolean("onyx_nav_bar_compact_height_v1", true)
+            .putString("onyx_nav_bar_mode_v1", com.example.model.NavigationBarMode.AUTO_HIDE.name)
+            .commit()
+
         val viewModel = NocturneViewModel(app)
         try {
+            assertEquals(85, viewModel.globalSettings.value.navBarHeightPercent)
+            assertEquals(com.example.model.NavigationBarMode.AUTO_HIDE, viewModel.globalSettings.value.navBarMode)
+            assertEquals(com.example.model.BottomTab.HOME, viewModel.activeTab.value)
+
             viewModel.selectTab(com.example.model.BottomTab.SETTINGS)
             viewModel.openSettingsCategory(SettingsCategory.NAVIGATION_BAR)
 
@@ -170,6 +188,21 @@ class UiThemesScrollCrashTest {
             composeRule.onNodeWithTag("nav_bar_locked_home", useUnmergedTree = true).assertExists()
             composeRule.onNodeWithTag("nav_bar_remove_home", useUnmergedTree = true).assertDoesNotExist()
 
+            // Home can be freely reordered downward
+            composeRule.onNodeWithTag("nav_bar_move_down_home", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(1, viewModel.globalSettings.value.bottomNavTabs.indexOf(com.example.model.BottomTab.HOME))
+
+            // Fresh cold-start ViewModel still starts on Home even when Home is not at index 0
+            val coldStartVm = NocturneViewModel(app)
+            try {
+                assertEquals(com.example.model.BottomTab.HOME, coldStartVm.activeTab.value)
+                assertEquals(1, coldStartVm.globalSettings.value.bottomNavTabs.indexOf(com.example.model.BottomTab.HOME))
+                assertEquals(com.example.model.NavigationBarMode.AUTO_HIDE, coldStartVm.globalSettings.value.navBarMode)
+            } finally {
+                coldStartVm.playerEngine.release()
+            }
+
             composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
                 .performScrollToNode(hasTestTag("nav_bar_locked_settings"))
             composeRule.onNodeWithTag("nav_bar_locked_settings", useUnmergedTree = true).assertExists()
@@ -181,40 +214,55 @@ class UiThemesScrollCrashTest {
             composeRule.onNodeWithTag("nav_bar_remove_history", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
 
-            assertEquals(
-                com.example.model.BottomTab.SETTINGS,
-                viewModel.activeTab.value
-            )
-            assertEquals(
-                com.example.model.LibrarySubScreen.NONE,
-                viewModel.activeSubScreen.value
-            )
-            assertEquals(
-                SettingsCategory.NAVIGATION_BAR,
-                viewModel.activeSettingsCategory.value
-            )
-            assertEquals(com.example.model.BottomTab.HOME, viewModel.globalSettings.value.bottomNavTabs.first())
+            assertEquals(com.example.model.BottomTab.SETTINGS, viewModel.activeTab.value)
+            assertEquals(com.example.model.LibrarySubScreen.NONE, viewModel.activeSubScreen.value)
+            assertEquals(SettingsCategory.NAVIGATION_BAR, viewModel.activeSettingsCategory.value)
+            assertEquals(true, com.example.model.BottomTab.HOME in viewModel.globalSettings.value.bottomNavTabs)
             assertEquals(true, com.example.model.BottomTab.SETTINGS in viewModel.globalSettings.value.bottomNavTabs)
             assertEquals(false, com.example.model.BottomTab.HISTORY in viewModel.globalSettings.value.bottomNavTabs)
 
-            // Toggle Show Labels and Compact Height
+            // Toggle Show Labels and open live Bar Size overlay
             composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
                 .performScrollToNode(hasTestTag("nav_bar_show_labels_row"))
             composeRule.onNodeWithTag("nav_bar_show_labels_row", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
             assertEquals(false, viewModel.globalSettings.value.navBarShowLabels)
 
-            composeRule.onNodeWithTag("nav_bar_compact_height_row", useUnmergedTree = true).performClick()
+            // Open Bar Size card, tweak preview, Reset -> Cancel keeps saved 85%, then tweak & OK persists
+            composeRule.onNodeWithTag("nav_bar_size_row", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
-            assertEquals(true, viewModel.globalSettings.value.navBarCompactHeight)
+            composeRule.onNodeWithTag("nav_bar_size_card", useUnmergedTree = true).assertExists()
+            assertEquals(true, viewModel.navBarSizePreview.value.isOpen)
 
-            // Switch Bar Modes (Auto-Hide -> Hidden -> Fixed)
+            viewModel.updateNavBarSizePreview(heightPercent = 125, maxWidthPercent = 80, buttonSpacingDp = 20)
+            composeRule.waitForIdle()
+            assertEquals(85, viewModel.globalSettings.value.navBarHeightPercent)
+
+            composeRule.onNodeWithTag("nav_bar_size_cancel_button", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(false, viewModel.navBarSizePreview.value.isOpen)
+            assertEquals(85, viewModel.globalSettings.value.navBarHeightPercent)
+
+            composeRule.onNodeWithTag("nav_bar_size_row", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            viewModel.updateNavBarSizePreview(heightPercent = 120, maxWidthPercent = 75, buttonSpacingDp = 16)
+            composeRule.onNodeWithTag("nav_bar_size_reset_button", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(100, viewModel.navBarSizePreview.value.heightPercent)
+            assertEquals(100, viewModel.navBarSizePreview.value.maxWidthPercent)
+            assertEquals(8, viewModel.navBarSizePreview.value.buttonSpacingDp)
+
+            viewModel.updateNavBarSizePreview(heightPercent = 115, maxWidthPercent = 88, buttonSpacingDp = 12)
+            composeRule.onNodeWithTag("nav_bar_size_ok_button", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(false, viewModel.navBarSizePreview.value.isOpen)
+            assertEquals(115, viewModel.globalSettings.value.navBarHeightPercent)
+            assertEquals(88, viewModel.globalSettings.value.navBarMaxWidthPercent)
+            assertEquals(12, viewModel.globalSettings.value.navBarButtonSpacingDp)
+
+            // Switch Bar Modes (Hidden -> Fixed -> Auto-Hide)
             composeRule.onNodeWithTag("navigation_bar_settings_sub_screen", useUnmergedTree = true)
-                .performScrollToNode(hasTestTag("nav_bar_mode_auto_hide"))
-            composeRule.onNodeWithTag("nav_bar_mode_auto_hide", useUnmergedTree = true).performClick()
-            composeRule.waitForIdle()
-            assertEquals(com.example.model.NavigationBarMode.AUTO_HIDE, viewModel.globalSettings.value.navBarMode)
-
+                .performScrollToNode(hasTestTag("nav_bar_mode_hidden"))
             composeRule.onNodeWithTag("nav_bar_mode_hidden", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
             assertEquals(com.example.model.NavigationBarMode.HIDDEN, viewModel.globalSettings.value.navBarMode)
@@ -223,6 +271,10 @@ class UiThemesScrollCrashTest {
             composeRule.onNodeWithTag("nav_bar_mode_fixed", useUnmergedTree = true).performClick()
             composeRule.waitForIdle()
             assertEquals(com.example.model.NavigationBarMode.FIXED, viewModel.globalSettings.value.navBarMode)
+
+            composeRule.onNodeWithTag("nav_bar_mode_auto_hide", useUnmergedTree = true).performClick()
+            composeRule.waitForIdle()
+            assertEquals(com.example.model.NavigationBarMode.AUTO_HIDE, viewModel.globalSettings.value.navBarMode)
         } finally {
             viewModel.playerEngine.release()
         }
@@ -526,6 +578,83 @@ class UiThemesScrollCrashTest {
         composeRule.onNodeWithTag("folders_glass_pockets_grid")
             .performTouchInput { swipeUp(); swipeUp(); swipeUp() }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun autoHideBottomEdgeRestoredListHidesOnUpwardDragAndFlickWithoutOverscroll() {
+        var controllerRef: com.example.ui.components.OnyxAutoHideScrollController? = null
+        var scopeRef: kotlinx.coroutines.CoroutineScope? = null
+
+        composeRule.setContent {
+            val controller = com.example.ui.components.rememberOnyxAutoHideScrollController(
+                barMode = com.example.model.NavigationBarMode.AUTO_HIDE,
+                isForcedVisible = false
+            )
+            controllerRef = controller
+            scopeRef = androidx.compose.runtime.rememberCoroutineScope()
+        }
+        composeRule.waitForIdle()
+
+        val controller = controllerRef!!
+        val scope = scopeRef!!
+        val connection = controller.nestedScrollConnection
+
+        // 1. Short non-scrollable list keeps dock pinned at 0f and consumes nothing
+        controller.updateScrollMetrics(atTop = true, canScroll = false, canScrollForward = false)
+        val nonScrollConsumed = connection.onPreScroll(
+            available = androidx.compose.ui.geometry.Offset(0f, -40f),
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(0f, controller.hideProgress.value, 0.001f)
+        assertEquals(0f, nonScrollConsumed.y, 0.001f)
+
+        // 2. Scrollable screen restored to the very bottom (!canScrollForward, canScrollBackward == true -> canScroll == true)
+        controller.updateScrollMetrics(atTop = false, canScroll = true, canScrollForward = false)
+        val firstDragConsumed = connection.onPreScroll(
+            available = androidx.compose.ui.geometry.Offset(0f, -24f),
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(true, controller.hideProgress.value > 0f)
+        assertEquals(-24f, firstDragConsumed.y, 0.01f)
+
+        // Finish sliding to 1f: once at 1f, excess delta is no longer consumed
+        val finishDragConsumed = connection.onPreScroll(
+            available = androidx.compose.ui.geometry.Offset(0f, -300f),
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(1f, controller.hideProgress.value, 0.001f)
+        assertEquals(true, finishDragConsumed.y < 0f && finishDragConsumed.y > -300f)
+
+        val alreadyHiddenConsumed = connection.onPreScroll(
+            available = androidx.compose.ui.geometry.Offset(0f, -30f),
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(0f, alreadyHiddenConsumed.y, 0.001f)
+
+        // 3. Reveal and perform a fast upward flick via onPreFling at the bottom edge -> springs cleanly to 1f
+        controller.reveal()
+        composeRule.waitForIdle()
+        assertEquals(0f, controller.hideProgress.value, 0.001f)
+
+        scope.launch {
+            connection.onPreFling(androidx.compose.ui.unit.Velocity(0f, -2400f))
+        }
+        composeRule.waitForIdle()
+        assertEquals(1f, controller.hideProgress.value, 0.01f)
+
+        // 4. Reveal and perform a fast upward flick arriving at onPostFling -> also springs cleanly to 1f
+        controller.reveal()
+        composeRule.waitForIdle()
+        assertEquals(0f, controller.hideProgress.value, 0.001f)
+
+        scope.launch {
+            connection.onPostFling(
+                consumed = androidx.compose.ui.unit.Velocity.Zero,
+                available = androidx.compose.ui.unit.Velocity(0f, -2400f)
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(1f, controller.hideProgress.value, 0.01f)
     }
 }
 
