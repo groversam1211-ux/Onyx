@@ -190,42 +190,76 @@ internal fun buildLocalLoadControl(context: Context): DefaultLoadControl {
     return buildFastLocalLoadControl(context)
 }
 
+internal const val REMOTE_NETWORK_MIN_BUFFER_MS = 90_000
+internal const val REMOTE_NETWORK_MAX_BUFFER_MS = 120_000
+internal const val REMOTE_NETWORK_BUFFER_FOR_PLAYBACK_MS = 2_500
+internal const val REMOTE_NETWORK_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 5_000
+internal const val REMOTE_NETWORK_BACK_BUFFER_MS = 15_000
+internal const val REMOTE_NETWORK_MIN_TARGET_BUFFER_BYTES = 64 * 1024 * 1024
+internal const val REMOTE_NETWORK_MAX_TARGET_BUFFER_BYTES = 144 * 1024 * 1024
+
+internal fun isRemoteNetworkUri(uri: Uri?): Boolean {
+    val scheme = uri?.scheme?.lowercase(Locale.ROOT)
+    return scheme == "http" || scheme == "https"
+}
+
+internal fun resolveActivePlaybackUri(
+    video: VideoItem?,
+    streamQuality: StreamQualityOption? = null
+): Uri? {
+    val overrideUrl = streamQuality?.streamUrl?.trim()?.takeIf { it.isNotEmpty() }
+    return if (overrideUrl != null) {
+        runCatching { Uri.parse(overrideUrl) }.getOrNull()
+    } else {
+        video?.uri
+    }
+}
+
+internal fun isRemoteNetworkLoadControlTarget(
+    video: VideoItem?,
+    streamQuality: StreamQualityOption? = null
+): Boolean {
+    return isRemoteNetworkUri(resolveActivePlaybackUri(video, streamQuality))
+}
+
+internal fun computeRemoteNetworkTargetBufferBytes(memoryClassMb: Int): Int {
+    val rawHeapBytes = memoryClassMb.coerceAtLeast(0).toLong() * 1024L * 1024L
+    val scaledBytes = (rawHeapBytes * 28L) / 100L
+    return scaledBytes
+        .coerceIn(
+            REMOTE_NETWORK_MIN_TARGET_BUFFER_BYTES.toLong(),
+            REMOTE_NETWORK_MAX_TARGET_BUFFER_BYTES.toLong()
+        )
+        .toInt()
+}
+
 /**
- * Adaptive RAM-aware network-stream DefaultLoadControl for HTTP/HTTPS/RTSP playback:
- * - minBufferMs = 15_000, maxBufferMs = 35_000
- * - bufferForPlaybackMs = 1_500, bufferForPlaybackAfterRebufferMs = 3_000
- * - RAM-scaled targetBufferBytes (48 MB low-RAM / 96 MB standard+)
+ * Aggressive RAM-capped DefaultLoadControl for remote HTTP/HTTPS network streams only:
+ * - Forward buffer: minBufferMs = 90_000, maxBufferMs = 120_000
+ * - Fast startup/rebuffer: bufferForPlaybackMs = 2_500, bufferForPlaybackAfterRebufferMs = 5_000
+ * - Back-buffer: backBufferDurationMs = 15_000, retainBackBufferFromKeyframe = true
+ * - prioritizeTimeOverSizeThresholds = false so targetBufferBytes enforces a hard OOM-safe RAM ceiling
+ * - targetBufferBytes: ~28% of ActivityManager.memoryClass clamped strictly to [64 MB, 144 MB]
  */
 @OptIn(UnstableApi::class)
-internal fun buildNetworkLoadControl(context: Context): DefaultLoadControl {
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    val totalRamBytes = if (am != null) {
-        val memInfo = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(memInfo)
-        memInfo.totalMem
-    } else {
-        0L
-    }
-    val gbBytes = 1024L * 1024L * 1024L
-    val isLowRam = am != null && (
-        am.isLowRamDevice ||
-            (totalRamBytes > 0L && totalRamBytes < 4L * gbBytes) ||
-            (totalRamBytes <= 0L && am.memoryClass <= 192)
-        )
+internal fun buildNetworkLoadControl(context: Context? = null): DefaultLoadControl {
+    val am = context?.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val memoryClassMb = am?.memoryClass ?: 0
+    val targetBufferBytes = computeRemoteNetworkTargetBufferBytes(memoryClassMb)
     return DefaultLoadControl.Builder()
         .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
+        .setBufferDurationsMs(
+            /* minBufferMs = */ REMOTE_NETWORK_MIN_BUFFER_MS,
+            /* maxBufferMs = */ REMOTE_NETWORK_MAX_BUFFER_MS,
+            /* bufferForPlaybackMs = */ REMOTE_NETWORK_BUFFER_FOR_PLAYBACK_MS,
+            /* bufferForPlaybackAfterRebufferMs = */ REMOTE_NETWORK_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+        )
         .setBackBuffer(
-            /* backBufferDurationMs = */ if (isLowRam) 10_000 else 20_000,
+            /* backBufferDurationMs = */ REMOTE_NETWORK_BACK_BUFFER_MS,
             /* retainBackBufferFromKeyframe = */ true
         )
-        .setBufferDurationsMs(
-            /* minBufferMs = */ 15_000,
-            /* maxBufferMs = */ 35_000,
-            /* bufferForPlaybackMs = */ 1_500,
-            /* bufferForPlaybackAfterRebufferMs = */ 3_000
-        )
-        .setPrioritizeTimeOverSizeThresholds(!isLowRam)
-        .setTargetBufferBytes(if (isLowRam) 48 * 1024 * 1024 else 96 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .setTargetBufferBytes(targetBufferBytes)
         .build()
 }
 
@@ -2551,7 +2585,7 @@ class PlayerEngineManager(
 
         initializeExoPlayer(
             mode = _activeDecoder.value,
-            useNetworkLoadControl = isNetworkSource(video, streamQuality)
+            useNetworkLoadControl = isRemoteNetworkLoadControlTarget(video, streamQuality)
         )
 
         _currentVideo.value = video
@@ -2804,7 +2838,7 @@ class PlayerEngineManager(
         activeHttpRequestHeaders = effectiveStreamHeaders
 
         val existingPlayer = _exoPlayerFlow.value
-        val needsNetworkLoadControl = isNetworkSource(video, streamQuality)
+        val needsNetworkLoadControl = isRemoteNetworkLoadControlTarget(video, streamQuality)
         val loadControlChanged = existingPlayer != null &&
             currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl
         val assModeChanged = existingPlayer != null &&
@@ -3317,7 +3351,7 @@ class PlayerEngineManager(
             _durationMs.value = video.durationMs
         }
 
-        val needsNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
+        val needsNetworkLoadControl = isRemoteNetworkLoadControlTarget(video, activeStreamQuality)
         val assModeChanged = currentPlayerNativeAssEnabled != prefs.subtitleCustomization.nativeAssStylingEnabled
         if (_exoPlayerFlow.value == null || currentPlayerUsesNetworkLoadControl != needsNetworkLoadControl || assModeChanged) {
             detachSurfaceFromPlayer(_exoPlayerFlow.value)
@@ -3531,7 +3565,7 @@ class PlayerEngineManager(
                 // Flush dead/reclaimed hardware MediaCodec completely before re-preparing
                 initializeExoPlayer(
                     mode = _activeDecoder.value,
-                    useNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
+                    useNetworkLoadControl = isRemoteNetworkLoadControlTarget(video, activeStreamQuality)
                 )
             }
             hasAttemptedCodecReclamationRecovery = false
@@ -3914,7 +3948,7 @@ class PlayerEngineManager(
         detachSurfaceFromPlayer(oldPlayer)
         initializeExoPlayer(
             mode = _activeDecoder.value,
-            useNetworkLoadControl = isNetworkSource(video, activeStreamQuality)
+            useNetworkLoadControl = isRemoteNetworkLoadControlTarget(video, activeStreamQuality)
         )
         val player = _exoPlayerFlow.value ?: return
         _subtitleSyncOffsetMs.value = preservedSubSyncOffsetMs
