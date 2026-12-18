@@ -726,31 +726,6 @@ fun NocturneLibraryScreen(
         ) {
         // Structurally prevent any descendant inside hazeSource from ever attaching a circular hazeEffect
         CompositionLocalProvider(LocalOnyxHazeState provides null) {
-        // Subtle Top Atmospheric Vignette (only on Pure Onyx so multi-stop Light/Dark/AMOLED themes stay pure)
-        if (globalSettings.topAtmosphericHeaderGlow &&
-            globalSettings.appUiTheme == com.example.model.AppUiTheme.PURE_ONYX
-        ) {
-            val glowColor = if (onyxTheme.isLightTheme) {
-                onyxTheme.accentColor.copy(alpha = 0.06f)
-            } else {
-                Color(0x7318181F)
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                glowColor,
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-        }
-
         // Screen-layer FAB state (exact bottom clearance above floating bottom nav pill or system nav bar)
         val isPlayerOpen by viewModel.isPlayerFullScreenOpen.collectAsState()
         val canShowSettingsSearchFab = !isPlayerOpen &&

@@ -102,7 +102,6 @@ import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -118,6 +117,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.components.OnyxSwitch
@@ -939,77 +939,93 @@ fun NocturneSettingsScreen(
     }
 
     if (showClearHistoryConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearHistoryConfirm = false },
-            containerColor = onyxTheme.modalSurfaceColor,
-            title = {
-                Text(
-                    text = "Clear Watch History & Positions?",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "This resets all saved video playback timestamps, watch counts, and recent watch history.",
-                    fontSize = 13.sp,
-                    color = TextSecondary
-                )
-            },
-            confirmButton = {
+        OnyxSettingsModalDialog(
+            title = "Clear Watch History?",
+            subtitle = "Reset saved positions, counts & history",
+            icon = Icons.Default.DeleteOutline,
+            iconTint = NocturneCoral,
+            onDismiss = { showClearHistoryConfirm = false },
+            dialogTestTag = "clear_history_confirm_dialog",
+            footerContent = {
+                TextButton(onClick = { showClearHistoryConfirm = false }) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = TextSecondary
+                    )
+                }
                 TextButton(
                     onClick = {
                         viewModel.clearWatchHistory()
                         showClearHistoryConfirm = false
                     }
                 ) {
-                    Text("Clear All", color = NocturneCoral, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryConfirm = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(
+                        text = "Clear All",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = NocturneCoral
+                    )
                 }
             }
-        )
+        ) {
+            Text(
+                text = "This resets all saved video playback timestamps, watch counts, and recent watch history.",
+                fontFamily = InterFontFamily,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
     }
 
     if (showFactoryResetConfirm) {
-        AlertDialog(
-            onDismissRequest = { showFactoryResetConfirm = false },
-            containerColor = onyxTheme.modalSurfaceColor,
-            title = {
-                Text(
-                    text = "Reset All Settings to Factory Defaults?",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "All UI & Themes, List, Player, Audio, Subtitle, Equalizer, and Gesture settings will be restored to factory defaults.",
-                    fontSize = 13.sp,
-                    color = TextSecondary
-                )
-            },
-            confirmButton = {
+        OnyxSettingsModalDialog(
+            title = "Reset All Settings?",
+            subtitle = "Restore factory defaults across all categories",
+            icon = Icons.Default.RestartAlt,
+            iconTint = NocturneCoral,
+            onDismiss = { showFactoryResetConfirm = false },
+            dialogTestTag = "factory_reset_confirm_dialog",
+            footerContent = {
+                TextButton(onClick = { showFactoryResetConfirm = false }) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = TextSecondary
+                    )
+                }
                 TextButton(
                     onClick = {
                         viewModel.resetAllSettingsToFactoryDefaults()
                         showFactoryResetConfirm = false
                     }
                 ) {
-                    Text("Reset Defaults", color = NocturneCoral, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showFactoryResetConfirm = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(
+                        text = "Reset Defaults",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = NocturneCoral
+                    )
                 }
             }
-        )
+        ) {
+            Text(
+                text = "All UI & Themes, List, Player, Audio, Subtitle, Equalizer, and Gesture settings will be restored to factory defaults.",
+                fontFamily = InterFontFamily,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
     }
 
     if (showPreferredAudioLangDialog) {
@@ -1206,7 +1222,7 @@ private fun SettingsCategoryCard(
 // 0. SETTINGS -> UI & THEMES (DEDICATED FIRST CATEGORY)
 // ============================================================================
 @Composable
-private fun UiAndThemesSettingsSubScreen(
+internal fun UiAndThemesSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
     isSyncEnabled: Boolean = true,
@@ -1224,8 +1240,7 @@ private fun UiAndThemesSettingsSubScreen(
             "ui_app_theme" -> 1
             "ui_navigation_bar" -> 2
             "ui_visual_styling" -> 3
-            "ui_atmospheric_glow" -> 4
-            "ui_thumbnail_corner", "ui_list_density" -> 5
+            "ui_thumbnail_corner", "ui_list_density" -> 4
             else -> null
         }
         if (targetIndex != null) {
@@ -1362,158 +1377,33 @@ private fun UiAndThemesSettingsSubScreen(
                     "${settings.navBarMode.label} • ${settings.bottomNavTabs.size} tabs • ${settings.bottomNavTabs.joinToString(", ") { it.label }}"
                 }
             }
-            val cardShape = RoundedCornerShape(18.dp)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(onyxTheme.glassSurfaceColor)
-                    .then(
-                        if (onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme) {
-                            Modifier.border(0.7.dp, onyxTheme.glassBorderColor.copy(alpha = 0.55f), cardShape)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .settingsHighlightPulse(
-                        isHighlighted = highlightedSettingId == "ui_navigation_bar",
-                        accentColor = accentColor,
-                        shape = cardShape
-                    )
-                    .clickable(onClick = onOpenNavigationBar)
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
-                    .testTag("setting_navigation_bar_button")
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(OnyxActivePill)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Customize Navigation Bar",
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Navigation Bar",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = activeTabLabels,
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            UiThemesNavigationTile(
+                title = "Navigation Bar",
+                subtitle = activeTabLabels,
+                icon = Icons.Rounded.Tune,
+                iconContentDescription = "Customize Navigation Bar",
+                accentColor = accentColor,
+                isHighlighted = highlightedSettingId == "ui_navigation_bar",
+                testTag = "setting_navigation_bar_button",
+                onClick = onOpenNavigationBar
+            )
         }
 
-        // 4. VISUAL STYLING SUB-SCREEN ENTRY (standalone card without duplicate header wrapper)
+        // 4. VISUAL STYLING SUB-SCREEN ENTRY
         item {
-            val cardShape = RoundedCornerShape(18.dp)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(onyxTheme.glassSurfaceColor)
-                    .then(
-                        if (onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme) {
-                            Modifier.border(0.7.dp, onyxTheme.glassBorderColor.copy(alpha = 0.55f), cardShape)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .settingsHighlightPulse(
-                        isHighlighted = highlightedSettingId == "ui_visual_styling",
-                        accentColor = accentColor,
-                        shape = cardShape
-                    )
-                    .clickable(onClick = onOpenVisualStyling)
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
-                    .testTag("setting_visual_styling_button")
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(OnyxActivePill)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Palette,
-                        contentDescription = "Visual Styling",
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Visual Styling",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Accent palette, glass surface & glow, player controls & timeline slider",
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                        color = TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            UiThemesNavigationTile(
+                title = "Visual Styling",
+                subtitle = "Palette, glass surface & player controls",
+                icon = Icons.Default.Palette,
+                iconContentDescription = "Visual Styling",
+                accentColor = accentColor,
+                isHighlighted = highlightedSettingId == "ui_visual_styling",
+                testTag = "setting_visual_styling_button",
+                onClick = onOpenVisualStyling
+            )
         }
 
-        // 5. HEADER APPEARANCE
-        item {
-            SettingsSectionCard(title = "HEADER APPEARANCE") {
-                SettingsCheckboxRow(
-                    title = "Header Glow",
-                    subtitle = "",
-                    checked = settings.topAtmosphericHeaderGlow,
-                    accentColor = accentColor,
-                    isHighlighted = highlightedSettingId == "ui_atmospheric_glow",
-                    onCheckedChange = { checked ->
-                        onUpdate { it.copy(topAtmosphericHeaderGlow = checked) }
-                    },
-                    testTag = "setting_top_atmospheric_glow"
-                )
-            }
-        }
-
-        // 8. THUMBNAIL FRAMING & LIST DENSITY
+        // 5. THUMBNAIL FRAMING & LIST DENSITY
         item {
             SettingsSectionCard(
                 title = "THUMBNAIL FRAMING & LIST DENSITY",
@@ -1598,6 +1488,87 @@ private fun UiAndThemesSettingsSubScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UiThemesNavigationTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconContentDescription: String,
+    accentColor: Color,
+    isHighlighted: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val cardShape = RoundedCornerShape(18.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .clip(cardShape)
+            .background(onyxTheme.glassSurfaceColor)
+            .then(
+                if (onyxTheme.appThemePalette.isWireframe || onyxTheme.isLightTheme) {
+                    Modifier.border(0.7.dp, onyxTheme.glassBorderColor.copy(alpha = 0.55f), cardShape)
+                } else {
+                    Modifier
+                }
+            )
+            .settingsHighlightPulse(
+                isHighlighted = isHighlighted,
+                accentColor = accentColor,
+                shape = cardShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(OnyxActivePill)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = iconContentDescription,
+                tint = accentColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -5603,176 +5574,170 @@ private fun OpenSourceLicensesDialog(
         )
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = onyxTheme.glassElevatedColor,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
-        title = {
-            Text(
-                text = if (showNativeNotices) "Native Dependency Notices" else "Open-Source Licenses & Credits",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                color = TextPrimary
-            )
-        },
-        text = {
-            if (showNativeNotices) {
-                val notices = loadedNoticeFiles
-                when {
-                    isLoadingNotices || notices == null -> {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = accentColor,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+    OnyxSettingsModalDialog(
+        title = if (showNativeNotices) "Native Dependency Notices" else "Open-Source Licenses",
+        subtitle = if (showNativeNotices) "Bundled native dependency notices" else "Third-party libraries & attributions",
+        icon = Icons.Default.Info,
+        iconTint = accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "open_source_licenses_dialog",
+        footerContent = {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = { showNativeNotices = !showNativeNotices },
+                    modifier = Modifier.testTag("about_licenses_native_notices_button")
+                ) {
+                    Text(
+                        text = if (showNativeNotices) "Credits" else "Native Notices",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = TextSecondary
+                    )
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("about_licenses_close_button")
+                ) {
+                    Text(
+                        text = "Done",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        color = accentColor
+                    )
+                }
+            }
+        }
+    ) {
+        if (showNativeNotices) {
+            val notices = loadedNoticeFiles
+            when {
+                isLoadingNotices || notices == null -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = accentColor,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
-                    notices.isEmpty() -> {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(onyxTheme.glassSurfaceColor)
-                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
-                                .padding(14.dp)
-                        ) {
-                            Text(
-                                text = "No bundled native notice files found",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Native dependency license notices are included when NextLib bundles them under assets/native-dependencies.",
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.5.sp,
-                                color = TextSecondary
-                            )
-                        }
+                }
+                notices.isEmpty() -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            text = "No bundled native notice files found",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Native dependency license notices are included when NextLib bundles them under assets/native-dependencies.",
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.5.sp,
+                            color = TextSecondary
+                        )
                     }
-                    else -> {
-                        val keyedNotices = remember(notices) {
-                            notices.withUniqueLazyKeys { it.first }
-                        }
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 360.dp)
-                        ) {
-                            items(
-                                items = keyedNotices,
-                                key = { it.second }
-                            ) { (notice, _) ->
-                                val (fileName, noticeText) = notice
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(onyxTheme.glassSurfaceColor)
-                                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
-                                        .padding(12.dp)
-                                ) {
-                                    Text(
-                                        text = fileName,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp,
-                                        color = accentColor
-                                    )
-                                    Text(
-                                        text = noticeText,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 10.sp,
-                                        lineHeight = 14.sp,
-                                        color = TextSecondary
-                                    )
-                                }
+                }
+                else -> {
+                    val keyedNotices = remember(notices) {
+                        notices.withUniqueLazyKeys { it.first }
+                    }
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                    ) {
+                        items(
+                            items = keyedNotices,
+                            key = { it.second }
+                        ) { (notice, _) ->
+                            val (fileName, noticeText) = notice
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = fileName,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    color = accentColor
+                                )
+                                Text(
+                                    text = noticeText,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp,
+                                    color = TextSecondary
+                                )
                             }
                         }
                     }
                 }
-            } else {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    credits.forEach { (name, license, summary) ->
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(onyxTheme.glassSurfaceColor)
-                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
-                                .padding(12.dp)
-                        ) {
-                            Text(
-                                text = name,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = license,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.5.sp,
-                                color = accentColor
-                            )
-                            Text(
-                                text = summary,
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.5.sp,
-                                color = TextSecondary
-                            )
-                        }
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                credits.forEach { (name, license, summary) ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = name,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = license,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            color = accentColor
+                        )
+                        Text(
+                            text = summary,
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.5.sp,
+                            color = TextSecondary
+                        )
                     }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = { showNativeNotices = !showNativeNotices },
-                modifier = Modifier.testTag("about_licenses_native_notices_button")
-            ) {
-                Text(
-                    text = if (showNativeNotices) "Credits" else "Native Notices",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextSecondary
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("about_licenses_close_button")
-            ) {
-                Text(
-                    text = "Close",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = accentColor
-                )
-            }
         }
-    )
+    }
 }
 
 @Composable
@@ -5886,7 +5851,7 @@ private fun SettingsCheckboxRow(
 }
 
 @Composable
-private fun FolderWhitelistDialog(
+internal fun FolderWhitelistDialog(
     folders: List<VideoFolder>,
     hiddenBucketIds: Set<String>,
     hiddenFolderPaths: Set<String> = emptySet(),
@@ -5897,126 +5862,98 @@ private fun FolderWhitelistDialog(
     val normalizedHiddenPaths = remember(hiddenFolderPaths) {
         hiddenFolderPaths.map { it.trim().trimEnd('/').lowercase() }.filter { it.isNotEmpty() }.toSet()
     }
-    Dialog(onDismissRequest = onDismiss) {
-        BoxWithConstraints(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val maxDialogHeight = (maxHeight * 0.82f).coerceAtMost(620.dp)
-            Column(
+    OnyxSettingsModalDialog(
+        title = "Folders",
+        subtitle = "Uncheck any folder to hide it from the library scan",
+        icon = Icons.Default.Folder,
+        iconTint = onyxTheme.accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "folder_whitelist_dialog",
+        doneButtonText = "Done",
+        doneButtonTestTag = "folder_whitelist_done_button",
+        doneButtonColor = onyxTheme.accentColor,
+        maxHeightCap = 640.dp
+    ) {
+        if (folders.isEmpty()) {
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxDialogHeight)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(onyxTheme.modalSurfaceColor)
-                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
-                    .padding(top = 22.dp, start = 20.dp, end = 20.dp, bottom = 14.dp)
-                    .testTag("folder_whitelist_dialog")
+                    .padding(vertical = 24.dp)
             ) {
                 Text(
-                    text = "Folders",
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = TextPrimary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Uncheck any folder to hide it from the public library scan:",
-                    fontSize = 12.sp,
+                    text = "No device video folders discovered yet.",
+                    fontFamily = InterFontFamily,
+                    fontSize = 13.sp,
                     color = TextSecondary
                 )
-                Spacer(modifier = Modifier.height(14.dp))
-
-                if (folders.isEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+            }
+        } else {
+            val keyedWhitelistFolders = remember(folders) {
+                folders.withUniqueLazyKeys { it.stableFolderKey }
+            }
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .testTag("folder_whitelist_lazy_list")
+            ) {
+                items(
+                    items = keyedWhitelistFolders,
+                    key = { it.second },
+                    contentType = { "folder_whitelist_row" }
+                ) { (folder, _) ->
+                    val folderNormPath = folder.path.trim().trimEnd('/').lowercase()
+                    val isVisible = folder.bucketId !in hiddenBucketIds &&
+                        (folderNormPath.isEmpty() || folderNormPath !in normalizedHiddenPaths)
+                    val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
+                    val readablePath = formatReadableStoragePath(folder.path)
+                    val subtitleText = if (readablePath.isNotEmpty()) {
+                        "$countLabel • $readablePath"
+                    } else {
+                        countLabel
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 24.dp)
+                            .heightIn(min = 58.dp)
+                            .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                            .clickable { onToggleFolder(folder.bucketId) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("folder_whitelist_row_${folder.bucketId}")
                     ) {
-                        Text(
-                            text = "No device video folders discovered yet.",
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
-                    }
-                } else {
-                    val keyedWhitelistFolders = remember(folders) {
-                        folders.withUniqueLazyKeys { it.stableFolderKey }
-                    }
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .testTag("folder_whitelist_lazy_list")
-                    ) {
-                        items(
-                            items = keyedWhitelistFolders,
-                            key = { it.second },
-                            contentType = { "folder_whitelist_row" }
-                        ) { (folder, _) ->
-                            val folderNormPath = folder.path.trim().trimEnd('/').lowercase()
-                            val isVisible = folder.bucketId !in hiddenBucketIds &&
-                                (folderNormPath.isEmpty() || folderNormPath !in normalizedHiddenPaths)
-                            val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 58.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(NocturneCard)
-                                    .clickable { onToggleFolder(folder.bucketId) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    .testTag("folder_whitelist_row_${folder.bucketId}")
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 12.dp)
-                                ) {
-                                    Text(
-                                        text = folder.name,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.5.sp,
-                                        color = TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "$countLabel • ${folder.path}",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 10.5.sp,
-                                        color = TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                OnyxSwitch(
-                                    checked = isVisible,
-                                    onCheckedChange = { onToggleFolder(folder.bucketId) }
-                                )
-                            }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            Text(
+                                text = folder.name,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = subtitleText,
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("folder_whitelist_done_button")
-                    ) {
-                        Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
+                        OnyxSwitch(
+                            checked = isVisible,
+                            onCheckedChange = { onToggleFolder(folder.bucketId) }
+                        )
                     }
                 }
             }
@@ -6025,64 +5962,61 @@ private fun FolderWhitelistDialog(
 }
 
 @Composable
-private fun FileExtensionsDialog(
+internal fun FileExtensionsDialog(
     enabledExtensions: Set<String>,
     onToggleExtension: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val allExts = NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS.sorted()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = onyxTheme.modalSurfaceColor,
-        title = {
-            Text(
-                text = "File Extensions",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Select video file extensions recognized by the MediaStore & SAF scanner:",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-                allExts.forEach { ext ->
-                    val checked = ext in enabledExtensions
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(NocturneCard)
-                            .clickable { onToggleExtension(ext) }
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = ".${ext.uppercase(Locale.US)}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = TextPrimary
-                        )
-                        OnyxSwitch(
-                            checked = checked,
-                            onCheckedChange = { onToggleExtension(ext) }
-                        )
-                    }
+    OnyxSettingsModalDialog(
+        title = "File Extensions",
+        subtitle = "Video formats recognized by the MediaStore & SAF scanner",
+        icon = Icons.Default.ViewList,
+        iconTint = onyxTheme.accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "file_extensions_dialog",
+        doneButtonText = "Done",
+        doneButtonTestTag = "file_extensions_done_button",
+        doneButtonColor = onyxTheme.accentColor,
+        maxHeightCap = 640.dp
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+        ) {
+            allExts.forEach { ext ->
+                val checked = ext in enabledExtensions
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                        .clickable { onToggleExtension(ext) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("setting_extension_${ext.lowercase(Locale.US)}")
+                ) {
+                    Text(
+                        text = ".${ext.uppercase(Locale.US)}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = TextPrimary
+                    )
+                    OnyxSwitch(
+                        checked = checked,
+                        onCheckedChange = { onToggleExtension(ext) }
+                    )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
-            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
-    )
+    }
 }
 
 @Composable
@@ -6103,68 +6037,54 @@ private fun AspectRatiosSelectionDialog(
         AspectRatioMode.ORIGINAL_100 to "100% Original"
     )
     val onyxTheme = LocalOnyxThemeState.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = onyxTheme.modalSurfaceColor,
-        title = {
-            Text(
-                text = "Aspect Ratios",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                Text(
-                    text = "Select aspect ratios included when cycling the Aspect Ratio button in the player:",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-                aspectRatioRows.forEach { (mode, displayTitle) ->
-                    val checked = mode.label in enabledAspectRatios || mode.name in enabledAspectRatios
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(NocturneCard)
-                            .then(
-                                if (onyxTheme.appThemePalette.isWireframe) {
-                                    Modifier.border(0.9.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable { onToggleAspectRatio(mode) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("setting_aspect_ratio_${mode.name.lowercase()}")
-                    ) {
-                        Text(
-                            text = displayTitle,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
-                            color = TextPrimary
-                        )
-                        OnyxSwitch(
-                            checked = checked,
-                            onCheckedChange = { onToggleAspectRatio(mode) }
-                        )
-                    }
+    OnyxSettingsModalDialog(
+        title = "Aspect Ratios",
+        subtitle = "Ratios included when cycling aspect mode in player",
+        icon = Icons.Default.PlayCircleOutline,
+        iconTint = onyxTheme.accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "aspect_ratios_dialog",
+        doneButtonText = "Done",
+        doneButtonTestTag = "aspect_ratios_done_button",
+        doneButtonColor = onyxTheme.accentColor,
+        maxHeightCap = 640.dp
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+        ) {
+            aspectRatioRows.forEach { (mode, displayTitle) ->
+                val checked = mode.label in enabledAspectRatios || mode.name in enabledAspectRatios
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                        .clickable { onToggleAspectRatio(mode) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("setting_aspect_ratio_${mode.name.lowercase()}")
+                ) {
+                    Text(
+                        text = displayTitle,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        color = TextPrimary
+                    )
+                    OnyxSwitch(
+                        checked = checked,
+                        onCheckedChange = { onToggleAspectRatio(mode) }
+                    )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
-            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
-    )
+    }
 }
 
 private data class RememberStateToggleRow(
@@ -6319,107 +6239,93 @@ private fun RememberStateSelectionDialog(
     )
 
     val onyxTheme = LocalOnyxThemeState.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = onyxTheme.modalSurfaceColor,
-        title = {
-            Text(
-                text = "Remember State",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                Text(
-                    text = "Choose which player states persist across restarts:",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-                sections.forEach { section ->
+    OnyxSettingsModalDialog(
+        title = "Remember State",
+        subtitle = "Choose which player states persist across restarts",
+        icon = Icons.Default.Build,
+        iconTint = onyxTheme.accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "remember_state_dialog",
+        doneButtonText = "Done",
+        doneButtonTestTag = "remember_state_done_button",
+        doneButtonColor = onyxTheme.accentColor
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+        ) {
+            sections.forEach { section ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(start = 2.dp, top = 2.dp)
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                        Text(
+                            text = section.title,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.sp,
+                            color = TextSecondary
+                        )
+                        if (section.helperNote != null) {
+                            Text(
+                                text = section.helperNote,
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    section.rows.forEach { row ->
+                        val isRowHighlighted = highlightedSettingId == "remember_state_${row.key}"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                                .settingsHighlightPulse(
+                                    isHighlighted = isRowHighlighted,
+                                    accentColor = onyxTheme.accentColor,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    onUpdateConfig { current -> row.onToggle(current, !row.checked) }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .testTag("setting_remember_state_${row.key}")
                         ) {
                             Text(
-                                text = section.title,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
-                            )
-                            if (section.helperNote != null) {
-                                Text(
-                                    text = section.helperNote,
-                                    fontSize = 11.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                        section.rows.forEach { row ->
-                            val isRowHighlighted = highlightedSettingId == "remember_state_${row.key}"
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                text = row.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                color = TextPrimary,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(NocturneCard)
-                                    .then(
-                                        if (onyxTheme.appThemePalette.isWireframe) {
-                                            Modifier.border(0.9.dp, onyxTheme.glassBorderColor, RoundedCornerShape(10.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .settingsHighlightPulse(
-                                        isHighlighted = isRowHighlighted,
-                                        accentColor = onyxTheme.accentColor,
-                                        shape = RoundedCornerShape(10.dp)
-                                    )
-                                    .clickable {
-                                        onUpdateConfig { current -> row.onToggle(current, !row.checked) }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .testTag("setting_remember_state_${row.key}")
-                            ) {
-                                Text(
-                                    text = row.label,
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.5.sp,
-                                    color = TextPrimary,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                )
-                                OnyxSwitch(
-                                    checked = row.checked,
-                                    onCheckedChange = { enabled ->
-                                        onUpdateConfig { current -> row.onToggle(current, enabled) }
-                                    }
-                                )
-                            }
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            )
+                            OnyxSwitch(
+                                checked = row.checked,
+                                onCheckedChange = { enabled ->
+                                    onUpdateConfig { current -> row.onToggle(current, enabled) }
+                                }
+                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = NocturneCyan, fontWeight = FontWeight.Bold)
-            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
-    )
+    }
 }
 
 private data class LanguagePickerEntry(
@@ -6498,166 +6404,162 @@ private fun OnyxLanguagePickerDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = onyxTheme.modalSurfaceColor,
-        title = {
-            Text(
-                text = title,
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = "Search language or ISO code...",
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search languages",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Clear search",
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = NocturneBorder,
-                        focusedContainerColor = NocturneCard,
-                        unfocusedContainerColor = NocturneCard,
-                        cursorColor = accentColor
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("language_picker_search_input")
-                )
-
-                val keyedFilteredLanguages = remember(filteredEntries) {
-                    filteredEntries.withUniqueLazyKeys { it.code.ifEmpty { "auto_default" } }
-                }
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 340.dp)
-                ) {
-                    if (keyedFilteredLanguages.isEmpty()) {
-                        item(key = "language_picker_empty", contentType = "language_picker_empty") {
-                            Text(
-                                text = "No matching languages found",
-                                fontSize = 13.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(vertical = 18.dp, horizontal = 8.dp)
+    OnyxSettingsModalDialog(
+        title = title,
+        subtitle = "Filter by language name or ISO code",
+        icon = Icons.Default.Language,
+        iconTint = accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "language_picker_dialog",
+        doneButtonText = "Done",
+        doneButtonColor = accentColor,
+        maxHeightCap = 640.dp
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = "Search language or ISO code...",
+                        fontFamily = InterFontFamily,
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search languages",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                    } else {
-                        items(
-                            items = keyedFilteredLanguages,
-                            key = { it.second },
-                            contentType = { "language_picker_row" }
-                        ) { (entry, _) ->
-                            val isSelected = normalizedSelected == entry.code
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isSelected) accentColor.copy(alpha = 0.16f) else NocturneCard)
-                                    .border(
-                                        width = if (isSelected) 1.dp else 0.7.dp,
-                                        color = if (isSelected) accentColor else NocturneBorder,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { onSelectCode(entry.code) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    .testTag("language_option_${entry.code.ifEmpty { "auto" }}")
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = onyxTheme.glassBorderColor,
+                    focusedContainerColor = onyxTheme.glassSurfaceColor,
+                    unfocusedContainerColor = onyxTheme.glassSurfaceColor,
+                    cursorColor = accentColor
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("language_picker_search_input")
+            )
+
+            val keyedFilteredLanguages = remember(filteredEntries) {
+                filteredEntries.withUniqueLazyKeys { it.code.ifEmpty { "auto_default" } }
+            }
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+            ) {
+                if (keyedFilteredLanguages.isEmpty()) {
+                    item(key = "language_picker_empty", contentType = "language_picker_empty") {
+                        Text(
+                            text = "No matching languages found",
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.sp,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(vertical = 18.dp, horizontal = 8.dp)
+                        )
+                    }
+                } else {
+                    items(
+                        items = keyedFilteredLanguages,
+                        key = { it.second },
+                        contentType = { "language_picker_row" }
+                    ) { (entry, _) ->
+                        val isSelected = normalizedSelected == entry.code
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .onyxModalRowSurface(
+                                    selected = isSelected,
+                                    accentColor = accentColor,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable { onSelectCode(entry.code) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("language_option_${entry.code.ifEmpty { "auto" }}")
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (entry.subtitle.isNotBlank() && entry.subtitle != entry.title) {
                                     Text(
-                                        text = entry.title,
-                                        fontFamily = SpaceGroteskFontFamily,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = TextPrimary,
+                                        text = entry.subtitle,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 11.sp,
+                                        color = TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (entry.subtitle.isNotBlank() && entry.subtitle != entry.title) {
-                                        Text(
-                                            text = entry.subtitle,
-                                            fontSize = 11.sp,
-                                            color = TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
                                 }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(onyxTheme.glassElevatedColor)
+                                    .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = entry.badge,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    color = if (isSelected) accentColor else TextSecondary
+                                )
+                            }
+                            if (isSelected) {
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(NocturneCardElevated)
-                                        .border(0.6.dp, NocturneBorder, RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = entry.badge,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 10.sp,
-                                        color = if (isSelected) accentColor else TextSecondary
-                                    )
-                                }
-                                if (isSelected) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = accentColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = TextSecondary)
-            }
         }
-    )
+    }
 }
 
 @Composable
@@ -6668,7 +6570,6 @@ private fun OnyxBackupImportConfirmDialog(
     onImportSettingsOnly: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val onyxTheme = LocalOnyxThemeState.current
     val exportedDateLabel = remember(backup.exportedAtMs) {
         if (backup.exportedAtMs > 0L) {
             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -6678,111 +6579,95 @@ private fun OnyxBackupImportConfirmDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = onyxTheme.modalSurfaceColor,
-        title = {
-            Text(
-                text = "Import Onyx Backup",
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-        },
-        text = {
+    OnyxSettingsModalDialog(
+        title = "Import Onyx Backup",
+        subtitle = "Schema v${backup.schemaVersion} • $exportedDateLabel",
+        icon = Icons.Default.Download,
+        iconTint = accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "backup_import_confirm_dialog",
+        doneButtonText = "Cancel",
+        doneButtonColor = TextSecondary
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                    .padding(12.dp)
             ) {
                 Text(
-                    text = "Backup verified (Schema v${backup.schemaVersion} • $exportedDateLabel).",
+                    text = "• ${backup.settingsCount} App Settings entries",
+                    fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 12.sp,
-                    color = TextSecondary
+                    color = TextPrimary
                 )
+                Text(
+                    text = "• ${backup.historyCount} Watch History & per-video entries",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 12.sp,
+                    color = TextPrimary
+                )
+            }
 
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            Text(
+                text = "Private Vault security data and OpenSubtitles credentials are never overwritten.",
+                fontFamily = InterFontFamily,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = TextSecondary
+            )
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(NocturneCard)
-                        .border(0.8.dp, NocturneBorder, RoundedCornerShape(12.dp))
-                        .padding(12.dp)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accentColor)
+                        .clickable { onImportAll() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("backup_import_all_button")
                 ) {
                     Text(
-                        text = "• ${backup.settingsCount} App Settings entries",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "• ${backup.historyCount} Watch History & per-video entries",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        color = TextPrimary
+                        text = "Import Settings + History",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = contrastContentColor(accentColor)
                     )
                 }
 
-                Text(
-                    text = "Private Vault security data and OpenSubtitles credentials are never overwritten.",
-                    fontSize = 11.sp,
-                    color = TextSecondary
-                )
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                        .clickable { onImportSettingsOnly() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("backup_import_settings_only_button")
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(accentColor)
-                            .clickable { onImportAll() }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("backup_import_all_button")
-                    ) {
-                        Text(
-                            text = "Import Settings + History",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = contrastContentColor(accentColor)
-                        )
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(NocturneCardElevated)
-                            .border(0.9.dp, NocturneBorderHighlight, RoundedCornerShape(12.dp))
-                            .clickable { onImportSettingsOnly() }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("backup_import_settings_only_button")
-                    ) {
-                        Text(
-                            text = "Settings Only",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = TextPrimary
-                        )
-                    }
+                    Text(
+                        text = "Settings Only",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        color = TextPrimary
+                    )
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
-            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
-    )
+    }
 }
 
 // ============================================================================
@@ -6916,8 +6801,9 @@ private fun buildHiddenFolderDisplayEntries(
             matchedBuckets.add(folder.bucketId)
             if (normPath.isNotEmpty()) matchedNormalizedPaths.add(normPath)
             val countLabel = if (folder.videoCount == 1) "1 video" else "${folder.videoCount} videos"
-            val subtitle = if (folder.path.isNotBlank()) {
-                "$countLabel • ${folder.path}"
+            val readablePath = formatReadableStoragePath(folder.path)
+            val subtitle = if (readablePath.isNotEmpty()) {
+                "$countLabel • $readablePath"
             } else {
                 countLabel
             }
@@ -6943,7 +6829,7 @@ private fun buildHiddenFolderDisplayEntries(
                 HiddenFolderDisplayEntry(
                     key = "path_$norm",
                     title = leafName,
-                    subtitle = trimmed,
+                    subtitle = formatReadableStoragePath(trimmed),
                     bucketId = null,
                     path = trimmed
                 )
@@ -6977,116 +6863,83 @@ private fun ListSwipeActionPickerDialog(
     onSelect: (ListSwipeAction) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val onyxTheme = LocalOnyxThemeState.current
-    Dialog(onDismissRequest = onDismiss) {
+    OnyxSettingsModalDialog(
+        title = title,
+        subtitle = subtitle,
+        icon = Icons.Default.SwapHoriz,
+        iconTint = accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "list_swipe_action_picker_dialog",
+        doneButtonText = "Cancel",
+        doneButtonColor = TextSecondary
+    ) {
         Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(onyxTheme.modalSurfaceColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
-                .padding(top = 22.dp, start = 20.dp, end = 20.dp, bottom = 14.dp)
-                .testTag("list_swipe_action_picker_dialog")
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
         ) {
-            Text(
-                text = title,
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = subtitle,
-                fontFamily = InterFontFamily,
-                fontSize = 12.sp,
-                color = TextSecondary
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ListSwipeAction.entries.forEach { action ->
-                    val isSelected = action == selectedAction
-                    val icon = when (action) {
-                        ListSwipeAction.MOVE_TO_VAULT -> Icons.Default.Lock
-                        ListSwipeAction.DELETE -> Icons.Default.DeleteOutline
-                        ListSwipeAction.SHARE -> Icons.Default.Share
-                        ListSwipeAction.RENAME -> Icons.Default.Edit
-                        ListSwipeAction.INFO -> Icons.Default.Info
-                        ListSwipeAction.OFF -> Icons.Default.Block
-                    }
-                    val iconTint = when {
-                        action == ListSwipeAction.DELETE -> NocturneCoral
-                        isSelected -> accentColor
-                        else -> TextSecondary
-                    }
+            ListSwipeAction.entries.forEach { action ->
+                val isSelected = action == selectedAction
+                val icon = when (action) {
+                    ListSwipeAction.MOVE_TO_VAULT -> Icons.Default.Lock
+                    ListSwipeAction.DELETE -> Icons.Default.DeleteOutline
+                    ListSwipeAction.SHARE -> Icons.Default.Share
+                    ListSwipeAction.RENAME -> Icons.Default.Edit
+                    ListSwipeAction.INFO -> Icons.Default.Info
+                    ListSwipeAction.OFF -> Icons.Default.Block
+                }
+                val iconTint = when {
+                    action == ListSwipeAction.DELETE -> NocturneCoral
+                    isSelected -> accentColor
+                    else -> TextSecondary
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .onyxModalRowSurface(
+                            selected = isSelected,
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelect(action) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("list_swipe_option_${action.name.lowercase()}")
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isSelected) {
-                                    accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.16f)
-                                } else {
-                                    NocturneCard
-                                }
-                            )
-                            .border(
-                                width = if (isSelected) 1.dp else 0.6.dp,
-                                color = if (isSelected) accentColor.copy(alpha = 0.6f) else onyxTheme.glassBorderColor,
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .clickable { onSelect(action) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("list_swipe_option_${action.name.lowercase()}")
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = iconTint,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Text(
-                                text = action.label,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 14.5.sp,
-                                color = TextPrimary
-                            )
-                        }
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = action.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 14.5.sp,
+                            color = TextPrimary
+                        )
+                    }
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                horizontalArrangement = Arrangement.End,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                TextButton(onClick = onDismiss) {
-                    Text(
-                        text = "Cancel",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextSecondary
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }
@@ -7100,117 +6953,84 @@ private fun FolderSwipeActionPickerDialog(
     onSelect: (FolderSwipeAction) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val onyxTheme = LocalOnyxThemeState.current
-    Dialog(onDismissRequest = onDismiss) {
+    OnyxSettingsModalDialog(
+        title = title,
+        subtitle = subtitle,
+        icon = Icons.Default.Folder,
+        iconTint = accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "folder_swipe_action_picker_dialog",
+        doneButtonText = "Cancel",
+        doneButtonColor = TextSecondary
+    ) {
         Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(onyxTheme.modalSurfaceColor)
-                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(24.dp))
-                .padding(top = 22.dp, start = 20.dp, end = 20.dp, bottom = 14.dp)
-                .testTag("folder_swipe_action_picker_dialog")
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
         ) {
-            Text(
-                text = title,
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = subtitle,
-                fontFamily = InterFontFamily,
-                fontSize = 12.sp,
-                color = TextSecondary
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FolderSwipeAction.entries.forEach { action ->
-                    val isSelected = action == selectedAction
-                    val icon = when (action) {
-                        FolderSwipeAction.PLAY -> Icons.Default.PlayArrow
-                        FolderSwipeAction.HIDE -> Icons.Default.VisibilityOff
-                        FolderSwipeAction.MARK_WATCHED -> Icons.Default.DoneAll
-                        FolderSwipeAction.INFO -> Icons.Default.Info
-                        FolderSwipeAction.OFF -> Icons.Default.Block
-                    }
-                    val iconTint = if (isSelected) accentColor else TextSecondary
+            FolderSwipeAction.entries.forEach { action ->
+                val isSelected = action == selectedAction
+                val icon = when (action) {
+                    FolderSwipeAction.PLAY -> Icons.Default.PlayArrow
+                    FolderSwipeAction.HIDE -> Icons.Default.VisibilityOff
+                    FolderSwipeAction.MARK_WATCHED -> Icons.Default.DoneAll
+                    FolderSwipeAction.INFO -> Icons.Default.Info
+                    FolderSwipeAction.OFF -> Icons.Default.Block
+                }
+                val iconTint = if (isSelected) accentColor else TextSecondary
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .onyxModalRowSurface(
+                            selected = isSelected,
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelect(action) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("folder_swipe_option_${action.name.lowercase()}")
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isSelected) {
-                                    accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.16f)
-                                } else {
-                                    NocturneCard
-                                }
-                            )
-                            .border(
-                                width = if (isSelected) 1.dp else 0.6.dp,
-                                color = if (isSelected) accentColor.copy(alpha = 0.6f) else onyxTheme.glassBorderColor,
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .clickable { onSelect(action) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("folder_swipe_option_${action.name.lowercase()}")
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = iconTint,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Text(
-                                text = action.label,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 14.5.sp,
-                                color = TextPrimary
-                            )
-                        }
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = action.label,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 14.5.sp,
+                            color = TextPrimary
+                        )
+                    }
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                horizontalArrangement = Arrangement.End,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                TextButton(onClick = onDismiss) {
-                    Text(
-                        text = "Cancel",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextSecondary
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }
 
 @Composable
-private fun ListSwipeGesturesEditorDialog(
+internal fun ListSwipeGesturesEditorDialog(
     settings: NocturneGlobalSettings,
     discoveredFolders: List<VideoFolder>,
     accentColor: Color,
@@ -7237,519 +7057,383 @@ private fun ListSwipeGesturesEditorDialog(
         )
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    OnyxSettingsModalDialog(
+        title = "List Swipe Gestures",
+        subtitle = "Snap-back swipe actions & hidden folders",
+        icon = Icons.Default.SwapHoriz,
+        iconTint = accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "list_swipe_gestures_editor_dialog",
+        closeButtonTestTag = "list_swipe_editor_close_button",
+        doneButtonText = "Done",
+        doneButtonTestTag = "list_swipe_editor_done_button",
+        doneButtonColor = accentColor
     ) {
-        val backdropScrim = if (onyxTheme.isLightTheme) {
-            Color.Black.copy(alpha = 0.48f)
-        } else {
-            Color.Black.copy(alpha = 0.74f)
-        }
-        Box(
-            contentAlignment = Alignment.Center,
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
-                .fillMaxSize()
-                .background(backdropScrim)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                )
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
         ) {
-            BoxWithConstraints(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxWidth()
+            // 1. Master Switch
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onyxModalRowSurface(shape = RoundedCornerShape(16.dp))
+                    .clickable {
+                        onUpdate { it.copy(listSwipeGesturesEnabled = !it.listSwipeGesturesEnabled) }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("setting_list_swipe_enabled_row")
             ) {
-                val maxDialogHeight = (maxHeight * 0.88f).coerceAtMost(700.dp)
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = maxDialogHeight)
-                        .onyxGlassSurface(
-                            shape = RoundedCornerShape(26.dp),
-                            theme = onyxTheme,
-                            useLiveBackdropBlur = false,
-                            isModal = true
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
-                        .testTag("list_swipe_gestures_editor_dialog")
+                        .weight(1f)
+                        .padding(end = 12.dp)
                 ) {
-                    // Fixed Header
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 20.dp, start = 18.dp, end = 18.dp, bottom = 14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                    Text(
+                        text = "Enable List Swipe Gestures",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Master switch for swipe actions across lists",
+                        fontFamily = InterFontFamily,
+                        fontSize = 11.5.sp,
+                        color = TextSecondary
+                    )
+                }
+                OnyxSwitch(
+                    checked = swipesEnabled,
+                    onCheckedChange = { checked ->
+                        onUpdate { it.copy(listSwipeGesturesEnabled = checked) }
+                    },
+                    modifier = Modifier.testTag("setting_list_swipe_enabled_switch")
+                )
+            }
+
+            // 2. Video Swipe Actions (dimmed & disabled when master switch is OFF)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (swipesEnabled) 1f else 0.45f)
+            ) {
+                Text(
+                    text = "VIDEO SWIPE ACTIONS",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 1.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                        .clickable(enabled = swipesEnabled) { onOpenSwipeRightPicker() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("setting_list_swipe_right_button")
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Swipe Right",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            color = if (swipesEnabled) TextPrimary else TextSecondary
+                        )
+                        Text(
+                            text = settings.videoSwipeRightAction.label,
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = if (swipesEnabled) accentColor else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                        .clickable(enabled = swipesEnabled) { onOpenSwipeLeftPicker() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("setting_list_swipe_left_button")
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Swipe Left",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            color = if (swipesEnabled) TextPrimary else TextSecondary
+                        )
+                        Text(
+                            text = settings.videoSwipeLeftAction.label,
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = if (swipesEnabled) accentColor else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+                }
+            }
+
+            // 3. Per-Screen Toggles (dimmed & disabled when master switch is OFF)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (swipesEnabled) 1f else 0.45f)
+            ) {
+                Text(
+                    text = "PER-SCREEN TOGGLES",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 1.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                )
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onyxModalRowSurface(shape = RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SwipeScopeToggleRow(
+                            title = "Home Folders",
+                            subtitle = "Right: ${settings.folderSwipeRightAction.shortLabel} • Left: ${settings.folderSwipeLeftAction.shortLabel} (single-column)",
+                            checked = settings.swipeHomeFoldersEnabled,
+                            enabled = swipesEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdate { it.copy(swipeHomeFoldersEnabled = checked) }
+                            },
+                            testTag = "setting_swipe_home_folders_toggle"
+                        )
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = swipesEnabled && settings.swipeHomeFoldersEnabled,
+                            enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(180)),
+                            exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f))
-                                    .border(0.8.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp, bottom = 2.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.SwapHoriz,
-                                    contentDescription = null,
-                                    tint = accentColor,
-                                    modifier = Modifier.size(19.dp)
+                                FolderSwipeDirectionPill(
+                                    directionLabel = "SWIPE RIGHT",
+                                    actionLabel = settings.folderSwipeRightAction.label,
+                                    accentColor = accentColor,
+                                    onClick = onOpenFolderSwipeRightPicker,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("setting_folder_swipe_right_button")
+                                )
+                                FolderSwipeDirectionPill(
+                                    directionLabel = "SWIPE LEFT",
+                                    actionLabel = settings.folderSwipeLeftAction.label,
+                                    accentColor = accentColor,
+                                    onClick = onOpenFolderSwipeLeftPicker,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("setting_folder_swipe_left_button")
                                 )
                             }
-                            Column {
-                                Text(
-                                    text = "List Swipe Gestures",
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Snap-back swipe actions & hidden folders",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("list_swipe_editor_close_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
                     }
 
-                    // Scrollable Body
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
+                    SwipeScopeToggleRow(
+                        title = "History",
+                        subtitle = "Right: Restart • Left: Remove",
+                        checked = settings.swipeHistoryEnabled,
+                        enabled = swipesEnabled,
+                        onCheckedChange = { checked ->
+                            onUpdate { it.copy(swipeHistoryEnabled = checked) }
+                        },
+                        testTag = "setting_swipe_history_toggle"
+                    )
+                    HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
+                    SwipeScopeToggleRow(
+                        title = "Private Vault",
+                        subtitle = "Right: Restore • Left: Delete",
+                        checked = settings.swipeVaultEnabled,
+                        enabled = swipesEnabled,
+                        onCheckedChange = { checked ->
+                            onUpdate { it.copy(swipeVaultEnabled = checked) }
+                        },
+                        testTag = "setting_swipe_vault_toggle"
+                    )
+                }
+            }
+
+            // 4. Hidden Folders Manager (ALWAYS enabled & full contrast, even when swipes are OFF)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, top = 2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "HIDDEN FOLDERS",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 1.sp,
+                        color = TextSecondary
+                    )
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (hiddenEntries.isNotEmpty()) {
+                                    accentColor.copy(alpha = 0.16f)
+                                } else {
+                                    onyxTheme.glassElevatedColor
+                                }
+                            )
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        // 1. Master Switch
+                        Text(
+                            text = "${hiddenEntries.size} hidden",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp,
+                            color = if (hiddenEntries.isNotEmpty()) accentColor else TextSecondary
+                        )
+                    }
+                }
+                if (hiddenEntries.isNotEmpty()) {
+                    Text(
+                        text = "Unhide All",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = accentColor,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable { onUnhideAll() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("unhide_all_folders_button")
+                    )
+                }
+            }
+
+            if (hiddenEntries.isEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("hidden_folders_empty_state")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "No hidden folders. Hide any Home folder via multi-select or list swipe.",
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+            } else {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("hidden_folders_list")
+                ) {
+                    hiddenEntries.forEach { entry ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(NocturneCardElevated)
-                                .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(16.dp))
-                                .clickable {
-                                    onUpdate { it.copy(listSwipeGesturesEnabled = !it.listSwipeGesturesEnabled) }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                                .testTag("setting_list_swipe_enabled_row")
+                                .onyxModalRowSurface(shape = RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("hidden_folder_row_${entry.key}")
                         ) {
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(end = 12.dp)
+                                    .padding(end = 10.dp)
                             ) {
                                 Text(
-                                    text = "Enable List Swipe Gestures",
+                                    text = entry.title,
                                     fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.5.sp,
-                                    color = TextPrimary
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Master switch for swipe actions across lists",
+                                    text = entry.subtitle,
                                     fontFamily = InterFontFamily,
                                     fontSize = 11.5.sp,
-                                    color = TextSecondary
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            OnyxSwitch(
-                                checked = swipesEnabled,
-                                onCheckedChange = { checked ->
-                                    onUpdate { it.copy(listSwipeGesturesEnabled = checked) }
-                                },
-                                modifier = Modifier.testTag("setting_list_swipe_enabled_switch")
-                            )
-                        }
-
-                        // 2. Video Swipe Actions (dimmed & disabled when master switch is OFF)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .alpha(if (swipesEnabled) 1f else 0.45f)
-                        ) {
-                            Text(
-                                text = "VIDEO SWIPE ACTIONS",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
-                                letterSpacing = 1.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                            )
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(NocturneCardElevated)
-                                    .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                                    .clickable(enabled = swipesEnabled) { onOpenSwipeRightPicker() }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                                    .testTag("setting_list_swipe_right_button")
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Swipe Right",
-                                        fontFamily = SpaceGroteskFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.5.sp,
-                                        color = if (swipesEnabled) TextPrimary else TextSecondary
-                                    )
-                                    Text(
-                                        text = settings.videoSwipeRightAction.label,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        color = if (swipesEnabled) accentColor else TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(NocturneCardElevated)
-                                    .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                                    .clickable(enabled = swipesEnabled) { onOpenSwipeLeftPicker() }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                                    .testTag("setting_list_swipe_left_button")
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Swipe Left",
-                                        fontFamily = SpaceGroteskFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.5.sp,
-                                        color = if (swipesEnabled) TextPrimary else TextSecondary
-                                    )
-                                    Text(
-                                        text = settings.videoSwipeLeftAction.label,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        color = if (swipesEnabled) accentColor else TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
-                            }
-                        }
-
-                        // 3. Per-Screen Toggles (dimmed & disabled when master switch is OFF)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .alpha(if (swipesEnabled) 1f else 0.45f)
-                        ) {
-                            Text(
-                                text = "PER-SCREEN TOGGLES",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
-                                letterSpacing = 1.sp,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                            )
-
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(NocturneCardElevated)
-                                    .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(16.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    SwipeScopeToggleRow(
-                                        title = "Home Folders",
-                                        subtitle = "Right: ${settings.folderSwipeRightAction.shortLabel} • Left: ${settings.folderSwipeLeftAction.shortLabel} (single-column)",
-                                        checked = settings.swipeHomeFoldersEnabled,
-                                        enabled = swipesEnabled,
-                                        onCheckedChange = { checked ->
-                                            onUpdate { it.copy(swipeHomeFoldersEnabled = checked) }
-                                        },
-                                        testTag = "setting_swipe_home_folders_toggle"
-                                    )
-
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = swipesEnabled && settings.swipeHomeFoldersEnabled,
-                                        enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(180)),
-                                        exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
-                                    ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 10.dp, bottom = 2.dp)
-                                        ) {
-                                            FolderSwipeDirectionPill(
-                                                directionLabel = "SWIPE RIGHT",
-                                                actionLabel = settings.folderSwipeRightAction.label,
-                                                accentColor = accentColor,
-                                                onClick = onOpenFolderSwipeRightPicker,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("setting_folder_swipe_right_button")
-                                            )
-                                            FolderSwipeDirectionPill(
-                                                directionLabel = "SWIPE LEFT",
-                                                actionLabel = settings.folderSwipeLeftAction.label,
-                                                accentColor = accentColor,
-                                                onClick = onOpenFolderSwipeLeftPicker,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("setting_folder_swipe_left_button")
-                                            )
-                                        }
-                                    }
-                                }
-
-                                HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
-                                SwipeScopeToggleRow(
-                                    title = "History",
-                                    subtitle = "Right: Restart • Left: Remove",
-                                    checked = settings.swipeHistoryEnabled,
-                                    enabled = swipesEnabled,
-                                    onCheckedChange = { checked ->
-                                        onUpdate { it.copy(swipeHistoryEnabled = checked) }
-                                    },
-                                    testTag = "setting_swipe_history_toggle"
-                                )
-                                HorizontalDivider(color = onyxTheme.hairlineDividerColor, thickness = 0.5.dp)
-                                SwipeScopeToggleRow(
-                                    title = "Private Vault",
-                                    subtitle = "Right: Restore • Left: Delete",
-                                    checked = settings.swipeVaultEnabled,
-                                    enabled = swipesEnabled,
-                                    onCheckedChange = { checked ->
-                                        onUpdate { it.copy(swipeVaultEnabled = checked) }
-                                    },
-                                    testTag = "setting_swipe_vault_toggle"
-                                )
-                            }
-                        }
-
-                        // 4. Hidden Folders Manager (ALWAYS enabled & full contrast, even when swipes are OFF)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 4.dp, top = 2.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f))
+                                    .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape)
+                                    .clickable { onUnhideFolder(entry.bucketId, entry.path) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("unhide_folder_button_${entry.key}")
                             ) {
                                 Text(
-                                    text = "HIDDEN FOLDERS",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.5.sp,
-                                    letterSpacing = 1.sp,
-                                    color = TextSecondary
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (hiddenEntries.isNotEmpty()) {
-                                                accentColor.copy(alpha = 0.16f)
-                                            } else {
-                                                NocturneCardElevated
-                                            }
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "${hiddenEntries.size} hidden",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.5.sp,
-                                        color = if (hiddenEntries.isNotEmpty()) accentColor else TextSecondary
-                                    )
-                                }
-                            }
-                            if (hiddenEntries.isNotEmpty()) {
-                                Text(
-                                    text = "Unhide All",
+                                    text = "Unhide",
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
-                                    color = accentColor,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { onUnhideAll() }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        .testTag("unhide_all_folders_button")
+                                    color = if (onyxTheme.isLightTheme) TextPrimary else accentColor
                                 )
                             }
-                        }
-
-                        if (hiddenEntries.isEmpty()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(NocturneCard)
-                                    .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                                    .testTag("hidden_folders_empty_state")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Visibility,
-                                    contentDescription = null,
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "No hidden folders. Hide any Home folder via multi-select or list swipe.",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                        } else {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("hidden_folders_list")
-                            ) {
-                                hiddenEntries.forEach { entry ->
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(NocturneCard)
-                                            .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                                            .testTag("hidden_folder_row_${entry.key}")
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = entry.title,
-                                                fontFamily = SpaceGroteskFontFamily,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 14.sp,
-                                                color = TextPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = entry.subtitle,
-                                                fontFamily = InterFontFamily,
-                                                fontSize = 11.5.sp,
-                                                color = TextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.14f else 0.18f))
-                                                .border(0.8.dp, accentColor.copy(alpha = 0.55f), CircleShape)
-                                                .clickable { onUnhideFolder(entry.bucketId, entry.path) }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                                .testTag("unhide_folder_button_${entry.key}")
-                                        ) {
-                                            Text(
-                                                text = "Unhide",
-                                                fontFamily = SpaceGroteskFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                color = if (onyxTheme.isLightTheme) Color(0xFF14171F) else accentColor
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                    }
-
-                    // Pinned Footer Bar
-                    HorizontalDivider(
-                        color = onyxTheme.hairlineDividerColor,
-                        thickness = 1.dp
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 10.dp)
-                    ) {
-                        TextButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.testTag("list_swipe_editor_done_button")
-                        ) {
-                            Text(
-                                text = "Done",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.5.sp,
-                                color = accentColor
-                            )
                         }
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }
@@ -7762,14 +7446,11 @@ private fun FolderSwipeDirectionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val onyxTheme = LocalOnyxThemeState.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(NocturneCard)
-            .border(0.6.dp, onyxTheme.glassBorderColor, RoundedCornerShape(12.dp))
+            .onyxModalRowSurface(shape = RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
@@ -7966,14 +7647,6 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › UI & Themes › Visual Styling",
         category = SettingsCategory.VISUAL_STYLING,
         keywords = listOf("timeline", "slider", "seekbar", "progress", "scrubber", "thumb", "bar")
-    ),
-    SettingsSearchItem(
-        id = "ui_atmospheric_glow",
-        title = "Header Glow",
-        subtitle = "Toggle subtle ambient vignette glow at the top of the library",
-        breadcrumb = "Settings › UI & Themes",
-        category = SettingsCategory.UI_THEMES,
-        keywords = listOf("glow", "vignette", "atmospheric", "header", "top")
     ),
     SettingsSearchItem(
         id = "ui_thumbnail_corner",

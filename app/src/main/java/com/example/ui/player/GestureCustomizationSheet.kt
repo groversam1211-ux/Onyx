@@ -12,23 +12,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import com.example.ui.components.OnyxSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,8 +32,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import com.example.model.AccentThemeOption
 import com.example.model.CenterDoubleTapAction
 import com.example.model.GestureCustomizationConfig
 import com.example.model.HorizontalScrubSensitivity
@@ -47,20 +39,12 @@ import com.example.model.HudAutoHideDelay
 import com.example.model.IndicatorSideLayout
 import com.example.model.LongPressAction
 import com.example.model.SingleTapAction
+import com.example.ui.components.OnyxSwitch
+import com.example.ui.settings.OnyxSettingsModalDialog
+import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
-import com.example.ui.theme.NocturneAmber
-import com.example.ui.theme.NocturneBorder
-import com.example.ui.theme.NocturneBorderHighlight
-import com.example.ui.theme.NocturneCard
-import com.example.ui.theme.NocturneCardElevated
-import com.example.ui.theme.NocturneCyan
-import com.example.ui.theme.NocturneGlassStrong
-import com.example.ui.theme.NocturneViolet
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
 import kotlin.math.roundToInt
 
@@ -83,55 +67,29 @@ fun ControlsAndGesturesDialog(
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val onyxTheme = LocalOnyxThemeState.current
-    Dialog(onDismissRequest = onDismiss) {
+    OnyxSettingsModalDialog(
+        title = "Controls & Gestures Hub",
+        subtitle = "Playback taps, long-press & swipe tuning",
+        icon = Icons.Default.TouchApp,
+        onDismiss = onDismiss,
+        dialogTestTag = "controls_gestures_dialog",
+        closeButtonTestTag = "controls_gestures_close_button",
+        doneButtonText = "Done",
+        doneButtonTestTag = "controls_gestures_done_button",
+        maxWidth = 480.dp,
+        maxHeightCap = 680.dp
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
-                .height(600.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else NocturneGlassStrong)
-                .border(1.dp, if (onyxTheme.isLightTheme) onyxTheme.glassBorderColor else NocturneBorderHighlight, RoundedCornerShape(26.dp))
-                .padding(20.dp)
-                .testTag("controls_gestures_dialog")
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.TouchApp, contentDescription = null, tint = NocturneCyan)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Controls & Gestures Hub",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = TextPrimary
-                    )
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = NocturneBorder)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                GestureCustomizationContent(
-                    config = config,
-                    onUpdateConfig = onUpdateConfig
-                )
-            }
+            GestureCustomizationContent(
+                config = config,
+                onUpdateConfig = onUpdateConfig
+            )
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }
@@ -143,53 +101,29 @@ fun GestureCustomizationContent(
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val isLight = onyxTheme.isLightTheme
-    // Point 1B: Luminance-safe Light Mode pill tokens (strictly gated to Light Mode; Dark/AMOLED unchanged)
-    val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
-        Color(0xFF14171F)
-    } else {
-        onyxTheme.accentColor
-    }
-    val lightSelectedFg = contrastContentColor(lightSelectedBg)
-    val lightUnselectedBg = Color(0xFFEBF0F7)
-    val lightUnselectedBorder = Color(0x1A111318)
-    val lightUnselectedFg = Color(0xFF14171F)
-
-    val darkSelectedBg = Color.White
-    val darkSelectedFg = Color.Black
-    val darkUnselectedBg = Color.White.copy(alpha = 0.08f)
-    val darkSelectedBorder = Color.White
-    val darkUnselectedBorder = Color.White.copy(alpha = 0.22f)
-    val darkPillText = Color.White
-    val sectionHairlineColor = if (isLight) Color(0x1F111318) else Color.White.copy(alpha = 0.12f)
-    val subLabelColor = if (isLight) TextSecondary else Color.White.copy(alpha = 0.72f)
+    val accentColor = onyxTheme.accentColor
+    val selectedBg = accentColor
+    val selectedFg = contrastContentColor(selectedBg)
+    val unselectedBg = onyxTheme.glassSurfaceColor
+    val unselectedBorder = onyxTheme.glassBorderColor
+    val unselectedFg = onyxTheme.primaryTextColor
+    val sectionHairlineColor = onyxTheme.hairlineDividerColor
+    val subLabelColor = onyxTheme.secondaryTextColor
 
     val pillBg: (Boolean) -> Color = { active ->
-        if (isLight) {
-            if (active) lightSelectedBg else lightUnselectedBg
-        } else {
-            if (active) darkSelectedBg else darkUnselectedBg
-        }
+        if (active) selectedBg else unselectedBg
     }
     val pillBorder: (Boolean) -> Color = { active ->
-        if (isLight) {
-            if (active) lightSelectedBg else lightUnselectedBorder
-        } else {
-            if (active) darkSelectedBorder else darkUnselectedBorder
-        }
+        if (active) selectedBg else unselectedBorder
     }
     val pillText: (Boolean) -> Color = { active ->
-        if (isLight) {
-            if (active) lightSelectedFg else lightUnselectedFg
-        } else {
-            if (active) darkSelectedFg else darkPillText
-        }
+        if (active) selectedFg else unselectedFg
     }
 
-    // 1. QUICK-TAP CUSTOMIZATION (Borderless, zero opaque section cards)
-    SectionTitle("1. QUICK-TAP CUSTOMIZATION", isLight = isLight)
+    // 1. QUICK-TAP CUSTOMIZATION
+    SectionTitle("1. QUICK-TAP CUSTOMIZATION")
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Double-Tap Skip Interval", fontSize = 12.sp, color = subLabelColor)
+        Text("Double-Tap Skip Interval", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -220,7 +154,7 @@ fun GestureCustomizationContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Double-Tap Center Action", fontSize = 12.sp, color = subLabelColor)
+        Text("Double-Tap Center Action", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -236,7 +170,13 @@ fun GestureCustomizationContent(
                         .clickable { onUpdateConfig { it.copy(centerDoubleTapAction = act) } }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
-                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = pillText(active))
+                    Text(
+                        text = act.label,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pillText(active)
+                    )
                 }
             }
         }
@@ -249,7 +189,7 @@ fun GestureCustomizationContent(
         )
 
         Spacer(modifier = Modifier.height(6.dp))
-        Text("Single-Tap Screen Action", fontSize = 12.sp, color = subLabelColor)
+        Text("Single-Tap Screen Action", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -267,7 +207,13 @@ fun GestureCustomizationContent(
                         .clickable { onUpdateConfig { it.copy(singleTapAction = act) } }
                         .padding(vertical = 8.dp)
                 ) {
-                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = pillText(active))
+                    Text(
+                        text = act.label,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pillText(active)
+                    )
                 }
             }
         }
@@ -276,9 +222,9 @@ fun GestureCustomizationContent(
     HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
 
     // 2. LONG-PRESS CUSTOMIZATION
-    SectionTitle("2. LONG-PRESS CUSTOMIZATION", isLight = isLight)
+    SectionTitle("2. LONG-PRESS CUSTOMIZATION")
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Long-Press Action", fontSize = 12.sp, color = subLabelColor)
+        Text("Long-Press Action", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -294,13 +240,19 @@ fun GestureCustomizationContent(
                         .clickable { onUpdateConfig { it.copy(longPressAction = act) } }
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
-                    Text(act.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = pillText(active))
+                    Text(
+                        text = act.label,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pillText(active)
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Long-Press Speed Multiplier", fontSize = 12.sp, color = subLabelColor)
+        Text("Long-Press Speed Multiplier", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -333,9 +285,9 @@ fun GestureCustomizationContent(
     HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
 
     // 3. SWIPE GESTURE TUNING
-    SectionTitle("3. SWIPE GESTURE TUNING", isLight = isLight)
+    SectionTitle("3. SWIPE GESTURE TUNING")
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Indicator Side Layout", fontSize = 12.sp, color = subLabelColor)
+        Text("Indicator Side Layout", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         IndicatorSideLayout.entries.forEach { layout ->
             val active = config.indicatorSideLayout == layout
@@ -351,17 +303,19 @@ fun GestureCustomizationContent(
             ) {
                 Text(
                     text = layout.label,
+                    fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     color = pillText(active)
                 )
                 Text(
                     text = layout.subtitle,
+                    fontFamily = InterFontFamily,
                     fontSize = 10.sp,
                     color = if (active) {
-                        if (isLight) lightSelectedFg.copy(alpha = 0.80f) else Color.Black.copy(alpha = 0.72f)
+                        selectedFg.copy(alpha = 0.80f)
                     } else {
-                        if (isLight) TextSecondary else Color.White.copy(alpha = 0.60f)
+                        onyxTheme.secondaryTextColor
                     }
                 )
             }
@@ -372,34 +326,27 @@ fun GestureCustomizationContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Swipe Sensitivity", fontSize = 12.sp, color = subLabelColor)
+            Text("Swipe Sensitivity", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
             Text(
                 text = "${config.swipeSensitivityPercent}%",
                 fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
-                color = if (isLight) lightSelectedBg else Color.White
+                color = accentColor
             )
         }
         Slider(
             value = config.swipeSensitivityPercent.toFloat(),
             onValueChange = { s -> onUpdateConfig { it.copy(swipeSensitivityPercent = s.roundToInt()) } },
             valueRange = 50f..200f,
-            colors = if (isLight) {
-                SliderDefaults.colors(
-                    thumbColor = lightSelectedBg,
-                    activeTrackColor = lightSelectedBg,
-                    inactiveTrackColor = Color(0xFFC2C9D6)
-                )
-            } else {
-                SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.22f)
-                )
-            }
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = onyxTheme.secondaryTextColor.copy(alpha = 0.28f)
+            )
         )
 
-        Text("Horizontal Scrubbing Sensitivity", fontSize = 12.sp, color = subLabelColor)
+        Text("Horizontal Scrubbing Sensitivity", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -417,7 +364,13 @@ fun GestureCustomizationContent(
                         .clickable { onUpdateConfig { it.copy(horizontalScrubSensitivity = scrub) } }
                         .padding(vertical = 8.dp)
                 ) {
-                    Text(scrub.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = pillText(active))
+                    Text(
+                        text = scrub.label,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pillText(active)
+                    )
                 }
             }
         }
@@ -477,9 +430,9 @@ fun GestureCustomizationContent(
     HorizontalDivider(color = sectionHairlineColor, thickness = 0.5.dp)
 
     // 4. HUD & LOCK PREFERENCES
-    SectionTitle("4. HUD & LOCK PREFERENCES", isLight = isLight)
+    SectionTitle("4. HUD & LOCK PREFERENCES")
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("HUD Auto-Hide Delay", fontSize = 12.sp, color = subLabelColor)
+        Text("HUD Auto-Hide Delay", fontFamily = InterFontFamily, fontSize = 12.sp, color = subLabelColor)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -518,14 +471,15 @@ fun GestureCustomizationContent(
 }
 
 @Composable
-private fun SectionTitle(text: String, isLight: Boolean = false) {
+private fun SectionTitle(text: String) {
+    val onyxTheme = LocalOnyxThemeState.current
     Text(
         text = text,
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
         letterSpacing = 1.0.sp,
-        color = if (isLight) TextSecondary else Color.White.copy(alpha = 0.55f)
+        color = onyxTheme.secondaryTextColor
     )
 }
 
@@ -536,19 +490,26 @@ private fun ToggleSettingRow(
     testTag: String? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onCheckedChange(!checked) }
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .padding(vertical = 2.dp)
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
-            color = TextPrimary,
-            modifier = Modifier.weight(1f)
+            fontFamily = InterFontFamily,
+            fontSize = 12.5.sp,
+            color = onyxTheme.primaryTextColor,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
         )
         OnyxSwitch(
             checked = checked,

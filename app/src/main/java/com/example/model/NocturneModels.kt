@@ -930,7 +930,6 @@ data class NocturneGlobalSettings(
     val glassBorderGlowIntensity: Float = 0.35f,
     val thumbnailCornerStyle: ThumbnailCornerStyle = ThumbnailCornerStyle.BALANCED_10DP,
     val listRowDensity: ListRowDensity = ListRowDensity.COMFORTABLE,
-    val topAtmosphericHeaderGlow: Boolean = true,
     val showFloatingResumeMiniBar: Boolean = true,
     val bottomNavTabs: List<BottomTab> = BottomTab.DEFAULT_TABS,
     val navBarMode: NavigationBarMode = NavigationBarMode.FIXED,

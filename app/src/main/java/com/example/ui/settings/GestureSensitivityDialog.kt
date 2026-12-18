@@ -14,53 +14,42 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.example.model.AccentThemeOption
 import com.example.model.GestureCustomizationConfig
+import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
-import com.example.ui.theme.NocturneBorder
-import com.example.ui.theme.NocturneCardElevated
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.contrastContentColor
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Point 1: Dedicated Gesture Sensitivity Sub-Page inside Settings -> Player & Gestures.
+ * Dedicated Gesture Sensitivity Sub-Page inside Settings -> Player & Gestures.
  * Live-persisted in SharedPreferences and immediately active inside CrossScreenGestureLayer.
  */
 @Composable
@@ -92,7 +81,7 @@ fun GestureSensitivitySubScreen(
 }
 
 /**
- * Optional dialog wrapper reusing the exact same 7 gesture sensitivity controls.
+ * Dialog wrapper reusing the exact same 7 gesture sensitivity controls inside the unified Settings modal shell.
  */
 @Composable
 fun GestureSensitivityDialog(
@@ -102,148 +91,76 @@ fun GestureSensitivityDialog(
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val isLight = onyxTheme.isLightTheme
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        val sheetShape = RoundedCornerShape(26.dp)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 460.dp)
-                .heightIn(max = 680.dp)
-                .clip(sheetShape)
-                .background(if (isLight) onyxTheme.modalSurfaceColor else Color(0xF50B0D12))
-                .border(
-                    width = 1.dp,
-                    brush = if (isLight) {
-                        Brush.linearGradient(listOf(onyxTheme.glassBorderColor, onyxTheme.glassBorderColor))
-                    } else {
-                        Brush.linearGradient(
-                            colors = listOf(Color(0x4DFFFFFF), Color(0x14FFFFFF), Color(0x33FFFFFF))
-                        )
-                    },
-                    shape = sheetShape
-                )
-                .padding(horizontal = 20.dp, vertical = 18.dp)
-                .testTag("gesture_sensitivity_dialog")
-        ) {
+    OnyxSettingsModalDialog(
+        title = "Gesture Sensitivity",
+        subtitle = "Swipe seek, volume, brightness, double-tap & zoom",
+        icon = Icons.Rounded.Tune,
+        iconTint = accentColor,
+        onDismiss = onDismiss,
+        dialogTestTag = "gesture_sensitivity_dialog",
+        closeButtonTestTag = "gesture_sensitivity_close_button",
+        doneButtonText = "Done",
+        doneButtonTestTag = "gesture_sensitivity_done_button",
+        doneButtonColor = accentColor,
+        maxWidth = 480.dp,
+        maxHeightCap = 690.dp,
+        headerTrailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (isLight) Color(0xFFEBF0F7) else Color(0xFF161922))
-                            .border(1.dp, if (isLight) Color(0x1A111318) else Color(0x33FFFFFF), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Gesture Sensitivity",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "Swipe seek, volume, brightness, double-tap & zoom",
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (isLight) Color(0xFFEBF0F7) else Color(0xFF171A23))
-                            .border(1.dp, if (isLight) Color(0x1A111318) else Color(0x33FFFFFF), CircleShape)
-                            .clickable {
-                                onUpdateConfig {
-                                    it.copy(
-                                        horizontalSeekSensitivity = 1.0f,
-                                        volumeSwipeSensitivity = 1.0f,
-                                        brightnessSwipeSensitivity = 1.0f,
-                                        doubleTapSkipSec = 10,
-                                        longPressSpeedMultiplier = 2.0f,
-                                        pinchZoomSensitivity = 1.0f,
-                                        menuDismissSensitivity = 1.0f,
-                                        edgeSwipeDeadZoneDp = 28
-                                    )
-                                }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .testTag("gesture_sensitivity_reset_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.RestartAlt,
-                            contentDescription = "Reset Gesture Sensitivity",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Reset",
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = TextPrimary
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("gesture_sensitivity_close_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = if (isLight) onyxTheme.glassBorderColor else Color(0x1EFFFFFF))
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Column(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .background(onyxTheme.glassSurfaceColor)
+                    .border(
+                        width = onyxTheme.glassBorderWidth.coerceAtMost(0.9.dp),
+                        color = onyxTheme.glassBorderColor,
+                        shape = CircleShape
+                    )
+                    .clickable {
+                        onUpdateConfig {
+                            it.copy(
+                                horizontalSeekSensitivity = 1.0f,
+                                volumeSwipeSensitivity = 1.0f,
+                                brightnessSwipeSensitivity = 1.0f,
+                                doubleTapSkipSec = 10,
+                                longPressSpeedMultiplier = 2.0f,
+                                pinchZoomSensitivity = 1.0f,
+                                menuDismissSensitivity = 1.0f,
+                                edgeSwipeDeadZoneDp = 28
+                            )
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("gesture_sensitivity_reset_button")
             ) {
-                GestureSensitivityControlsBody(
-                    config = config,
-                    accentColor = accentColor,
-                    onUpdateConfig = onUpdateConfig
+                Icon(
+                    imageVector = Icons.Default.RestartAlt,
+                    contentDescription = "Reset Gesture Sensitivity",
+                    tint = onyxTheme.primaryTextColor,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Reset",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = onyxTheme.primaryTextColor
                 )
             }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            GestureSensitivityControlsBody(
+                config = config,
+                accentColor = accentColor,
+                onUpdateConfig = onUpdateConfig
+            )
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }
@@ -256,13 +173,7 @@ private fun GestureSensitivityControlsBody(
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val isLight = onyxTheme.isLightTheme
-    val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
-        Color(0xFF14171F)
-    } else {
-        accentColor
-    }
-    val lightSelectedFg = contrastContentColor(lightSelectedBg)
+    val selectedFg = contrastContentColor(accentColor)
 
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -348,12 +259,13 @@ private fun GestureSensitivityControlsBody(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = TextPrimary
+                        color = onyxTheme.primaryTextColor
                     )
                     Text(
                         text = "Left & right side double-tap seek step",
+                        fontFamily = InterFontFamily,
                         fontSize = 11.sp,
-                        color = TextSecondary
+                        color = onyxTheme.secondaryTextColor
                     )
                 }
                 Text(
@@ -374,20 +286,10 @@ private fun GestureSensitivityControlsBody(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(
-                                if (isLight) {
-                                    if (selected) lightSelectedBg else Color(0xFFEBF0F7)
-                                } else {
-                                    if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated
-                                }
-                            )
+                            .background(if (selected) accentColor else onyxTheme.glassSurfaceColor)
                             .border(
                                 width = 1.dp,
-                                color = if (isLight) {
-                                    if (selected) lightSelectedBg else Color(0x1A111318)
-                                } else {
-                                    if (selected) accentColor else NocturneBorder
-                                },
+                                color = if (selected) accentColor else onyxTheme.glassBorderColor,
                                 shape = CircleShape
                             )
                             .clickable {
@@ -401,11 +303,7 @@ private fun GestureSensitivityControlsBody(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = if (isLight) {
-                                if (selected) lightSelectedFg else Color(0xFF14171F)
-                            } else {
-                                if (selected) accentColor else TextPrimary
-                            }
+                            color = if (selected) selectedFg else onyxTheme.primaryTextColor
                         )
                     }
                 }
@@ -433,12 +331,13 @@ private fun GestureSensitivityControlsBody(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = TextPrimary
+                        color = onyxTheme.primaryTextColor
                     )
                     Text(
                         text = "Temporary playback speed while holding the screen",
+                        fontFamily = InterFontFamily,
                         fontSize = 11.sp,
-                        color = TextSecondary
+                        color = onyxTheme.secondaryTextColor
                     )
                 }
                 Text(
@@ -460,20 +359,10 @@ private fun GestureSensitivityControlsBody(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(
-                                if (isLight) {
-                                    if (selected) lightSelectedBg else Color(0xFFEBF0F7)
-                                } else {
-                                    if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated
-                                }
-                            )
+                            .background(if (selected) accentColor else onyxTheme.glassSurfaceColor)
                             .border(
                                 width = 1.dp,
-                                color = if (isLight) {
-                                    if (selected) lightSelectedBg else Color(0x1A111318)
-                                } else {
-                                    if (selected) accentColor else NocturneBorder
-                                },
+                                color = if (selected) accentColor else onyxTheme.glassBorderColor,
                                 shape = CircleShape
                             )
                             .clickable {
@@ -487,11 +376,7 @@ private fun GestureSensitivityControlsBody(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = if (isLight) {
-                                if (selected) lightSelectedFg else Color(0xFF14171F)
-                            } else {
-                                if (selected) accentColor else TextPrimary
-                            }
+                            color = if (selected) selectedFg else onyxTheme.primaryTextColor
                         )
                     }
                 }
@@ -534,7 +419,7 @@ private fun GestureSensitivityControlsBody(
             }
         )
 
-        // 7. Edge Swipe Dead-Zone: Narrow (16dp), Standard (28dp), Wide (44dp) — default Standard (28dp)
+        // 8. Edge Swipe Dead-Zone: Narrow (16dp), Standard (28dp), Wide (44dp) — default Standard (28dp)
         val deadZoneOptions = listOf(
             16 to "Narrow",
             28 to "Standard",
@@ -560,12 +445,13 @@ private fun GestureSensitivityControlsBody(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = TextPrimary
+                        color = onyxTheme.primaryTextColor
                     )
                     Text(
                         text = "Protects Android system back-swipe edges from accidental seeks",
+                        fontFamily = InterFontFamily,
                         fontSize = 11.sp,
-                        color = TextSecondary
+                        color = onyxTheme.secondaryTextColor
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -596,20 +482,10 @@ private fun GestureSensitivityControlsBody(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .background(
-                                if (isLight) {
-                                    if (selected) lightSelectedBg else Color(0xFFEBF0F7)
-                                } else {
-                                    if (selected) accentColor.copy(alpha = 0.24f) else NocturneCardElevated
-                                }
-                            )
+                            .background(if (selected) accentColor else onyxTheme.glassSurfaceColor)
                             .border(
                                 width = 1.dp,
-                                color = if (isLight) {
-                                    if (selected) lightSelectedBg else Color(0x1A111318)
-                                } else {
-                                    if (selected) accentColor else NocturneBorder
-                                },
+                                color = if (selected) accentColor else onyxTheme.glassBorderColor,
                                 shape = CircleShape
                             )
                             .clickable {
@@ -625,11 +501,7 @@ private fun GestureSensitivityControlsBody(
                             fontSize = 12.sp,
                             maxLines = 1,
                             softWrap = false,
-                            color = if (isLight) {
-                                if (selected) lightSelectedFg else Color(0xFF14171F)
-                            } else {
-                                if (selected) accentColor else TextPrimary
-                            }
+                            color = if (selected) selectedFg else onyxTheme.primaryTextColor
                         )
                     }
                 }
@@ -671,12 +543,13 @@ private fun SensitivitySliderBlock(
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
-                    color = TextPrimary
+                    color = onyxTheme.primaryTextColor
                 )
                 Text(
                     text = subtitle,
+                    fontFamily = InterFontFamily,
                     fontSize = 11.sp,
-                    color = TextSecondary
+                    color = onyxTheme.secondaryTextColor
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
@@ -704,7 +577,7 @@ private fun SensitivitySliderBlock(
             colors = SliderDefaults.colors(
                 thumbColor = accentColor,
                 activeTrackColor = accentColor,
-                inactiveTrackColor = if (onyxTheme.isLightTheme) Color(0xFFC2C9D6) else Color(0x26FFFFFF)
+                inactiveTrackColor = onyxTheme.secondaryTextColor.copy(alpha = 0.28f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -719,13 +592,13 @@ private fun SensitivitySliderBlock(
                 text = leftLabel,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 10.sp,
-                color = TextSecondary
+                color = onyxTheme.secondaryTextColor
             )
             Text(
                 text = rightLabel,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 10.sp,
-                color = TextSecondary
+                color = onyxTheme.secondaryTextColor
             )
         }
     }

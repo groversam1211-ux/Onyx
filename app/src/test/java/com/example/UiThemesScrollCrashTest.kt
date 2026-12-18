@@ -14,8 +14,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -655,6 +658,183 @@ class UiThemesScrollCrashTest {
         }
         composeRule.waitForIdle()
         assertEquals(1f, controller.hideProgress.value, 0.01f)
+    }
+
+    @Test
+    fun formatReadableStoragePathStripsPrimaryStoragePrefixCleanly() {
+        assertEquals(
+            "Pictures/Screenshots",
+            com.example.ui.settings.formatReadableStoragePath("/storage/emulated/0/Pictures/Screenshots")
+        )
+        assertEquals(
+            "Download",
+            com.example.ui.settings.formatReadableStoragePath("/STORAGE/EMULATED/0/Download/")
+        )
+        assertEquals(
+            "Internal Storage",
+            com.example.ui.settings.formatReadableStoragePath("/storage/emulated/0")
+        )
+        assertEquals(
+            "/storage/1A2B-3C4D/Videos",
+            com.example.ui.settings.formatReadableStoragePath("/storage/1A2B-3C4D/Videos/")
+        )
+        assertEquals("", com.example.ui.settings.formatReadableStoragePath("   "))
+    }
+
+    @Test
+    fun uiAndThemesHidesHeaderGlowAndAlignsNavigationAndVisualStylingTiles() {
+        composeRule.setContent {
+            MyApplicationTheme(globalSettings = com.example.model.NocturneGlobalSettings()) {
+                val theme = LocalOnyxThemeState.current
+                com.example.ui.settings.UiAndThemesSettingsSubScreen(
+                    settings = com.example.model.NocturneGlobalSettings(),
+                    accentColor = theme.accentColor,
+                    onUpdate = {},
+                    onOpenNavigationBar = {},
+                    onOpenVisualStyling = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Scroll through the whole UI & Themes list and verify Header Glow is completely absent
+        composeRule.onNodeWithTag("ui_themes_sub_screen")
+            .performScrollToNode(hasTestTag("setting_navigation_bar_button"))
+        composeRule.onNodeWithTag("setting_navigation_bar_button").assertExists()
+        composeRule.onNodeWithTag("setting_visual_styling_button").assertExists()
+        composeRule.onNodeWithText("Palette, glass surface & player controls", substring = false).assertExists()
+
+        composeRule.onNodeWithTag("ui_themes_sub_screen")
+            .performScrollToNode(hasTestTag("list_density_compact"))
+        composeRule.onNodeWithTag("setting_top_atmospheric_glow", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(0, composeRule.onAllNodesWithText("Header Glow", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("HEADER APPEARANCE", substring = false).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun unifiedSettingsDialogsRenderAcrossLightAndAmoledAndFormatFolderPaths() {
+        var baseMode by mutableStateOf(AppBaseThemeMode.LIGHT)
+        var appTheme by mutableStateOf(com.example.model.AppUiTheme.OBSIDIAN_WIREFRAME)
+        var activeDialog by mutableStateOf("folders")
+        var toggledBucketId: String? = null
+        var dismissedCount = 0
+
+        val sampleFolder = com.example.model.VideoFolder(
+            bucketId = "b_screenshots",
+            name = "Screenshots",
+            path = "/storage/emulated/0/Pictures/Screenshots",
+            videos = listOf(
+                com.example.model.VideoItem(
+                    id = 1L,
+                    uri = android.net.Uri.parse("content://media/external/video/media/1"),
+                    title = "Screen Recording",
+                    displayName = "rec.mp4",
+                    durationMs = 15_000L,
+                    sizeBytes = 1_000_000L,
+                    dateAddedSec = 100L,
+                    dateModifiedSec = 100L,
+                    width = 1080,
+                    height = 2400,
+                    frameRate = 60f,
+                    bucketId = "b_screenshots",
+                    bucketName = "Screenshots",
+                    path = "/storage/emulated/0/Pictures/Screenshots/rec.mp4"
+                )
+            )
+        )
+
+        composeRule.setContent {
+            val settings = com.example.model.NocturneGlobalSettings(
+                baseThemeMode = baseMode,
+                appUiTheme = appTheme,
+                hiddenFolderPaths = setOf("/storage/emulated/0/Pictures/Screenshots")
+            )
+            MyApplicationTheme(globalSettings = settings) {
+                val onyxTheme = LocalOnyxThemeState.current
+                when (activeDialog) {
+                    "folders" -> com.example.ui.settings.FolderWhitelistDialog(
+                        folders = listOf(sampleFolder),
+                        hiddenBucketIds = emptySet(),
+                        onToggleFolder = { toggledBucketId = it },
+                        onDismiss = { dismissedCount++ }
+                    )
+                    "extensions" -> com.example.ui.settings.FileExtensionsDialog(
+                        enabledExtensions = com.example.model.NocturneGlobalSettings.DEFAULT_VIDEO_EXTENSIONS,
+                        onToggleExtension = {},
+                        onDismiss = { dismissedCount++ }
+                    )
+                    "controls_hub" -> com.example.ui.player.ControlsAndGesturesDialog(
+                        config = com.example.model.GestureCustomizationConfig(),
+                        onUpdateConfig = {},
+                        onDismiss = { dismissedCount++ }
+                    )
+                    "sensitivity" -> com.example.ui.settings.GestureSensitivityDialog(
+                        config = com.example.model.GestureCustomizationConfig(),
+                        accentColor = onyxTheme.accentColor,
+                        onUpdateConfig = {},
+                        onDismiss = { dismissedCount++ }
+                    )
+                    "list_swipe" -> com.example.ui.settings.ListSwipeGesturesEditorDialog(
+                        settings = settings,
+                        discoveredFolders = listOf(sampleFolder),
+                        accentColor = onyxTheme.accentColor,
+                        onUpdate = {},
+                        onOpenSwipeRightPicker = {},
+                        onOpenSwipeLeftPicker = {},
+                        onOpenFolderSwipeRightPicker = {},
+                        onOpenFolderSwipeLeftPicker = {},
+                        onUnhideFolder = { _, _ -> },
+                        onUnhideAll = {},
+                        onDismiss = { dismissedCount++ }
+                    )
+                }
+            }
+        }
+
+        // 1. Folders dialog in Light + Wireframe theme strips "/storage/emulated/0/"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("folder_whitelist_dialog").assertExists()
+        composeRule.onNodeWithText("Pictures/Screenshots", substring = true).assertExists()
+        assertEquals(0, composeRule.onAllNodesWithText("/storage/emulated/0", substring = true).fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("folder_whitelist_row_b_screenshots").performClick()
+        assertEquals("b_screenshots", toggledBucketId)
+        composeRule.onNodeWithTag("folder_whitelist_done_button").performClick()
+        assertEquals(1, dismissedCount)
+
+        // 2. File Extensions dialog
+        activeDialog = "extensions"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("file_extensions_dialog").assertExists()
+        composeRule.onNodeWithTag("file_extensions_done_button").performClick()
+        assertEquals(2, dismissedCount)
+
+        // 3. Controls & Gestures Hub in Light and AMOLED + Backdrop Glass
+        activeDialog = "controls_hub"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("controls_gestures_dialog").assertExists()
+        composeRule.onNodeWithTag("controls_gestures_done_button").performClick()
+        assertEquals(3, dismissedCount)
+
+        baseMode = AppBaseThemeMode.AMOLED
+        appTheme = com.example.model.AppUiTheme.MIDNIGHT_OBSIDIAN
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("controls_gestures_dialog").assertExists()
+
+        // 4. Gesture Sensitivity dialog
+        activeDialog = "sensitivity"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("gesture_sensitivity_dialog").assertExists()
+        composeRule.onNodeWithTag("gesture_sensitivity_close_button").performClick()
+        assertEquals(4, dismissedCount)
+
+        // 5. List Swipe Gestures dialog also formats Hidden Folders cleanly
+        activeDialog = "list_swipe"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("list_swipe_gestures_editor_dialog").assertExists()
+        composeRule.onNodeWithText("Pictures/Screenshots", substring = true).assertExists()
+        assertEquals(0, composeRule.onAllNodesWithText("/storage/emulated/0", substring = true).fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("list_swipe_editor_done_button").performClick()
+        assertEquals(5, dismissedCount)
     }
 }
 

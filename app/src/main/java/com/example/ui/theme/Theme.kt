@@ -897,7 +897,6 @@ data class OnyxThemeState(
     val rowThumbnailHeight: Dp = 56.dp,
     val rowVideoThumbWidth: Dp = 96.dp,
     val rowFolderThumbWidth: Dp = 72.dp,
-    val topAtmosphericHeaderGlow: Boolean = true,
     val showFloatingResumeMiniBar: Boolean = true,
     val dynamicCinemaAmbientColor: Color = Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB)
 ) {
@@ -1150,7 +1149,6 @@ fun computeOnyxThemeState(
         rowThumbnailHeight = settings.listRowDensity.thumbHeightDp.dp,
         rowVideoThumbWidth = settings.listRowDensity.videoThumbWidthDp.dp,
         rowFolderThumbWidth = settings.listRowDensity.folderThumbWidthDp.dp,
-        topAtmosphericHeaderGlow = settings.topAtmosphericHeaderGlow,
         showFloatingResumeMiniBar = settings.showFloatingResumeMiniBar,
         dynamicCinemaAmbientColor = dynamicCinemaAmbientColor
     )

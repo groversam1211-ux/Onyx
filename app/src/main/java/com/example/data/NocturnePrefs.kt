@@ -1573,7 +1573,6 @@ class NocturnePrefs(context: Context) {
                     ?: com.example.model.ThumbnailCornerStyle.BALANCED_10DP,
                 listRowDensity = com.example.model.ListRowDensity.entries.find { it.name == rowDensityRaw }
                     ?: com.example.model.ListRowDensity.COMFORTABLE,
-                topAtmosphericHeaderGlow = prefs.getBoolean("onyx_top_atmospheric_glow", true),
                 highlightLastMediaInFolder = prefs.getBoolean("stage3_set_highlight_last", true),
                 scrollToLastMedia = prefs.getBoolean("stage3_set_scroll_to_last", false),
                 selectThumbnailToMultiSelect = prefs.getBoolean("stage3_set_select_thumb", false),
@@ -1725,7 +1724,6 @@ class NocturnePrefs(context: Context) {
                 .putFloat("onyx_glass_border_glow", value.glassBorderGlowIntensity)
                 .putString("onyx_thumbnail_corner_style", value.thumbnailCornerStyle.name)
                 .putString("onyx_list_row_density", value.listRowDensity.name)
-                .putBoolean("onyx_top_atmospheric_glow", value.topAtmosphericHeaderGlow)
                 .putBoolean("stage3_set_highlight_last", value.highlightLastMediaInFolder)
                 .putBoolean("stage3_set_scroll_to_last", value.scrollToLastMedia)
                 .putBoolean("stage3_set_select_thumb", value.selectThumbnailToMultiSelect)
