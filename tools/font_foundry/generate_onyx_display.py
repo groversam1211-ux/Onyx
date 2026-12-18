@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """
-Onyx Cinema / Onyx Dune — Circular-First Hybrid Font Foundry & Specimen Generator
+Onyx Dune Finalist Foundry — Bespoke Geometric Numerals, Harmonized Stroke & Specimens
 
-Builds three bespoke SIL OFL 1.1 TrueType variants combining Dune Rise's pure-circle,
-monoline geometric uppercase (stealing closed `b`/`d` into uppercase `B`/`D` first) with
-stroke-matched circular lowercase, circular numerals (`0-9`), UI symbols, and custom
-`fontTools` monoline Dune vector glyphs:
+Builds two tuned SIL OFL 1.1 finalist TrueType fonts on our winning `ONYX_DUNE_ARCH`
+architecture (Dune Rise uppercase + Outfit circular lowercase + custom spurless `n,m,u`,
+curved `r`, and brand-new original tabular Onyx geometric numerals `0-9`):
 
-  1. onyx_dune_arch      — Outfit base + custom spurless `n`, `m`, `u`, circular-arc `r`,
-                           and open-aperture circular `e`
-  2. onyx_dune_jost      — Jost base (x-height boosted to match cap balance) + custom
-                           spurless `n`, `m`, `u` + sharp geometric `v`/`w`/`x`/`y`
-  3. onyx_dune_unbounded — Unbounded base (lightly condensed & x-height balanced) using
-                           its pure circular bowls and built-in architectural cuts
+  1. onyx_dune_final_signature — Refined floating-bar Dune `e` (echoing uppercase `E`),
+                                 tightened left/right gaps for 12sp legibility, harmonized
+                                 ~77u monoline stroke across uppercase/lowercase/numerals.
+  2. onyx_dune_final_clean_e   — Identical tuned font, weight, numerals, and metrics,
+                                 swapping `e` back to Outfit's crisp closed circular `e`
+                                 for direct A/B comparison.
 
-For each variant, renders matching 1440x2800 OLED Dark and Warm Cream specimen PNGs
-directly from the newly compiled `.ttf`.
+NOTE: Numerals `0-9` are drawn strictly from scratch as original monoline geometric
+vector outlines tailored to Onyx's circular DNA (NOT copied from Dune_Rise.ttf and NOT
+left as default Outfit digits), with equal tabular advance widths (`680u`) and a
+digit-centered circular colon (`:`) so video timestamps never jitter horizontally.
 """
 
 from __future__ import annotations
@@ -35,116 +36,117 @@ from fontTools.pens.roundingPen import RoundingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables import otTables
 from fontTools.varLib.instancer import instantiateVariableFont
 
 FOUNDRY_DIR = Path(__file__).resolve().parent
 
+OUTFIT_DONOR_FILENAME = "Outfit[wght].ttf"
+OUTFIT_DONOR_URL = "https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf"
+
+# Tabular numeral metrics on Dune Rise's 1000 UPM / 800 cap-height grid.
+NUMERAL_ADVANCE = 680
+NUMERAL_CENTER_X = NUMERAL_ADVANCE * 0.5  # 340.0
+NUMERAL_OVERSHOOT = 8.0
+
 
 @dataclass(frozen=True)
-class VariantSpec:
+class FinalistSpec:
     key: str
     family_name: str
     ps_name: str
-    donor_filename: str
-    donor_url: str
-    base_font_name: str
     badge_label: str
     default_width: float
     default_weight_hint: int
-    custom_glyphs: Tuple[str, ...]
+    use_signature_e: bool
+    custom_lower_glyphs: Tuple[str, ...]
     description: str
 
 
-VARIANTS: Dict[str, VariantSpec] = {
-    "onyx_dune_arch": VariantSpec(
-        key="onyx_dune_arch",
-        family_name="Onyx Dune Arch",
-        ps_name="OnyxDuneArch-Regular",
-        donor_filename="Outfit[wght].ttf",
-        donor_url="https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf",
-        base_font_name="Outfit",
-        badge_label="OUTFIT + DUNE ARCHES",
+FINALISTS: Dict[str, FinalistSpec] = {
+    "onyx_dune_final_signature": FinalistSpec(
+        key="onyx_dune_final_signature",
+        family_name="Onyx Dune Final Signature",
+        ps_name="OnyxDuneFinalSignature-Regular",
+        badge_label="OUTFIT + DUNE ARCHES + SIG E + ONYX 0-9",
         default_width=1.04,
-        default_weight_hint=290,
-        custom_glyphs=("n", "m", "u", "r", "e"),
-        description="Outfit circular base + spurless Dune arches (n, m, u), circular r & open e",
+        default_weight_hint=272,
+        use_signature_e=True,
+        custom_lower_glyphs=("n", "m", "u", "r", "e"),
+        description="Refined floating-bar Dune e + spurless n,m,u + curved r + original tabular Onyx 0-9",
     ),
-    "onyx_dune_jost": VariantSpec(
-        key="onyx_dune_jost",
-        family_name="Onyx Dune Jost",
-        ps_name="OnyxDuneJost-Regular",
-        donor_filename="Jost[wght].ttf",
-        donor_url="https://github.com/google/fonts/raw/main/ofl/jost/Jost%5Bwght%5D.ttf",
-        base_font_name="Jost",
-        badge_label="JOST + DUNE ARCHES",
-        default_width=1.05,
-        default_weight_hint=320,
-        custom_glyphs=("n", "m", "u"),
-        description="Jost sharp geometric base (x-height matched) + spurless Dune arches (n, m, u)",
-    ),
-    "onyx_dune_unbounded": VariantSpec(
-        key="onyx_dune_unbounded",
-        family_name="Onyx Dune Unbounded",
-        ps_name="OnyxDuneUnbounded-Regular",
-        donor_filename="Unbounded[wght].ttf",
-        donor_url="https://github.com/google/fonts/raw/main/ofl/unbounded/Unbounded%5Bwght%5D.ttf",
-        base_font_name="Unbounded",
-        badge_label="UNBOUNDED SCI-FI",
-        default_width=0.90,
-        default_weight_hint=320,
-        custom_glyphs=(),
-        description="Unbounded architectural circular sci-fi (condensed width, x-height balanced)",
+    "onyx_dune_final_clean_e": FinalistSpec(
+        key="onyx_dune_final_clean_e",
+        family_name="Onyx Dune Final Clean E",
+        ps_name="OnyxDuneFinalCleanE-Regular",
+        badge_label="OUTFIT + DUNE ARCHES + CLEAN E + ONYX 0-9",
+        default_width=1.04,
+        default_weight_hint=272,
+        use_signature_e=False,
+        custom_lower_glyphs=("n", "m", "u", "r"),
+        description="Classic Outfit closed e + spurless n,m,u + curved r + original tabular Onyx 0-9",
     ),
 }
 
-VARIANT_ORDER: Tuple[str, ...] = (
-    "onyx_dune_arch",
-    "onyx_dune_jost",
-    "onyx_dune_unbounded",
+FINALIST_ORDER: Tuple[str, ...] = (
+    "onyx_dune_final_signature",
+    "onyx_dune_final_clean_e",
 )
 
-# Symbols transplanted from donor when missing from Dune_Rise (or always replaced like ':').
-UI_SYMBOLS: Sequence[Tuple[int, str, bool]] = (
-    # (codepoint, glyph_suffix, force_replace)
-    (0x003A, "colon", True),            # : (Dune Rise's colon sits low on baseline 0..319)
-    (0x2022, "bullet", False),          # •
-    (0x00B7, "periodcentered", False),  # ·
-    (0x2013, "endash", False),          # –
-    (0x2014, "emdash", False),          # —
-    (0x2026, "ellipsis", False),        # …
-    (0x00D7, "multiply", False),        # ×
-    (0x0027, "quotesingle", False),     # '
-    (0x0022, "quotedbl", False),        # "
-    (0x0025, "percent", False),         # %
-    (0x00B0, "degree", False),          # °
+# Missing UI symbols transplanted from Outfit at cap-height scale (`:` is drawn custom).
+UI_SYMBOLS: Sequence[Tuple[int, str]] = (
+    (0x2022, "bullet"),          # •
+    (0x00B7, "periodcentered"),  # ·
+    (0x2013, "endash"),          # –
+    (0x2014, "emdash"),          # —
+    (0x2026, "ellipsis"),        # …
+    (0x00D7, "multiply"),        # ×
+    (0x0027, "quotesingle"),     # '
+    (0x0022, "quotedbl"),        # "
+    (0x0025, "percent"),         # %
+    (0x00B0, "degree"),          # °
 )
 
-# Required punctuation verified in every compiled TTF.
+# Polished kerning pairs (zero entries for digits/colon to preserve tabular timestamps).
+CUSTOM_KERN_PAIRS: Sequence[Tuple[str, str, int]] = (
+    ("O", "n", -18),
+    ("O", "o", -14),
+    ("r", "e", -22),
+    ("r", "o", -18),
+    ("r", "a", -18),
+    ("e", "r", -8),
+    ("e", "n", -6),
+    ("o", "n", -10),
+    ("n", "y", -12),
+    ("y", "x", -14),
+)
+
 REQUIRED_PUNCTUATION = "•-—×%:/().,&+"
 
 
 @dataclass(frozen=True)
 class BuildReport:
-    variant: VariantSpec
+    spec: FinalistSpec
     ttf_path: Path
     resolved_weight: int
     weight_mode: str
-    base_stroke_w: float
-    donor_stem_w_final: float
+    upper_stroke_w: float
+    lower_stroke_w: float
+    numeral_stroke_w: float
+    numeral_advance: int
     base_cap_height: float
     final_x_height: float
     x_height_ratio: float
     lower_scale_y: float
-    cap_scale_y: float
     width_mult: float
     tracking_delta: int
     ascent: int
     descent: int
-    custom_glyphs: Tuple[str, ...]
+    custom_glyphs_label: str
 
 
 # ---------------------------------------------------------------------------
-# File lookup & caching
+# File lookup & donor caching
 # ---------------------------------------------------------------------------
 
 def locate_dune_rise_ttf(out_dir: Path) -> Path:
@@ -184,11 +186,11 @@ def locate_dune_rise_ttf(out_dir: Path) -> Path:
     )
 
 
-def ensure_donor_font(spec: VariantSpec) -> Path:
-    """Download and cache the SIL OFL variable donor TTF into tools/font_foundry/donors/."""
+def ensure_outfit_donor() -> Path:
+    """Download and cache SIL OFL Outfit[wght].ttf into tools/font_foundry/donors/."""
     donors_dir = FOUNDRY_DIR / "donors"
     donors_dir.mkdir(parents=True, exist_ok=True)
-    target = donors_dir / spec.donor_filename
+    target = donors_dir / OUTFIT_DONOR_FILENAME
 
     if target.exists() and target.stat().st_size > 10_000:
         try:
@@ -200,10 +202,10 @@ def ensure_donor_font(spec: VariantSpec) -> Path:
 
     tmp_path = target.with_suffix(".tmp")
     req = urllib.request.Request(
-        spec.donor_url,
-        headers={"User-Agent": "OnyxCinemaFontFoundry/2.0"},
+        OUTFIT_DONOR_URL,
+        headers={"User-Agent": "OnyxCinemaFontFoundry/3.0"},
     )
-    print(f"[{spec.key}] Downloading {spec.base_font_name} from {spec.donor_url} ...")
+    print(f"Downloading Outfit variable donor from {OUTFIT_DONOR_URL} ...")
     with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_path, "wb") as fh:
         fh.write(resp.read())
 
@@ -214,7 +216,7 @@ def ensure_donor_font(spec: VariantSpec) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Geometry measurement & stroke-width matching
+# Geometry measurement, contour thickening & stroke auto-solving
 # ---------------------------------------------------------------------------
 
 def _flatten_quadratic(
@@ -252,8 +254,17 @@ def _flatten_cubic(
     return pts
 
 
+def _polygon_signed_area(pts: Sequence[Tuple[float, float]]) -> float:
+    n = len(pts)
+    if n < 3:
+        return 0.0
+    return 0.5 * sum(
+        pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1]
+        for i in range(n)
+    )
+
+
 def glyph_to_polylines(font: TTFont, glyph_name: str) -> List[List[Tuple[float, float]]]:
-    """Decompose and flatten a glyph outline into closed polylines."""
     glyph_set = font.getGlyphSet()
     if glyph_name not in glyph_set:
         return []
@@ -262,7 +273,6 @@ def glyph_to_polylines(font: TTFont, glyph_name: str) -> List[List[Tuple[float, 
 
     contours: List[List[Tuple[float, float]]] = []
     current: List[Tuple[float, float]] = []
-
     for op, args in rec.value:
         if op == "moveTo":
             if current:
@@ -275,9 +285,7 @@ def glyph_to_polylines(font: TTFont, glyph_name: str) -> List[List[Tuple[float, 
             if not current:
                 continue
             p0 = current[-1]
-            # Handle TrueType splines with arbitrary off-curve points and optional None end.
             if args[-1] is None:
-                # Fully off-curve closed contour
                 off_pts = list(args[:-1])
                 n = len(off_pts)
                 if n < 2:
@@ -297,11 +305,10 @@ def glyph_to_polylines(font: TTFont, glyph_name: str) -> List[List[Tuple[float, 
                 end = args[-1]
                 cur = p0
                 for i, ctrl in enumerate(offs):
-                    if i == len(offs) - 1:
-                        seg_end = end
-                    else:
-                        nxt = offs[i + 1]
-                        seg_end = ((ctrl[0] + nxt[0]) * 0.5, (ctrl[1] + nxt[1]) * 0.5)
+                    seg_end = end if i == len(offs) - 1 else (
+                        (ctrl[0] + offs[i + 1][0]) * 0.5,
+                        (ctrl[1] + offs[i + 1][1]) * 0.5,
+                    )
                     current.extend(_flatten_quadratic(cur, ctrl, seg_end))
                     cur = seg_end
         elif op == "curveTo":
@@ -326,7 +333,6 @@ def measure_stem_width_at_ratios(
     char: str,
     y_ratios: Sequence[float],
 ) -> Optional[float]:
-    """Measure the leftmost vertical stem width of `char` by horizontal scanline crossing."""
     cmap = font.getBestCmap() or {}
     gname = cmap.get(ord(char))
     if not gname:
@@ -352,13 +358,10 @@ def measure_stem_width_at_ratios(
                 x1, y1 = poly[i]
                 x2, y2 = poly[(i + 1) % n]
                 if (y1 > y) != (y2 > y):
-                    xi = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
-                    xs.append(xi)
+                    xs.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
         xs.sort()
-        if len(xs) >= 2:
-            width = xs[1] - xs[0]
-            if width > 1.0:
-                samples.append(width)
+        if len(xs) >= 2 and xs[1] - xs[0] > 1.0:
+            samples.append(xs[1] - xs[0])
     return statistics.median(samples) if samples else None
 
 
@@ -391,12 +394,7 @@ def measure_x_height(font: TTFont) -> float:
 
 
 def measure_base_stroke_width(base_font: TTFont) -> float:
-    """Measure Dune Rise's exact monoline stroke thickness (67 units on standard Dune Rise)."""
-    for ch, ratios in (
-        ("I", (0.45, 0.50, 0.55)),
-        ("H", (0.20, 0.25, 0.75)),
-        ("O", (0.48, 0.50, 0.52)),
-    ):
+    for ch, ratios in (("I", (0.45, 0.50, 0.55)), ("O", (0.48, 0.50, 0.52))):
         w = measure_stem_width_at_ratios(base_font, ch, ratios)
         if w is not None and 10.0 < w < 250.0:
             return float(w)
@@ -404,7 +402,6 @@ def measure_base_stroke_width(base_font: TTFont) -> float:
 
 
 def measure_donor_stem_width(donor_font: TTFont) -> float:
-    """Measure donor vertical stem width using straight lowercase/uppercase stem sections."""
     candidates: List[float] = []
     for ch, ratios in (
         ("n", (0.22, 0.28, 0.34)),
@@ -420,13 +417,60 @@ def measure_donor_stem_width(donor_font: TTFont) -> float:
     return float(statistics.median(candidates))
 
 
-def get_wght_bounds(raw_donor: TTFont) -> Tuple[float, float, float]:
-    if "fvar" not in raw_donor:
-        return (400.0, 400.0, 400.0)
-    for axis in raw_donor["fvar"].axes:
-        if axis.axisTag == "wght":
-            return (float(axis.minValue), float(axis.defaultValue), float(axis.maxValue))
-    return (400.0, 400.0, 400.0)
+def thicken_simple_glyph(glyph, delta: float) -> None:
+    """
+    Uniformly thicken a TrueType simple glyph stroke by `2 * delta` font units by
+    shifting every contour point outward along the miter-clamped left-hand edge normal.
+    Because Dune Rise uses consistent CW outer / CCW hole winding, the same left-normal
+    expands outer edges AND shrinks inner counters identically while preserving circles.
+    """
+    if abs(delta) < 1e-3 or glyph.numberOfContours <= 0:
+        return
+    coords = glyph.coordinates
+    end_pts = list(glyph.endPtsOfContours)
+    start = 0
+    new_coords = list(coords)
+    for ep in end_pts:
+        cnt = ep - start + 1
+        if cnt < 3:
+            start = ep + 1
+            continue
+        pts = [(float(coords[start + i][0]), float(coords[start + i][1])) for i in range(cnt)]
+
+        def unit_left_n(a: Tuple[float, float], b: Tuple[float, float]) -> Optional[Tuple[float, float]]:
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            L = math.hypot(dx, dy)
+            return (-dy / L, dx / L) if L > 1e-6 else None
+
+        for i in range(cnt):
+            p = pts[i]
+            pi = (i - 1) % cnt
+            while pi != i and math.hypot(p[0] - pts[pi][0], p[1] - pts[pi][1]) < 1e-6:
+                pi = (pi - 1) % cnt
+            ni = (i + 1) % cnt
+            while ni != i and math.hypot(pts[ni][0] - p[0], pts[ni][1] - p[1]) < 1e-6:
+                ni = (ni + 1) % cnt
+            n1 = unit_left_n(pts[pi], p)
+            n2 = unit_left_n(p, pts[ni])
+            if n1 is None and n2 is None:
+                continue
+            if n1 is None:
+                n1 = n2
+            if n2 is None:
+                n2 = n1
+            assert n1 is not None and n2 is not None
+            dot = n1[0] * n2[0] + n1[1] * n2[1]
+            denom = max(0.35, 1.0 + dot)
+            ox = delta * (n1[0] + n2[0]) / denom
+            oy = delta * (n1[1] + n2[1]) / denom
+            olen = math.hypot(ox, oy)
+            max_miter = abs(delta) * 2.4
+            if olen > max_miter:
+                ox *= max_miter / olen
+                oy *= max_miter / olen
+            new_coords[start + i] = (int(round(p[0] + ox)), int(round(p[1] + oy)))
+        start = ep + 1
+    glyph.coordinates = type(coords)(new_coords)
 
 
 def solve_donor_instance(
@@ -434,24 +478,23 @@ def solve_donor_instance(
     donor_path: Path,
     weight_arg: str,
     base_cap_height: float,
-    base_stroke_w: float,
+    target_stroke_w: float,
     target_x_ratio: float,
     width_mult: float,
     weight_hint: int,
 ) -> Tuple[TTFont, str, int, str, float, float, float]:
-    """
-    Instantiate the variable donor at either a user-supplied weight or the auto-solved
-    `wght` axis value whose scaled vertical stem width matches Dune Rise's uppercase stroke.
-    """
+    """Instantiate Outfit at an explicit weight or auto-solved to match target_stroke_w."""
     raw_donor = TTFont(str(donor_path))
-    donor_copyright = get_name_string(raw_donor, 0) or "SIL Open Font License 1.1 Donor"
-    min_w, _def_w, max_w = get_wght_bounds(raw_donor)
+    donor_copyright = get_name_string(raw_donor, 0) or "Copyright (c) The Outfit Project Authors"
+    min_w, max_w = 100.0, 900.0
+    if "fvar" in raw_donor:
+        for axis in raw_donor["fvar"].axes:
+            if axis.axisTag == "wght":
+                min_w, max_w = float(axis.minValue), float(axis.maxValue)
+                break
 
     def eval_weight(w: float) -> Tuple[TTFont, float, float, float]:
-        if "fvar" in raw_donor:
-            inst = instantiateVariableFont(raw_donor, {"wght": float(w)}, inplace=False)
-        else:
-            inst = TTFont(str(donor_path))
+        inst = instantiateVariableFont(raw_donor, {"wght": float(w)}, inplace=False)
         d_cap = measure_cap_height(inst)
         d_x = measure_x_height(inst)
         lower_scale_y = (base_cap_height * target_x_ratio) / d_x
@@ -459,70 +502,53 @@ def solve_donor_instance(
         stem_final = measure_donor_stem_width(inst) * lower_scale_x
         return inst, d_cap, lower_scale_y, stem_final
 
-    if "fvar" not in raw_donor:
-        inst, d_cap, lower_scale_y, stem_final = eval_weight(400.0)
-        raw_donor.close()
-        return inst, donor_copyright, 400, "STATIC", d_cap, lower_scale_y, stem_final
-
     if weight_arg.strip().lower() != "auto":
-        req_w = float(weight_arg)
-        clamped_w = max(min_w, min(max_w, req_w))
-        inst, d_cap, lower_scale_y, stem_final = eval_weight(clamped_w)
+        clamped_w = max(min_w, min(max_w, float(weight_arg)))
+        inst, d_cap, lsy, stem_final = eval_weight(clamped_w)
         raw_donor.close()
-        return inst, donor_copyright, int(round(clamped_w)), "MANUAL", d_cap, lower_scale_y, stem_final
+        return inst, donor_copyright, int(round(clamped_w)), "MANUAL", d_cap, lsy, stem_final
 
-    # Auto-solve: binary search wght so scaled stem width matches base_stroke_w cleanly.
     lo, hi = min_w, max_w
-    best_w = max(min_w, min(max_w, float(weight_hint)))
-    best_err = float("inf")
-    best_tuple: Optional[Tuple[TTFont, float, float, float]] = None
-
-    # Check extremes first to clamp cleanly if base stroke lies outside donor range.
     lo_inst, lo_cap, lo_sy, lo_stem = eval_weight(lo)
-    if lo_stem >= base_stroke_w:
+    if lo_stem >= target_stroke_w:
         raw_donor.close()
         return lo_inst, donor_copyright, int(round(lo)), "AUTO-MIN", lo_cap, lo_sy, lo_stem
-    lo_err = abs(lo_stem - base_stroke_w)
-    best_w, best_err, best_tuple = lo, lo_err, (lo_inst, lo_cap, lo_sy, lo_stem)
+    best_w, best_err, best_tuple = lo, abs(lo_stem - target_stroke_w), (lo_inst, lo_cap, lo_sy, lo_stem)
 
     hi_inst, hi_cap, hi_sy, hi_stem = eval_weight(hi)
-    if hi_stem <= base_stroke_w:
+    if hi_stem <= target_stroke_w:
         best_tuple[0].close()
         raw_donor.close()
         return hi_inst, donor_copyright, int(round(hi)), "AUTO-MAX", hi_cap, hi_sy, hi_stem
-    if abs(hi_stem - base_stroke_w) < best_err:
+    if abs(hi_stem - target_stroke_w) < best_err:
         best_tuple[0].close()
-        best_w, best_err, best_tuple = hi, abs(hi_stem - base_stroke_w), (hi_inst, hi_cap, hi_sy, hi_stem)
+        best_w, best_err, best_tuple = hi, abs(hi_stem - target_stroke_w), (hi_inst, hi_cap, hi_sy, hi_stem)
     else:
         hi_inst.close()
 
-    for _ in range(9):
+    for _ in range(10):
         mid = 0.5 * (lo + hi)
         inst, d_cap, lsy, stem_final = eval_weight(mid)
-        err = abs(stem_final - base_stroke_w)
+        err = abs(stem_final - target_stroke_w)
         if err < best_err:
-            if best_tuple is not None:
-                best_tuple[0].close()
-            best_w = mid
-            best_err = err
-            best_tuple = (inst, d_cap, lsy, stem_final)
+            best_tuple[0].close()
+            best_w, best_err, best_tuple = mid, err, (inst, d_cap, lsy, stem_final)
         else:
             inst.close()
-        if err <= 0.45:
+        if err <= 0.4:
             break
-        if stem_final < base_stroke_w:
+        if stem_final < target_stroke_w:
             lo = mid
         else:
             hi = mid
 
-    assert best_tuple is not None
     raw_donor.close()
     inst, d_cap, lsy, stem_final = best_tuple
     return inst, donor_copyright, int(round(best_w)), "AUTO", d_cap, lsy, stem_final
 
 
 # ---------------------------------------------------------------------------
-# Custom monoline Dune vector glyph builders (pure circular TrueType curves)
+# Pure-circle vector drawing primitives
 # ---------------------------------------------------------------------------
 
 def arc_to(
@@ -532,12 +558,9 @@ def arc_to(
     r: float,
     start_deg: float,
     end_deg: float,
-    max_step_deg: float = 30.0,
+    max_step_deg: float = 24.0,
 ) -> None:
-    """
-    Append a smooth quadratic circular arc from start_deg to end_deg (angles in degrees,
-    standard Cartesian CCW-positive). Max step 30 deg keeps radial error under 0.06%.
-    """
+    """Append a smooth quadratic circular arc from start_deg to end_deg (radial error < 0.04%)."""
     delta = end_deg - start_deg
     if abs(delta) < 1e-6:
         return
@@ -549,9 +572,97 @@ def arc_to(
         a1 = start_deg + (i + 1) * step
         am = math.radians((a0 + a1) * 0.5)
         a1r = math.radians(a1)
-        ctrl = (cx + rm * math.cos(am), cy + rm * math.sin(am))
-        end = (cx + r * math.cos(a1r), cy + r * math.sin(a1r))
-        pen.qCurveTo(ctrl, end)
+        pen.qCurveTo(
+            (cx + rm * math.cos(am), cy + rm * math.sin(am)),
+            (cx + r * math.cos(a1r), cy + r * math.sin(a1r)),
+        )
+
+
+def _sample_quad(
+    p0: Tuple[float, float],
+    p1: Tuple[float, float],
+    p2: Tuple[float, float],
+    steps: int = 18,
+) -> List[Tuple[float, float]]:
+    pts: List[Tuple[float, float]] = []
+    for k in range(steps + 1):
+        t = k / steps
+        mt = 1.0 - t
+        pts.append((
+            mt * mt * p0[0] + 2.0 * mt * t * p1[0] + t * t * p2[0],
+            mt * mt * p0[1] + 2.0 * mt * t * p1[1] + t * t * p2[1],
+        ))
+    return pts
+
+
+def _stroke_sides(
+    spine: Sequence[Tuple[float, float]],
+    stroke_w: float,
+) -> Tuple[List[Tuple[float, float]], List[Tuple[float, float]]]:
+    n = len(spine)
+    half = stroke_w * 0.5
+
+    def unit_left_n(a: Tuple[float, float], b: Tuple[float, float]) -> Tuple[float, float]:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(dx, dy)
+        return (-dy / L, dx / L) if L > 1e-6 else (0.0, 1.0)
+
+    left: List[Tuple[float, float]] = []
+    right: List[Tuple[float, float]] = []
+    for i in range(n):
+        if i == 0:
+            nv = unit_left_n(spine[0], spine[1])
+            ox, oy = half * nv[0], half * nv[1]
+        elif i == n - 1:
+            nv = unit_left_n(spine[-2], spine[-1])
+            ox, oy = half * nv[0], half * nv[1]
+        else:
+            n1 = unit_left_n(spine[i - 1], spine[i])
+            n2 = unit_left_n(spine[i], spine[i + 1])
+            dot = n1[0] * n2[0] + n1[1] * n2[1]
+            denom = max(0.35, 1.0 + dot)
+            ox = half * (n1[0] + n2[0]) / denom
+            oy = half * (n1[1] + n2[1]) / denom
+            olen = math.hypot(ox, oy)
+            if olen > half * 1.8:
+                ox *= (half * 1.8) / olen
+                oy *= (half * 1.8) / olen
+        left.append((spine[i][0] + ox, spine[i][1] + oy))
+        right.append((spine[i][0] - ox, spine[i][1] - oy))
+    return left, right
+
+
+def _emit_poly(
+    pen: RecordingPen,
+    pts: Sequence[Tuple[float, float]],
+    *,
+    want_cw: bool = True,
+) -> None:
+    if len(pts) < 3:
+        return
+    a = _polygon_signed_area(pts)
+    ordered = list(reversed(pts)) if ((want_cw and a > 0) or (not want_cw and a < 0)) else list(pts)
+    pen.moveTo(ordered[0])
+    for p in ordered[1:]:
+        pen.lineTo(p)
+    pen.closePath()
+
+
+def _emit_stroke(
+    pen: RecordingPen,
+    spine: Sequence[Tuple[float, float]],
+    stroke_w: float,
+    *,
+    clip_y0: Optional[float] = None,
+    clip_y1: Optional[float] = None,
+) -> None:
+    left, right = _stroke_sides(spine, stroke_w)
+    pts = left + list(reversed(right))
+    if clip_y0 is not None:
+        pts = [(x, max(clip_y0, y)) for x, y in pts]
+    if clip_y1 is not None:
+        pts = [(x, min(clip_y1, y)) for x, y in pts]
+    _emit_poly(pen, pts, want_cw=True)
 
 
 def _finalize_recorded_glyph(rec: RecordingPen):
@@ -560,6 +671,10 @@ def _finalize_recorded_glyph(rec: RecordingPen):
     rec.replay(round_pen)
     return tt_pen.glyph()
 
+
+# ---------------------------------------------------------------------------
+# Custom lowercase Dune glyphs (n, m, u, r, refined floating-bar e)
+# ---------------------------------------------------------------------------
 
 def build_spurless_n(
     *,
@@ -570,7 +685,6 @@ def build_spurless_n(
     rsb: float,
     tracking_delta: int,
 ):
-    """Spurless pure-semicircle arch `n`, directly mirroring Dune Rise uppercase `N`."""
     ov = round(x_height * 0.018)
     min_w = max(3.2 * stroke_w, x_height * 0.76)
     max_w = min(x_height * 1.02, 2.0 * (x_height + ov - stroke_w * 0.5))
@@ -591,9 +705,7 @@ def build_spurless_n(
     arc_to(rec, cx, y_arch, r_in, 0.0, 180.0)
     rec.lineTo((x0 + stroke_w, 0.0))
     rec.closePath()
-
-    adv = max(1, int(round(x0 + w + rsb)) + tracking_delta)
-    return _finalize_recorded_glyph(rec), (adv, int(round(x0)))
+    return _finalize_recorded_glyph(rec), (max(1, int(round(x0 + w + rsb)) + tracking_delta), int(round(x0)))
 
 
 def build_spurless_u(
@@ -605,7 +717,6 @@ def build_spurless_u(
     rsb: float,
     tracking_delta: int,
 ):
-    """Spurless inverted pure-semicircle arch `u`, directly mirroring Dune Rise `U`."""
     ov = round(x_height * 0.018)
     min_w = max(3.2 * stroke_w, x_height * 0.76)
     max_w = min(x_height * 1.02, 2.0 * (x_height + ov - stroke_w * 0.5))
@@ -626,9 +737,7 @@ def build_spurless_u(
     rec.lineTo((x0 + w, y_arch))
     arc_to(rec, cx, y_arch, r_out, 360.0, 180.0)
     rec.closePath()
-
-    adv = max(1, int(round(x0 + w + rsb)) + tracking_delta)
-    return _finalize_recorded_glyph(rec), (adv, int(round(x0)))
+    return _finalize_recorded_glyph(rec), (max(1, int(round(x0 + w + rsb)) + tracking_delta), int(round(x0)))
 
 
 def build_spurless_m(
@@ -640,7 +749,6 @@ def build_spurless_m(
     rsb: float,
     tracking_delta: int,
 ):
-    """Spurless double-arch `m` with shared monoline center stem mirroring Dune Rise `M`."""
     ov = round(x_height * 0.018)
     desired_arch_w = (target_total_width + stroke_w) * 0.5
     min_arch_w = max(2.85 * stroke_w, x_height * 0.62)
@@ -672,9 +780,7 @@ def build_spurless_m(
     arc_to(rec, cx1, y_arch, r_in, 0.0, 180.0)
     rec.lineTo((x0 + stroke_w, 0.0))
     rec.closePath()
-
-    adv = max(1, int(round(x0 + w_total + rsb)) + tracking_delta)
-    return _finalize_recorded_glyph(rec), (adv, int(round(x0)))
+    return _finalize_recorded_glyph(rec), (max(1, int(round(x0 + w_total + rsb)) + tracking_delta), int(round(x0)))
 
 
 def build_circular_r(
@@ -686,7 +792,6 @@ def build_circular_r(
     tracking_delta: int,
     end_deg: float = 52.0,
 ):
-    """Spurless vertical stem sweeping into a pure circular-arc shoulder `r`."""
     ov = round(x_height * 0.018)
     r_out = max(stroke_w * 1.6, min(n_width * 0.5, x_height + ov - stroke_w * 0.5))
     r_in = r_out - stroke_w
@@ -705,65 +810,308 @@ def build_circular_r(
     rec.closePath()
 
     x_end = cx + r_out * math.cos(end_rad)
-    rsb = max(18.0, lsb * 0.38)
-    adv = max(1, int(round(x_end + rsb)) + tracking_delta)
-    return _finalize_recorded_glyph(rec), (adv, int(round(x0)))
+    # Tight right sidebearing under curved overhang for balanced re/ra/ro spacing.
+    rsb = max(14.0, lsb * 0.30)
+    return _finalize_recorded_glyph(rec), (max(1, int(round(x_end + rsb)) + tracking_delta), int(round(x0)))
 
 
-def build_open_circular_e(
+def build_signature_floating_e(
     *,
     x_height: float,
     stroke_w: float,
     lsb: float,
     tracking_delta: int,
-    cut_deg: float = -34.0,
 ):
-    """Pure circular bowl `e` with wide open lower-right aperture echoing Dune Rise `E`."""
+    """
+    Refined Dune signature floating-bar `e` echoing uppercase `E`:
+    - Pure circular outer C-bowl with crisp upper cut (+12 deg) and open lower jaw (-36 deg)
+    - Lengthened floating horizontal pill bar with tightened left/right gaps so it reads
+      unmistakably as `e` (never `c`) even at 12sp subtitle sizes.
+    """
     ov = round(x_height * 0.018)
     cy = x_height * 0.5
     r_out = x_height * 0.5 + ov
     r_in = r_out - stroke_w
-    x0 = max(24.0, lsb * 0.72)
+    x0 = max(22.0, lsb * 0.68)
     cx = x0 + r_out
 
-    y_bar_mid = cy + stroke_w * 0.10
-    max_offset = r_in * 0.44
-    y_bar_top = min(cy + max_offset, y_bar_mid + stroke_w * 0.5)
-    y_bar_bot = max(cy - max_offset, y_bar_mid - stroke_w * 0.5)
-
-    ang_bot_out_deg = math.degrees(math.asin((y_bar_bot - cy) / r_out))
-    ang_bot_in_deg = math.degrees(math.asin((y_bar_bot - cy) / r_in))
-    ang_top_in_deg = math.degrees(math.asin((y_bar_top - cy) / r_in))
-    ang_bot_out_rad = math.radians(ang_bot_out_deg)
-    ang_bot_in_rad = math.radians(ang_bot_in_deg)
-    ang_top_in_rad = math.radians(ang_top_in_deg)
-    cut_rad = math.radians(cut_deg)
+    up_deg, lo_deg = 12.0, -36.0
+    up_r, lo_r = math.radians(up_deg), math.radians(lo_deg)
 
     rec = RecordingPen()
-    # Contour 1: outer body (clockwise, area < 0)
-    rec.moveTo((cx + r_out * math.cos(ang_bot_out_rad), y_bar_bot))
-    rec.lineTo((cx + r_in * math.cos(math.pi - ang_bot_in_rad), y_bar_bot))
-    arc_to(rec, cx, cy, r_in, 180.0 - ang_bot_in_deg, 360.0 + cut_deg)
-    rec.lineTo((cx + r_out * math.cos(cut_rad), cy + r_out * math.sin(cut_rad)))
-    arc_to(rec, cx, cy, r_out, 360.0 + cut_deg, ang_bot_out_deg)
+    # Contour 1: outer circular C-bowl (exact CW, area < 0)
+    rec.moveTo((cx + r_out * math.cos(lo_r), cy + r_out * math.sin(lo_r)))
+    arc_to(rec, cx, cy, r_out, 360.0 + lo_deg, up_deg)
+    rec.lineTo((cx + r_in * math.cos(up_r), cy + r_in * math.sin(up_r)))
+    arc_to(rec, cx, cy, r_in, up_deg, 360.0 + lo_deg)
     rec.closePath()
 
-    # Contour 2: upper D-shaped counter hole (counter-clockwise, area > 0)
-    rec.moveTo((cx + r_in * math.cos(ang_top_in_rad), y_bar_top))
-    arc_to(rec, cx, cy, r_in, ang_top_in_deg, 180.0 - ang_top_in_deg)
+    # Contour 2: lengthened floating horizontal bar echoing Dune `E` (exact CW, area < 0)
+    bar_h = stroke_w * 0.88
+    bar_r = bar_h * 0.5
+    bar_y = cy + stroke_w * 0.06
+    bx0 = (cx - r_in) + stroke_w * 0.36
+    bx1 = (cx + r_out) - stroke_w * 0.06
+    by0 = bar_y - bar_r
+    by1 = bar_y + bar_r
+    rec.moveTo((bx0 + bar_r, by1))
+    rec.lineTo((bx1, by1))
+    rec.lineTo((bx1, by0))
+    rec.lineTo((bx0 + bar_r, by0))
+    arc_to(rec, bx0 + bar_r, bar_y, bar_r, 270.0, 90.0)
     rec.closePath()
 
-    rsb = max(24.0, lsb * 0.65)
-    adv = max(1, int(round(x0 + 2.0 * r_out + rsb)) + tracking_delta)
-    return _finalize_recorded_glyph(rec), (adv, int(round(x0)))
+    rsb = max(22.0, lsb * 0.62)
+    return _finalize_recorded_glyph(rec), (max(1, int(round(x0 + 2.0 * r_out + rsb)) + tracking_delta), int(round(x0)))
 
 
 # ---------------------------------------------------------------------------
-# Font table helpers & validation
+# Original bespoke tabular Onyx geometric numerals (0-9) & circular colon (:)
+# ---------------------------------------------------------------------------
+
+def _draw_numeral_0_rec(rec: RecordingPen, H: float, s: float) -> None:
+    half_w = 280.0
+    r_out = half_w
+    r_in = r_out - s
+    y_bot = -NUMERAL_OVERSHOOT + r_out
+    y_top = (H + NUMERAL_OVERSHOOT) - r_out
+    cx = NUMERAL_CENTER_X
+
+    # Outer capsule (CW)
+    rec.moveTo((cx - r_out, y_bot))
+    rec.lineTo((cx - r_out, y_top))
+    arc_to(rec, cx, y_top, r_out, 180.0, 0.0)
+    rec.lineTo((cx + r_out, y_bot))
+    arc_to(rec, cx, y_bot, r_out, 360.0, 180.0)
+    rec.closePath()
+    # Inner counter (CCW)
+    rec.moveTo((cx - r_in, y_bot))
+    arc_to(rec, cx, y_bot, r_in, 180.0, 360.0)
+    rec.lineTo((cx + r_in, y_top))
+    arc_to(rec, cx, y_top, r_in, 0.0, 180.0)
+    rec.closePath()
+
+
+def _draw_numeral_1_rec(rec: RecordingPen, H: float, s: float) -> None:
+    sx = NUMERAL_CENTER_X + 64.0
+    xl, xr = sx - s * 0.5, sx + s * 0.5
+    ang = math.radians(38.0)
+    nose_len = 165.0
+    top_tip = (xl - nose_len * math.cos(ang), H - nose_len * math.sin(ang))
+    bot_tip = (top_tip[0] + s * math.sin(ang), top_tip[1] - s * math.cos(ang))
+    t_hit = (xl - bot_tip[0]) / math.cos(ang)
+    y_hit = bot_tip[1] + t_hit * math.sin(ang)
+    _emit_poly(rec, [top_tip, (xl, H), (xr, H), (xr, 0.0), (xl, 0.0), (xl, y_hit), bot_tip], want_cw=True)
+
+
+def _draw_numeral_2_rec(rec: RecordingPen, H: float, s: float) -> None:
+    cx = NUMERAL_CENTER_X
+    r_mid = 232.0
+    cy = (H + NUMERAL_OVERSHOOT) - s * 0.5 - r_mid
+    xl, xr = cx - 265.0, cx + 265.0
+    spine: List[Tuple[float, float]] = []
+    for k in range(21):
+        a = math.radians(166.0 - k * (166.0 + 42.0) / 20.0)
+        spine.append((cx + r_mid * math.cos(a), cy + r_mid * math.sin(a)))
+    spine.append((xl + 58.0, s * 0.5))
+    spine.append((xr, s * 0.5))
+    _emit_stroke(rec, spine, s, clip_y0=0.0)
+
+
+def _draw_numeral_3_rec(rec: RecordingPen, H: float, s: float) -> None:
+    cx = NUMERAL_CENTER_X - 8.0
+    r_hi = 186.0
+    cy_hi = (H + NUMERAL_OVERSHOOT) - s * 0.5 - r_hi
+    r_lo = 212.0
+    cy_lo = (-NUMERAL_OVERSHOOT) + s * 0.5 + r_lo
+    ro_hi, ri_hi = r_hi + s * 0.5, r_hi - s * 0.5
+    ro_lo, ri_lo = r_lo + s * 0.5, r_lo - s * 0.5
+
+    y_waist = 0.5 * (cy_hi - r_hi + cy_lo + r_lo)
+    y_mid_t, y_mid_b = y_waist + s * 0.5, y_waist - s * 0.5
+    t_hi, t_lo = math.radians(152.0), math.radians(-154.0)
+
+    a_hi_out = math.degrees(math.asin(max(-0.95, min(0.95, (y_mid_t - cy_hi) / ro_hi))))
+    a_lo_out = math.degrees(math.asin(max(-0.95, min(0.95, (y_mid_b - cy_lo) / ro_lo))))
+    ang_hi_in = math.degrees(math.asin(max(-0.95, min(0.95, (y_mid_t - cy_hi) / ri_hi))))
+    ang_lo_in = math.degrees(math.asin(max(-0.95, min(0.95, (y_mid_b - cy_lo) / ri_lo))))
+    x_mid_l = cx - s * 0.95
+
+    rec.moveTo((cx + ro_hi * math.cos(t_hi), cy_hi + ro_hi * math.sin(t_hi)))
+    arc_to(rec, cx, cy_hi, ro_hi, 152.0, a_hi_out)
+    rec.lineTo((cx + ro_lo * math.cos(math.radians(a_lo_out)), cy_lo + ro_lo * math.sin(math.radians(a_lo_out))))
+    arc_to(rec, cx, cy_lo, ro_lo, a_lo_out, -154.0)
+    rec.lineTo((cx + ri_lo * math.cos(t_lo), cy_lo + ri_lo * math.sin(t_lo)))
+    arc_to(rec, cx, cy_lo, ri_lo, -154.0, ang_lo_in)
+    rec.lineTo((x_mid_l, y_mid_b))
+    rec.lineTo((x_mid_l, y_mid_t))
+    rec.lineTo((cx + ri_hi * math.cos(math.radians(ang_hi_in)), y_mid_t))
+    arc_to(rec, cx, cy_hi, ri_hi, ang_hi_in, 152.0)
+    rec.closePath()
+
+
+def _draw_numeral_4_rec(rec: RecordingPen, H: float, s: float) -> None:
+    """Original open-top sci-fi geometric 4: curved left sweep + horizontal bar + open stem."""
+    cx = NUMERAL_CENTER_X
+    x_stem = cx + 132.0
+    y_bar = 258.0
+    xl, xr = cx - 258.0, cx + 272.0
+
+    spine_l = _sample_quad((x_stem - 105.0, H), (xl + 58.0, y_bar + 275.0), (xl + 36.0, y_bar + 12.0), 18)
+    spine_l.append((xl + 36.0, y_bar))
+    spine_l.append((xr, y_bar))
+    _emit_stroke(rec, spine_l, s, clip_y1=H)
+
+    stem_pts = [
+        (x_stem - s * 0.5, 540.0),
+        (x_stem + s * 0.5, 540.0),
+        (x_stem + s * 0.5, 0.0),
+        (x_stem - s * 0.5, 0.0),
+    ]
+    _emit_poly(rec, stem_pts, want_cw=True)
+
+
+def _draw_numeral_5_rec(rec: RecordingPen, H: float, s: float) -> None:
+    cx = NUMERAL_CENTER_X + 10.0
+    r_mid = 218.0
+    cy = (-NUMERAL_OVERSHOOT) + s * 0.5 + r_mid
+    xl, xr = NUMERAL_CENTER_X - 208.0, NUMERAL_CENTER_X + 225.0
+    spine: List[Tuple[float, float]] = [(xr, H - s * 0.5), (xl, H - s * 0.5), (xl, cy + 165.0)]
+    for k in range(21):
+        a = math.radians(138.0 - k * (138.0 + 158.0) / 20.0)
+        spine.append((cx + r_mid * math.cos(a), cy + r_mid * math.sin(a)))
+    _emit_stroke(rec, spine, s, clip_y1=H)
+
+
+def _draw_numeral_6_rec(rec: RecordingPen, H: float, s: float) -> None:
+    """Pure circular lower bowl + wide sweeping C/G upper arc (2 non-overlapping contours)."""
+    cx = NUMERAL_CENTER_X
+    r_out = 262.0
+    r_in = r_out - s
+    cy = r_out - NUMERAL_OVERSHOOT
+
+    p0 = (cx - (r_out - s * 0.5), cy)
+    p1 = (cx - (r_out - s * 0.5), H + NUMERAL_OVERSHOOT + 40.0)
+    p2 = (cx + 150.0, H - 36.0)
+    spine = _sample_quad(p0, p1, p2, 18)
+    left, right = _stroke_sides(spine, s)
+
+    hit_idx = 0
+    for i in range(len(right) - 1, -1, -1):
+        if math.hypot(right[i][0] - cx, right[i][1] - cy) <= r_out:
+            hit_idx = i
+            break
+    hx, hy = right[hit_idx]
+    hit_deg = math.degrees(math.atan2(hy - cy, hx - cx))
+
+    rec.moveTo((cx - r_out, cy))
+    for p in left[1:]:
+        rec.lineTo(p)
+    for p in reversed(right[hit_idx:]):
+        rec.lineTo(p)
+    arc_to(rec, cx, cy, r_out, hit_deg, -180.0)
+    rec.closePath()
+
+    rec.moveTo((cx + r_in, cy))
+    arc_to(rec, cx, cy, r_in, 0.0, 360.0)
+    rec.closePath()
+
+
+def _draw_numeral_7_rec(rec: RecordingPen, H: float, s: float) -> None:
+    cx = NUMERAL_CENTER_X
+    xl, xr = cx - 262.0, cx + 262.0
+    x_foot = cx - 102.0
+    y_bar_bot = H - s
+    # Explicit right/left curved edges joined cleanly under the top bar (zero miter crossing).
+    right_curve = _sample_quad((xr, y_bar_bot), (cx - 10.0, H * 0.45), (x_foot + s, 0.0), 18)
+    left_curve = _sample_quad((xr - s - 16.0, y_bar_bot), (cx - 10.0 - s, H * 0.45), (x_foot, 0.0), 18)
+    pts: List[Tuple[float, float]] = [(xl, H), (xr, H)]
+    pts.extend(right_curve)
+    pts.extend(reversed(left_curve))
+    pts.append((xl, y_bar_bot))
+    _emit_poly(rec, pts, want_cw=True)
+
+
+def _draw_numeral_8_rec(rec: RecordingPen, H: float, s: float) -> None:
+    """Monoline stacked circles with subtly fuller lower bowl (3 non-overlapping contours)."""
+    cx = NUMERAL_CENTER_X
+    r_hi = 208.0
+    cy_hi = (H + NUMERAL_OVERSHOOT) - r_hi
+    r_lo = 236.0
+    cy_lo = (-NUMERAL_OVERSHOOT) + r_lo
+    d = cy_hi - cy_lo
+    a = (r_lo**2 - r_hi**2 + d**2) / (2.0 * d)
+    y_m = cy_lo + a
+    x_m = math.sqrt(max(0.0, r_lo**2 - a**2))
+    ang_lo = math.degrees(math.atan2(y_m - cy_lo, x_m))
+    ang_hi = math.degrees(math.atan2(y_m - cy_hi, x_m))
+
+    # Outer figure-8 silhouette (exact CW)
+    rec.moveTo((cx - x_m, y_m))
+    arc_to(rec, cx, cy_hi, r_hi, 180.0 - ang_hi, ang_hi)
+    arc_to(rec, cx, cy_lo, r_lo, ang_lo, -180.0 - ang_lo)
+    rec.closePath()
+
+    # Upper & lower inner circles (exact CCW holes)
+    ri_hi = r_hi - s
+    rec.moveTo((cx + ri_hi, cy_hi))
+    arc_to(rec, cx, cy_hi, ri_hi, 0.0, 360.0)
+    rec.closePath()
+
+    ri_lo = r_lo - s
+    rec.moveTo((cx + ri_lo, cy_lo))
+    arc_to(rec, cx, cy_lo, ri_lo, 0.0, 360.0)
+    rec.closePath()
+
+
+def _draw_numeral_9_rec(rec: RecordingPen, H: float, s: float) -> None:
+    """Exact 180-degree rotational twin of 6 (determinant +1 preserves CW/CCW winding)."""
+    tmp = RecordingPen()
+    _draw_numeral_6_rec(tmp, H, s)
+    t_pen = TransformPen(rec, (-1.0, 0.0, 0.0, -1.0, 2.0 * NUMERAL_CENTER_X, H))
+    tmp.replay(t_pen)
+
+
+NUMERAL_BUILDERS: Dict[str, Callable[[RecordingPen, float, float], None]] = {
+    "0": _draw_numeral_0_rec,
+    "1": _draw_numeral_1_rec,
+    "2": _draw_numeral_2_rec,
+    "3": _draw_numeral_3_rec,
+    "4": _draw_numeral_4_rec,
+    "5": _draw_numeral_5_rec,
+    "6": _draw_numeral_6_rec,
+    "7": _draw_numeral_7_rec,
+    "8": _draw_numeral_8_rec,
+    "9": _draw_numeral_9_rec,
+}
+
+
+def build_onyx_numeral(digit: str, *, cap_height: float, stroke_w: float, tracking_delta: int):
+    rec = RecordingPen()
+    NUMERAL_BUILDERS[digit](rec, cap_height, stroke_w)
+    glyph = _finalize_recorded_glyph(rec)
+    adv = NUMERAL_ADVANCE + tracking_delta
+    return glyph, (adv, 0)
+
+
+def build_centered_colon(*, cap_height: float, stroke_w: float):
+    """Pure circular colon vertically centered to Onyx numerals for jitter-free timestamps."""
+    adv = 236
+    cx = adv * 0.5
+    r = stroke_w * 0.56
+    rec = RecordingPen()
+    for cy in (cap_height * 0.30, cap_height * 0.70):
+        rec.moveTo((cx - r, cy))
+        arc_to(rec, cx, cy, r, 180.0, -180.0)
+        rec.closePath()
+    return _finalize_recorded_glyph(rec), (adv, int(round(cx - r)))
+
+
+# ---------------------------------------------------------------------------
+# Font tables, GPOS kerning & validation
 # ---------------------------------------------------------------------------
 
 def update_unicode_cmaps(font: TTFont, mapping: Dict[int, str]) -> None:
-    """Update every Unicode cmap subtable (and ASCII range in format 0) consistently."""
     for subtable in font["cmap"].tables:
         if subtable.isUnicode():
             for cp, gname in mapping.items():
@@ -774,6 +1122,64 @@ def update_unicode_cmaps(font: TTFont, mapping: Dict[int, str]) -> None:
             for cp, gname in mapping.items():
                 if 0 <= cp < 128:
                     subtable.cmap[cp] = gname
+
+
+def apply_custom_gpos_kerning(font: TTFont, pairs: Sequence[Tuple[str, str, int]]) -> None:
+    """Append a GPOS PairPosFormat1 lookup for Onyx kerning pairs without touching digits."""
+    if "GPOS" not in font:
+        return
+    cmap = font.getBestCmap() or {}
+    grouped: Dict[str, List[Tuple[str, int]]] = {}
+    for ch_l, ch_r, val in pairs:
+        if val == 0:
+            continue
+        gl = cmap.get(ord(ch_l))
+        gr = cmap.get(ord(ch_r))
+        if gl and gr:
+            grouped.setdefault(gl, []).append((gr, int(val)))
+    if not grouped:
+        return
+
+    gpos = font["GPOS"].table
+    if not gpos.LookupList:
+        return
+
+    first_glyphs = sorted(grouped.keys(), key=lambda g: font.getGlyphID(g))
+    subtable = otTables.PairPos()
+    subtable.Format = 1
+    subtable.Coverage = otTables.Coverage()
+    subtable.Coverage.glyphs = first_glyphs
+    subtable.ValueFormat1 = 4  # XAdvance
+    subtable.ValueFormat2 = 0
+    subtable.PairSet = []
+    for gl in first_glyphs:
+        ps = otTables.PairSet()
+        ps.PairValueRecord = []
+        for gr, x_adv in sorted(grouped[gl], key=lambda item: font.getGlyphID(item[0])):
+            pvr = otTables.PairValueRecord()
+            pvr.SecondGlyph = gr
+            vr1 = otTables.ValueRecord()
+            vr1.XAdvance = x_adv
+            pvr.Value1 = vr1
+            pvr.Value2 = None
+            ps.PairValueRecord.append(pvr)
+        subtable.PairSet.append(ps)
+
+    lookup = otTables.Lookup()
+    lookup.LookupType = 2  # Pair Adjustment
+    lookup.LookupFlag = 0
+    lookup.SubTable = [subtable]
+    lookup.SubTableCount = 1
+
+    new_idx = len(gpos.LookupList.Lookup)
+    gpos.LookupList.Lookup.append(lookup)
+    gpos.LookupList.LookupCount = len(gpos.LookupList.Lookup)
+
+    if gpos.FeatureList:
+        for fr in gpos.FeatureList.FeatureRecord:
+            if fr.FeatureTag == "kern":
+                fr.Feature.LookupListIndex.append(new_idx)
+                fr.Feature.LookupCount = len(fr.Feature.LookupListIndex)
 
 
 def get_name_string(font: TTFont, name_id: int) -> Optional[str]:
@@ -806,23 +1212,22 @@ def get_name_string(font: TTFont, name_id: int) -> Optional[str]:
 def apply_ofl_name_table(
     base_font: TTFont,
     *,
-    spec: VariantSpec,
+    spec: FinalistSpec,
     base_copyright: str,
     donor_copyright: str,
 ) -> None:
-    """Set SIL OFL 1.1 compliant variant naming and combined attribution."""
     name_tbl = base_font["name"]
     combined_copyright = (
         f"{base_copyright} | {donor_copyright} | "
-        f"{spec.family_name} — circular geometric derivative under SIL OFL 1.1."
+        f"{spec.family_name} — custom Onyx Dune & geometric numerals under SIL OFL 1.1."
     )
     records = {
         0: combined_copyright,
         1: spec.family_name,
         2: "Regular",
-        3: f"{spec.ps_name}-v2",
+        3: f"{spec.ps_name}-v3",
         4: f"{spec.family_name} Regular",
-        5: "Version 2.000; Onyx Foundry",
+        5: "Version 3.000; Onyx Foundry",
         6: spec.ps_name,
         13: "SIL Open Font License 1.1",
         14: "https://scripts.sil.org/OFL",
@@ -837,21 +1242,11 @@ def apply_ofl_name_table(
         name_tbl.setName(mac_safe, nid, 1, 0, 0)
 
 
-def _polygon_signed_area(pts: Sequence[Tuple[float, float]]) -> float:
-    n = len(pts)
-    if n < 3:
-        return 0.0
-    return 0.5 * sum(
-        pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1]
-        for i in range(n)
-    )
-
-
-def validate_compiled_font(ttf_path: Path, custom_glyphs: Tuple[str, ...]) -> None:
-    """Verify cmap coverage, uppercase/lowercase separation, valid bounds & contour winding."""
+def validate_compiled_font(ttf_path: Path, spec: FinalistSpec, expected_num_adv: int) -> None:
     font = TTFont(str(ttf_path))
     cmap = font.getBestCmap() or {}
     glyf = font["glyf"]
+    hmtx = font["hmtx"]
 
     required_cps = (
         list(range(0x0041, 0x005B))       # A-Z
@@ -864,71 +1259,71 @@ def validate_compiled_font(ttf_path: Path, custom_glyphs: Tuple[str, ...]) -> No
         font.close()
         raise RuntimeError(f"Validation failed in {ttf_path.name}: missing {', '.join(missing)}")
 
-    if cmap.get(0x0042) == cmap.get(0x0062):
+    if cmap.get(0x0042) == cmap.get(0x0062) or cmap.get(0x0044) == cmap.get(0x0064):
         font.close()
-        raise RuntimeError(f"Collision between uppercase B and lowercase b in {ttf_path.name}")
-    if cmap.get(0x0044) == cmap.get(0x0064):
-        font.close()
-        raise RuntimeError(f"Collision between uppercase D and lowercase d in {ttf_path.name}")
+        raise RuntimeError(f"Uppercase/lowercase B/D collision in {ttf_path.name}")
 
-    # Validate custom vector glyph geometry & TrueType winding (outer CW < 0, hole CCW > 0).
-    for ch in custom_glyphs:
-        gname = cmap[ord(ch)]
-        g = glyf[gname]
-        g.recalcBounds(glyf)
-        if g.numberOfContours <= 0:
-            font.close()
-            raise RuntimeError(f"Custom glyph '{ch}' has no contours in {ttf_path.name}")
-        if g.xMax <= g.xMin or g.yMax <= g.yMin:
-            font.close()
-            raise RuntimeError(f"Custom glyph '{ch}' has degenerate bounds in {ttf_path.name}")
-        polys = glyph_to_polylines(font, gname)
-        areas = [_polygon_signed_area(p) for p in polys]
-        if not areas or areas[0] >= 0:
+    # Confirm all numerals 0-9 share identical tabular advance width and valid winding.
+    for d in "0123456789":
+        gn = cmap[ord(d)]
+        adv, _ = hmtx[gn]
+        if adv != expected_num_adv:
             font.close()
             raise RuntimeError(
-                f"Custom glyph '{ch}' outer contour is not clockwise (areas={areas}) in {ttf_path.name}"
+                f"Numeral '{d}' advanceWidth={adv} != tabular {expected_num_adv} in {ttf_path.name}"
             )
-        for hole_area in areas[1:]:
-            if hole_area <= 0:
-                font.close()
-                raise RuntimeError(
-                    f"Custom glyph '{ch}' inner hole contour is not CCW (areas={areas}) in {ttf_path.name}"
-                )
+        g = glyf[gn]
+        g.recalcBounds(glyf)
+        if g.numberOfContours <= 0 or g.xMax <= g.xMin or g.yMax <= g.yMin:
+            font.close()
+            raise RuntimeError(f"Numeral '{d}' has invalid bounds/contours in {ttf_path.name}")
+        areas = [_polygon_signed_area(p) for p in glyph_to_polylines(font, gn)]
+        if not areas or areas[0] >= 0:
+            font.close()
+            raise RuntimeError(f"Numeral '{d}' outer contour not CW (areas={areas}) in {ttf_path.name}")
+        if d in ("0", "6", "8", "9"):
+            for ha in areas[1:]:
+                if ha <= 0:
+                    font.close()
+                    raise RuntimeError(f"Numeral '{d}' hole contour not CCW (areas={areas}) in {ttf_path.name}")
 
-    # Check vertical metrics are generous and unclipped.
+    # Validate custom lowercase glyph contours & winding.
+    for ch in spec.custom_lower_glyphs:
+        gn = cmap[ord(ch)]
+        areas = [_polygon_signed_area(p) for p in glyph_to_polylines(font, gn)]
+        if not areas or any(a >= 0 for a in areas):
+            font.close()
+            raise RuntimeError(f"Custom glyph '{ch}' contour winding error (areas={areas}) in {ttf_path.name}")
+
     hhea = font["hhea"]
     os2 = font["OS/2"]
-    if hhea.ascent <= 0 or hhea.descent >= 0:
+    if hhea.ascent <= 0 or hhea.descent >= 0 or os2.usWinAscent < hhea.ascent or os2.usWinDescent < abs(hhea.descent):
         font.close()
-        raise RuntimeError(f"Invalid hhea metrics ({hhea.ascent}, {hhea.descent}) in {ttf_path.name}")
-    if os2.usWinAscent < hhea.ascent or os2.usWinDescent < abs(hhea.descent):
-        font.close()
-        raise RuntimeError(f"OS/2 win metrics tighter than hhea in {ttf_path.name}")
+        raise RuntimeError(f"Invalid vertical metrics in {ttf_path.name}")
 
     font.close()
     _ = ImageFont.truetype(str(ttf_path), size=64)
 
 
 # ---------------------------------------------------------------------------
-# Hybrid font builder
+# Finalist font builder
 # ---------------------------------------------------------------------------
 
-def build_variant(
+def build_finalist(
     *,
-    spec: VariantSpec,
+    spec: FinalistSpec,
     dune_path: Path,
     donor_path: Path,
+    target_stroke_w: float,
     weight_arg: str,
     target_x_ratio: float,
     width_override: Optional[float],
     tracking_delta: int,
     out_dir: Path,
 ) -> BuildReport:
-    """Build one complete Onyx Dune circular hybrid TTF variant and validate it."""
     width_mult = spec.default_width if width_override is None else width_override
 
-    # Step 1: Open a fresh copy of Dune_Rise.ttf
+    # Step 1: Open fresh copy of Dune_Rise.ttf
     base_font = TTFont(str(dune_path))
     glyf = base_font["glyf"]
     hmtx = base_font["hmtx"]
@@ -954,10 +1349,22 @@ def build_variant(
     base_font.setGlyphOrder(glyph_order)
     update_unicode_cmaps(base_font, {0x0042: target_B, 0x0044: target_D})
 
-    # Step 3: Measure Dune Rise uppercase DNA & solve matching donor weight
-    base_cap_height = measure_cap_height(base_font)
-    base_stroke_w = measure_base_stroke_width(base_font)
+    # Step 3: Gently harmonize uppercase A-Z & base punctuation stroke weight to target_stroke_w
+    base_cap_height = measure_cap_height(base_font)  # 800.0
+    raw_base_stroke = measure_base_stroke_width(base_font)  # 67.0
+    thick_delta = max(0.0, (target_stroke_w - raw_base_stroke) * 0.5)
+    if thick_delta > 0.25:
+        updated_base_cmap = base_font.getBestCmap() or {}
+        thickened_names: set[str] = set()
+        for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ-/()+&.,":
+            gn = updated_base_cmap.get(ord(ch))
+            if gn and gn in glyf and gn not in thickened_names:
+                thicken_simple_glyph(glyf[gn], thick_delta)
+                glyf[gn].recalcBounds(glyf)
+                thickened_names.add(gn)
+    upper_stroke_w = measure_base_stroke_width(base_font)
 
+    # Step 4: Instantiate Outfit at exact weight matching upper_stroke_w
     (
         donor_font,
         donor_copyright,
@@ -965,32 +1372,28 @@ def build_variant(
         weight_mode,
         donor_cap_height,
         lower_scale_y,
-        donor_stem_w_final,
+        lower_stroke_w,
     ) = solve_donor_instance(
         donor_path=donor_path,
         weight_arg=weight_arg,
         base_cap_height=base_cap_height,
-        base_stroke_w=base_stroke_w,
+        target_stroke_w=upper_stroke_w,
         target_x_ratio=target_x_ratio,
         width_mult=width_mult,
         weight_hint=spec.default_weight_hint,
     )
-
     lower_scale_x = lower_scale_y * width_mult
     cap_scale_y = base_cap_height / donor_cap_height
     cap_scale_x = cap_scale_y * width_mult
 
-    # Step 4: Transplant donor lowercase (a-z), circular numerals (0-9), and UI symbols
     donor_glyph_set = donor_font.getGlyphSet()
     donor_cmap = donor_font.getBestCmap() or {}
     donor_hmtx = donor_font["hmtx"]
 
-    def copy_donor_glyph(cp: int, target_gname: str, sx: float, sy: float) -> Tuple[int, int]:
+    def copy_donor_glyph(cp: int, target_gname: str, sx: float, sy: float) -> None:
         src_gname = donor_cmap.get(cp)
         if not src_gname or src_gname not in donor_glyph_set:
-            raise RuntimeError(
-                f"Donor '{spec.base_font_name}' is missing U+{cp:04X} ({chr(cp)!r})."
-            )
+            raise RuntimeError(f"Outfit donor is missing U+{cp:04X} ({chr(cp)!r}).")
         rec_pen = DecomposingRecordingPen(donor_glyph_set)
         donor_glyph_set[src_gname].draw(rec_pen)
 
@@ -1001,117 +1404,134 @@ def build_variant(
 
         glyf[target_gname] = tt_pen.glyph()
         donor_adv, donor_lsb = donor_hmtx[src_gname]
-        new_adv = max(1, int(round(donor_adv * sx)) + tracking_delta)
-        new_lsb = int(round(donor_lsb * sx))
-        hmtx[target_gname] = (new_adv, new_lsb)
+        hmtx[target_gname] = (
+            max(1, int(round(donor_adv * sx)) + tracking_delta),
+            int(round(donor_lsb * sx)),
+        )
         if target_gname not in glyph_order:
             glyph_order.append(target_gname)
-        return new_adv, new_lsb
 
     cmap_updates: Dict[int, str] = {}
 
-    # Lowercase a-z scaled to exact target x-height
+    # Transplant Outfit lowercase a-z (including clean closed `e` for Variant B)
     for cp in range(0x0061, 0x007B):
         tname = f"onyx_low_{chr(cp)}"
         copy_donor_glyph(cp, tname, lower_scale_x, lower_scale_y)
         cmap_updates[cp] = tname
 
-    # Circular numerals 0-9 scaled to cap height (NOT inflated by Jost x-height boost)
-    for cp in range(0x0030, 0x003A):
-        tname = f"onyx_num_{chr(cp)}"
-        copy_donor_glyph(cp, tname, cap_scale_x, cap_scale_y)
-        cmap_updates[cp] = tname
-
-    # Missing UI symbols + vertically centered colon scaled to cap height
-    for cp, sym_name, force_replace in UI_SYMBOLS:
-        if (force_replace or cp not in base_cmap) and cp in donor_cmap:
+    # Transplant missing UI symbols from Outfit at cap-height scale
+    for cp, sym_name in UI_SYMBOLS:
+        if cp not in base_cmap and cp in donor_cmap:
             tname = f"onyx_sym_{sym_name}_{cp:04X}"
             copy_donor_glyph(cp, tname, cap_scale_x, cap_scale_y)
             cmap_updates[cp] = tname
 
-    # Step 5: Programmatically replace signature lowercase glyphs with monoline Dune vectors
-    if spec.custom_glyphs:
-        # Measure exact scaled metrics directly from the donor's transplanted 'n'/'m'/'x'
-        donor_n_bb = measure_glyph_bbox(donor_font, "n")
-        donor_m_bb = measure_glyph_bbox(donor_font, "m")
-        donor_x_h = measure_x_height(donor_font) * lower_scale_y
+    # Step 5: Custom monoline Dune lowercase glyphs (n, m, u, r, and signature e for Variant A)
+    donor_n_bb = measure_glyph_bbox(donor_font, "n")
+    donor_m_bb = measure_glyph_bbox(donor_font, "m")
+    donor_x_h = measure_x_height(donor_font) * lower_scale_y
+    donor_n_gname = donor_cmap.get(ord("n"))
+    donor_n_lsb_raw = float(donor_hmtx[donor_n_gname][1]) * lower_scale_x if donor_n_gname else 52.0
+    donor_n_lsb = max(32.0, min(upper_stroke_w * 1.15, donor_n_lsb_raw))
 
-        donor_n_gname = donor_cmap.get(ord("n"))
-        donor_n_lsb_raw = float(donor_hmtx[donor_n_gname][1]) * lower_scale_x if donor_n_gname else 52.0
-        donor_n_lsb = max(32.0, min(donor_stem_w_final * 1.25, donor_n_lsb_raw))
+    n_target_w = (
+        float(donor_n_bb[2] - donor_n_bb[0]) * lower_scale_x if donor_n_bb else donor_x_h * 0.90
+    )
+    m_target_w = (
+        float(donor_m_bb[2] - donor_m_bb[0]) * lower_scale_x if donor_m_bb else donor_x_h * 1.44
+    )
+    custom_stroke = round(upper_stroke_w, 1)
+    actual_n_w = max(
+        max(3.2 * custom_stroke, donor_x_h * 0.76),
+        min(
+            min(donor_x_h * 1.02, 2.0 * (donor_x_h + round(donor_x_h * 0.018) - custom_stroke * 0.5)),
+            n_target_w,
+        ),
+    )
 
-        n_target_w = (
-            float(donor_n_bb[2] - donor_n_bb[0]) * lower_scale_x
-            if donor_n_bb
-            else donor_x_h * 0.90
+    custom_builders: Dict[str, Callable[[], Tuple[object, Tuple[int, int]]]] = {
+        "n": lambda: build_spurless_n(
+            x_height=donor_x_h,
+            stroke_w=custom_stroke,
+            target_width=n_target_w,
+            lsb=donor_n_lsb,
+            rsb=donor_n_lsb,
+            tracking_delta=tracking_delta,
+        ),
+        "u": lambda: build_spurless_u(
+            x_height=donor_x_h,
+            stroke_w=custom_stroke,
+            target_width=n_target_w,
+            lsb=donor_n_lsb,
+            rsb=donor_n_lsb,
+            tracking_delta=tracking_delta,
+        ),
+        "m": lambda: build_spurless_m(
+            x_height=donor_x_h,
+            stroke_w=custom_stroke,
+            target_total_width=m_target_w,
+            lsb=donor_n_lsb,
+            rsb=donor_n_lsb,
+            tracking_delta=tracking_delta,
+        ),
+        "r": lambda: build_circular_r(
+            x_height=donor_x_h,
+            stroke_w=custom_stroke,
+            n_width=actual_n_w,
+            lsb=donor_n_lsb,
+            tracking_delta=tracking_delta,
+            end_deg=52.0,
+        ),
+        "e": lambda: build_signature_floating_e(
+            x_height=donor_x_h,
+            stroke_w=custom_stroke,
+            lsb=donor_n_lsb,
+            tracking_delta=tracking_delta,
+        ),
+    }
+
+    for ch in spec.custom_lower_glyphs:
+        tname = f"onyx_low_{ch}"
+        glyph_obj, metrics = custom_builders[ch]()
+        glyf[tname] = glyph_obj
+        hmtx[tname] = metrics
+        cmap_updates[ord(ch)] = tname
+
+    # Step 6: Original bespoke tabular Onyx geometric numerals (0-9) & circular colon (:)
+    numeral_stroke_w = round(upper_stroke_w, 1)
+    for digit in "0123456789":
+        tname = f"onyx_num_{digit}"
+        glyph_obj, metrics = build_onyx_numeral(
+            digit,
+            cap_height=base_cap_height,
+            stroke_w=numeral_stroke_w,
+            tracking_delta=tracking_delta,
         )
-        m_target_w = (
-            float(donor_m_bb[2] - donor_m_bb[0]) * lower_scale_x
-            if donor_m_bb
-            else donor_x_h * 1.44
-        )
-        # Match custom glyph monoline stroke to the scaled donor stem (which itself tracks Dune Rise).
-        custom_stroke = max(44.0, min(base_stroke_w * 1.15, donor_stem_w_final))
-        actual_n_w = max(
-            max(3.2 * custom_stroke, donor_x_h * 0.76),
-            min(min(donor_x_h * 1.02, 2.0 * (donor_x_h + round(donor_x_h * 0.018) - custom_stroke * 0.5)), n_target_w),
-        )
+        glyf[tname] = glyph_obj
+        hmtx[tname] = metrics
+        if tname not in glyph_order:
+            glyph_order.append(tname)
+        cmap_updates[ord(digit)] = tname
 
-        builders: Dict[str, Callable[[], Tuple[object, Tuple[int, int]]]] = {
-            "n": lambda: build_spurless_n(
-                x_height=donor_x_h,
-                stroke_w=custom_stroke,
-                target_width=n_target_w,
-                lsb=donor_n_lsb,
-                rsb=donor_n_lsb,
-                tracking_delta=tracking_delta,
-            ),
-            "u": lambda: build_spurless_u(
-                x_height=donor_x_h,
-                stroke_w=custom_stroke,
-                target_width=n_target_w,
-                lsb=donor_n_lsb,
-                rsb=donor_n_lsb,
-                tracking_delta=tracking_delta,
-            ),
-            "m": lambda: build_spurless_m(
-                x_height=donor_x_h,
-                stroke_w=custom_stroke,
-                target_total_width=m_target_w,
-                lsb=donor_n_lsb,
-                rsb=donor_n_lsb,
-                tracking_delta=tracking_delta,
-            ),
-            "r": lambda: build_circular_r(
-                x_height=donor_x_h,
-                stroke_w=custom_stroke,
-                n_width=actual_n_w,
-                lsb=donor_n_lsb,
-                tracking_delta=tracking_delta,
-                end_deg=52.0,
-            ),
-            "e": lambda: build_open_circular_e(
-                x_height=donor_x_h,
-                stroke_w=custom_stroke,
-                lsb=donor_n_lsb,
-                tracking_delta=tracking_delta,
-                cut_deg=-34.0,
-            ),
-        }
-
-        for ch in spec.custom_glyphs:
-            tname = f"onyx_low_{ch}"
-            glyph_obj, metrics = builders[ch]()
-            glyf[tname] = glyph_obj
-            hmtx[tname] = metrics
-            cmap_updates[ord(ch)] = tname
+    colon_name = "onyx_sym_colon_003A"
+    colon_glyph, colon_metrics = build_centered_colon(
+        cap_height=base_cap_height,
+        stroke_w=numeral_stroke_w,
+    )
+    glyf[colon_name] = colon_glyph
+    hmtx[colon_name] = colon_metrics
+    if colon_name not in glyph_order:
+        glyph_order.append(colon_name)
+    cmap_updates[0x003A] = colon_name
 
     base_font.setGlyphOrder(glyph_order)
     update_unicode_cmaps(base_font, cmap_updates)
 
-    # Step 6: Recompute bounds & harmonize vertical metrics for Android Compose (zero clipping)
-    min_y = 0
-    max_y = 0
+    # Step 7: Polished GPOS kerning for Onyx & subtitle flow (zero kerning on numerals/colon)
+    apply_custom_gpos_kerning(base_font, CUSTOM_KERN_PAIRS)
+
+    # Step 8: Recompute bounds & harmonize vertical metrics for Android Compose
+    min_y, max_y = 0, 0
     for gname in glyph_order:
         g = glyf[gname]
         g.recalcBounds(glyf)
@@ -1147,7 +1567,6 @@ def build_variant(
         if stale_tag in base_font:
             del base_font[stale_tag]
 
-    # Step 7: SIL OFL 1.1 compliant name table
     apply_ofl_name_table(
         base_font,
         spec=spec,
@@ -1155,37 +1574,39 @@ def build_variant(
         donor_copyright=donor_copyright,
     )
 
-    # Step 8: Save & validate compiled TTF
     out_dir.mkdir(parents=True, exist_ok=True)
     out_ttf = out_dir / f"{spec.key}.ttf"
     base_font.save(str(out_ttf))
     base_font.close()
     donor_font.close()
 
-    validate_compiled_font(out_ttf, spec.custom_glyphs)
+    expected_adv = NUMERAL_ADVANCE + tracking_delta
+    validate_compiled_font(out_ttf, spec, expected_adv)
 
+    custom_label = f"{','.join(spec.custom_lower_glyphs)}+0-9"
     return BuildReport(
-        variant=spec,
+        spec=spec,
         ttf_path=out_ttf,
         resolved_weight=resolved_weight,
         weight_mode=weight_mode,
-        base_stroke_w=base_stroke_w,
-        donor_stem_w_final=donor_stem_w_final,
+        upper_stroke_w=upper_stroke_w,
+        lower_stroke_w=lower_stroke_w,
+        numeral_stroke_w=numeral_stroke_w,
+        numeral_advance=expected_adv,
         base_cap_height=base_cap_height,
         final_x_height=final_x_height,
         x_height_ratio=final_x_height / base_cap_height if base_cap_height else 0.0,
         lower_scale_y=lower_scale_y,
-        cap_scale_y=cap_scale_y,
         width_mult=width_mult,
         tracking_delta=tracking_delta,
         ascent=asc,
         descent=desc,
-        custom_glyphs=spec.custom_glyphs,
+        custom_glyphs_label=custom_label,
     )
 
 
 # ---------------------------------------------------------------------------
-# Specimen PNG renderer (existing 1440x2800 Warm Cream & OLED Dark layout)
+# Specimen PNG renderer (1440x2980 Warm Cream & OLED Dark + 12sp metadata row)
 # ---------------------------------------------------------------------------
 
 def draw_centered_text(
@@ -1277,56 +1698,44 @@ def render_preview_png(
     muted_hex: str,
     accent_hex: str,
 ) -> Path:
-    """Render a 1440x2800 Onyx Dune UI specimen PNG strictly from report.ttf_path."""
-    W, H = 1440, 2800
+    W, H = 1440, 2980
     ttf_path = report.ttf_path
-    spec = report.variant
+    spec = report.spec
 
     img = Image.new("RGB", (W, H), bg_hex)
     draw = ImageDraw.Draw(img)
 
     f_hero = ImageFont.truetype(str(ttf_path), size=124)
-    f_badge = ImageFont.truetype(str(ttf_path), size=22)
     f_label = ImageFont.truetype(str(ttf_path), size=20)
     f_upper = ImageFont.truetype(str(ttf_path), size=44)
     f_lower = ImageFont.truetype(str(ttf_path), size=48)
-    f_num = ImageFont.truetype(str(ttf_path), size=38)
+    f_num = ImageFont.truetype(str(ttf_path), size=44)
     f_punct = ImageFont.truetype(str(ttf_path), size=30)
     f_sec_hdr = ImageFont.truetype(str(ttf_path), size=36)
     f_folder_title = ImageFont.truetype(str(ttf_path), size=34)
     f_folder_sub = ImageFont.truetype(str(ttf_path), size=22)
     f_set_title = ImageFont.truetype(str(ttf_path), size=22)
     f_set_desc = ImageFont.truetype(str(ttf_path), size=16)
+    f_meta_12sp = ImageFont.truetype(str(ttf_path), size=17)
+    f_tabular = ImageFont.truetype(str(ttf_path), size=26)
 
     margin = 68
 
     # 1. Brand Header Card (ONYX | Onyx + variant badge)
     hero_top, hero_bot = 52, 404
-    draw.rounded_rectangle(
-        [margin, hero_top, W - margin, hero_bot],
-        radius=34,
-        fill=card_hex,
-        outline=border_hex,
-        width=2,
-    )
+    draw.rounded_rectangle([margin, hero_top, W - margin, hero_bot], radius=34, fill=card_hex, outline=border_hex, width=2)
     draw.text((margin + 44, hero_top + 30), "BRAND WORDMARK", font=f_label, fill=muted_hex)
     draw_centered_text(draw, "ONYX", f_hero, int(W * 0.30), hero_top + 102, ink_hex)
     draw.line([(W // 2, hero_top + 92), (W // 2, hero_top + 260)], fill=border_hex, width=2)
     draw_centered_text(draw, "Onyx", f_hero, int(W * 0.70), hero_top + 102, ink_hex)
     badge_text = f"{spec.key.upper()}  \u2022  {spec.badge_label}  \u2022  {theme_name}"
-    f_badge_fit = fit_font_to_width(draw, badge_text, ttf_path, 22, W - 2 * margin - 80)
-    draw_centered_text(draw, badge_text, f_badge_fit, W // 2, hero_top + 312, muted_hex)
+    f_badge_fit = fit_font_to_width(draw, badge_text, ttf_path, 20, W - 2 * margin - 80)
+    draw_centered_text(draw, badge_text, f_badge_fit, W // 2, hero_top + 314, muted_hex)
 
-    # 2. Alphabet, Numerals & Punctuation Card
-    alpha_top, alpha_bot = 436, 1054
-    draw.rounded_rectangle(
-        [margin, alpha_top, W - margin, alpha_bot],
-        radius=34,
-        fill=card_hex,
-        outline=border_hex,
-        width=2,
-    )
-    draw.text((margin + 44, alpha_top + 32), "ALPHABET, NUMERALS & PUNCTUATION", font=f_label, fill=muted_hex)
+    # 2. Alphabet, Bespoke Onyx Numerals & Punctuation Card
+    alpha_top, alpha_bot = 436, 1062
+    draw.rounded_rectangle([margin, alpha_top, W - margin, alpha_bot], radius=34, fill=card_hex, outline=border_hex, width=2)
+    draw.text((margin + 44, alpha_top + 32), "ALPHABET, BESPOKE ONYX NUMERALS (TABULAR) & PUNCTUATION", font=f_label, fill=muted_hex)
     draw_centered_text(draw, "A B C D E F G H I J K L M", f_upper, W // 2, alpha_top + 98, ink_hex)
     draw_centered_text(draw, "N O P Q R S T U V W X Y Z", f_upper, W // 2, alpha_top + 180, ink_hex)
     draw_centered_text(draw, "a b c d e f g h i j k l m", f_lower, W // 2, alpha_top + 280, ink_hex)
@@ -1337,63 +1746,31 @@ def render_preview_png(
         "\u2022   -   \u2013   \u2014   \u00d7   %   :   /   (   )   .   ,   &   +",
         f_punct,
         W // 2,
-        alpha_top + 542,
+        alpha_top + 548,
         muted_hex,
     )
 
-    # 3. Mock Home Folder Cards (Real Scale)
-    fld_top, fld_bot = 1086, 1626
-    draw.rounded_rectangle(
-        [margin, fld_top, W - margin, fld_bot],
-        radius=34,
-        fill=card_hex,
-        outline=border_hex,
-        width=2,
-    )
+    # 3. Mock Home Folder Cards
+    fld_top, fld_bot = 1094, 1630
+    draw.rounded_rectangle([margin, fld_top, W - margin, fld_bot], radius=34, fill=card_hex, outline=border_hex, width=2)
     draw.text((margin + 44, fld_top + 34), "Device Folders", font=f_sec_hdr, fill=ink_hex)
-
-    folder_cards = [
+    y_fld = fld_top + 112
+    for folder_title, folder_sub in (
         ("Download", "9 videos \u2022 29.8 MB"),
         ("Background Clips", "58 videos \u2022 2.33 GB"),
-    ]
-    y_fld = fld_top + 112
-    for folder_title, folder_sub in folder_cards:
-        row_h = 186
-        draw.rounded_rectangle(
-            [margin + 40, y_fld, W - margin - 40, y_fld + row_h],
-            radius=24,
-            fill=bg_hex,
-            outline=border_hex,
-            width=2,
-        )
-        thumb_x0 = margin + 72
-        thumb_y0 = y_fld + 34
-        draw.rounded_rectangle(
-            [thumb_x0, thumb_y0, thumb_x0 + 118, thumb_y0 + 118],
-            radius=20,
-            fill=card_hex,
-            outline=border_hex,
-            width=2,
-        )
-        draw.rounded_rectangle(
-            [thumb_x0 + 28, thumb_y0 + 38, thumb_x0 + 90, thumb_y0 + 82],
-            radius=8,
-            outline=accent_hex,
-            width=3,
-        )
+    ):
+        row_h = 184
+        draw.rounded_rectangle([margin + 40, y_fld, W - margin - 40, y_fld + row_h], radius=24, fill=bg_hex, outline=border_hex, width=2)
+        thumb_x0, thumb_y0 = margin + 72, y_fld + 33
+        draw.rounded_rectangle([thumb_x0, thumb_y0, thumb_x0 + 118, thumb_y0 + 118], radius=20, fill=card_hex, outline=border_hex, width=2)
+        draw.rounded_rectangle([thumb_x0 + 28, thumb_y0 + 38, thumb_x0 + 90, thumb_y0 + 82], radius=8, outline=accent_hex, width=3)
         draw.text((thumb_x0 + 150, y_fld + 44), folder_title, font=f_folder_title, fill=ink_hex)
         draw.text((thumb_x0 + 150, y_fld + 106), folder_sub, font=f_folder_sub, fill=muted_hex)
         y_fld += row_h + 22
 
-    # 4. Mock Settings Screen (Real Body Readability Test)
-    set_top, set_bot = 1658, 2662
-    draw.rounded_rectangle(
-        [margin, set_top, W - margin, set_bot],
-        radius=34,
-        fill=card_hex,
-        outline=border_hex,
-        width=2,
-    )
+    # 4. Mock Player & Gestures Card (+ Realistic 12sp Video Metadata & Tabular Timestamp Row)
+    set_top, set_bot = 1662, 2838
+    draw.rounded_rectangle([margin, set_top, W - margin, set_bot], radius=34, fill=card_hex, outline=border_hex, width=2)
     draw.text((margin + 44, set_top + 36), "Player & Gestures", font=f_sec_hdr, fill=ink_hex)
 
     settings_rows = [
@@ -1413,25 +1790,16 @@ def render_preview_png(
             True,
         ),
     ]
-    y_set = set_top + 120
+    y_set = set_top + 116
     text_max_w = (W - margin - 40) - (margin + 72) - 128
     for title, desc, is_on in settings_rows:
-        card_h = 266
-        draw.rounded_rectangle(
-            [margin + 40, y_set, W - margin - 40, y_set + card_h],
-            radius=24,
-            fill=bg_hex,
-            outline=border_hex,
-            width=2,
-        )
-        draw.text((margin + 72, y_set + 42), title, font=f_set_title, fill=ink_hex)
-
-        desc_lines = wrap_text(draw, desc, f_set_desc, text_max_w)
-        y_line = y_set + 94
-        for line in desc_lines:
+        card_h = 246
+        draw.rounded_rectangle([margin + 40, y_set, W - margin - 40, y_set + card_h], radius=24, fill=bg_hex, outline=border_hex, width=2)
+        draw.text((margin + 72, y_set + 38), title, font=f_set_title, fill=ink_hex)
+        y_line = y_set + 90
+        for line in wrap_text(draw, desc, f_set_desc, text_max_w):
             draw.text((margin + 72, y_line), line, font=f_set_desc, fill=muted_hex)
-            y_line += 30
-
+            y_line += 29
         draw_switch_pill(
             draw,
             W - margin - 40 - 32 - 76,
@@ -1442,20 +1810,31 @@ def render_preview_png(
             card_hex=card_hex,
             thumb_off_hex=muted_hex,
         )
-        y_set += card_h + 22
+        y_set += card_h + 20
 
-    # 5. Comparison Footer (variant name, base font, weight, scale, width, tracking)
+    # Extra Row: 12sp Video Metadata + Stacked Tabular Timestamp Proof
+    meta_h = 224
+    draw.rounded_rectangle([margin + 40, y_set, W - margin - 40, y_set + meta_h], radius=24, fill=bg_hex, outline=border_hex, width=2)
+    draw.text((margin + 72, y_set + 28), "Video Card Metadata & Tabular Timestamps (12sp Check)", font=f_set_title, fill=ink_hex)
+    meta_line = "1080p \u2022 24 fps \u2022 01:42:18 / 02:15:09 \u2022 2.33 GB \u2022 MKV"
+    draw.text((margin + 72, y_set + 76), meta_line, font=f_meta_12sp, fill=accent_hex)
+    # Two stacked timestamps prove zero horizontal jitter across all digits
+    draw.text((margin + 72, y_set + 124), "01:42:18 / 02:15:09   (tabular width lock)", font=f_tabular, fill=ink_hex)
+    draw.text((margin + 72, y_set + 168), "08:88:88 / 04:44:44   (colons & slashes aligned)", font=f_tabular, fill=muted_hex)
+
+    # 5. Detailed Comparison Footer
     delta_str = f"{report.tracking_delta:+d}" if report.tracking_delta != 0 else "0"
-    custom_tag = ",".join(report.custom_glyphs) if report.custom_glyphs else "native"
     footer_line_1 = (
-        f"{spec.key.upper()}  \u2022  BASE: {spec.base_font_name.upper()}  \u2022  "
+        f"{spec.key.upper()}  \u2022  BASE: OUTFIT  \u2022  "
         f"WGHT: {report.resolved_weight} ({report.weight_mode})  \u2022  "
         f"SCALE: {report.lower_scale_y:.2f} (xH {report.x_height_ratio * 100:.0f}%)  \u2022  "
         f"WIDTH: {report.width_mult:.2f}  \u2022  TRACK: {delta_str}"
     )
     footer_line_2 = (
-        f"STEM: {report.donor_stem_w_final:.0f} / {report.base_stroke_w:.0f}u  \u2022  "
-        f"CUSTOM GLYPHS: {custom_tag}  \u2022  METRICS: {report.ascent}/{report.descent}"
+        f"STEM U:{report.upper_stroke_w:.0f}u / L:{report.lower_stroke_w:.0f}u / 0-9:{report.numeral_stroke_w:.0f}u  \u2022  "
+        f"TABULAR ADV: {report.numeral_advance}u  \u2022  "
+        f"CUSTOM GLYPHS: {report.custom_glyphs_label}  \u2022  "
+        f"METRICS: {report.ascent}/{report.descent}"
     )
     f_foot_1 = fit_font_to_width(draw, footer_line_1, ttf_path, 17, W - 2 * margin)
     f_foot_2 = fit_font_to_width(draw, footer_line_2, ttf_path, 15, W - 2 * margin)
@@ -1474,21 +1853,28 @@ def render_preview_png(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Build 3 circular-first Onyx Dune hybrid TrueType fonts "
-            "(onyx_dune_arch, onyx_dune_jost, onyx_dune_unbounded) and 6 UI specimen PNGs."
+            "Build 2 finalist Onyx Dune TrueType fonts (onyx_dune_final_signature, "
+            "onyx_dune_final_clean_e) with original tabular geometric numerals (0-9) "
+            "and 4 Warm Cream / OLED Dark specimen PNGs."
         )
     )
     parser.add_argument(
         "--variant",
-        choices=["all", *VARIANT_ORDER],
+        choices=["all", *FINALIST_ORDER],
         default="all",
-        help="Variant(s) to build (default: all)",
+        help="Finalist variant(s) to build (default: all)",
+    )
+    parser.add_argument(
+        "--target-stroke",
+        type=float,
+        default=77.0,
+        help="Harmonized monoline stroke target for upper/lower/numerals in font units (default: 77)",
     )
     parser.add_argument(
         "--lowercase-weight",
         type=str,
         default="auto",
-        help="Donor wght axis value or 'auto' to match Dune Rise uppercase stroke (default: auto)",
+        help="Outfit wght axis value or 'auto' to match target stroke (default: auto)",
     )
     parser.add_argument(
         "--target-x-ratio",
@@ -1500,19 +1886,19 @@ def parse_args() -> argparse.Namespace:
         "--width-override",
         type=str,
         default="auto",
-        help="Horizontal stretch override or 'auto' for per-variant tuned width (default: auto)",
+        help="Horizontal width override or 'auto' (default: 1.04)",
     )
     parser.add_argument(
         "--tracking-delta",
         type=int,
         default=0,
-        help="Optional spacing adjustment added to transplanted advanceWidth (default: 0)",
+        help="Optional spacing tweak added to advanceWidth (default: 0)",
     )
     parser.add_argument(
         "--out-dir",
         type=str,
         default="tools/font_foundry/out",
-        help="Output directory for hybrid TTFs and preview PNGs (default: tools/font_foundry/out)",
+        help="Output directory for TTFs and specimen PNGs (default: tools/font_foundry/out)",
     )
     return parser.parse_args()
 
@@ -1526,20 +1912,24 @@ def main() -> None:
     if args.width_override.strip().lower() != "auto":
         width_override = float(args.width_override)
 
+    if not (60.0 <= args.target_stroke <= 95.0):
+        raise ValueError(f"--target-stroke should be between 60 and 95, got {args.target_stroke}")
     if not (0.55 <= args.target_x_ratio <= 0.85):
         raise ValueError(f"--target-x-ratio must be between 0.55 and 0.85, got {args.target_x_ratio}")
 
     dune_path = locate_dune_rise_ttf(out_dir)
-    print(f"Using base font: {dune_path}")
+    donor_path = ensure_outfit_donor()
+    print(f"Using base font:  {dune_path}")
+    print(f"Using donor font: {donor_path}")
 
-    keys = list(VARIANT_ORDER) if args.variant == "all" else [args.variant]
+    keys = list(FINALIST_ORDER) if args.variant == "all" else [args.variant]
     for key in keys:
-        spec = VARIANTS[key]
-        donor_path = ensure_donor_font(spec)
-        report = build_variant(
+        spec = FINALISTS[key]
+        report = build_finalist(
             spec=spec,
             dune_path=dune_path,
             donor_path=donor_path,
+            target_stroke_w=args.target_stroke,
             weight_arg=args.lowercase_weight,
             target_x_ratio=args.target_x_ratio,
             width_override=width_override,
@@ -1568,14 +1958,12 @@ def main() -> None:
             muted_hex="#6B645B",
             accent_hex="#0284C7",
         )
-        custom_str = ",".join(report.custom_glyphs) if report.custom_glyphs else "native"
         print(
-            f"[{spec.key}] base={spec.base_font_name} wght={report.resolved_weight}({report.weight_mode}) "
-            f"stem={report.donor_stem_w_final:.1f}/{report.base_stroke_w:.1f} "
-            f"xH={report.final_x_height:.0f}/{report.base_cap_height:.0f} ({report.x_height_ratio*100:.1f}%) "
+            f"[{spec.key}] wght={report.resolved_weight}({report.weight_mode}) "
+            f"stem=U:{report.upper_stroke_w:.1f}/L:{report.lower_stroke_w:.1f}/0-9:{report.numeral_stroke_w:.1f} "
+            f"tabAdv={report.numeral_advance} xH={report.final_x_height:.0f}/{report.base_cap_height:.0f} "
             f"scale={report.lower_scale_y:.3f} width={report.width_mult:.2f} "
-            f"track={report.tracking_delta:+d} custom=[{custom_str}] "
-            f"metrics={report.ascent}/{report.descent}"
+            f"custom=[{report.custom_glyphs_label}] metrics={report.ascent}/{report.descent}"
         )
         print(f"  TTF:   {report.ttf_path} ({report.ttf_path.stat().st_size} bytes)")
         print(f"  DARK:  {dark_png} ({dark_png.stat().st_size} bytes)")
