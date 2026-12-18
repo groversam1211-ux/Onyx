@@ -98,6 +98,7 @@ import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TouchApp
@@ -422,13 +423,15 @@ fun NocturneSettingsScreen(
     val level1Category: SettingsCategory? = when (activeCategory) {
         SettingsCategory.ROOT -> null
         SettingsCategory.NAVIGATION_BAR,
-        SettingsCategory.VISUAL_STYLING -> SettingsCategory.UI_THEMES
+        SettingsCategory.VISUAL_STYLING,
+        SettingsCategory.APP_FONT -> SettingsCategory.UI_THEMES
         SettingsCategory.GESTURE_SENSITIVITY -> SettingsCategory.PLAYER
         else -> activeCategory
     }
     val level2Category: SettingsCategory? = when (activeCategory) {
         SettingsCategory.NAVIGATION_BAR,
         SettingsCategory.VISUAL_STYLING,
+        SettingsCategory.APP_FONT,
         SettingsCategory.GESTURE_SENSITIVITY -> activeCategory
         else -> null
     }
@@ -560,6 +563,9 @@ fun NocturneSettingsScreen(
                         },
                         onOpenVisualStyling = {
                             viewModel.openSettingsCategory(SettingsCategory.VISUAL_STYLING)
+                        },
+                        onOpenAppFont = {
+                            viewModel.openSettingsCategory(SettingsCategory.APP_FONT)
                         }
                     )
                 }
@@ -593,6 +599,15 @@ fun NocturneSettingsScreen(
                         accentColor = accentColor,
                         highlightedSettingId = highlightedSettingId,
                         highlightScrollToken = highlightScrollToken,
+                        onUpdate = { viewModel.updateGlobalSettings(it) }
+                    )
+                }
+
+                SettingsCategory.APP_FONT -> {
+                    AppFontSettingsSubScreen(
+                        settings = globalSettings,
+                        accentColor = accentColor,
+                        isSyncEnabled = activeCategory == SettingsCategory.APP_FONT,
                         onUpdate = { viewModel.updateGlobalSettings(it) }
                     )
                 }
@@ -1230,7 +1245,8 @@ internal fun UiAndThemesSettingsSubScreen(
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onOpenNavigationBar: () -> Unit,
-    onOpenVisualStyling: () -> Unit
+    onOpenVisualStyling: () -> Unit,
+    onOpenAppFont: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val listState = rememberLazyListState()
@@ -1240,7 +1256,8 @@ internal fun UiAndThemesSettingsSubScreen(
             "ui_app_theme" -> 1
             "ui_navigation_bar" -> 2
             "ui_visual_styling" -> 3
-            "ui_thumbnail_corner", "ui_list_density" -> 4
+            "ui_app_font" -> 4
+            "ui_thumbnail_corner", "ui_list_density" -> 5
             else -> null
         }
         if (targetIndex != null) {
@@ -1400,6 +1417,29 @@ internal fun UiAndThemesSettingsSubScreen(
                 isHighlighted = highlightedSettingId == "ui_visual_styling",
                 testTag = "setting_visual_styling_button",
                 onClick = onOpenVisualStyling
+            )
+        }
+
+        // 4b. APP FONT & TYPOGRAPHY SUB-SCREEN ENTRY
+        item {
+            val activeFontSubtitle = remember(settings.appFontPreset, settings.customFontDisplayName) {
+                if (settings.appFontPreset == com.example.model.AppFontPreset.CUSTOM &&
+                    settings.customFontDisplayName.isNotBlank()
+                ) {
+                    "Custom • ${settings.customFontDisplayName}"
+                } else {
+                    settings.appFontPreset.label
+                }
+            }
+            UiThemesNavigationTile(
+                title = "App Font",
+                subtitle = activeFontSubtitle,
+                icon = Icons.Rounded.FontDownload,
+                iconContentDescription = "App Font",
+                accentColor = accentColor,
+                isHighlighted = highlightedSettingId == "ui_app_font",
+                testTag = "setting_app_font_button",
+                onClick = onOpenAppFont
             )
         }
 
@@ -7607,6 +7647,14 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         breadcrumb = "Settings › UI & Themes › Visual Styling",
         category = SettingsCategory.VISUAL_STYLING,
         keywords = listOf("visual", "styling", "accent", "color", "glass", "blur", "slider", "controls")
+    ),
+    SettingsSearchItem(
+        id = "ui_app_font",
+        title = "App Font",
+        subtitle = "Choose from 7 built-in fonts or import a custom .ttf / .otf typeface",
+        breadcrumb = "Settings › UI & Themes › App Font",
+        category = SettingsCategory.APP_FONT,
+        keywords = listOf("font", "typography", "typeface", "onyx dune", "inter", "sora", "mono", "ttf", "otf", "custom font", "licenses")
     ),
     SettingsSearchItem(
         id = "visual_accent_palette",

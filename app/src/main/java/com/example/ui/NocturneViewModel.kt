@@ -2475,7 +2475,8 @@ class NocturneViewModel @JvmOverloads constructor(
             SettingsCategory.GESTURE_SENSITIVITY -> SettingsCategory.PLAYER
             SettingsCategory.BACKGROUND_PIP -> backgroundPipSettingsParent
             SettingsCategory.NAVIGATION_BAR,
-            SettingsCategory.VISUAL_STYLING -> SettingsCategory.UI_THEMES
+            SettingsCategory.VISUAL_STYLING,
+            SettingsCategory.APP_FONT -> SettingsCategory.UI_THEMES
             SettingsCategory.ROOT -> SettingsCategory.ROOT
             else -> SettingsCategory.ROOT
         }
@@ -2493,7 +2494,8 @@ class NocturneViewModel @JvmOverloads constructor(
                 true
             }
             SettingsCategory.NAVIGATION_BAR,
-            SettingsCategory.VISUAL_STYLING -> {
+            SettingsCategory.VISUAL_STYLING,
+            SettingsCategory.APP_FONT -> {
                 _activeSettingsCategory.value = SettingsCategory.UI_THEMES
                 true
             }

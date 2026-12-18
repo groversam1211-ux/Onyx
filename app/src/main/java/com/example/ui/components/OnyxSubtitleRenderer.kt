@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.OnyxSubtitleStyle
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.RawInterFontFamily
 
 /**
  * Shared 7-Style Architectural Onyx Subtitle Renderer used both live inside
@@ -123,7 +123,7 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = RawInterFontFamily,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center
@@ -193,7 +193,7 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = RawInterFontFamily,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center
@@ -256,7 +256,7 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = RawInterFontFamily,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Start
@@ -326,7 +326,7 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = RawInterFontFamily,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center
@@ -421,7 +421,7 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = RawInterFontFamily,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center
@@ -502,7 +502,7 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = RawInterFontFamily,
                         fontWeight = resolvedFontWeight,
                         letterSpacing = 0.25.sp,
                         fontSize = effectiveSizeSp.sp,
@@ -558,7 +558,7 @@ fun OnyxStyledSubtitleCue(
                 StyledSubtitleTextContent(
                     text = text,
                     baseTextStyle = TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = RawInterFontFamily,
                         fontWeight = resolvedFontWeight,
                         fontSize = effectiveSizeSp.sp,
                         textAlign = TextAlign.Center

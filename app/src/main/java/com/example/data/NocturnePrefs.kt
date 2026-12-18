@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import com.example.model.AccentThemeOption
+import com.example.model.AppFontPreset
 import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
 import com.example.model.BottomTab
@@ -1606,6 +1607,11 @@ class NocturnePrefs(context: Context) {
                 },
                 navBarMaxWidthPercent = prefs.getInt("onyx_nav_bar_max_width_percent_v1", 100).coerceIn(65, 100),
                 navBarButtonSpacingDp = prefs.getInt("onyx_nav_bar_button_spacing_dp_v1", 8).coerceIn(0, 32),
+                appFontPreset = AppFontPreset.fromStorageName(
+                    prefs.getString("onyx_app_font_preset_v1", AppFontPreset.SYSTEM_DEFAULT.name)
+                ),
+                customFontFileName = prefs.getString("onyx_custom_font_file_v1", "")?.trim().orEmpty(),
+                customFontDisplayName = prefs.getString("onyx_custom_font_name_v1", "")?.trim().orEmpty(),
                 newTagPeriod = NewTagPeriod.entries.find { it.name == newTagRaw } ?: NewTagPeriod.DAYS_7,
                 hiddenFolderBucketIds = hiddenFolders,
                 hiddenFolderPaths = hiddenFolderPaths,
@@ -1748,6 +1754,9 @@ class NocturnePrefs(context: Context) {
                 .putInt("onyx_nav_bar_height_percent_v1", value.navBarHeightPercent.coerceIn(75, 130))
                 .putInt("onyx_nav_bar_max_width_percent_v1", value.navBarMaxWidthPercent.coerceIn(65, 100))
                 .putInt("onyx_nav_bar_button_spacing_dp_v1", value.navBarButtonSpacingDp.coerceIn(0, 32))
+                .putString("onyx_app_font_preset_v1", value.appFontPreset.name)
+                .putString("onyx_custom_font_file_v1", value.customFontFileName.trim())
+                .putString("onyx_custom_font_name_v1", value.customFontDisplayName.trim())
                 .putString("stage3_set_new_tag", value.newTagPeriod.name)
                 .putStringSet("stage3_set_hidden_folders", value.hiddenFolderBucketIds)
                 .putStringSet("onyx_hidden_folder_paths_v1", value.hiddenFolderPaths)

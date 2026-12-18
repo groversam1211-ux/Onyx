@@ -28,7 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -36,8 +38,10 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import com.example.data.OnyxCustomFontManager
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
+import com.example.model.AppFontPreset
 import com.example.model.AppUiTheme
 import com.example.model.HudGlassStyle
 import com.example.model.ListRowDensity
@@ -1208,6 +1212,48 @@ fun MyApplicationTheme(
     }
 
     val activeAccent = onyxThemeState.accentColor
+    val context = LocalContext.current
+    val activeCustomFamily = remember(
+        globalSettings.appFontPreset,
+        globalSettings.customFontFileName
+    ) {
+        if (globalSettings.appFontPreset == AppFontPreset.CUSTOM &&
+            globalSettings.customFontFileName.isNotBlank()
+        ) {
+            OnyxCustomFontManager.loadCachedCustomFont(
+                context = context,
+                fileName = globalSettings.customFontFileName
+            )
+        } else {
+            null
+        }
+    }
+    val effectiveFontPreset = if (
+        globalSettings.appFontPreset == AppFontPreset.CUSTOM && activeCustomFamily == null
+    ) {
+        AppFontPreset.SYSTEM_DEFAULT
+    } else {
+        globalSettings.appFontPreset
+    }
+    val activeTypography = remember(effectiveFontPreset, activeCustomFamily) {
+        val primaryFamily = when (effectiveFontPreset) {
+            AppFontPreset.CUSTOM -> activeCustomFamily ?: FontFamily.Default
+            else -> resolveBuiltInFontFamily(effectiveFontPreset)
+        }
+        val monoFamily = when (effectiveFontPreset) {
+            AppFontPreset.ONYX_DUNE -> RawOnyxDuneFontFamily
+            AppFontPreset.JETBRAINS_MONO -> RawJetBrainsMonoFontFamily
+            AppFontPreset.CUSTOM -> activeCustomFamily ?: RawJetBrainsMonoFontFamily
+            AppFontPreset.SYSTEM_DEFAULT -> RawJetBrainsMonoFontFamily
+            else -> primaryFamily
+        }
+        updateActiveAppFont(effectiveFontPreset, activeCustomFamily)
+        buildAppTypography(
+            preset = effectiveFontPreset,
+            primaryFamily = primaryFamily,
+            monoFamily = monoFamily
+        )
+    }
     val view = LocalView.current
     // Point 2: Inside the full-screen Video Player (pure #000000 cinema backdrop), system status/nav bar
     // icons MUST ALWAYS be crisp white across ALL app theme modes (Light, Dark, AMOLED).
@@ -1312,7 +1358,7 @@ fun MyApplicationTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = activeTypography,
             content = content
         )
     }

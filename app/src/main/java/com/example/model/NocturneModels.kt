@@ -934,6 +934,30 @@ enum class FolderSwipeAction(
     }
 }
 
+enum class AppFontPreset(
+    val label: String,
+    val subtitle: String,
+    val isBuiltIn: Boolean = true
+) {
+    SYSTEM_DEFAULT("System Default", "Clean device typeface"),
+    ONYX_DUNE("Onyx Dune", "Signature circular arches & tabular digits"),
+    INTER("Inter", "Balanced UI sans-serif"),
+    PLUS_JAKARTA_SANS("Plus Jakarta Sans", "Warm modern geometric"),
+    SPACE_GROTESK("Space Grotesk", "Editorial technical sans"),
+    SORA("Sora", "Wide architectural geometric"),
+    JETBRAINS_MONO("JetBrains Mono", "Precision monospace"),
+    CUSTOM("Custom Font", "Imported .ttf / .otf font", isBuiltIn = false);
+
+    companion object {
+        val BUILT_IN_PRESETS: List<AppFontPreset> = entries.filter { it.isBuiltIn }
+
+        fun fromStorageName(raw: String?): AppFontPreset {
+            if (raw.isNullOrBlank()) return SYSTEM_DEFAULT
+            return entries.find { it.name.equals(raw, ignoreCase = true) } ?: SYSTEM_DEFAULT
+        }
+    }
+}
+
 @Immutable
 data class NocturneGlobalSettings(
     // UI & Themes settings
@@ -954,6 +978,9 @@ data class NocturneGlobalSettings(
     val navBarHeightPercent: Int = 100,
     val navBarMaxWidthPercent: Int = 100,
     val navBarButtonSpacingDp: Int = 8,
+    val appFontPreset: AppFontPreset = AppFontPreset.SYSTEM_DEFAULT,
+    val customFontFileName: String = "",
+    val customFontDisplayName: String = "",
 
     // A. Settings -> List & Metadata Customization
     val highlightLastMediaInFolder: Boolean = true,
@@ -1193,6 +1220,7 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     UI_THEMES("UI & Themes", "App themes, navigation bar & visual styling"),
     NAVIGATION_BAR("Navigation Bar", "Customize bottom dock tabs"),
     VISUAL_STYLING("Visual Styling", "Accent colors, glass surfaces & player HUD appearance"),
+    APP_FONT("App Font", "Built-in typefaces & custom .ttf / .otf import"),
     LIST("List & Scanner", "Metadata badges, folders, NEW tag period & scanner extensions"),
     PLAYER("Player & Gestures", "Orientation, cutout, resume mode, gestures & scrubbing"),
     BACKGROUND_PIP("Background & PiP", "Auto-switch behavior, System PiP, resizable popup & smooth fade"),
