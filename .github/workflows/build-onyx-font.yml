@@ -3,29 +3,30 @@ name: Build Onyx Cinema Font
 on:
   workflow_dispatch:
     inputs:
-      lowercase_style:
-        description: 'Lowercase donor variable font style'
+      variant:
+        description: 'Onyx Dune candidate variant(s) to build'
         required: true
-        default: 'both'
+        default: 'all'
         type: choice
         options:
-          - both
-          - outfit
-          - jura
+          - all
+          - onyx_dune_arch
+          - onyx_dune_jost
+          - onyx_dune_unbounded
       lowercase_weight:
-        description: 'Donor wght axis value (matches Dune Rise stroke thickness)'
+        description: "Donor wght axis value or 'auto' to match Dune Rise uppercase stroke"
         required: true
-        default: '380'
+        default: 'auto'
         type: string
-      lowercase_scale:
-        description: 'Fine-tuning multiplier on top of cap-height alignment'
+      target_x_ratio:
+        description: 'Target lowercase x-height as fraction of cap height (0.70-0.74 ideal)'
         required: true
-        default: '1.04'
+        default: '0.72'
         type: string
-      lowercase_width:
-        description: 'Horizontal stretch multiplier for wide geometric proportions'
+      width_override:
+        description: "Horizontal width multiplier or 'auto' (arch=1.04, jost=1.05, unbounded=0.90)"
         required: true
-        default: '1.08'
+        default: 'auto'
         type: string
       tracking_delta:
         description: 'Optional spacing tweak added to transplanted advanceWidth'
@@ -49,38 +50,38 @@ jobs:
       - name: Install font foundry dependencies
         run: python -m pip install --upgrade pip && pip install fonttools pillow
 
-      - name: Generate Onyx Cinema hybrid font(s) and UI previews
+      - name: Generate Onyx Dune circular font variant(s) and UI specimens
         run: |
           python tools/font_foundry/generate_onyx_display.py \
-            --lowercase-style "${{ inputs.lowercase_style }}" \
+            --variant "${{ inputs.variant }}" \
             --lowercase-weight "${{ inputs.lowercase_weight }}" \
-            --lowercase-scale "${{ inputs.lowercase_scale }}" \
-            --lowercase-width "${{ inputs.lowercase_width }}" \
+            --target-x-ratio "${{ inputs.target_x_ratio }}" \
+            --width-override "${{ inputs.width_override }}" \
             --tracking-delta "${{ inputs.tracking_delta }}" \
             --out-dir tools/font_foundry/out
 
       - name: Verify outputs and summarize build
         run: |
           OUT_DIR="tools/font_foundry/out"
-          STYLE="${{ inputs.lowercase_style }}"
-          if [ "$STYLE" = "both" ]; then
-            STYLES="outfit jura"
+          VARIANT="${{ inputs.variant }}"
+          if [ "$VARIANT" = "all" ]; then
+            VARIANTS="onyx_dune_arch onyx_dune_jost onyx_dune_unbounded"
           else
-            STYLES="$STYLE"
+            VARIANTS="$VARIANT"
           fi
           {
-            echo "### Onyx Cinema Font Build"
+            echo "### Onyx Dune Circular Font Build"
             echo ""
-            echo "- **Lowercase Style:** \`${STYLE}\`"
+            echo "- **Variant:** \`${VARIANT}\`"
             echo "- **Lowercase Weight:** \`${{ inputs.lowercase_weight }}\`"
-            echo "- **Lowercase Scale:** \`${{ inputs.lowercase_scale }}\`"
-            echo "- **Lowercase Width:** \`${{ inputs.lowercase_width }}\`"
+            echo "- **Target x-height Ratio:** \`${{ inputs.target_x_ratio }}\`"
+            echo "- **Width Override:** \`${{ inputs.width_override }}\`"
             echo "- **Tracking Delta:** \`${{ inputs.tracking_delta }}\`"
             echo ""
             echo "| Artifact | Size (bytes) |"
             echo "| :--- | ---: |"
-            for s in $STYLES; do
-              for file in "onyx_cinema_${s}.ttf" "preview_${s}_oled_dark.png" "preview_${s}_warm_cream.png"; do
+            for v in $VARIANTS; do
+              for file in "${v}.ttf" "preview_${v}_oled_dark.png" "preview_${v}_warm_cream.png"; do
                 if [ ! -s "${OUT_DIR}/${file}" ]; then
                   echo "Missing or empty output: ${OUT_DIR}/${file}"
                   exit 1
@@ -91,8 +92,8 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload font and preview artifacts
+      - name: Upload font and specimen artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: onyx-cinema-font-preview
+          name: onyx-dune-font-specimens
           path: tools/font_foundry/out/
