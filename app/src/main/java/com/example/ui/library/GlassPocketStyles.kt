@@ -12,10 +12,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -46,12 +50,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -572,16 +579,6 @@ internal fun FrostedPocketFolderCard(
             )
         }
 
-        // Subtle contact shadow tucked right behind the frosted pouch lip (y = 58..66.dp)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(bottom = 88.dp)
-                .height(8.dp)
-                .background(frostSpec.pocketMouthShadowBrush)
-        )
-
         // Front translucent color-bleed frosted pouch covering lower ~57% (88.dp of 154.dp)
         Box(
             modifier = Modifier
@@ -680,11 +677,358 @@ internal fun FrostedPocketFolderCard(
     }
 }
 
+// ============================================================================
+// TABBED INTERLOCKING S-CURVE FROSTED FOLDER (Dedicated Helpers + Composable)
+// ============================================================================
+
 /**
- * 2-Column Unified Notched Frosted Tab Folder (`Tabbed` style under Glass Pockets).
- * Single physical folder sleeve sharing one outer contour (12.dp top-left tab, 18.dp bottom corners),
- * tight 3-card interior cavity with smooth DstIn fade, flush frosted front flap with specular
- * top lip, and theme-native NEW / LAST badges balanced inside the top-right open notch space.
+ * Tiny 24x24 downsampled multi-color glow cache strictly for `Tabbed`, stretched with
+ * bilinear filtering (FilterQuality.Low) to deliver luminous frosted-glass color clouds
+ * with zero RenderEffect / Modifier.blur() cost on Android 7–15 at 60–144Hz.
+ */
+private object TabbedGlassGlowCache {
+    private const val GLOW_SIZE = 24
+    private val cache = LruCache<String, ImageBitmap>(64)
+
+    fun get(key: String): ImageBitmap? = synchronized(cache) { cache.get(key) }
+
+    fun put(key: String, bitmap: ImageBitmap) {
+        synchronized(cache) { cache.put(key, bitmap) }
+    }
+
+    fun downsample(source: ImageBitmap): ImageBitmap? {
+        return runCatching {
+            val src = source.asAndroidBitmap()
+            if (src.isRecycled || src.width <= 0 || src.height <= 0) return null
+            val scaled = Bitmap.createScaledBitmap(src, GLOW_SIZE, GLOW_SIZE, true)
+            scaled.asImageBitmap()
+        }.getOrNull()
+    }
+}
+
+private val TabbedTuckedCardShape = RoundedCornerShape(
+    topStart = 8.dp,
+    topEnd = 8.dp,
+    bottomStart = 3.dp,
+    bottomEnd = 3.dp
+)
+
+private val TabbedInterlockDeckFadeMask = Brush.verticalGradient(
+    0.00f to Color.Black,
+    0.50f to Color.Black,
+    0.66f to Color.Black.copy(alpha = 0.45f),
+    0.82f to Color.Black.copy(alpha = 0.10f),
+    0.93f to Color.Transparent,
+    1.00f to Color.Transparent
+)
+
+@Immutable
+private data class TabbedInterlockThemeSpec(
+    val backBaseColor: Color,
+    val backWashOverlay: Brush,
+    val backGlowAlpha: Float,
+    val backRimColor: Color,
+    val frontFrostScrim: Brush,
+    val frontGlowFallback: Brush,
+    val frontGlowAlpha: Float,
+    val lipSpecularBrush: Brush,
+    val mouthInnerShadowColor: Color,
+    val folderDropShadowColor: Color,
+    val titleColor: Color,
+    val subtitleColor: Color,
+    val cardRimHighlight: Color
+)
+
+private fun resolveTabbedInterlockThemeSpec(onyxTheme: OnyxThemeState): TabbedInterlockThemeSpec {
+    val palette = onyxTheme.appThemePalette
+    val isLight = onyxTheme.isLightTheme
+    val isWireframe = palette.isWireframe
+    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    val accent = onyxTheme.accentColor
+
+    return if (isLight) {
+        val milkyBase = onyxTheme.modalSurfaceColor.copy(alpha = 1f)
+        val warmBase = if (isWireframe) {
+            Color(0xFFF3F4F7)
+        } else {
+            lerp(palette.badgeFill.copy(alpha = 1f), palette.themeAmbientTint.copy(alpha = 1f), 0.28f)
+        }
+        val glowFallbackTint = lerp(milkyBase, lerp(palette.themeAmbientTint.copy(alpha = 1f), accent, 0.22f), 0.24f)
+        val backRim = if (isWireframe) {
+            onyxTheme.primaryTextColor.copy(alpha = 0.28f)
+        } else {
+            onyxTheme.primaryTextColor.copy(alpha = 0.08f)
+        }
+
+        TabbedInterlockThemeSpec(
+            backBaseColor = warmBase,
+            backWashOverlay = Brush.verticalGradient(
+                0.00f to warmBase.copy(alpha = 0.62f),
+                0.55f to warmBase.copy(alpha = 0.78f),
+                1.00f to warmBase.copy(alpha = 0.90f)
+            ),
+            backGlowAlpha = 0.28f,
+            backRimColor = backRim,
+            // Milky translucent frosted glass: 66-74% across upper/mid zone so color clouds glow through,
+            // gently thickening to 86% behind bottom-left text for razor-sharp contrast.
+            frontFrostScrim = Brush.verticalGradient(
+                0.00f to milkyBase.copy(alpha = 0.66f),
+                0.48f to milkyBase.copy(alpha = 0.73f),
+                0.78f to milkyBase.copy(alpha = 0.81f),
+                1.00f to milkyBase.copy(alpha = 0.86f)
+            ),
+            frontGlowFallback = Brush.verticalGradient(
+                0.00f to glowFallbackTint.copy(alpha = 0.42f),
+                0.65f to milkyBase.copy(alpha = 0.16f),
+                1.00f to Color.Transparent
+            ),
+            frontGlowAlpha = 0.56f,
+            lipSpecularBrush = Brush.horizontalGradient(
+                0.00f to Color.White.copy(alpha = 0.48f),
+                0.20f to Color.White.copy(alpha = 0.78f),
+                0.52f to Color.White.copy(alpha = 0.86f),
+                0.85f to Color.White.copy(alpha = 0.75f),
+                1.00f to Color.White.copy(alpha = 0.42f)
+            ),
+            mouthInnerShadowColor = Color.Black.copy(alpha = 0.08f),
+            folderDropShadowColor = Color.Black.copy(alpha = 0.12f),
+            titleColor = onyxTheme.primaryTextColor,
+            subtitleColor = onyxTheme.secondaryTextColor,
+            cardRimHighlight = Color.White.copy(alpha = 0.84f)
+        )
+    } else {
+        val smokedBase = when {
+            isWireframe -> Color(0xFF0E1015)
+            isAmoled -> Color(0xFF0B0D12)
+            else -> lerp(palette.surfaceCard.copy(alpha = 1f), Color(0xFF090B10), 0.28f)
+        }
+        val cavityBase = when {
+            isWireframe -> Color(0xFF14171E)
+            isAmoled -> lerp(Color(0xFF161922), palette.themeAmbientTint.copy(alpha = 1f), 0.26f)
+            else -> lerp(palette.surfaceElevated.copy(alpha = 1f), palette.themeAmbientTint.copy(alpha = 1f), 0.26f)
+        }
+        val glowFallbackTint = lerp(smokedBase, palette.themeAmbientTint.copy(alpha = 1f), 0.42f)
+        val backRim = if (isWireframe) {
+            Color.White.copy(alpha = 0.26f)
+        } else {
+            Color.White.copy(alpha = 0.12f)
+        }
+
+        TabbedInterlockThemeSpec(
+            backBaseColor = cavityBase,
+            backWashOverlay = Brush.verticalGradient(
+                0.00f to cavityBase.copy(alpha = 0.64f),
+                0.55f to cavityBase.copy(alpha = 0.78f),
+                1.00f to cavityBase.copy(alpha = 0.90f)
+            ),
+            backGlowAlpha = 0.26f,
+            backRimColor = backRim,
+            // Deep smoked frosted glass: 68-75% letting moody color clouds glow softly through
+            frontFrostScrim = Brush.verticalGradient(
+                0.00f to smokedBase.copy(alpha = 0.68f),
+                0.48f to smokedBase.copy(alpha = 0.75f),
+                0.78f to smokedBase.copy(alpha = 0.83f),
+                1.00f to smokedBase.copy(alpha = 0.88f)
+            ),
+            frontGlowFallback = Brush.verticalGradient(
+                0.00f to glowFallbackTint.copy(alpha = 0.44f),
+                0.65f to smokedBase.copy(alpha = 0.18f),
+                1.00f to Color.Transparent
+            ),
+            frontGlowAlpha = 0.52f,
+            lipSpecularBrush = Brush.horizontalGradient(
+                0.00f to Color.White.copy(alpha = 0.10f),
+                0.20f to Color.White.copy(alpha = 0.24f),
+                0.52f to Color.White.copy(alpha = if (isWireframe) 0.36f else 0.28f),
+                0.85f to Color.White.copy(alpha = 0.22f),
+                1.00f to Color.White.copy(alpha = 0.10f)
+            ),
+            mouthInnerShadowColor = Color.Black.copy(alpha = 0.30f),
+            folderDropShadowColor = Color.Black.copy(alpha = 0.42f),
+            titleColor = Color(0xFFF6F7FB),
+            subtitleColor = Color(0xFFB4B9C6),
+            cardRimHighlight = Color.White.copy(alpha = 0.42f)
+        )
+    }
+}
+
+private fun Path.buildTabbedBackTabPath(size: Size, density: Density) {
+    val w = size.width
+    val h = size.height
+    val tabDrop = with(density) { 10.dp.toPx() }.coerceAtMost(h * 0.12f)
+    val rLeft = with(density) { 14.dp.toPx() }.coerceAtMost(w * 0.16f)
+    val rRight = with(density) { 14.dp.toPx() }.coerceAtMost(w * 0.16f)
+    val rBot = with(density) { 16.dp.toPx() }.coerceAtMost(h * 0.25f)
+    val tabFlatEnd = (w * 0.35f).coerceAtLeast(rLeft + 2f)
+    val shoulderEnd = (w * 0.46f).coerceAtMost(w - rRight - 2f)
+
+    moveTo(0f, rLeft)
+    arcTo(
+        rect = Rect(0f, 0f, rLeft * 2f, rLeft * 2f),
+        startAngleDegrees = 180f,
+        sweepAngleDegrees = 90f,
+        forceMoveTo = false
+    )
+    lineTo(tabFlatEnd, 0f)
+    cubicTo(
+        x1 = tabFlatEnd + (shoulderEnd - tabFlatEnd) * 0.48f,
+        y1 = 0f,
+        x2 = tabFlatEnd + (shoulderEnd - tabFlatEnd) * 0.52f,
+        y2 = tabDrop,
+        x3 = shoulderEnd,
+        y3 = tabDrop
+    )
+    lineTo(w - rRight, tabDrop)
+    arcTo(
+        rect = Rect(w - rRight * 2f, tabDrop, w, tabDrop + rRight * 2f),
+        startAngleDegrees = 270f,
+        sweepAngleDegrees = 90f,
+        forceMoveTo = false
+    )
+    lineTo(w, h - rBot)
+    arcTo(
+        rect = Rect(w - rBot * 2f, h - rBot * 2f, w, h),
+        startAngleDegrees = 0f,
+        sweepAngleDegrees = 90f,
+        forceMoveTo = false
+    )
+    lineTo(rBot, h)
+    arcTo(
+        rect = Rect(0f, h - rBot * 2f, rBot * 2f, h),
+        startAngleDegrees = 90f,
+        sweepAngleDegrees = 90f,
+        forceMoveTo = false
+    )
+    close()
+}
+
+private fun Path.buildTabbedFrontFlapContour(
+    size: Size,
+    density: Density,
+    lipOnly: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val leftY = h * 0.44f
+    val rightY = h * 0.375f
+    val rTop = with(density) { 10.dp.toPx() }.coerceAtMost(h * 0.14f)
+    val rBot = with(density) { 16.dp.toPx() }.coerceAtMost(h * 0.25f)
+    val curveStartX = (w * 0.37f).coerceAtLeast(rTop + 2f)
+    val curveEndX = (w * 0.52f).coerceAtMost(w - rTop - 2f)
+
+    moveTo(0f, leftY + rTop)
+    // Top-left corner rising to lower left lip
+    arcTo(
+        rect = Rect(0f, leftY, rTop * 2f, leftY + rTop * 2f),
+        startAngleDegrees = 180f,
+        sweepAngleDegrees = 90f,
+        forceMoveTo = false
+    )
+    // Left lower lip flat run
+    lineTo(curveStartX, leftY)
+    // Sculpted upward cubic Bezier S-curve (~8-9.dp rise across 37%-52% width)
+    cubicTo(
+        x1 = curveStartX + (curveEndX - curveStartX) * 0.50f,
+        y1 = leftY,
+        x2 = curveStartX + (curveEndX - curveStartX) * 0.50f,
+        y2 = rightY,
+        x3 = curveEndX,
+        y3 = rightY
+    )
+    // Raised right shoulder flat run
+    lineTo(w - rTop, rightY)
+    // Top-right rounded corner
+    arcTo(
+        rect = Rect(w - rTop * 2f, rightY, w, rightY + rTop * 2f),
+        startAngleDegrees = 270f,
+        sweepAngleDegrees = 90f,
+        forceMoveTo = false
+    )
+
+    if (!lipOnly) {
+        lineTo(w, h - rBot)
+        arcTo(
+            rect = Rect(w - rBot * 2f, h - rBot * 2f, w, h),
+            startAngleDegrees = 0f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false
+        )
+        lineTo(rBot, h)
+        arcTo(
+            rect = Rect(0f, h - rBot * 2f, rBot * 2f, h),
+            startAngleDegrees = 90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false
+        )
+        close()
+    }
+}
+
+@Composable
+private fun rememberTabbedBackTabShape(): GenericShape {
+    val density = LocalDensity.current
+    return remember(density) {
+        GenericShape { size, _ -> buildTabbedBackTabPath(size, density) }
+    }
+}
+
+@Composable
+private fun rememberTabbedFrontFlapShape(): GenericShape {
+    val density = LocalDensity.current
+    return remember(density) {
+        GenericShape { size, _ -> buildTabbedFrontFlapContour(size, density, lipOnly = false) }
+    }
+}
+
+@Composable
+private fun rememberTabbedGlowBitmap(video: VideoItem?): ImageBitmap? {
+    val context = LocalContext.current
+    val thumbKey = remember(
+        video?.uriString,
+        video?.path,
+        video?.sizeBytes,
+        video?.dateModifiedSec
+    ) {
+        video?.let { OnyxThumbnailLoader.thumbKeyFor(it, 320, 180) }
+    }
+    var glowBitmap by remember(thumbKey) {
+        mutableStateOf(thumbKey?.let { TabbedGlassGlowCache.get(it) })
+    }
+
+    if (video != null && thumbKey != null && glowBitmap == null) {
+        LaunchedEffect(thumbKey) {
+            val cached = TabbedGlassGlowCache.get(thumbKey)
+            if (cached != null) {
+                glowBitmap = cached
+                return@LaunchedEffect
+            }
+            val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
+                ?: OnyxThumbnailLoader.loadThumbnail(
+                    context = context,
+                    video = video,
+                    widthPx = 320,
+                    heightPx = 180,
+                    isVault = false
+                )
+            if (src != null) {
+                val tiny = withContext(Dispatchers.Default) {
+                    TabbedGlassGlowCache.downsample(src)
+                }
+                if (tiny != null) {
+                    TabbedGlassGlowCache.put(thumbKey, tiny)
+                    glowBitmap = tiny
+                }
+            }
+        }
+    }
+    return glowBitmap
+}
+
+/**
+ * 2-Column Compact Interlocking S-Curve Frosted Folder (`Tabbed` style under Glass Pockets).
+ * Landscape proportions (`aspectRatio(1.20f)`), opposing curved back tab + sculpted S-curve
+ * frosted front wall with 24x24 bilinear multi-color glow, crisp 1.dp curved specular lip,
+ * tucked 3-card deck fading cleanly to 0f alpha, and ultra-compact notch badges.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -699,23 +1043,28 @@ internal fun TabbedPocketFolderCard(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val deckSpec = remember(onyxTheme.isLightTheme, onyxTheme.baseThemeMode, onyxTheme.accentColor) {
         resolveFolderDeckVisualSpec(onyxTheme)
     }
-    val frostSpec = remember(
+    val tabSpec = remember(
         onyxTheme.isLightTheme,
         onyxTheme.baseThemeMode,
         onyxTheme.accentColor,
         onyxTheme.modalSurfaceColor,
         onyxTheme.appThemePalette
     ) {
-        resolveFrostedPocketThemeSpec(onyxTheme)
+        resolveTabbedInterlockThemeSpec(onyxTheme)
     }
-    val backplateShape = rememberNotchedFolderBackplateShape()
+    val backTabShape = rememberTabbedBackTabShape()
+    val frontFlapShape = rememberTabbedFrontFlapShape()
+    val lipStrokePath = remember { Path() }
+
     val previewVideos = folder.previewVideos
     val frontVideo = previewVideos.firstOrNull()
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
+    val glowBitmap = rememberTabbedGlowBitmap(frontVideo)
 
     val subtitleText = formatFolderMetaSubtitle(
         folder = folder,
@@ -740,7 +1089,7 @@ internal fun TabbedPocketFolderCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(154.dp)
+            .aspectRatio(1.20f)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -758,23 +1107,48 @@ internal fun TabbedPocketFolderCard(
             )
             .testTag("folder_glass_pocket_${folder.bucketId}")
     ) {
-        // Unified physical folder sleeve: backplate, tucked thumbnails, pocket shadow, flush flap,
-        // and one continuous 1.dp outer tonal border all share the exact same clipped contour.
-        Box(
+        // Unified interlocking folder sleeve with subtle floating drop shadow
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(backplateShape)
-                .background(frostSpec.backplateFill)
+                .shadow(
+                    elevation = 5.dp,
+                    shape = backTabShape,
+                    clip = false,
+                    ambientColor = tabSpec.folderDropShadowColor,
+                    spotColor = tabSpec.folderDropShadowColor
+                )
+                .clip(backTabShape)
+                .background(tabSpec.backBaseColor)
         ) {
-            // Straight stacked peeking video cards tightly tucked inside the folder cavity
-            // (starts 4.dp below right shoulder y=12.dp, tight 7.dp side insets, DstIn fade to 0f).
+            val deckHeight = maxHeight * 0.62f
+
+            // Rich thumbnail-tinted wash across the back wall so it never looks like a flat pale box
+            if (glowBitmap != null) {
+                Image(
+                    bitmap = glowBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Low,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = tabSpec.backGlowAlpha }
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tabSpec.backWashOverlay)
+            )
+
+            // Up to 3 straight tucked video sheets nestled under the right shoulder & peeking above left dip
             Box(
                 contentAlignment = Alignment.TopCenter,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(top = 16.dp, start = 7.dp, end = 7.dp)
-                    .height(92.dp)
+                    .padding(top = 14.dp, start = 7.dp, end = 7.dp)
+                    .height(deckHeight)
                     .graphicsLayer {
                         translationY = thumbLiftDp.toPx()
                         compositingStrategy = CompositingStrategy.Offscreen
@@ -782,116 +1156,114 @@ internal fun TabbedPocketFolderCard(
                     .drawWithContent {
                         drawContent()
                         drawRect(
-                            brush = TabbedDeckFadeMaskBrush,
+                            brush = TabbedInterlockDeckFadeMask,
                             blendMode = BlendMode.DstIn
                         )
                     }
             ) {
                 PocketDeckSlotCard(
                     video = thirdVideo,
-                    shape = TabbedCardTopShape,
+                    shape = TabbedTuckedCardShape,
                     spec = deckSpec,
                     isFarBack = true,
                     dimAlpha = 0.22f,
                     modifier = Modifier
-                        .fillMaxWidth(0.78f)
-                        .height(74.dp)
+                        .fillMaxWidth(0.76f)
+                        .height(deckHeight * 0.72f)
                         .drawWithContent {
                             drawContent()
                             drawRect(
-                                color = frostSpec.cardRimHighlight.copy(alpha = 0.45f),
+                                color = tabSpec.cardRimHighlight.copy(alpha = 0.45f),
                                 size = Size(size.width, 0.75.dp.toPx())
                             )
                         }
                 )
                 PocketDeckSlotCard(
                     video = secondVideo,
-                    shape = TabbedCardTopShape,
+                    shape = TabbedTuckedCardShape,
                     spec = deckSpec,
                     isFarBack = false,
                     dimAlpha = 0.12f,
                     modifier = Modifier
-                        .padding(top = 8.dp)
-                        .fillMaxWidth(0.89f)
-                        .height(74.dp)
+                        .padding(top = 7.dp)
+                        .fillMaxWidth(0.88f)
+                        .height(deckHeight * 0.76f)
                         .drawWithContent {
                             drawContent()
                             drawRect(
-                                color = frostSpec.cardRimHighlight.copy(alpha = 0.65f),
+                                color = tabSpec.cardRimHighlight.copy(alpha = 0.65f),
                                 size = Size(size.width, 0.75.dp.toPx())
                             )
                         }
                 )
                 PocketPrimaryFrontCard(
                     video = frontVideo,
-                    shape = TabbedCardTopShape,
+                    shape = TabbedTuckedCardShape,
                     spec = deckSpec,
                     isSelected = isSelected,
                     accentColor = onyxTheme.accentColor,
                     modifier = Modifier
-                        .padding(top = 17.dp)
+                        .padding(top = 14.dp)
                         .fillMaxWidth()
-                        .height(74.dp)
+                        .height(deckHeight * 0.80f)
                         .drawWithContent {
                             drawContent()
                             drawRect(
-                                color = frostSpec.cardRimHighlight,
+                                color = tabSpec.cardRimHighlight,
                                 size = Size(size.width, 0.75.dp.toPx())
                             )
                         }
                 )
             }
 
-            // Soft vertical pocket-mouth shadow (7.dp) directly behind the front flap lip (y=55..62.dp)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(bottom = 92.dp)
-                    .height(7.dp)
-                    .background(frostSpec.pocketMouthShadowBrush)
-            )
-
-            // Flush frosted front flap covering lower ~60% (92.dp of 154.dp) with matching 18.dp bottom corners
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(92.dp)
-                    .clip(TabbedFrontFlapShape)
-                    .drawWithContent {
-                        drawContent()
-                        // Subtle top-lip & top-shoulder specular rim fading down to transparent
-                        // so it catches light like frosted acrylic without competing with the outer border
-                        val outline = TabbedFrontFlapShape.createOutline(size, layoutDirection, this)
-                        drawOutline(
-                            outline = outline,
-                            brush = frostSpec.topLipRimBrush,
-                            style = Stroke(width = 1.dp.toPx())
-                        )
-                    }
-            ) {
-                PocketAmbientColorBleedLayer(
-                    video = frontVideo,
-                    spec = frostSpec,
-                    modifier = Modifier.fillMaxSize()
+            // Faint inner shadow hugging strictly behind the sculpted S-curve mouth lip onto the tucked cards
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                lipStrokePath.reset()
+                lipStrokePath.buildTabbedFrontFlapContour(size, density, lipOnly = true)
+                drawPath(
+                    path = lipStrokePath,
+                    color = tabSpec.mouthInnerShadowColor,
+                    style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
                 )
+            }
 
-                // Luminous 1.dp specular highlight across the upper front flap edge
+            // Opposing sculpted S-curve frosted glass front wall (24x24 diffused glow + translucent scrim)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(frontFlapShape)
+            ) {
+                // Base glow fallback + stretched 24x24 multi-color bitmap (zero live blur cost)
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(frostSpec.topLipHighlightBrush)
+                        .fillMaxSize()
+                        .background(tabSpec.frontGlowFallback)
+                )
+                if (glowBitmap != null) {
+                    Image(
+                        bitmap = glowBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.Low,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = tabSpec.frontGlowAlpha }
+                    )
+                }
+
+                // Theme-adaptive translucent frosted scrim (rich pastel/moody clouds glow through)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(tabSpec.frontFrostScrim)
                 )
 
-                // Clean left-aligned folder title & subtitle anchored at bottom-left
+                // Compact bottom-left title & metadata anchored cleanly in lower-left corner
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .padding(horizontal = 13.dp, vertical = 12.dp)
+                        .padding(start = 12.dp, bottom = 11.dp, end = 12.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -900,29 +1272,29 @@ internal fun TabbedPocketFolderCard(
                         Text(
                             text = folder.name,
                             fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 14.5.sp,
-                            color = frostSpec.titleColor,
+                            color = tabSpec.titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isPinned) {
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = OnyxPinTopIcon,
                                 contentDescription = "Pinned",
-                                tint = frostSpec.subtitleColor.copy(alpha = 0.85f),
-                                modifier = Modifier.size(13.dp)
+                                tint = tabSpec.subtitleColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(12.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = subtitleText.ifEmpty { "Folder" },
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
-                        color = frostSpec.subtitleColor,
+                        color = tabSpec.subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
@@ -930,20 +1302,30 @@ internal fun TabbedPocketFolderCard(
                 }
             }
 
+            // Crisp luminous 1.dp specular highlight stroked strictly along the sculpted S-curve top lip
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                lipStrokePath.reset()
+                lipStrokePath.buildTabbedFrontFlapContour(size, density, lipOnly = true)
+                drawPath(
+                    path = lipStrokePath,
+                    brush = tabSpec.lipSpecularBrush,
+                    style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
         }
 
-        // Single continuous tonal outer border binding backplate and front flap as one physical sleeve
+        // Faint 0.5.dp soft outer rim (or 1.8.dp accent stroke when selected) — never a thick dark outline
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .border(
-                    width = if (isSelected) 1.8.dp else 1.dp,
-                    color = if (isSelected) onyxTheme.accentColor else frostSpec.backplateBorderColor,
-                    shape = backplateShape
+                    width = if (isSelected) 1.8.dp else 0.5.dp,
+                    color = if (isSelected) onyxTheme.accentColor else tabSpec.backRimColor,
+                    shape = backTabShape
                 )
         )
 
-        // Theme-native NEW / LAST badges aligned inside the top-right open notch space
+        // Ultra-compact theme-native NEW / LAST badges flush in the open top-right notch
         FolderOverlayStatusBadges(
             folder = folder,
             globalSettings = globalSettings,
@@ -952,7 +1334,7 @@ internal fun TabbedPocketFolderCard(
             extraCompact = true,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 0.dp, end = 6.dp)
+                .padding(top = 0.dp, end = 5.dp)
         )
 
         if (isMultiSelectMode) {
