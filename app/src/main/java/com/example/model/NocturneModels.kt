@@ -68,8 +68,17 @@ enum class CompactListFolderStyle(val label: String) {
 
 enum class GlassPocketsFolderStyle(val label: String) {
     FANNED("Fanned"),
-    STACKED("Stacked"),
-    THREE_COLUMN("3-Column")
+    FROSTED("Frosted"),
+    TABBED("Tabbed");
+
+    companion object {
+        fun fromPersistedName(raw: String?): GlassPocketsFolderStyle = when (raw) {
+            FANNED.name -> FANNED
+            FROSTED.name, "STACKED" -> FROSTED
+            TABBED.name, "THREE_COLUMN" -> TABBED
+            else -> FANNED
+        }
+    }
 }
 
 enum class CinemaCardsFolderStyle(val label: String) {

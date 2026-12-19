@@ -65,7 +65,7 @@ import com.example.ui.theme.onyxGlassSurface
 // ============================================================================
 // HOME "DEVICE FOLDERS" VISUAL SYSTEM (Consistent 3-Layer Deck Silhouette):
 // 1. Stacked Film Deck Thumbnail (Clean List: Snug | Balanced | Showcase)
-// 2. Glass Pockets (Fanned | Stacked | 3-Column)
+// 2. Glass Pockets (Fanned | Frosted | Tabbed)
 // 3. Cinema Cards (Strip | Cinema | Poster)
 // ============================================================================
 
@@ -135,7 +135,7 @@ private val PocketStackedFarShape = RoundedCornerShape(9.5.dp)
 private val PocketStackedMidShape = RoundedCornerShape(10.dp)
 
 @Immutable
-private data class FolderDeckVisualSpec(
+internal data class FolderDeckVisualSpec(
     val frontBorderColor: Color,
     val frontBorderWidth: Dp,
     val backMidBorderColor: Color,
@@ -149,7 +149,7 @@ private data class FolderDeckVisualSpec(
     val rimShadowElevation: Dp
 )
 
-private fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVisualSpec {
+internal fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVisualSpec {
     val accent = onyxTheme.accentColor
     return when {
         onyxTheme.isLightTheme -> FolderDeckVisualSpec(
@@ -196,7 +196,7 @@ private fun resolveFolderDeckVisualSpec(onyxTheme: OnyxThemeState): FolderDeckVi
     }
 }
 
-private fun formatFolderMetaSubtitle(
+internal fun formatFolderMetaSubtitle(
     folder: VideoFolder,
     showVideoCount: Boolean,
     showTotalSize: Boolean,
@@ -423,7 +423,7 @@ fun FolderFilmDeckThumbnail(
 }
 
 @Composable
-private fun FolderSelectionCheckboxBadge(
+internal fun FolderSelectionCheckboxBadge(
     isSelected: Boolean,
     compact: Boolean = false,
     modifier: Modifier = Modifier
@@ -453,7 +453,7 @@ private fun FolderSelectionCheckboxBadge(
 }
 
 @Composable
-private fun FolderOverlayStatusBadges(
+internal fun FolderOverlayStatusBadges(
     folder: VideoFolder,
     globalSettings: NocturneGlobalSettings,
     onDarkMedia: Boolean,
@@ -557,7 +557,7 @@ private fun FolderOverlayStatusBadges(
 }
 
 // ============================================================================
-// LAYOUT 3: GLASS POCKETS (Fanned | Stacked | 3-Column)
+// LAYOUT 3: GLASS POCKETS (Fanned | Frosted | Tabbed)
 // ============================================================================
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -572,30 +572,57 @@ fun OnyxGlassPocketFolderCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
+    when (style) {
+        GlassPocketsFolderStyle.FROSTED -> {
+            FrostedPocketFolderCard(
+                folder = folder,
+                globalSettings = globalSettings,
+                isSelected = isSelected,
+                isPinned = isPinned,
+                isMultiSelectMode = isMultiSelectMode,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            return
+        }
+        GlassPocketsFolderStyle.TABBED -> {
+            TabbedPocketFolderCard(
+                folder = folder,
+                globalSettings = globalSettings,
+                isSelected = isSelected,
+                isPinned = isPinned,
+                isMultiSelectMode = isMultiSelectMode,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            return
+        }
+        GlassPocketsFolderStyle.FANNED -> Unit
+    }
+
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val spec = remember(onyxTheme.isLightTheme, onyxTheme.baseThemeMode, onyxTheme.accentColor) {
         resolveFolderDeckVisualSpec(onyxTheme)
     }
     val previewVideos = folder.previewVideos
-    val isThreeCol = style == GlassPocketsFolderStyle.THREE_COLUMN
-    val isStacked = style == GlassPocketsFolderStyle.STACKED
+    val isThreeCol = false
 
     val subtitleText = formatFolderMetaSubtitle(
         folder = folder,
         showVideoCount = globalSettings.showFolderVideoCount,
         showTotalSize = globalSettings.showFolderTotalSize,
-        compactUnits = isThreeCol
+        compactUnits = false
     )
 
     val frontVideo = previewVideos.firstOrNull()
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
 
-    val cardHeight = if (isThreeCol) 136.dp else 176.dp
-    val outerShape = if (isThreeCol) PocketOuterShapeThreeCol else PocketOuterShapeTwoCol
-    val pocketLipShape = if (isThreeCol) PocketLipShapeThreeCol else PocketLipShapeTwoCol
-    val frameShape = if (isThreeCol) PocketFrameShapeThreeCol else PocketFrameShapeTwoCol
+    val cardHeight = 176.dp
+    val outerShape = PocketOuterShapeTwoCol
+    val pocketLipShape = PocketLipShapeTwoCol
+    val frameShape = PocketFrameShapeTwoCol
 
     val lipHighlightBrush = if (onyxTheme.isLightTheme) PocketLipLightBrush else PocketLipDarkBrush
     val pocketSleeveBorderColor = when {
@@ -623,139 +650,54 @@ fun OnyxGlassPocketFolderCard(
             )
             .testTag("folder_glass_pocket_${folder.bucketId}")
     ) {
-        // Open top stage: Fanned (2-col), Stacked (2-col straight vertical deck), or Mini Fanned (3-col)
+        // Default 2-column Fanned Glass Pockets (kept 100% identical)
         Box(
             contentAlignment = Alignment.BottomCenter,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(if (isThreeCol) 86.dp else 118.dp)
-                .padding(horizontal = if (isThreeCol) 3.dp else 6.dp, vertical = 4.dp)
+                .height(118.dp)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
-            when {
-                isStacked -> {
-                    // Crisp vertical top-peeking 3-card stepped deck emerging straight out of the pocket
-                    PocketDeckSlotCard(
-                        video = thirdVideo,
-                        shape = PocketStackedFarShape,
-                        spec = spec,
-                        isFarBack = true,
-                        dimAlpha = 0.24f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.68f)
-                            .height(82.dp)
-                            .offset(y = (-8).dp)
-                    )
-                    PocketDeckSlotCard(
-                        video = secondVideo,
-                        shape = PocketStackedMidShape,
-                        spec = spec,
-                        isFarBack = false,
-                        dimAlpha = 0.14f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.78f)
-                            .height(84.dp)
-                            .offset(y = 0.dp)
-                    )
-                    PocketPrimaryFrontCard(
-                        video = frontVideo,
-                        shape = frameShape,
-                        spec = spec,
-                        isSelected = isSelected,
-                        accentColor = onyxTheme.accentColor,
-                        modifier = Modifier
-                            .fillMaxWidth(0.86f)
-                            .height(86.dp)
-                            .offset(y = 10.dp)
-                    )
-                }
-
-                isThreeCol -> {
-                    // Sleek mini 3-column fanned deck
-                    PocketDeckSlotCard(
-                        video = thirdVideo,
-                        shape = frameShape,
-                        spec = spec,
-                        isFarBack = true,
-                        dimAlpha = 0.20f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.66f)
-                            .height(54.dp)
-                            .graphicsLayer {
-                                translationX = (-11).dp.toPx()
-                                rotationZ = -9.0f
-                            }
-                    )
-                    PocketDeckSlotCard(
-                        video = secondVideo,
-                        shape = frameShape,
-                        spec = spec,
-                        isFarBack = false,
-                        dimAlpha = 0.13f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.66f)
-                            .height(54.dp)
-                            .graphicsLayer {
-                                translationX = 11.dp.toPx()
-                                rotationZ = 9.0f
-                            }
-                    )
-                    PocketPrimaryFrontCard(
-                        video = frontVideo,
-                        shape = frameShape,
-                        spec = spec,
-                        isSelected = isSelected,
-                        accentColor = onyxTheme.accentColor,
-                        modifier = Modifier
-                            .fillMaxWidth(0.78f)
-                            .height(62.dp)
-                            .offset(y = 8.dp)
-                    )
-                }
-
-                else -> {
-                    // Default 2-column Fanned Glass Pockets
-                    PocketDeckSlotCard(
-                        video = thirdVideo,
-                        shape = frameShape,
-                        spec = spec,
-                        isFarBack = true,
-                        dimAlpha = 0.20f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.65f)
-                            .height(78.dp)
-                            .graphicsLayer {
-                                translationX = (-20).dp.toPx()
-                                rotationZ = -10.0f
-                            }
-                    )
-                    PocketDeckSlotCard(
-                        video = secondVideo,
-                        shape = frameShape,
-                        spec = spec,
-                        isFarBack = false,
-                        dimAlpha = 0.13f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.65f)
-                            .height(78.dp)
-                            .graphicsLayer {
-                                translationX = 20.dp.toPx()
-                                rotationZ = 10.0f
-                            }
-                    )
-                    PocketPrimaryFrontCard(
-                        video = frontVideo,
-                        shape = frameShape,
-                        spec = spec,
-                        isSelected = isSelected,
-                        accentColor = onyxTheme.accentColor,
-                        modifier = Modifier
-                            .fillMaxWidth(0.76f)
-                            .height(88.dp)
-                            .offset(y = 10.dp)
-                    )
-                }
-            }
+            PocketDeckSlotCard(
+                video = thirdVideo,
+                shape = frameShape,
+                spec = spec,
+                isFarBack = true,
+                dimAlpha = 0.20f,
+                modifier = Modifier
+                    .fillMaxWidth(0.65f)
+                    .height(78.dp)
+                    .graphicsLayer {
+                        translationX = (-20).dp.toPx()
+                        rotationZ = -10.0f
+                    }
+            )
+            PocketDeckSlotCard(
+                video = secondVideo,
+                shape = frameShape,
+                spec = spec,
+                isFarBack = false,
+                dimAlpha = 0.13f,
+                modifier = Modifier
+                    .fillMaxWidth(0.65f)
+                    .height(78.dp)
+                    .graphicsLayer {
+                        translationX = 20.dp.toPx()
+                        rotationZ = 10.0f
+                    }
+            )
+            PocketPrimaryFrontCard(
+                video = frontVideo,
+                shape = frameShape,
+                spec = spec,
+                isSelected = isSelected,
+                accentColor = onyxTheme.accentColor,
+                modifier = Modifier
+                    .fillMaxWidth(0.76f)
+                    .height(88.dp)
+                    .offset(y = 10.dp)
+            )
         }
 
         // Soft contact shadow right behind the pocket opening lip so cards look tucked inside the sleeve
@@ -875,7 +817,7 @@ fun OnyxGlassPocketFolderCard(
 }
 
 @Composable
-private fun PocketPrimaryFrontCard(
+internal fun PocketPrimaryFrontCard(
     video: VideoItem?,
     shape: RoundedCornerShape,
     spec: FolderDeckVisualSpec,
@@ -911,7 +853,7 @@ private fun PocketPrimaryFrontCard(
 }
 
 @Composable
-private fun PocketDeckSlotCard(
+internal fun PocketDeckSlotCard(
     video: VideoItem?,
     shape: RoundedCornerShape,
     spec: FolderDeckVisualSpec,

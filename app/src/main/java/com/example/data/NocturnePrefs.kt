@@ -166,8 +166,16 @@ class NocturnePrefs(context: Context) {
 
     var glassPocketsFolderStyle: GlassPocketsFolderStyle
         get() {
-            val raw = prefs.getString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FANNED.name)
-            return GlassPocketsFolderStyle.entries.find { it.name == raw } ?: GlassPocketsFolderStyle.FANNED
+            val raw = try {
+                prefs.getString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FANNED.name)
+            } catch (_: ClassCastException) {
+                null
+            }
+            val resolved = GlassPocketsFolderStyle.fromPersistedName(raw)
+            if (raw != null && raw != resolved.name) {
+                prefs.edit().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, resolved.name).apply()
+            }
+            return resolved
         }
         set(value) {
             prefs.edit().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, value.name).apply()

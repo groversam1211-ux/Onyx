@@ -3969,7 +3969,6 @@ internal fun OnyxHomeTabContent(
             when (folderViewMode) {
                 FolderViewMode.GLASS_POCKETS -> {
                     val pocketStyle = folderLayoutStyles.glassPockets
-                    val isThreeCol = pocketStyle == GlassPocketsFolderStyle.THREE_COLUMN
                     LaunchedEffect(foldersGridState) {
                         snapshotFlow {
                             if (foldersGridState.isScrollInProgress) {
@@ -4012,15 +4011,15 @@ internal fun OnyxHomeTabContent(
                     )
                     LazyVerticalGrid(
                         state = foldersGridState,
-                        columns = GridCells.Fixed(if (isThreeCol) 3 else 2),
+                        columns = GridCells.Fixed(2),
                         contentPadding = PaddingValues(
-                            start = if (isThreeCol) 12.dp else 16.dp,
-                            end = if (isThreeCol) 12.dp else 16.dp,
+                            start = 16.dp,
+                            end = 16.dp,
                             top = 4.dp,
                             bottom = folderBottomPadding
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(if (isThreeCol) 8.dp else 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (isThreeCol) 10.dp else 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("folders_glass_pockets_grid")
