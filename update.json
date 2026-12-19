@@ -1,24 +1,24 @@
 {
-  "enabled": false,
-  "id": "release-v1.5.0",
+  "enabled": true,
+  "id": "release-v1.6.0",
   "type": "update",
   "badge": "UPDATE AVAILABLE",
-  "latestVersionName": "1.5.0",
-  "latestVersionCode": 7,
-  "title": "Onyx v1.5.0 is Here",
-  "message": "A refined upgrade with full-screen scrubbing, independent Home & folder sorting, true edge-to-edge fullscreen, and key stability fixes.",
+  "latestVersionName": "1.6.0",
+  "latestVersionCode": 8,
+  "title": "Onyx v1.6.0 is Here",
+  "message": "A major upgrade with custom App & Subtitle fonts, Auto-Hide navigation bar, Vault layouts, and faster 4K video resume.",
   "changelog": [
-    "Full-Screen Scrubbing: Glide anywhere across the video canvas for smoother, more responsive seeking",
-    "Independent Sorting: Sort Home folders and inside-folder video lists separately, each remembering its own order",
-    "True Edge-to-Edge Fullscreen: Seamless full-bleed UI across Home and Player with transparent 3-button navigation",
-    "Cleaner Layout & Scroll Clearance: Better bottom spacing so the floating bar and Play button never cover the last items",
-    "3-Button Nav & Refresh Rate Fixes: Fixed portrait player controls clipping under nav keys and the 30Hz UI lock on high-refresh devices",
-    "Stability Fix: Resolved the Settings navigation bar removal crash along with minor bug fixes and polish"
+    "Custom App & Subtitle Fonts: 7 built-in typefaces (including Onyx Dune & Device Font) plus permanent .ttf / .otf font import.",
+    "Navigation Bar Auto-Hide: Choose Always Visible, Auto-Hide, or Hidden with Low, Balanced, and High scroll sensitivity.",
+    "Redesigned Subtitles UI: Live Mini Cinema Frame preview, theme-native Subtitle Style cards, and higher-contrast sliders.",
+    "Private Vault Layouts: Full Clean List, Compact List, and Cinema Grid views with RAM-only thumbnails and FLAG_SECURE protection.",
+    "Faster Video Resume: Pre-applied landscape orientation, fast keyframe resume for large 4K MKVs, synced HUD, and zero rotation flash.",
+    "Fixes & Polish: Scoped Search shuffle (#9), smooth Sort & View swipe-down dismiss, uniform video titles, and natural font weights."
   ],
   "apkUrls": {
-    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.5.0/Onyx-v1.5.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.5.0/Onyx-v1.5.0-armeabi-v7a.apk",
-    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.5.0/Onyx-v1.5.0-universal.apk"
+    "arm64-v8a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.6.0/Onyx-v1.6.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/groversam1211-ux/Onyx/releases/download/1.6.0/Onyx-v1.6.0-armeabi-v7a.apk",
+    "universal": "https://github.com/groversam1211-ux/Onyx/releases/download/1.6.0/Onyx-v1.6.0-universal.apk"
   },
   "actionText": "",
   "actionUrl": "",
