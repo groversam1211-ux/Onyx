@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -63,6 +67,7 @@ import com.example.ui.components.OnyxAnimatedBadgeCheckbox
 import com.example.ui.components.OnyxMotion
 import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.rememberCheckboxToggleBounce
+import com.example.ui.components.rememberFolderSelectionProgress
 import com.example.ui.components.rememberSelectionProgress
 import com.example.ui.components.rememberUnselectedDimAlpha
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -649,24 +654,31 @@ fun OnyxGlassPocketFolderCard(
     }
     val accentColor = onyxTheme.accentColor
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawWithContent {}
-    val selectionProgressState = rememberSelectionProgress(isSelected)
+    val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+    val isPopped by remember(isSelected) {
+        derivedStateOf { isSelected || selectionProgressState.value > 0.01f }
+    }
+    val interactionSource = remember { MutableInteractionSource() }
 
     // No outer rectangular box/border clipping the top half:
-    // Thumbnails sit openly against the page background, glide upward on select, and tuck inside the sleeve.
+    // Thumbnails sit openly against the page background, burst upward/outward on select, and stay tucked in sleeve.
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(cardHeight)
-            .zIndex(if (isSelected) 1f else 0f)
+            .zIndex(if (isPopped) 20f else 0f)
             .graphicsLayer {
+                clip = false
                 val p = selectionProgressState.value
-                val s = 1f + (OnyxMotion.SelectedCardScale - 1f) * p
+                val s = 1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * p
                 scaleX = s
                 scaleY = s
                 alpha = dimAlphaState.value
             }
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = {
                     if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
                     onClick()
@@ -680,14 +692,26 @@ fun OnyxGlassPocketFolderCard(
             )
             .testTag("folder_glass_pocket_${folder.bucketId}")
     ) {
-        // Default 2-column Fanned Glass Pockets (resting layout identical, lifts & fans wider on select)
+        // Default 2-column Fanned Glass Pockets (resting tops exact at 36.dp, deep bottoms tucked behind sleeve)
+        // Bottom-only clipRect grants infinite top/left/right freedom with zero clipping.
         Box(
-            contentAlignment = Alignment.BottomCenter,
+            contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(118.dp)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .height(172.dp)
+                .padding(start = 6.dp, end = 6.dp, top = 36.dp)
+                .graphicsLayer { clip = false }
+                .drawWithContent {
+                    clipRect(
+                        left = -500f,
+                        top = -500f,
+                        right = size.width + 500f,
+                        bottom = size.height
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
         ) {
             PocketDeckSlotCard(
                 video = thirdVideo,
@@ -697,12 +721,13 @@ fun OnyxGlassPocketFolderCard(
                 dimAlpha = 0.20f,
                 modifier = Modifier
                     .fillMaxWidth(0.65f)
-                    .height(78.dp)
+                    .height(118.dp)
                     .graphicsLayer {
+                        clip = false
                         val p = selectionProgressState.value
-                        translationX = (-20f - 2.5f * p).dp.toPx()
-                        translationY = (-8f * p).dp.toPx()
-                        rotationZ = -10.0f - 4.0f * p
+                        translationX = (-20f - 12f * p).dp.toPx()
+                        translationY = (-28f * p).dp.toPx()
+                        rotationZ = -10.0f - 12.0f * p
                     }
             )
             PocketDeckSlotCard(
@@ -713,12 +738,13 @@ fun OnyxGlassPocketFolderCard(
                 dimAlpha = 0.13f,
                 modifier = Modifier
                     .fillMaxWidth(0.65f)
-                    .height(78.dp)
+                    .height(118.dp)
                     .graphicsLayer {
+                        clip = false
                         val p = selectionProgressState.value
-                        translationX = (20f + 2.5f * p).dp.toPx()
-                        translationY = (-8f * p).dp.toPx()
-                        rotationZ = 10.0f + 4.0f * p
+                        translationX = (20f + 12f * p).dp.toPx()
+                        translationY = (-28f * p).dp.toPx()
+                        rotationZ = 10.0f + 12.0f * p
                     }
             )
             PocketPrimaryFrontCard(
@@ -729,9 +755,14 @@ fun OnyxGlassPocketFolderCard(
                 accentColor = accentColor,
                 modifier = Modifier
                     .fillMaxWidth(0.76f)
-                    .height(88.dp)
+                    .height(126.dp)
                     .graphicsLayer {
-                        translationY = (10f - 6f * selectionProgressState.value).dp.toPx()
+                        clip = false
+                        val p = selectionProgressState.value
+                        val s = 1f + 0.06f * p
+                        scaleX = s
+                        scaleY = s
+                        translationY = (-20f * p).dp.toPx()
                     }
             )
         }
@@ -762,7 +793,10 @@ fun OnyxGlassPocketFolderCard(
                     shape = pocketLipShape
                 )
                 .drawWithCache {
-                    val cornerPx = 22.dp.toPx()
+                    val topCornerPx = 14.dp.toPx()
+                    val botCornerPx = 20.dp.toPx()
+                    val topR = CornerRadius(topCornerPx, topCornerPx)
+                    val botR = CornerRadius(botCornerPx, botCornerPx)
                     val stroke = Stroke(width = 1.8.dp.toPx())
                     val borderPath = Path().apply {
                         addRoundRect(
@@ -771,7 +805,10 @@ fun OnyxGlassPocketFolderCard(
                                 top = 0f,
                                 right = size.width,
                                 bottom = size.height,
-                                cornerRadius = CornerRadius(cornerPx, cornerPx)
+                                topLeftCornerRadius = topR,
+                                topRightCornerRadius = topR,
+                                bottomLeftCornerRadius = botR,
+                                bottomRightCornerRadius = botR
                             )
                         )
                     }

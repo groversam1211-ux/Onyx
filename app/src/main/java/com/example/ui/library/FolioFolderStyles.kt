@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +45,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -62,7 +66,7 @@ import com.example.model.VideoItem
 import com.example.ui.components.OnyxAnimatedBadgeCheckbox
 import com.example.ui.components.OnyxMotion
 import com.example.ui.components.performSelectionToggleHaptic
-import com.example.ui.components.rememberSelectionProgress
+import com.example.ui.components.rememberFolderSelectionProgress
 import com.example.ui.components.rememberUnselectedDimAlpha
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
@@ -779,24 +783,36 @@ internal fun OnyxFolioFolderCard(
     val baseOuterRimColor = if (isCrystal) themeSpec.crystalOuterRimColor else themeSpec.backRimColor
     val baseOuterRimWidthDp = if (isCrystal) 0.85f else geo.outerRimWidthDp
     val accentColor = onyxTheme.accentColor
+    val lipHighlightAccent = if (onyxTheme.isLightTheme) {
+        themeSpec.indicatorAccentColor
+    } else {
+        lerp(themeSpec.indicatorAccentColor, Color.White, 0.22f)
+    }
 
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawBehind {}
-    val selectionProgressState = rememberSelectionProgress(isSelected)
+    val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+    val isPopped by remember(isSelected) {
+        derivedStateOf { isSelected || selectionProgressState.value > 0.01f }
+    }
+    val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(geo.aspectRatio)
-            .zIndex(if (isSelected) 1f else 0f)
+            .zIndex(if (isPopped) 20f else 0f)
             .graphicsLayer {
+                clip = false
                 val p = selectionProgressState.value
-                val s = 1f + (OnyxMotion.SelectedCardScale - 1f) * p
+                val s = 1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * p
                 scaleX = s
                 scaleY = s
                 alpha = dimAlphaState.value
             }
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = {
                     if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
                     onClick()
@@ -816,7 +832,7 @@ internal fun OnyxFolioFolderCard(
                 val blurBrush = glowBitmap?.let { createCroppedImageShaderBrush(it, size) }
                 val backStroke = Stroke(width = 1.dp.toPx())
 
-                // Canvas-only Sheet 3 (far back): drawn directly on GPU with zero Thumbnail node overhead
+                // Canvas-only Sheet 3 (far back): tall enough to stay anchored inside front flap even at -36.dp pop
                 val stackTopPx = geo.stackTopPaddingDp.dp.toPx()
                 val frontInsetPx = geo.cardFrontHorizontalInsetDp.dp.toPx()
                 val sheetTopCornerPx = geo.cardCornerTopDp.dp.toPx()
@@ -824,10 +840,10 @@ internal fun OnyxFolioFolderCard(
 
                 val back3InsetPx = frontInsetPx + geo.cardBackExtraInsetDp.dp.toPx()
                 val back3W = (size.width - back3InsetPx * 2f).coerceAtLeast(0f)
-                val back3H = if (isCrystal) {
-                    (size.height - stackTopPx - 6.dp.toPx()).coerceAtLeast(0f)
-                } else {
-                    size.height * 0.48f
+                val back3H = when {
+                    isCrystal -> (size.height - stackTopPx - 6.dp.toPx()).coerceAtLeast(0f)
+                    isMini -> size.height * 0.74f
+                    else -> size.height * 0.72f
                 }
                 val back3Left = back3InsetPx + geo.cardBackOffsetXDp.dp.toPx()
                 val back3Path = buildCanvasSheetPath(
@@ -847,7 +863,7 @@ internal fun OnyxFolioFolderCard(
                     val midInsetPx = frontInsetPx + geo.cardMidExtraInsetDp.dp.toPx()
                     val midTopPx = stackTopPx + geo.cardMidTopStepDp.dp.toPx()
                     val midW = (size.width - midInsetPx * 2f).coerceAtLeast(0f)
-                    val midH = size.height * 0.48f
+                    val midH = size.height * 0.70f
                     val midLeft = midInsetPx + geo.cardMidOffsetXDp.dp.toPx()
                     mid2Path = buildCanvasSheetPath(
                         cardWidth = midW,
@@ -863,12 +879,13 @@ internal fun OnyxFolioFolderCard(
                     mid2Pivot = null
                 }
 
-                val back3LiftPx = if (isMini) (-6.5f).dp.toPx() else (-10f).dp.toPx()
-                val back3SpreadPx = if (isMini) 1.5f.dp.toPx() else 2f.dp.toPx()
-                val back3ExtraAngle = if (isMini) 3.0f else 3.2f
-                val mid2LiftPx = (-5f).dp.toPx()
-                val mid2SpreadPx = (-1.5f).dp.toPx()
-                val mid2ExtraAngle = -2.8f
+                val back3LiftPx = if (isMini) (-26f).dp.toPx() else (-36f).dp.toPx()
+                val back3SpreadPx = if (isMini) 7.5f.dp.toPx() else 11f.dp.toPx()
+                val back3ExtraAngle = if (isMini) 11f else 12f
+                val back3MaxScaleDelta = if (isMini) 0f else 0.03f
+                val mid2LiftPx = (-20f).dp.toPx()
+                val mid2SpreadPx = (-7f).dp.toPx()
+                val mid2ExtraAngle = -9f
 
                 onDrawBehind {
                     val p = selectionProgressState.value
@@ -878,17 +895,28 @@ internal fun OnyxFolioFolderCard(
                     }
                     drawPath(backTabPath, brush = themeSpec.backWashOverlay)
 
-                    translate(left = back3SpreadPx * p, top = back3LiftPx * p) {
-                        rotate(degrees = geo.cardBackAngleDeg + back3ExtraAngle * p, pivot = back3Pivot) {
-                            drawPath(back3Path, color = themeSpec.placeholderFarColor)
-                            drawPath(back3Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                    // Bottom-only clipRect: infinite freedom up/left/right, anchored above bottom edge
+                    clipRect(
+                        left = -500f,
+                        top = -500f,
+                        right = size.width + 500f,
+                        bottom = size.height
+                    ) {
+                        translate(left = back3SpreadPx * p, top = back3LiftPx * p) {
+                            rotate(degrees = geo.cardBackAngleDeg + back3ExtraAngle * p, pivot = back3Pivot) {
+                                val backScale = 1f + back3MaxScaleDelta * p
+                                scale(scaleX = backScale, scaleY = backScale, pivot = back3Pivot) {
+                                    drawPath(back3Path, color = themeSpec.placeholderFarColor)
+                                    drawPath(back3Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                                }
+                            }
                         }
-                    }
-                    if (mid2Path != null && mid2Pivot != null) {
-                        translate(left = mid2SpreadPx * p, top = mid2LiftPx * p) {
-                            rotate(degrees = geo.cardMidAngleDeg + mid2ExtraAngle * p, pivot = mid2Pivot) {
-                                drawPath(mid2Path, color = themeSpec.placeholderMidColor)
-                                drawPath(mid2Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                        if (mid2Path != null && mid2Pivot != null) {
+                            translate(left = mid2SpreadPx * p, top = mid2LiftPx * p) {
+                                rotate(degrees = geo.cardMidAngleDeg + mid2ExtraAngle * p, pivot = mid2Pivot) {
+                                    drawPath(mid2Path, color = themeSpec.placeholderMidColor)
+                                    drawPath(mid2Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                                }
                             }
                         }
                     }
@@ -896,74 +924,113 @@ internal fun OnyxFolioFolderCard(
             }
             .testTag("folder_folio_${data.bucketId}")
     ) {
-        // Real thumbnail #2 (Classic & Crystal only; Mini renders Sheet 2 in Canvas above)
-        if (!isMini) {
-            val midModifier = Modifier
+        // Real peeking sheet stack: bottom-only clipRect on Classic/Mini so cards soar freely above & sideways
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { clip = false }
+                .then(
+                    if (isCrystal) {
+                        Modifier
+                    } else {
+                        Modifier.drawWithContent {
+                            clipRect(
+                                left = -500f,
+                                top = -500f,
+                                right = size.width + 500f,
+                                bottom = size.height
+                            ) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    }
+                )
+        ) {
+            // Real thumbnail #2 (Classic & Crystal only; Mini renders Sheet 2 in Canvas above)
+            if (!isMini) {
+                val midModifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(
+                        top = (geo.stackTopPaddingDp + geo.cardMidTopStepDp).dp,
+                        start = (geo.cardFrontHorizontalInsetDp + geo.cardMidExtraInsetDp).dp,
+                        end = (geo.cardFrontHorizontalInsetDp + geo.cardMidExtraInsetDp).dp
+                    )
+                    .fillMaxWidth()
+                    .then(if (isCrystal) Modifier.fillMaxHeight() else Modifier.fillMaxHeight(0.66f))
+                    .graphicsLayer {
+                        clip = false
+                        val p = selectionProgressState.value
+                        val s = 1f + 0.04f * p
+                        scaleX = s
+                        scaleY = s
+                        translationX = (geo.cardMidOffsetXDp - 10f * p).dp.toPx()
+                        translationY = (-28f * p).dp.toPx()
+                        rotationZ = geo.cardMidAngleDeg - 10f * p
+                    }
+                FolioSheetCard(
+                    video = secondVideo,
+                    shape = sheetShape,
+                    fallbackFill = themeSpec.placeholderMidColor,
+                    edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
+                    dimAlpha = if (isCrystal) 0.14f else 0.12f,
+                    targetWidthPx = frontW,
+                    targetHeightPx = frontH,
+                    modifier = midModifier
+                )
+            }
+
+            // Real thumbnail #1 (front sheet across Classic, Mini, and Crystal — feeds FrostedBlurCache)
+            val frontLiftDp = if (isMini) -13f else -18f
+            val frontTiltExtraDeg = if (isMini) 2.5f else 3.0f
+            val frontModifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(
-                    top = (geo.stackTopPaddingDp + geo.cardMidTopStepDp).dp,
-                    start = (geo.cardFrontHorizontalInsetDp + geo.cardMidExtraInsetDp).dp,
-                    end = (geo.cardFrontHorizontalInsetDp + geo.cardMidExtraInsetDp).dp
+                    top = (geo.stackTopPaddingDp + geo.cardBackTopStepDp).dp,
+                    start = geo.cardFrontHorizontalInsetDp.dp,
+                    end = geo.cardFrontHorizontalInsetDp.dp
                 )
                 .fillMaxWidth()
-                .then(if (isCrystal) Modifier.fillMaxHeight() else Modifier.fillMaxHeight(0.45f))
-                .graphicsLayer {
-                    val p = selectionProgressState.value
-                    translationX = (geo.cardMidOffsetXDp - 2f * p).dp.toPx()
-                    translationY = (-8f * p).dp.toPx()
-                    rotationZ = geo.cardMidAngleDeg - 2.8f * p
-                }
+                .then(
+                    if (isCrystal) {
+                        Modifier
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                clip = false
+                                val p = selectionProgressState.value
+                                val s = 1f + 0.05f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = (frontLiftDp * p).dp.toPx()
+                                rotationZ = frontTiltExtraDeg * p
+                            }
+                    } else {
+                        Modifier
+                            .fillMaxHeight(if (isMini) 0.68f else 0.62f)
+                            .graphicsLayer {
+                                clip = false
+                                val p = selectionProgressState.value
+                                val s = 1f + 0.05f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = (frontLiftDp * p).dp.toPx()
+                                rotationZ = geo.cardFrontAngleDeg + frontTiltExtraDeg * p
+                            }
+                    }
+                )
             FolioSheetCard(
-                video = secondVideo,
+                video = frontVideo,
                 shape = sheetShape,
                 fallbackFill = themeSpec.placeholderMidColor,
-                edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
-                dimAlpha = if (isCrystal) 0.14f else 0.12f,
+                edgeStrokeColor = themeSpec.cardEdgeStrokeColor,
+                dimAlpha = 0f,
+                isSelected = false,
+                accentColor = onyxTheme.accentColor,
                 targetWidthPx = frontW,
                 targetHeightPx = frontH,
-                modifier = midModifier
+                onBitmapReady = if (isCrystal) null else onFrontBitmapReady,
+                modifier = frontModifier
             )
         }
-
-        // Real thumbnail #1 (front sheet across Classic, Mini, and Crystal — feeds FrostedBlurCache)
-        val frontLiftDp = if (isMini) -3.5f else -5f
-        val frontModifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(
-                top = (geo.stackTopPaddingDp + geo.cardBackTopStepDp).dp,
-                start = geo.cardFrontHorizontalInsetDp.dp,
-                end = geo.cardFrontHorizontalInsetDp.dp
-            )
-            .fillMaxWidth()
-            .then(
-                if (isCrystal) {
-                    Modifier
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            translationY = (frontLiftDp * selectionProgressState.value).dp.toPx()
-                        }
-                } else {
-                    Modifier
-                        .fillMaxHeight(if (isMini) 0.46f else 0.45f)
-                        .graphicsLayer {
-                            translationY = (frontLiftDp * selectionProgressState.value).dp.toPx()
-                            rotationZ = geo.cardFrontAngleDeg
-                        }
-                }
-            )
-        FolioSheetCard(
-            video = frontVideo,
-            shape = sheetShape,
-            fallbackFill = themeSpec.placeholderMidColor,
-            edgeStrokeColor = themeSpec.cardEdgeStrokeColor,
-            dimAlpha = 0f,
-            isSelected = isSelected && !isCrystal,
-            accentColor = onyxTheme.accentColor,
-            targetWidthPx = frontW,
-            targetHeightPx = frontH,
-            onBitmapReady = if (isCrystal) null else onFrontBitmapReady,
-            modifier = frontModifier
-        )
 
         // Foreground S-curve glass wall drawn directly via GPU drawPath + ShaderBrush(ImageShader)
         Box(
@@ -994,7 +1061,10 @@ internal fun OnyxFolioFolderCard(
                         cap = StrokeCap.Round
                     )
                     val outerRimStroke = Stroke(width = baseOuterRimWidthDp.dp.toPx())
-                    val selectedRimStroke = Stroke(width = 1.8.dp.toPx())
+                    val selectedLipStroke = Stroke(
+                        width = 1.25.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
                     val bottomDepthPx = 14.dp.toPx()
                     val bottomDepthBrush = if (isCrystal) null else Brush.verticalGradient(
                         0f to Color.Transparent,
@@ -1037,9 +1107,15 @@ internal fun OnyxFolioFolderCard(
                             drawPath(lipPath, brush = themeSpec.frostLipSpecularBrush, style = specularLipStroke)
                         }
                         drawPath(backTabPath, color = baseOuterRimColor, style = outerRimStroke)
+                        // Subtle, refined highlight strictly along front S-curve lip (never on backTabPath)
                         val p = selectionProgressState.value
                         if (p > 0.001f) {
-                            drawPath(backTabPath, color = accentColor.copy(alpha = p), style = selectedRimStroke)
+                            val lipAlpha = if (onyxTheme.isLightTheme) 0.56f * p else 0.72f * p
+                            drawPath(
+                                path = lipPath,
+                                color = lipHighlightAccent.copy(alpha = lipAlpha),
+                                style = selectedLipStroke
+                            )
                         }
                     }
                 }

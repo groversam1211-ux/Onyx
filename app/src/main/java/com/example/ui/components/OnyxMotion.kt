@@ -58,10 +58,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  * relayout and zero per-frame recomposition.
  */
 internal object OnyxMotion {
-    /** Crisp settle (~220–250ms) with subtle organic bounce for card-pop & zoom selection. */
+    /** Crisp settle (~220–250ms) with subtle organic bounce for list rows & video zoom selection. */
     val SelectionSpring: FiniteAnimationSpec<Float> = spring(
         dampingRatio = 0.78f,
         stiffness = 520f
+    )
+
+    /** Expressive, lively spring (~320–380ms) for Glass Pockets & Folio card bloom-out / tuck-back. */
+    val FolderCardPopSpring: FiniteAnimationSpec<Float> = spring(
+        dampingRatio = 0.62f,
+        stiffness = 280f
     )
 
     /** Snappy pop spring for selection checkboxes and tick toggle bounce. */
@@ -81,10 +87,14 @@ internal object OnyxMotion {
 
     const val UnselectedDimAlpha: Float = 0.86f
     const val SelectedCardScale: Float = 1.022f
+    const val SelectedFolderLiftScale: Float = 1.03f
     const val SelectedThumbZoomScale: Float = 1.045f
 
     fun selectionFloatSpec(reducedMotion: Boolean): FiniteAnimationSpec<Float> =
         if (reducedMotion) snap() else SelectionSpring
+
+    fun folderPopFloatSpec(reducedMotion: Boolean): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap() else FolderCardPopSpring
 
     fun checkPopFloatSpec(reducedMotion: Boolean): FiniteAnimationSpec<Float> =
         if (reducedMotion) snap() else CheckPopSpring
@@ -165,6 +175,20 @@ internal fun rememberSelectionProgress(isSelected: Boolean): State<Float> {
         targetValue = if (isSelected) 1f else 0f,
         animationSpec = OnyxMotion.selectionFloatSpec(reducedMotion),
         label = "onyx_selection_progress"
+    )
+}
+
+/**
+ * Lively `0f -> 1f` folder card-pop progress [State] (`dampingRatio = 0.62f, stiffness = 280f`)
+ * for `Glass Pockets` and `Folio`, read strictly inside `graphicsLayer` / `DrawScope` blocks.
+ */
+@Composable
+internal fun rememberFolderSelectionProgress(isSelected: Boolean): State<Float> {
+    val reducedMotion = rememberOnyxReducedMotion()
+    return animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = OnyxMotion.folderPopFloatSpec(reducedMotion),
+        label = "onyx_folder_pop_progress"
     )
 }
 
