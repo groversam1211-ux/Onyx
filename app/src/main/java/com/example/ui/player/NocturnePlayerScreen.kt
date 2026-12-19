@@ -581,6 +581,7 @@ fun NocturnePlayerScreen(
     val durationMs by playerEngine.durationMs.collectAsState()
     val videoWidth by playerEngine.videoWidth.collectAsState()
     val videoHeight by playerEngine.videoHeight.collectAsState()
+    val videoUnappliedRotationDegrees by playerEngine.videoUnappliedRotationDegrees.collectAsState()
     val pixelWidthHeightRatio by playerEngine.pixelWidthHeightRatio.collectAsState()
     val playbackSpeed by playerEngine.playbackSpeed.collectAsState()
     val aspectRatioMode by playerEngine.aspectRatioMode.collectAsState()
@@ -1867,29 +1868,22 @@ fun NocturnePlayerScreen(
         }
     }
 
-    LaunchedEffect(globalSettings.defaultOrientation, currentVideo?.uri, videoWidth, videoHeight) {
+    LaunchedEffect(
+        globalSettings.defaultOrientation,
+        currentVideo?.uri,
+        videoWidth,
+        videoHeight,
+        videoUnappliedRotationDegrees
+    ) {
         if (hasManualOrientationOverride) return@LaunchedEffect
         val activity = context as? Activity ?: return@LaunchedEffect
-        when (globalSettings.defaultOrientation) {
-            DefaultOrientationOption.SENSOR_LANDSCAPE -> {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            }
-            DefaultOrientationOption.LOCKED_PORTRAIT -> {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
-            DefaultOrientationOption.SYSTEM_DEFAULT -> {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-            DefaultOrientationOption.AUTO_VIDEO_ASPECT -> {
-                if (videoWidth > 0 && videoHeight > 0) {
-                    activity.requestedOrientation = if (videoWidth >= videoHeight) {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    } else {
-                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    }
-                }
-            }
-        }
+        val targetOrientation = com.example.player.resolvePreferredPlayerOrientation(
+            defaultOrientation = globalSettings.defaultOrientation,
+            width = videoWidth,
+            height = videoHeight,
+            unappliedRotationDegrees = videoUnappliedRotationDegrees
+        )
+        com.example.player.applyActivityOrientationIfNeeded(activity, targetOrientation)
     }
 
     LaunchedEffect(globalSettings.cutoutMode) {
@@ -2708,6 +2702,32 @@ fun NocturnePlayerScreen(
                     )
                 }
             }
+        }
+
+        // 1A. SurfaceView-safe first-frame reveal curtain: hides pre-first-frame 16:9 default layout
+        // or decoder warm-up pop strictly above video (zIndex 0.5f) and below subtitles/HUD, without
+        // ever modifying SurfaceView alpha or punch-through composition. Removed once revealed.
+        val isFirstFrameReadyForReveal = hasRenderedFirstFrame ||
+            (playbackState == Player.STATE_READY && hasVideoTrack && videoWidth > 0 && videoHeight > 0)
+        val shouldShowFirstFrameCurtain = displaySettings.videoDisplayEnabled &&
+            !isSystemPipMode &&
+            !(playbackState == Player.STATE_READY && !hasVideoTrack)
+        val firstFrameCurtainAlpha by animateFloatAsState(
+            targetValue = if (shouldShowFirstFrameCurtain && !isFirstFrameReadyForReveal) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (isFirstFrameReadyForReveal) 120 else 0,
+                easing = FastOutSlowInEasing
+            ),
+            label = "firstFrameCurtainAlpha"
+        )
+        if (firstFrameCurtainAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(0.5f)
+                    .graphicsLayer { alpha = firstFrameCurtainAlpha }
+                    .background(OledBlack)
+            )
         }
 
         // 1B. SECTION 4.1: BRIEF WHITE CAMERA-SHUTTER FLASH OVERLAY (120ms) ON SCREENSHOT CAPTURE

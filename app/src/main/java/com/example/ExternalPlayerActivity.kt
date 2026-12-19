@@ -209,6 +209,9 @@ class ExternalPlayerActivity : ComponentActivity() {
         // and finish any stale previous ExternalPlayerActivity instance.
         OnyxPlayerCoordinator.releaseActivePlayer()
         OnyxPlayerCoordinator.registerExternalActivity(this)
+        viewModel.onRequestPreOrientation = { targetOrientation ->
+            com.example.player.applyActivityOrientationIfNeeded(this, targetOrientation)
+        }
         pipControlReceiver = com.example.player.OnyxSystemPipController.registerControlReceiver(
             activity = this,
             onPlayPause = { viewModel.playerEngine.togglePlayPause() },
@@ -221,6 +224,16 @@ class ExternalPlayerActivity : ComponentActivity() {
             if (isTaskRoot) finishAndRemoveTask() else finish()
             return
         }
+
+        val initialExternalVideo = viewModel.playerEngine.currentVideo.value
+        com.example.player.applyActivityOrientationIfNeeded(
+            activity = this,
+            targetOrientation = com.example.player.resolvePreferredPlayerOrientation(
+                defaultOrientation = viewModel.globalSettings.value.defaultOrientation,
+                width = initialExternalVideo?.width ?: 0,
+                height = initialExternalVideo?.height ?: 0
+            )
+        )
 
         configureCinemaWindowChrome()
 
@@ -395,6 +408,15 @@ class ExternalPlayerActivity : ComponentActivity() {
             savedInstanceState = null,
             isWarmLaunch = true
         )
+        val warmExternalVideo = viewModel.playerEngine.currentVideo.value
+        com.example.player.applyActivityOrientationIfNeeded(
+            activity = this,
+            targetOrientation = com.example.player.resolvePreferredPlayerOrientation(
+                defaultOrientation = viewModel.globalSettings.value.defaultOrientation,
+                width = warmExternalVideo?.width ?: 0,
+                height = warmExternalVideo?.height ?: 0
+            )
+        )
     }
 
     override fun onResume() {
@@ -526,6 +548,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         }
         displayListener = null
         displayManager = null
+        viewModel.onRequestPreOrientation = null
         OnyxPlayerCoordinator.unregisterExternalActivity(this)
         cleanupExternalSessionOnce()
         super.onDestroy()

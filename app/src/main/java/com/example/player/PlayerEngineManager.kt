@@ -254,12 +254,15 @@ internal class OnyxQueueShuffleTracker {
     }
 }
 
+internal const val LOCAL_BUFFER_FOR_PLAYBACK_MS = 500
+internal const val LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_000
+
 /**
  * Adaptive RAM-aware local-storage DefaultLoadControl tuned for high-bitrate 4K UHD Blu-ray
  * Remuxes (60-120+ Mbps) on flagship/mid-range devices while staying OOM-safe on low-RAM devices:
- * - High-RAM (>= 6 GB): 5s/20s/100ms/150ms, 8s back-buffer, prioritizeTimeOverSize = true, 128 MB
- * - Mid-RAM (4-6 GB):   5s/20s/100ms/150ms, 8s back-buffer, prioritizeTimeOverSize = true, 64 MB
- * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/100ms/150ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
+ * - High-RAM (>= 6 GB): 5s/20s/500ms/1000ms, 8s back-buffer, prioritizeTimeOverSize = true, 128 MB
+ * - Mid-RAM (4-6 GB):   5s/20s/500ms/1000ms, 8s back-buffer, prioritizeTimeOverSize = true, 64 MB
+ * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/500ms/1000ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
  */
 @OptIn(UnstableApi::class)
 internal fun buildFastLocalLoadControl(context: Context? = null): DefaultLoadControl {
@@ -301,8 +304,8 @@ internal fun buildFastLocalLoadControl(context: Context? = null): DefaultLoadCon
         .setBufferDurationsMs(
             /* minBufferMs = */ minBufferMs,
             /* maxBufferMs = */ maxBufferMs,
-            /* bufferForPlaybackMs = */ 100,
-            /* bufferForPlaybackAfterRebufferMs = */ 150
+            /* bufferForPlaybackMs = */ LOCAL_BUFFER_FOR_PLAYBACK_MS,
+            /* bufferForPlaybackAfterRebufferMs = */ LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
         )
         .setPrioritizeTimeOverSizeThresholds(prioritizeTime)
         .setTargetBufferBytes(targetBufferBytes)
@@ -1020,6 +1023,9 @@ class PlayerEngineManager(
     private val _pixelWidthHeightRatio = MutableStateFlow(1.0f)
     val pixelWidthHeightRatio: StateFlow<Float> = _pixelWidthHeightRatio.asStateFlow()
 
+    private val _videoUnappliedRotationDegrees = MutableStateFlow(0)
+    val videoUnappliedRotationDegrees: StateFlow<Int> = _videoUnappliedRotationDegrees.asStateFlow()
+
     private val _playbackSpeed = MutableStateFlow(
         if (prefs.globalSettings.rememberState.playbackSpeedAllVideos) {
             prefs.globalPlaybackSpeed.coerceIn(0.1f, 5.0f)
@@ -1706,6 +1712,8 @@ class PlayerEngineManager(
             if (videoSize.width > 0 && videoSize.height > 0) {
                 _videoWidth.value = videoSize.width
                 _videoHeight.value = videoSize.height
+                @Suppress("DEPRECATION")
+                _videoUnappliedRotationDegrees.value = videoSize.unappliedRotationDegrees
                 _pixelWidthHeightRatio.value = if (videoSize.pixelWidthHeightRatio > 0f) {
                     videoSize.pixelWidthHeightRatio
                 } else {
@@ -1716,6 +1724,10 @@ class PlayerEngineManager(
 
         override fun onRenderedFirstFrame() {
             cancelFirstFrameSurfaceWatchdog()
+            if (pendingRestorePreviousSyncAfterReady) {
+                pendingRestorePreviousSyncAfterReady = false
+                _exoPlayerFlow.value?.setSeekParameters(preferredNonScrubSeekParameters())
+            }
             updateCurrentVideoHdrState(_exoPlayerFlow.value)
             fallbackRetryCount = 0
             hasAttemptedCodecReclamationRecovery = false
@@ -2928,9 +2940,13 @@ class PlayerEngineManager(
         _currentVideo.value = video
         setScopedPlaylistQueue(queue, video)
         activeStreamQuality = streamQuality
+        _videoUnappliedRotationDegrees.value = 0
         if (video.width > 0 && video.height > 0) {
             _videoWidth.value = video.width
             _videoHeight.value = video.height
+        } else {
+            _videoWidth.value = 0
+            _videoHeight.value = 0
         }
         if (video.durationMs > 0L) {
             _durationMs.value = video.durationMs
@@ -3023,6 +3039,7 @@ class PlayerEngineManager(
         _currentVideo.value = video
         setScopedPlaylistQueue(queue, video)
         activeStreamQuality = streamQuality
+        _videoUnappliedRotationDegrees.value = 0
         if (video.width > 0 && video.height > 0) {
             _videoWidth.value = video.width
             _videoHeight.value = video.height
@@ -3131,14 +3148,17 @@ class PlayerEngineManager(
             }
         }
 
-        // Single-Pass Fast Seek with CLOSEST_SYNC when resuming with Fast Keyframe Scrubbing ON
-        // BEFORE prepare() so 4K videos open on the nearest keyframe immediately without stalling.
+        // Single-Pass Fast Seek with CLOSEST_SYNC on initial resume (startPosMs > 0L)
+        // BEFORE prepare() so large 4K HEVC MKVs render Frame 1 on the nearest keyframe immediately,
+        // then restore preferredNonScrubSeekParameters() on STATE_READY / onRenderedFirstFrame().
         val currentGlobalSettings = prefs.globalSettings
         fastKeyframeScrubbingEnabled = currentGlobalSettings.fastKeyframeScrubbing
         clearScrubbingStateAndTolerance(player)
-        if (startPosMs > 0L && fastKeyframeScrubbingEnabled) {
+        if (startPosMs > 0L) {
+            pendingRestorePreviousSyncAfterReady = true
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         } else {
+            pendingRestorePreviousSyncAfterReady = false
             player.setSeekParameters(preferredNonScrubSeekParameters())
         }
 
@@ -3350,8 +3370,12 @@ class PlayerEngineManager(
         OnyxPlayerCoordinator.registerActivePlayer(owner = this) {
             releaseForCoordinatorHandoff()
         }
-        if (startPosMs > 0L && fastKeyframeScrubbingEnabled) {
+        if (startPosMs > 0L) {
+            pendingRestorePreviousSyncAfterReady = true
             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        } else {
+            pendingRestorePreviousSyncAfterReady = false
+            player.setSeekParameters(preferredNonScrubSeekParameters())
         }
         _playWhenReady.value = true
         player.playWhenReady = true
@@ -5294,7 +5318,8 @@ class PlayerEngineManager(
                         val updatedItem = currentMediaItem.buildUpon()
                             .setSubtitleConfigurations(listOf(subConfig))
                             .build()
-                        if (resumePos > 0L && fastKeyframeScrubbingEnabled) {
+                        if (resumePos > 0L) {
+                            pendingRestorePreviousSyncAfterReady = true
                             player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                         }
                         player.setMediaItem(updatedItem, resumePos)
@@ -5381,7 +5406,8 @@ class PlayerEngineManager(
                         .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .build()
-                    if (resumePos > 0L && fastKeyframeScrubbingEnabled) {
+                    if (resumePos > 0L) {
+                        pendingRestorePreviousSyncAfterReady = true
                         player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                     }
                     player.setMediaItem(updatedItem, resumePos)

@@ -553,7 +553,7 @@ fun NocturneSettingsScreen(
             when (targetCategory) {
                 SettingsCategory.ROOT -> {
                     SettingsRootOverview(
-                        isSyncEnabled = activeCategory == SettingsCategory.ROOT,
+                        isSyncEnabled = !isPreview && activeCategory == SettingsCategory.ROOT,
                         onSelectCategory = { viewModel.openSettingsCategory(it) }
                     )
                 }
@@ -562,7 +562,7 @@ fun NocturneSettingsScreen(
                     UiAndThemesSettingsSubScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
-                        isSyncEnabled = activeCategory == SettingsCategory.UI_THEMES,
+                        isSyncEnabled = !isPreview && activeCategory == SettingsCategory.UI_THEMES,
                         highlightedSettingId = highlightedSettingId,
                         highlightScrollToken = highlightScrollToken,
                         onUpdate = { viewModel.updateGlobalSettings(it) },
@@ -583,7 +583,7 @@ fun NocturneSettingsScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
                         barSizePreview = navBarSizePreview,
-                        isSyncEnabled = activeCategory == SettingsCategory.NAVIGATION_BAR,
+                        isSyncEnabled = !isPreview && activeCategory == SettingsCategory.NAVIGATION_BAR,
                         onUpdateSettings = { updater ->
                             viewModel.updateGlobalSettings(updater)
                         },
@@ -605,6 +605,7 @@ fun NocturneSettingsScreen(
                     VisualStylingSettingsSubScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
+                        isSyncEnabled = !isPreview && activeCategory == SettingsCategory.VISUAL_STYLING,
                         highlightedSettingId = highlightedSettingId,
                         highlightScrollToken = highlightScrollToken,
                         onUpdate = { viewModel.updateGlobalSettings(it) }
@@ -615,7 +616,7 @@ fun NocturneSettingsScreen(
                     AppFontSettingsSubScreen(
                         settings = globalSettings,
                         accentColor = accentColor,
-                        isSyncEnabled = activeCategory == SettingsCategory.APP_FONT,
+                        isSyncEnabled = !isPreview && activeCategory == SettingsCategory.APP_FONT,
                         onUpdate = { viewModel.updateGlobalSettings(it) },
                         onDeleteCustomFont = { viewModel.deleteSavedCustomFont(it) }
                     )
@@ -640,6 +641,7 @@ fun NocturneSettingsScreen(
                     discoveredFoldersCount = allDiscoveredFolders.size,
                     hiddenFoldersCount = hiddenFoldersTotalCount,
                     accentColor = accentColor,
+                    isSyncEnabled = !isPreview && activeCategory == SettingsCategory.LIST,
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
@@ -656,6 +658,7 @@ fun NocturneSettingsScreen(
                     showBatteryAndClock = displaySettings.showBatteryAndClock,
                     doubleTapBackToExit = gestureConfig.doubleTapBackToExit,
                     accentColor = accentColor,
+                    isSyncEnabled = !isPreview && activeCategory == SettingsCategory.PLAYER,
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
@@ -679,6 +682,7 @@ fun NocturneSettingsScreen(
                 BackgroundPipSettingsSubScreen(
                     settings = globalSettings,
                     accentColor = accentColor,
+                    isSyncEnabled = !isPreview && activeCategory == SettingsCategory.BACKGROUND_PIP,
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
@@ -693,6 +697,7 @@ fun NocturneSettingsScreen(
                 GestureSensitivitySubScreen(
                     config = gestureConfig,
                     accentColor = accentColor,
+                    isSyncEnabled = !isPreview && activeCategory == SettingsCategory.GESTURE_SENSITIVITY,
                     onUpdateConfig = { viewModel.updateGestureConfig(it) }
                 )
             }
@@ -703,6 +708,7 @@ fun NocturneSettingsScreen(
                     volumeBoostEnabled = volumeBoostEnabled,
                     swAudioPreferred = swAudioPreferred,
                     accentColor = accentColor,
+                    isSyncEnabled = !isPreview && activeCategory == SettingsCategory.AUDIO,
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
@@ -719,7 +725,7 @@ fun NocturneSettingsScreen(
                     accentColor = accentColor,
                     prefs = viewModel.prefs,
                     onlineSubtitleManager = viewModel.onlineSubtitleManager,
-                    isSyncEnabled = activeCategory == SettingsCategory.SUBTITLE,
+                    isSyncEnabled = !isPreview && activeCategory == SettingsCategory.SUBTITLE,
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdateGlobal = { viewModel.updateGlobalSettings(it) },
@@ -735,7 +741,7 @@ fun NocturneSettingsScreen(
                 SubtitleFontSettingsSubScreen(
                     subtitleCustomization = subtitleCustomization,
                     accentColor = accentColor,
-                    isSyncEnabled = activeCategory == SettingsCategory.SUBTITLE_FONT,
+                    isSyncEnabled = !isPreview && activeCategory == SettingsCategory.SUBTITLE_FONT,
                     onUpdateSub = { viewModel.updateSubtitleCustomization(it) },
                     onDeleteCustomFont = { viewModel.deleteSavedCustomFont(it) }
                 )
@@ -747,6 +753,7 @@ fun NocturneSettingsScreen(
                     accentColor = accentColor,
                     isBackupBusy = isBackupBusy,
                     backupStatusFeedback = backupStatusFeedback,
+                    isSyncEnabled = !isPreview && activeCategory == SettingsCategory.GENERAL,
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdate = { viewModel.updateGlobalSettings(it) },
@@ -768,6 +775,7 @@ fun NocturneSettingsScreen(
                     val isCheckingForUpdates by viewModel.isCheckingForUpdates.collectAsState()
                     val manualUpdateStatusMessage by viewModel.manualUpdateStatusMessage.collectAsState()
                     AboutSettingsSubScreen(
+                        isSyncEnabled = !isPreview && activeCategory == SettingsCategory.ABOUT,
                         highlightedSettingId = highlightedSettingId,
                         highlightScrollToken = highlightScrollToken,
                         autoCheckUpdates = autoCheckUpdates,
@@ -2610,6 +2618,7 @@ private fun ListSettingsSubScreen(
     discoveredFoldersCount: Int,
     hiddenFoldersCount: Int,
     accentColor: Color,
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
@@ -2618,6 +2627,7 @@ private fun ListSettingsSubScreen(
     onOpenFileExtensions: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
             "list_last_media", "list_scroll_last", "list_select_thumbnail", "list_floating_resume" -> 0
@@ -2857,6 +2867,7 @@ private fun PlayerSettingsSubScreen(
     showBatteryAndClock: Boolean,
     doubleTapBackToExit: Boolean,
     accentColor: Color,
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
@@ -2869,6 +2880,7 @@ private fun PlayerSettingsSubScreen(
     onOpenListSwipeGestures: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when {
             highlightedSettingId == "player_orientation" || highlightedSettingId == "player_cutout" -> 0
@@ -3238,6 +3250,7 @@ private fun PlayerSettingsSubScreen(
 private fun BackgroundPipSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
@@ -3253,6 +3266,7 @@ private fun BackgroundPipSettingsSubScreen(
         mutableStateOf(com.example.player.OnyxFloatingPopupManager.canDrawOverlays(context))
     }
     val listState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
             "pip_auto_switch" -> 0
@@ -3666,6 +3680,7 @@ private fun AudioSettingsSubScreen(
     volumeBoostEnabled: Boolean,
     swAudioPreferred: Boolean,
     accentColor: Color,
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
@@ -3674,6 +3689,7 @@ private fun AudioSettingsSubScreen(
     onOpenPreferredAudioLanguage: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
             "audio_preferred_language" -> 0
@@ -4700,6 +4716,7 @@ private fun GeneralSettingsSubScreen(
     accentColor: Color,
     isBackupBusy: Boolean,
     backupStatusFeedback: Pair<String, Boolean>?,
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
@@ -4711,6 +4728,7 @@ private fun GeneralSettingsSubScreen(
     onRequestFactoryReset: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
             "gen_startup_animation" -> 0
@@ -5095,12 +5113,14 @@ private fun GeneralSettingsSubScreen(
 private fun VisualStylingSettingsSubScreen(
     settings: NocturneGlobalSettings,
     accentColor: Color,
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdate: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val listState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
             "visual_accent_palette" -> 0
@@ -5359,6 +5379,7 @@ private fun VisualStylingSettingsSubScreen(
 
 @Composable
 private fun AboutSettingsSubScreen(
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     autoCheckUpdates: Boolean = true,
@@ -5374,6 +5395,7 @@ private fun AboutSettingsSubScreen(
     var isDiagnosticsExpanded by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
 
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val updatesOffset = if (ENABLE_IN_APP_UPDATER) 1 else 0

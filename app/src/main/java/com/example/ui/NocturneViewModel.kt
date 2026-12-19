@@ -735,6 +735,12 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _isPlayerFullScreenOpen = MutableStateFlow(false)
     val isPlayerFullScreenOpen: StateFlow<Boolean> = _isPlayerFullScreenOpen.asStateFlow()
 
+    /**
+     * Activity hook allowing launchVideo/openExternalVideoIntent to apply landscape/portrait
+     * orientation synchronously BEFORE Compose mounts NocturnePlayerScreen and its SurfaceView.
+     */
+    var onRequestPreOrientation: ((Int) -> Unit)? = null
+
     // In-App Update & Important Announcement state (manual GitHub manifest, zero trackers)
     private val _activeUpdateNotice = MutableStateFlow<UpdateNoticeManifest?>(null)
     val activeUpdateNotice: StateFlow<UpdateNoticeManifest?> = _activeUpdateNotice.asStateFlow()
@@ -3305,6 +3311,13 @@ class NocturneViewModel @JvmOverloads constructor(
                     positionMs = initialPos
                 )
             }
+            com.example.player.resolvePreferredPlayerOrientation(
+                defaultOrientation = _globalSettings.value.defaultOrientation,
+                width = video.width,
+                height = video.height
+            )?.let { targetOrientation ->
+                onRequestPreOrientation?.invoke(targetOrientation)
+            }
             _isPlayerFullScreenOpen.value = true
         }
     }
@@ -3520,6 +3533,13 @@ class NocturneViewModel @JvmOverloads constructor(
                 streamQuality = externalStreamQuality,
                 isNewPlayerSession = true
             )
+        }
+        com.example.player.resolvePreferredPlayerOrientation(
+            defaultOrientation = _globalSettings.value.defaultOrientation,
+            width = externalItem.width,
+            height = externalItem.height
+        )?.let { targetOrientation ->
+            onRequestPreOrientation?.invoke(targetOrientation)
         }
         _currentVideoBookmarks.value = emptyList()
         _isPlayerFullScreenOpen.value = true

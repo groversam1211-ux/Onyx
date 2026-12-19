@@ -116,4 +116,87 @@ class OnyxNavDockControllerTest {
         assertEquals(Offset.Zero, result)
         assertTrue(controller.isBarHidden)
     }
+
+    @Test
+    fun bottomEdgeOverscrollSwallowingAvailableYStillHidesFromPreScrollDrag() {
+        val controller = createController(thresholdPx = 64f, jitterPx = 6f)
+        val connection = controller.nestedScrollConnection
+        controller.updateScrollMetrics(atTop = false, canScroll = true, canScrollForward = false)
+
+        // First partial drag: onPreScroll sees -40f UserInput; OverscrollEffect swallows both consumed & available
+        assertEquals(
+            Offset.Zero,
+            connection.onPreScroll(Offset(0f, -40f), NestedScrollSource.UserInput)
+        )
+        assertEquals(
+            Offset.Zero,
+            connection.onPostScroll(
+                consumed = Offset.Zero,
+                available = Offset.Zero,
+                source = NestedScrollSource.UserInput
+            )
+        )
+        assertFalse(controller.isBarHidden)
+
+        // SideEffect fling bounce with large negative available.y must NOT hide or reuse stale preDragY
+        assertEquals(
+            Offset.Zero,
+            connection.onPreScroll(Offset(0f, -150f), NestedScrollSource.SideEffect)
+        )
+        assertEquals(
+            Offset.Zero,
+            connection.onPostScroll(
+                consumed = Offset.Zero,
+                available = Offset(0f, -150f),
+                source = NestedScrollSource.SideEffect
+            )
+        )
+        assertFalse(controller.isBarHidden)
+
+        // Second partial drag crosses Balanced (64f) even when OverscrollEffect zeroes out onPostScroll
+        assertEquals(
+            Offset.Zero,
+            connection.onPreScroll(Offset(0f, -30f), NestedScrollSource.UserInput)
+        )
+        assertEquals(
+            Offset.Zero,
+            connection.onPostScroll(
+                consumed = Offset.Zero,
+                available = Offset.Zero,
+                source = NestedScrollSource.UserInput
+            )
+        )
+        assertTrue(controller.isBarHidden)
+
+        // Verify pending drag cannot trigger a stale reveal/hide across flings
+        assertEquals(Velocity.Zero, runBlocking { connection.onPreFling(Velocity(0f, -1800f)) })
+        assertEquals(
+            Velocity.Zero,
+            runBlocking { connection.onPostFling(Velocity.Zero, Velocity(0f, -1800f)) }
+        )
+        assertTrue(controller.isBarHidden)
+    }
+
+    @Test
+    fun stalePreScrollDragIsNotReusedByLaterSideEffect() {
+        val controller = createController(thresholdPx = 64f, jitterPx = 6f)
+        val connection = controller.nestedScrollConnection
+        controller.updateScrollMetrics(atTop = false, canScroll = true, canScrollForward = false)
+
+        // Record a large pre-scroll UserInput drag without a matching UserInput onPostScroll
+        assertEquals(
+            Offset.Zero,
+            connection.onPreScroll(Offset(0f, -120f), NestedScrollSource.UserInput)
+        )
+        // Subsequent SideEffect onPostScroll must clear pending drag and remain a no-op
+        assertEquals(
+            Offset.Zero,
+            connection.onPostScroll(
+                consumed = Offset.Zero,
+                available = Offset.Zero,
+                source = NestedScrollSource.SideEffect
+            )
+        )
+        assertFalse(controller.isBarHidden)
+    }
 }

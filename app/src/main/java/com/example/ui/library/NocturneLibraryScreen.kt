@@ -6064,7 +6064,6 @@ internal fun OnyxBorderlessVideoRow(
         onyxTheme.isLightTheme -> lastAccentTextColor.copy(alpha = 0.32f)
         else -> onyxTheme.accentColor.copy(alpha = 0.28f)
     }
-    val showLastHighlightContainer = isLastPlayed && !isSelected
     val titleColor = MaterialTheme.colorScheme.onSurface
     val titleWeight = FontWeight.Normal
 
@@ -6072,21 +6071,7 @@ internal fun OnyxBorderlessVideoRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (showLastHighlightContainer) {
-                    Modifier
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                        .clip(rowHighlightShape)
-                        .background(lastRowHighlightFill)
-                        .border(
-                            width = if (isWireframe) 1.0.dp else 0.75.dp,
-                            color = lastRowHighlightBorder,
-                            shape = rowHighlightShape
-                        )
-                } else {
-                    Modifier.background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
-                }
-            )
+            .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -6095,8 +6080,8 @@ internal fun OnyxBorderlessVideoRow(
                 }
             )
             .padding(
-                horizontal = if (showLastHighlightContainer) 8.dp else 16.dp,
-                vertical = if (showLastHighlightContainer) (rowVerticalPadding - 2.dp).coerceAtLeast(4.dp) else rowVerticalPadding
+                horizontal = 16.dp,
+                vertical = rowVerticalPadding
             )
             .testTag("video_row_${video.id}")
     ) {
@@ -6129,8 +6114,8 @@ internal fun OnyxBorderlessVideoRow(
                 .clip(thumbShape)
                 .background(Color(0xFF141416))
                 .border(
-                    width = if (isLastPlayed) 1.0.dp else 0.6.dp,
-                    color = if (isLastPlayed) lastRowHighlightBorder.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.10f),
+                    width = 0.6.dp,
+                    color = Color.White.copy(alpha = 0.10f),
                     shape = thumbShape
                 )
                 .combinedClickable(
@@ -6369,27 +6354,12 @@ private fun OnyxCinemaGridCard(
         onyxTheme.isLightTheme -> lastAccentTextColor.copy(alpha = 0.34f)
         else -> onyxTheme.accentColor.copy(alpha = 0.30f)
     }
-    val showLastCardHighlight = isLastPlayed && !isSelected
     val titleColor = MaterialTheme.colorScheme.onSurface
     val titleWeight = FontWeight.Normal
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (showLastCardHighlight) {
-                    Modifier
-                        .clip(gridShape)
-                        .background(lastCardHighlightFill)
-                        .border(
-                            width = if (isWireframe) 1.0.dp else 0.85.dp,
-                            color = lastCardHighlightBorder,
-                            shape = gridShape
-                        )
-                } else {
-                    Modifier
-                }
-            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -6428,16 +6398,8 @@ private fun OnyxCinemaGridCard(
                 .clip(gridShape)
                 .background(Color(0xFF141416))
                 .border(
-                    width = when {
-                        isSelected -> 1.5.dp
-                        isLastPlayed -> 1.25.dp
-                        else -> 0.6.dp
-                    },
-                    color = when {
-                        isSelected -> TextPrimary
-                        isLastPlayed -> lastCardHighlightBorder.copy(alpha = 0.78f)
-                        else -> Color.White.copy(alpha = 0.10f)
-                    },
+                    width = if (isSelected) 1.5.dp else 0.6.dp,
+                    color = if (isSelected) TextPrimary else Color.White.copy(alpha = 0.10f),
                     shape = gridShape
                 )
                 .combinedClickable(
@@ -6502,15 +6464,7 @@ private fun OnyxCinemaGridCard(
 
         Row(
             verticalAlignment = Alignment.Top,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (showLastCardHighlight) {
-                        Modifier.padding(start = 6.dp, end = 4.dp, bottom = 6.dp)
-                    } else {
-                        Modifier
-                    }
-                )
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(

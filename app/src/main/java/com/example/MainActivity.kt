@@ -586,6 +586,9 @@ class MainActivity : ComponentActivity() {
         }
         super.onCreate(savedInstanceState)
         OnyxPlayerCoordinator.registerMainActivity(this)
+        viewModel.onRequestPreOrientation = { targetOrientation ->
+            com.example.player.applyActivityOrientationIfNeeded(this, targetOrientation)
+        }
 
         if (intent?.getBooleanExtra(EXTRA_RESTORE_FROM_PIP, false) == true) {
             viewModel.expandFromDedicatedSystemPip()
@@ -685,6 +688,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(isPlayerOpen) {
                 if (isPlayerOpen) {
+                    window.setBackgroundDrawableResource(android.R.color.black)
                     clearLingeringSplashIfPlayerActive()
                 }
             }
@@ -1029,6 +1033,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         cancelSystemSplashFailSafe()
         cancelOverlayWatchdog()
+        viewModel.onRequestPreOrientation = null
         OnyxPlayerCoordinator.unregisterMainActivity(this)
         displayListener?.let { listener ->
             try {

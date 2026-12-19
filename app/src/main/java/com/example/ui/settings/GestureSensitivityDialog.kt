@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.GestureCustomizationConfig
+import com.example.ui.components.OnyxAutoHideScrollStateSync
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
@@ -59,9 +61,13 @@ import kotlin.math.roundToInt
 fun GestureSensitivitySubScreen(
     config: GestureCustomizationConfig,
     accentColor: Color,
+    isSyncEnabled: Boolean = true,
     onUpdateConfig: ((GestureCustomizationConfig) -> GestureCustomizationConfig) -> Unit
 ) {
+    val listState = rememberLazyListState()
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,

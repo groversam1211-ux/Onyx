@@ -118,6 +118,8 @@ class OnyxAutoHideScrollTracker(
 private class ScrollAccumulationHolder {
     var accumulatedDeltaY: Float = 0f
     var oppositeJitterDeltaY: Float = 0f
+    var pendingUserDragX: Float = 0f
+    var pendingUserDragY: Float = 0f
     var isScrollAtTop: Boolean = true
     var canListScroll: Boolean = false
     var canListScrollForward: Boolean = true
@@ -125,6 +127,11 @@ private class ScrollAccumulationHolder {
     fun resetAccumulators() {
         accumulatedDeltaY = 0f
         oppositeJitterDeltaY = 0f
+    }
+
+    fun clearPendingDrag() {
+        pendingUserDragX = 0f
+        pendingUserDragY = 0f
     }
 }
 
@@ -164,6 +171,13 @@ class OnyxAutoHideScrollController(
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             if (shouldStayVisible() || !scrollHolder.canListScroll || (scrollHolder.isScrollAtTop && available.y >= 0f)) {
                 reveal()
+                return Offset.Zero
+            }
+            if (source == NestedScrollSource.UserInput && abs(available.y) > abs(available.x) && available.y != 0f) {
+                // Capture raw vertical finger drag before Android 12+ stretch OverscrollEffect
+                // can consume edge deltas ahead of onPostScroll.
+                scrollHolder.pendingUserDragX = available.x
+                scrollHolder.pendingUserDragY = available.y
             }
             return Offset.Zero
         }
@@ -173,32 +187,55 @@ class OnyxAutoHideScrollController(
             available: Offset,
             source: NestedScrollSource
         ): Offset {
+            val preDragX = scrollHolder.pendingUserDragX
+            val preDragY = scrollHolder.pendingUserDragY
+            scrollHolder.clearPendingDrag()
+
             if (shouldStayVisible() || !scrollHolder.canListScroll) {
-                reveal()
-                return Offset.Zero
-            }
-            if (scrollHolder.isScrollAtTop && consumed.y >= 0f) {
                 reveal()
                 return Offset.Zero
             }
 
             // When already at the bottom edge (consumed.y == 0f), let active vertical finger
-            // drags (UserInput ONLY, never fling bounce) in the hide direction (available.y < 0f)
-            // feed the same accumulator while the bar is visible.
+            // drags (UserInput ONLY, never fling bounce) in the hide direction (deltaY < 0f)
+            // feed the same accumulator while the bar is visible, falling back to the raw
+            // onPreScroll delta if OverscrollEffect swallowed available.y.
             val deltaX: Float
             val deltaY: Float
             if (consumed.y != 0f) {
                 deltaX = consumed.x
                 deltaY = consumed.y
             } else if (
-                available.y < 0f &&
                 !isBarHidden &&
-                source == NestedScrollSource.UserInput &&
-                abs(available.y) > abs(available.x)
+                source == NestedScrollSource.UserInput
             ) {
-                deltaX = available.x
-                deltaY = available.y
+                if (available.y != 0f && abs(available.y) > abs(available.x)) {
+                    deltaX = available.x
+                    deltaY = available.y
+                } else if (preDragY != 0f && abs(preDragY) > abs(preDragX)) {
+                    deltaX = preDragX
+                    deltaY = preDragY
+                } else {
+                    if (scrollHolder.isScrollAtTop) {
+                        reveal()
+                    }
+                    return Offset.Zero
+                }
+                if (deltaY >= 0f) {
+                    if (scrollHolder.isScrollAtTop) {
+                        reveal()
+                    }
+                    return Offset.Zero
+                }
             } else {
+                if (scrollHolder.isScrollAtTop && consumed.y >= 0f) {
+                    reveal()
+                }
+                return Offset.Zero
+            }
+
+            if (scrollHolder.isScrollAtTop && deltaY >= 0f) {
+                reveal()
                 return Offset.Zero
             }
 
@@ -269,9 +306,13 @@ class OnyxAutoHideScrollController(
             return Offset.Zero
         }
 
-        override suspend fun onPreFling(available: Velocity): Velocity = Velocity.Zero
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            scrollHolder.clearPendingDrag()
+            return Velocity.Zero
+        }
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            scrollHolder.clearPendingDrag()
             val totalVelocityY = consumed.y + available.y
             if (shouldStayVisible() || !scrollHolder.canListScroll || (scrollHolder.isScrollAtTop && totalVelocityY >= 0f)) {
                 reveal()
@@ -292,6 +333,7 @@ class OnyxAutoHideScrollController(
 
     fun reveal() {
         scrollHolder.resetAccumulators()
+        scrollHolder.clearPendingDrag()
         if (isBarHidden) {
             isBarHidden = false
         }

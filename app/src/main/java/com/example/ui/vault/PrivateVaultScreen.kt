@@ -264,10 +264,33 @@ fun PrivateVaultScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(
-                        onClick = onToggleGridView,
-                        modifier = Modifier.testTag("vault_view_toggle_button")
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(onyxTheme.glassSurfaceColor)
+                            .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                            .clickable(onClick = onToggleGridView)
+                            .testTag("vault_view_toggle_button")
                     ) {
+                        Icon(
+                            imageVector = if (isGridView) {
+                                Icons.AutoMirrored.Filled.FormatListBulleted
+                            } else {
+                                Icons.Default.GridView
+                            },
+                            contentDescription = if (isGridView) {
+                                "Switch to List View"
+                            } else {
+                                "Switch to Grid View"
+                            },
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    if (vaultVideos.isNotEmpty()) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -275,32 +298,7 @@ fun PrivateVaultScreen(
                                 .clip(CircleShape)
                                 .background(onyxTheme.glassSurfaceColor)
                                 .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = if (isGridView) {
-                                    Icons.AutoMirrored.Filled.FormatListBulleted
-                                } else {
-                                    Icons.Default.GridView
-                                },
-                                contentDescription = if (isGridView) {
-                                    "Switch to List View"
-                                } else {
-                                    "Switch to Grid View"
-                                },
-                                tint = TextPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    if (vaultVideos.isNotEmpty()) {
-                        IconButton(
-                            onClick = { showAddVideosDialog = true },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(onyxTheme.glassSurfaceColor)
-                                .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                                .clickable { showAddVideosDialog = true }
                                 .testTag("vault_add_videos_button")
                         ) {
                             Icon(
@@ -312,13 +310,14 @@ fun PrivateVaultScreen(
                         }
                     }
 
-                    IconButton(
-                        onClick = { showChangePinFlow = true },
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(onyxTheme.glassSurfaceColor)
                             .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                            .clickable { showChangePinFlow = true }
                             .testTag("vault_change_pin_button")
                     ) {
                         Icon(
@@ -587,7 +586,7 @@ fun PrivateVaultScreen(
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 13.sp,
                                                 color = TextPrimary,
-                                                maxLines = 2,
+                                                maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             if (metaLabel.isNotEmpty()) {
