@@ -1,21 +1,16 @@
 package com.example.ui.library
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,35 +18,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -61,8 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AppBaseThemeMode
 import com.example.model.FolioFolderStyle
-import com.example.model.NocturneGlobalSettings
-import com.example.model.VideoFolder
 import com.example.model.VideoItem
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
@@ -70,7 +63,22 @@ import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
 
 // ============================================================================
-// SHARED FOLIO GEOMETRY & THEME SPECS (Classic | Mini | Crystal)
+// SKIPPABLE IMMUTABLE UI MODEL (Classic | Mini | Crystal)
+// ============================================================================
+
+@Immutable
+internal data class FolioCardData(
+    val bucketId: String,
+    val name: String,
+    val subtitleText: String,
+    val frontVideo: VideoItem?,
+    val secondVideo: VideoItem?,
+    val showNew: Boolean,
+    val showLast: Boolean
+)
+
+// ============================================================================
+// SHARED FOLIO GEOMETRY & THEME SPECS
 // ============================================================================
 
 @Immutable
@@ -166,6 +174,30 @@ private val FolioMiniGeometry = FolioGeometrySpec(
     innerLipGlowWidthDp = 4.5f,
     outerRimWidthDp = 0.75f
 )
+
+private val FolioRegularSheetShape = RoundedCornerShape(
+    topStart = 8.dp,
+    topEnd = 8.dp,
+    bottomStart = 3.dp,
+    bottomEnd = 3.dp
+)
+
+private val FolioCrystalSheetShape = RoundedCornerShape(
+    topStart = 8.dp,
+    topEnd = 8.dp,
+    bottomStart = 16.dp,
+    bottomEnd = 16.dp
+)
+
+private val FolioMiniSheetShape = RoundedCornerShape(
+    topStart = 6.5.dp,
+    topEnd = 6.5.dp,
+    bottomStart = 2.5.dp,
+    bottomEnd = 2.5.dp
+)
+
+private val FolioCrystalPillShape = RoundedCornerShape(12.dp)
+private val FolioBadgePillShape = RoundedCornerShape(4.dp)
 
 @Immutable
 private data class FolioThemeSpec(
@@ -480,6 +512,32 @@ private fun Path.buildFolioFrontFlapContour(
     }
 }
 
+private fun buildCanvasSheetPath(
+    cardWidth: Float,
+    cardHeight: Float,
+    left: Float,
+    top: Float,
+    topCornerPx: Float,
+    bottomCornerPx: Float
+): Path {
+    val topR = CornerRadius(topCornerPx, topCornerPx)
+    val botR = CornerRadius(bottomCornerPx, bottomCornerPx)
+    return Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = left,
+                top = top,
+                right = left + cardWidth,
+                bottom = top + cardHeight,
+                topLeftCornerRadius = topR,
+                topRightCornerRadius = topR,
+                bottomLeftCornerRadius = botR,
+                bottomRightCornerRadius = botR
+            )
+        )
+    }
+}
+
 @Composable
 private fun FolioSheetCard(
     video: VideoItem?,
@@ -489,8 +547,9 @@ private fun FolioSheetCard(
     dimAlpha: Float,
     isSelected: Boolean = false,
     accentColor: Color = Color.Unspecified,
-    targetWidthPx: Int = 320,
-    targetHeightPx: Int = 180,
+    targetWidthPx: Int,
+    targetHeightPx: Int,
+    onBitmapReady: ((ImageBitmap) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val borderColor = if (isSelected && accentColor != Color.Unspecified) {
@@ -511,6 +570,8 @@ private fun FolioSheetCard(
                 video = video,
                 targetWidthPx = targetWidthPx,
                 targetHeightPx = targetHeightPx,
+                animateFadeIn = false,
+                onBitmapReady = onBitmapReady,
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
@@ -535,15 +596,13 @@ private fun FolioSheetCard(
  */
 @Composable
 private fun FolioMiniIndicatorDots(
-    folder: VideoFolder,
-    globalSettings: NocturneGlobalSettings,
-    themeSpec: FolioThemeSpec,
+    showNew: Boolean,
+    showLast: Boolean,
+    accentColor: Color,
+    haloColor: Color,
+    lastRingColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val showNew = globalSettings.showFolderNewTag && folder.newVideoCount > 0
-    val showLast = globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed
-    if (!showNew && !showLast) return
-
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -554,8 +613,8 @@ private fun FolioMiniIndicatorDots(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(themeSpec.indicatorAccentColor)
-                    .border(0.75.dp, themeSpec.indicatorHaloColor, CircleShape)
+                    .background(accentColor)
+                    .border(0.75.dp, haloColor, CircleShape)
             )
         }
         if (showLast) {
@@ -564,31 +623,97 @@ private fun FolioMiniIndicatorDots(
                     .size(6.dp)
                     .clip(CircleShape)
                     .background(Color.Transparent)
-                    .border(1.3.dp, themeSpec.indicatorLastRingColor, CircleShape)
+                    .border(1.3.dp, lastRingColor, CircleShape)
             )
         }
     }
 }
 
 /**
+ * Primitive-parameter compact `NEW` / `LAST` badge strip shared by `Folio` and `Sleeve`
+ * so badge composition stays strictly skippable during scrolling.
+ */
+@Composable
+internal fun FolioCompactStatusPills(
+    showNew: Boolean,
+    showLast: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isWireframe = onyxTheme.appThemePalette.isWireframe
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier
+    ) {
+        if (showNew) {
+            Box(
+                modifier = Modifier
+                    .clip(FolioBadgePillShape)
+                    .background(onyxTheme.badgeFillColor)
+                    .border(
+                        width = onyxTheme.badgeBorderWidth,
+                        color = onyxTheme.badgeBorderColor,
+                        shape = FolioBadgePillShape
+                    )
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "NEW",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 6.5.sp,
+                    color = onyxTheme.primaryTextColor
+                )
+            }
+        }
+        if (showLast) {
+            val accentPillColor = if (isWireframe) onyxTheme.primaryTextColor else onyxTheme.accentColor
+            Box(
+                modifier = Modifier
+                    .clip(FolioBadgePillShape)
+                    .background(
+                        if (isWireframe) Color.Transparent else onyxTheme.accentColor.copy(alpha = 0.20f)
+                    )
+                    .border(
+                        width = if (isWireframe) 1.1.dp else 0.8.dp,
+                        color = if (isWireframe) onyxTheme.badgeBorderColor else accentPillColor.copy(alpha = 0.88f),
+                        shape = FolioBadgePillShape
+                    )
+                    .padding(horizontal = 3.5.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "LAST",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 6.5.sp,
+                    color = accentPillColor
+                )
+            }
+        }
+    }
+}
+
+/**
  * Entry point rendering Onyx's three signature `Folio` Home folder styles:
- * - [FolioFolderStyle.CLASSIC]: 2-column silky frosted acrylic with transparent color bleed
- * - [FolioFolderStyle.MINI]: 3-column compact frosted folio with indicator dots & count-only label
- * - [FolioFolderStyle.CRYSTAL]: 2-column optical clear-glass folio with diagonal sheen & label pill
+ * - [FolioFolderStyle.CLASSIC]: 2-column silky frosted acrylic (2 real RGB_565 thumbs + Canvas Sheet 3)
+ * - [FolioFolderStyle.MINI]: 3-column compact frosted folio (1 real RGB_565 thumb + Canvas Sheets 2 & 3)
+ * - [FolioFolderStyle.CRYSTAL]: 2-column optical clear-glass folio (2 real RGB_565 thumbs + Canvas Sheet 3)
  *
- * Optimized for 60–144Hz scrolling:
- * - Zero custom-path `Modifier.shadow()` calls
- * - Zero `CompositingStrategy.Offscreen` / `BlendMode.DstIn` per-card FBOs
- * - All `Path`, `Stroke`, and `Brush` objects cached in `Modifier.drawWithCache`
- * - Press feedback deferred exclusively inside `graphicsLayer { ... }` (zero recomposition)
- * - Bounded thumbnail decode sizes (`Mini` decodes 2 thumbnails max at 180×112)
+ * Deep GPU/recomposition optimizations (60–144Hz):
+ * - ZERO `BoxWithConstraints` subcomposition
+ * - ZERO `Modifier.clip(GenericShape)` / `clipPath` / `ClipOp.Difference` subtree clipping
+ * - ZERO `Modifier.shadow(..., customShape)`
+ * - ZERO `CompositingStrategy.Offscreen` / `BlendMode.DstIn`
+ * - ZERO `collectIsPressedAsState` or press-animation coroutines
+ * - Direct GPU `drawPath` + `ShaderBrush(ImageShader)` scaled via cached `android.graphics.Matrix`
+ * - Shared in-memory `32×32` `FrostedBlurCache` (zero duplicate file decoding)
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun OnyxFolioFolderCard(
-    folder: VideoFolder,
+    data: FolioCardData,
     style: FolioFolderStyle,
-    globalSettings: NocturneGlobalSettings,
     isSelected: Boolean,
     isPinned: Boolean,
     isMultiSelectMode: Boolean,
@@ -598,10 +723,14 @@ internal fun OnyxFolioFolderCard(
     val isMini = style == FolioFolderStyle.MINI
     val isCrystal = style == FolioFolderStyle.CRYSTAL
     val geo = if (isMini) FolioMiniGeometry else FolioRegularGeometry
+    val sheetShape = when {
+        isMini -> FolioMiniSheetShape
+        isCrystal -> FolioCrystalSheetShape
+        else -> FolioRegularSheetShape
+    }
 
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
     val themeSpec = remember(
         onyxTheme.isLightTheme,
         onyxTheme.baseThemeMode,
@@ -612,76 +741,32 @@ internal fun OnyxFolioFolderCard(
         resolveFolioThemeSpec(onyxTheme)
     }
 
-    val backTabShape = remember(density, geo) {
-        GenericShape { size, _ -> buildFolioBackTabPath(size, density, geo) }
-    }
-    val frontFlapShape = remember(density, geo) {
-        GenericShape { size, _ -> buildFolioFrontFlapContour(size, density, geo, lipOnly = false) }
-    }
-    val sheetShape = remember(geo) {
-        RoundedCornerShape(
-            topStart = geo.cardCornerTopDp.dp,
-            topEnd = geo.cardCornerTopDp.dp,
-            bottomStart = geo.cardCornerBottomDp.dp,
-            bottomEnd = geo.cardCornerBottomDp.dp
-        )
-    }
+    val frontW = if (isMini) 144 else 220
+    val frontH = if (isMini) 96 else 140
+    val frontVideo = data.frontVideo
+    val secondVideo = if (isMini) null else data.secondVideo
 
-    val previewVideos = folder.previewVideos
-    val frontVideo = previewVideos.firstOrNull()
-    val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
-    // Mini renders 2 real decoded thumbnails backed by 1 lightweight theme-tinted silhouette sheet (-33% decodes)
-    val thirdVideo = if (!isMini && folder.videoCount >= 3) previewVideos.getOrNull(2) else null
-
-    val frontW = if (isMini) 180 else 320
-    val frontH = if (isMini) 112 else if (isCrystal) 200 else 180
-    val backW = if (isMini) 180 else 240
-    val backH = if (isMini) 112 else 150
-
-    // Back wall reuses shared FrostedBlurCache keyed by video identity (shares RAM bitmap with Sheet 1)
-    val glowBitmap = rememberFrostedBlurredThumbnail(frontVideo, targetWidthPx = frontW, targetHeightPx = frontH)
-
-    val subtitleText = remember(
-        isMini,
-        folder.videoCount,
-        folder.totalSizeBytes,
-        globalSettings.showFolderVideoCount,
-        globalSettings.showFolderTotalSize
+    val blurKey = remember(
+        frontVideo?.uriString,
+        frontVideo?.sizeBytes,
+        frontVideo?.dateModifiedSec
     ) {
-        if (isMini) {
-            if (globalSettings.showFolderVideoCount) {
-                "${folder.videoCount} ${if (folder.videoCount == 1) "video" else "videos"}"
-            } else {
-                ""
-            }
-        } else {
-            formatFolderMetaSubtitle(
-                folder = folder,
-                showVideoCount = globalSettings.showFolderVideoCount,
-                showTotalSize = globalSettings.showFolderTotalSize,
-                compactUnits = false
-            )
-        }
+        frontVideo?.let { FrostedBlurCache.blurKeyFor(it) }
     }
-
-    // Deferred press animation read strictly inside graphicsLayer {} (zero recomposition during press/fling)
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressAnim = remember { Animatable(0f) }
-    LaunchedEffect(interactionSource) {
-        interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is PressInteraction.Press -> pressAnim.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(stiffness = 680f, dampingRatio = 0.78f)
-                )
-
-                is PressInteraction.Release,
-                is PressInteraction.Cancel -> pressAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(stiffness = 560f, dampingRatio = 0.76f)
-                )
-            }
-        }
+    var loadedFrontBitmap by remember(blurKey) { mutableStateOf<ImageBitmap?>(null) }
+    val onFrontBitmapReady = remember(blurKey) {
+        { bmp: ImageBitmap -> loadedFrontBitmap = bmp }
+    }
+    // Zero-duplicate-decode: reads 32x32 LruCache synchronously, or blurs in-memory front bitmap off main thread
+    val glowBitmap = if (isCrystal) {
+        null
+    } else {
+        rememberFrostedBlurredThumbnail(
+            video = frontVideo,
+            sourceBitmap = loadedFrontBitmap,
+            targetWidthPx = frontW,
+            targetHeightPx = frontH
+        )
     }
 
     val outerRimColor = when {
@@ -689,25 +774,17 @@ internal fun OnyxFolioFolderCard(
         isCrystal -> themeSpec.crystalOuterRimColor
         else -> themeSpec.backRimColor
     }
-    val outerRimWidth = when {
-        isSelected -> 1.8.dp
-        isCrystal -> 0.85.dp
-        else -> geo.outerRimWidthDp.dp
+    val outerRimWidthDp = when {
+        isSelected -> 1.8f
+        isCrystal -> 0.85f
+        else -> geo.outerRimWidthDp
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(geo.aspectRatio)
-            .graphicsLayer {
-                val p = pressAnim.value
-                val scale = 1f - 0.025f * p
-                scaleX = scale
-                scaleY = scale
-            }
             .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
                 onClick = onClick,
                 onLongClick = if (onLongClick != null) {
                     {
@@ -716,393 +793,343 @@ internal fun OnyxFolioFolderCard(
                     }
                 } else null
             )
-            .testTag("folder_folio_${folder.bucketId}")
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(backTabShape)
-                .background(themeSpec.backBaseColor)
-        ) {
-            // Rich diffused back wall using shared FrostedBlurCache + theme-tinted overlay
-            if (glowBitmap != null) {
-                Image(
-                    bitmap = glowBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.Medium,
-                    modifier = Modifier.fillMaxSize()
+            .drawWithCache {
+                val density = this
+                val backTabPath = Path().apply {
+                    buildFolioBackTabPath(size, density, geo)
+                }
+                val blurBrush = glowBitmap?.let { createCroppedImageShaderBrush(it, size) }
+                val backStroke = Stroke(width = 1.dp.toPx())
+
+                // Canvas-only Sheet 3 (far back): drawn directly on GPU with zero Thumbnail node overhead
+                val stackTopPx = geo.stackTopPaddingDp.dp.toPx()
+                val frontInsetPx = geo.cardFrontHorizontalInsetDp.dp.toPx()
+                val sheetTopCornerPx = geo.cardCornerTopDp.dp.toPx()
+                val sheetBotCornerPx = if (isCrystal) 12.dp.toPx() else geo.cardCornerBottomDp.dp.toPx()
+
+                val back3InsetPx = frontInsetPx + geo.cardBackExtraInsetDp.dp.toPx()
+                val back3W = (size.width - back3InsetPx * 2f).coerceAtLeast(0f)
+                val back3H = if (isCrystal) {
+                    (size.height - stackTopPx - 6.dp.toPx()).coerceAtLeast(0f)
+                } else {
+                    size.height * 0.48f
+                }
+                val back3Left = back3InsetPx + geo.cardBackOffsetXDp.dp.toPx()
+                val back3Path = buildCanvasSheetPath(
+                    cardWidth = back3W,
+                    cardHeight = back3H,
+                    left = back3Left,
+                    top = stackTopPx,
+                    topCornerPx = sheetTopCornerPx,
+                    bottomCornerPx = sheetBotCornerPx
                 )
+                val back3Pivot = Offset(back3Left + back3W * 0.5f, stackTopPx + back3H * 0.5f)
+
+                // On Mini (3-col), Sheet 2 (middle) is also drawn directly in Canvas (1 real thumbnail total)
+                val mid2Path: Path?
+                val mid2Pivot: Offset?
+                if (isMini) {
+                    val midInsetPx = frontInsetPx + geo.cardMidExtraInsetDp.dp.toPx()
+                    val midTopPx = stackTopPx + geo.cardMidTopStepDp.dp.toPx()
+                    val midW = (size.width - midInsetPx * 2f).coerceAtLeast(0f)
+                    val midH = size.height * 0.48f
+                    val midLeft = midInsetPx + geo.cardMidOffsetXDp.dp.toPx()
+                    mid2Path = buildCanvasSheetPath(
+                        cardWidth = midW,
+                        cardHeight = midH,
+                        left = midLeft,
+                        top = midTopPx,
+                        topCornerPx = sheetTopCornerPx,
+                        bottomCornerPx = sheetBotCornerPx
+                    )
+                    mid2Pivot = Offset(midLeft + midW * 0.5f, midTopPx + midH * 0.5f)
+                } else {
+                    mid2Path = null
+                    mid2Pivot = null
+                }
+
+                onDrawBehind {
+                    drawPath(backTabPath, color = themeSpec.backBaseColor)
+                    if (blurBrush != null) {
+                        drawPath(backTabPath, brush = blurBrush)
+                    }
+                    drawPath(backTabPath, brush = themeSpec.backWashOverlay)
+
+                    rotate(degrees = geo.cardBackAngleDeg, pivot = back3Pivot) {
+                        drawPath(back3Path, color = themeSpec.placeholderFarColor)
+                        drawPath(back3Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                    }
+                    if (mid2Path != null && mid2Pivot != null) {
+                        rotate(degrees = geo.cardMidAngleDeg, pivot = mid2Pivot) {
+                            drawPath(mid2Path, color = themeSpec.placeholderMidColor)
+                            drawPath(mid2Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                        }
+                    }
+                }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(themeSpec.backWashOverlay)
+            .testTag("folder_folio_${data.bucketId}")
+    ) {
+        // Real thumbnail #2 (Classic & Crystal only; Mini renders Sheet 2 in Canvas above)
+        if (!isMini) {
+            val midModifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(
+                    top = (geo.stackTopPaddingDp + geo.cardMidTopStepDp).dp,
+                    start = (geo.cardFrontHorizontalInsetDp + geo.cardMidExtraInsetDp).dp,
+                    end = (geo.cardFrontHorizontalInsetDp + geo.cardMidExtraInsetDp).dp
+                )
+                .fillMaxWidth()
+                .then(if (isCrystal) Modifier.fillMaxHeight() else Modifier.fillMaxHeight(0.45f))
+                .graphicsLayer {
+                    translationX = geo.cardMidOffsetXDp.dp.toPx()
+                    rotationZ = geo.cardMidAngleDeg
+                }
+            FolioSheetCard(
+                video = secondVideo,
+                shape = sheetShape,
+                fallbackFill = themeSpec.placeholderMidColor,
+                edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
+                dimAlpha = if (isCrystal) 0.14f else 0.12f,
+                targetWidthPx = frontW,
+                targetHeightPx = frontH,
+                modifier = midModifier
             )
-
-            val sheetHeight = if (isCrystal) {
-                maxHeight
-            } else {
-                maxHeight * 0.54f
-            }
-
-            // Organic subtly un-uniform 3-sheet card stack
-            // Classic/Mini clip cleanly behind the cached S-curve path (zero per-frame Path allocation, zero FBO)
-            val stackModifier = if (isCrystal) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier
-                    .fillMaxSize()
-                    .drawWithCache {
-                        val flapCutPath = Path().apply {
-                            buildFolioFrontFlapContour(size, density, geo, lipOnly = false)
-                        }
-                        onDrawWithContent {
-                            clipPath(path = flapCutPath, clipOp = ClipOp.Difference) {
-                                this@onDrawWithContent.drawContent()
-                            }
-                        }
-                    }
-            }
-
-            Box(modifier = stackModifier) {
-                Box(
-                    contentAlignment = Alignment.TopCenter,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(
-                            top = geo.stackTopPaddingDp.dp,
-                            start = geo.cardFrontHorizontalInsetDp.dp,
-                            end = geo.cardFrontHorizontalInsetDp.dp
-                        )
-                        .graphicsLayer {
-                            translationY = (-2.5f).dp.toPx() * pressAnim.value
-                        }
-                ) {
-                    // Sheet 3 (back): +1.6° tilt, +2.dp right, 8.dp higher than front (6.dp on Mini; silhouette on Mini)
-                    FolioSheetCard(
-                        video = thirdVideo,
-                        shape = sheetShape,
-                        fallbackFill = themeSpec.placeholderFarColor,
-                        edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
-                        dimAlpha = if (isCrystal) 0.24f else 0.22f,
-                        targetWidthPx = backW,
-                        targetHeightPx = backH,
-                        modifier = Modifier
-                            .padding(
-                                start = geo.cardBackExtraInsetDp.dp,
-                                end = geo.cardBackExtraInsetDp.dp
-                            )
-                            .fillMaxWidth()
-                            .height(sheetHeight)
-                            .graphicsLayer {
-                                translationX = geo.cardBackOffsetXDp.dp.toPx()
-                                rotationZ = geo.cardBackAngleDeg
-                            }
-                    )
-                    // Sheet 2 (middle): -1.3° tilt, -1.75.dp left, 4.dp higher than front (3.dp on Mini)
-                    FolioSheetCard(
-                        video = secondVideo,
-                        shape = sheetShape,
-                        fallbackFill = themeSpec.placeholderMidColor,
-                        edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
-                        dimAlpha = if (isCrystal) 0.14f else 0.12f,
-                        targetWidthPx = backW,
-                        targetHeightPx = backH,
-                        modifier = Modifier
-                            .padding(
-                                top = geo.cardMidTopStepDp.dp,
-                                start = geo.cardMidExtraInsetDp.dp,
-                                end = geo.cardMidExtraInsetDp.dp
-                            )
-                            .fillMaxWidth()
-                            .height(sheetHeight)
-                            .graphicsLayer {
-                                translationX = geo.cardMidOffsetXDp.dp.toPx()
-                                rotationZ = geo.cardMidAngleDeg
-                            }
-                    )
-                    // Sheet 1 (front): clearest & lowest, tiny 0.25° angle
-                    FolioSheetCard(
-                        video = frontVideo,
-                        shape = sheetShape,
-                        fallbackFill = themeSpec.placeholderMidColor,
-                        edgeStrokeColor = themeSpec.cardEdgeStrokeColor,
-                        dimAlpha = 0f,
-                        isSelected = isSelected && !isCrystal,
-                        accentColor = onyxTheme.accentColor,
-                        targetWidthPx = frontW,
-                        targetHeightPx = frontH,
-                        modifier = Modifier
-                            .padding(top = geo.cardBackTopStepDp.dp)
-                            .fillMaxWidth()
-                            .height(sheetHeight)
-                            .graphicsLayer {
-                                rotationZ = if (isCrystal) 0f else geo.cardFrontAngleDeg
-                            }
-                    )
-                }
-            }
-
-            // Front interlocking S-curve wall + cached lip shadows, diagonal sheen & specular rim
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithCache {
-                        val lipPath = Path().apply {
-                            buildFolioFrontFlapContour(size, density, geo, lipOnly = true)
-                        }
-                        val mouthShadowStroke = Stroke(
-                            width = geo.innerLipGlowWidthDp.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        val specularLipStroke = Stroke(
-                            width = geo.lipStrokeWidthDp.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        onDrawWithContent {
-                            // Subtle inner shadow hugging behind the S-curve mouth lip onto tucked cards
-                            drawPath(
-                                path = lipPath,
-                                color = themeSpec.mouthInnerShadowColor,
-                                style = mouthShadowStroke
-                            )
-                            drawContent()
-                            // Crisp specular highlight strictly along the S-curve top lip
-                            drawPath(
-                                path = lipPath,
-                                brush = if (isCrystal) {
-                                    themeSpec.crystalLipSpecularBrush
-                                } else {
-                                    themeSpec.frostLipSpecularBrush
-                                },
-                                style = specularLipStroke
-                            )
-                        }
-                    }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(frontFlapShape)
-                ) {
-                    if (isCrystal) {
-                        // Single cached draw pass for bottom vignette, optical glass wash, ~32° sheen & inner lip refraction
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .drawWithCache {
-                                    val lipPath = Path().apply {
-                                        buildFolioFrontFlapContour(size, density, geo, lipOnly = true)
-                                    }
-                                    val innerGlowStroke = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
-                                    val sheenBrush = Brush.linearGradient(
-                                        0.00f to Color.Transparent,
-                                        0.42f to Color.Transparent,
-                                        0.55f to themeSpec.crystalSheenColor,
-                                        0.67f to Color.Transparent,
-                                        1.00f to Color.Transparent,
-                                        start = Offset(size.width * 0.12f, 0f),
-                                        end = Offset(size.width * 1.05f, size.height * 0.88f)
-                                    )
-                                    onDrawBehind {
-                                        drawRect(brush = themeSpec.crystalBottomVignette)
-                                        drawRect(brush = themeSpec.crystalGlassWash)
-                                        drawRect(brush = sheenBrush)
-                                        drawPath(
-                                            path = lipPath,
-                                            color = themeSpec.crystalInnerLipGlowColor,
-                                            style = innerGlowStroke
-                                        )
-                                    }
-                                }
-                        )
-
-                        // Floating compact frosted label pill anchored bottom-left for guaranteed legibility
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(themeSpec.crystalPillSurface)
-                                .border(0.5.dp, themeSpec.crystalPillBorder, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = folder.name,
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.5.sp,
-                                    color = themeSpec.titleColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (isPinned) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = OnyxPinTopIcon,
-                                        contentDescription = "Pinned",
-                                        tint = themeSpec.subtitleColor.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                }
-                            }
-                            if (subtitleText.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(1.dp))
-                                Text(
-                                    text = subtitleText,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.5.sp,
-                                    color = themeSpec.subtitleColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    } else {
-                        // Classic & Mini: silky pre-blurred acrylic glass wall with higher transparency
-                        if (glowBitmap != null) {
-                            Image(
-                                bitmap = glowBitmap,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                filterQuality = FilterQuality.Medium,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        // Single cached draw pass for fallback tint, frost scrim, bottom depth & inner lip frost glow
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .drawWithCache {
-                                    val lipPath = Path().apply {
-                                        buildFolioFrontFlapContour(size, density, geo, lipOnly = true)
-                                    }
-                                    val innerGlowStroke = Stroke(
-                                        width = geo.innerLipGlowWidthDp.dp.toPx(),
-                                        cap = StrokeCap.Round
-                                    )
-                                    val bottomDepthPx = 14.dp.toPx()
-                                    val bottomDepthBrush = Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        1f to themeSpec.bottomDepthColor,
-                                        startY = size.height - bottomDepthPx,
-                                        endY = size.height
-                                    )
-                                    onDrawBehind {
-                                        if (glowBitmap == null) {
-                                            drawRect(brush = themeSpec.frostGlowFallback)
-                                        }
-                                        drawRect(brush = themeSpec.frostFrontScrim)
-                                        drawRect(brush = bottomDepthBrush)
-                                        drawPath(
-                                            path = lipPath,
-                                            color = themeSpec.frostInnerLipGlowColor,
-                                            style = innerGlowStroke
-                                        )
-                                    }
-                                }
-                        )
-
-                        // Bottom-left title & metadata
-                        val horizPad = if (isMini) 8.dp else 12.dp
-                        val bottomPad = if (isMini) 8.dp else 11.dp
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(start = horizPad, end = horizPad, bottom = bottomPad)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = folder.name,
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = if (isMini) 12.sp else 14.5.sp,
-                                    color = themeSpec.titleColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (isPinned) {
-                                    Spacer(modifier = Modifier.width(if (isMini) 2.5.dp else 4.dp))
-                                    Icon(
-                                        imageVector = OnyxPinTopIcon,
-                                        contentDescription = "Pinned",
-                                        tint = themeSpec.subtitleColor.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(if (isMini) 10.dp else 12.dp)
-                                    )
-                                }
-                            }
-                            if (subtitleText.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(if (isMini) 1.dp else 2.dp))
-                                Text(
-                                    text = subtitleText,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = if (isMini) 10.sp else 11.sp,
-                                    color = themeSpec.subtitleColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
 
-        // Crisp outer rim border (or 1.8.dp accent when selected) — zero custom-path shadow
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(
-                    width = outerRimWidth,
-                    color = outerRimColor,
-                    shape = backTabShape
-                )
+        // Real thumbnail #1 (front sheet across Classic, Mini, and Crystal — feeds FrostedBlurCache)
+        val frontModifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(
+                top = (geo.stackTopPaddingDp + geo.cardBackTopStepDp).dp,
+                start = geo.cardFrontHorizontalInsetDp.dp,
+                end = geo.cardFrontHorizontalInsetDp.dp
+            )
+            .fillMaxWidth()
+            .then(
+                if (isCrystal) {
+                    Modifier.fillMaxHeight()
+                } else {
+                    Modifier
+                        .fillMaxHeight(if (isMini) 0.46f else 0.45f)
+                        .graphicsLayer { rotationZ = geo.cardFrontAngleDeg }
+                }
+            )
+        FolioSheetCard(
+            video = frontVideo,
+            shape = sheetShape,
+            fallbackFill = themeSpec.placeholderMidColor,
+            edgeStrokeColor = themeSpec.cardEdgeStrokeColor,
+            dimAlpha = 0f,
+            isSelected = isSelected && !isCrystal,
+            accentColor = onyxTheme.accentColor,
+            targetWidthPx = frontW,
+            targetHeightPx = frontH,
+            onBitmapReady = if (isCrystal) null else onFrontBitmapReady,
+            modifier = frontModifier
         )
 
-        // Open top-right notch badges: tiny indicator dots on Mini, compact pills on Classic & Crystal
-        if (isMini) {
-            FolioMiniIndicatorDots(
-                folder = folder,
-                globalSettings = globalSettings,
-                themeSpec = themeSpec,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 1.dp, end = 6.dp)
-            )
-        } else {
-            FolderOverlayStatusBadges(
-                folder = folder,
-                globalSettings = globalSettings,
-                onDarkMedia = false,
-                compact = true,
-                extraCompact = true,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 0.dp, end = 5.dp)
-            )
-        }
-
-        if (isMultiSelectMode) {
-            FolderSelectionCheckboxBadge(
-                isSelected = isSelected,
-                compact = isMini,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(
-                        top = if (isMini) 1.dp else 2.dp,
-                        start = if (isMini) 3.dp else 4.dp
+        // Foreground S-curve glass wall drawn directly via GPU drawPath + ShaderBrush(ImageShader)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val density = this
+                    val backTabPath = Path().apply {
+                        buildFolioBackTabPath(size, density, geo)
+                    }
+                    val frontFlapPath = Path().apply {
+                        buildFolioFrontFlapContour(size, density, geo, lipOnly = false)
+                    }
+                    val lipPath = Path().apply {
+                        buildFolioFrontFlapContour(size, density, geo, lipOnly = true)
+                    }
+                    val blurBrush = if (isCrystal) null else glowBitmap?.let { createCroppedImageShaderBrush(it, size) }
+                    val mouthShadowStroke = Stroke(
+                        width = geo.innerLipGlowWidthDp.dp.toPx(),
+                        cap = StrokeCap.Round
                     )
-            )
+                    val innerGlowStroke = Stroke(
+                        width = if (isCrystal) 5.dp.toPx() else geo.innerLipGlowWidthDp.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    val specularLipStroke = Stroke(
+                        width = geo.lipStrokeWidthDp.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    val outerRimStroke = Stroke(width = outerRimWidthDp.dp.toPx())
+                    val bottomDepthPx = 14.dp.toPx()
+                    val bottomDepthBrush = if (isCrystal) null else Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to themeSpec.bottomDepthColor,
+                        startY = size.height - bottomDepthPx,
+                        endY = size.height
+                    )
+                    val crystalSheenBrush = if (!isCrystal) null else Brush.linearGradient(
+                        0.00f to Color.Transparent,
+                        0.42f to Color.Transparent,
+                        0.55f to themeSpec.crystalSheenColor,
+                        0.67f to Color.Transparent,
+                        1.00f to Color.Transparent,
+                        start = Offset(size.width * 0.12f, 0f),
+                        end = Offset(size.width * 1.05f, size.height * 0.88f)
+                    )
+
+                    onDrawBehind {
+                        drawPath(lipPath, color = themeSpec.mouthInnerShadowColor, style = mouthShadowStroke)
+                        if (isCrystal) {
+                            drawPath(frontFlapPath, brush = themeSpec.crystalBottomVignette)
+                            drawPath(frontFlapPath, brush = themeSpec.crystalGlassWash)
+                            if (crystalSheenBrush != null) {
+                                drawPath(frontFlapPath, brush = crystalSheenBrush)
+                            }
+                            drawPath(lipPath, color = themeSpec.crystalInnerLipGlowColor, style = innerGlowStroke)
+                            drawPath(lipPath, brush = themeSpec.crystalLipSpecularBrush, style = specularLipStroke)
+                        } else {
+                            drawPath(frontFlapPath, color = themeSpec.backBaseColor)
+                            if (blurBrush != null) {
+                                drawPath(frontFlapPath, brush = blurBrush)
+                            } else {
+                                drawPath(frontFlapPath, brush = themeSpec.frostGlowFallback)
+                            }
+                            drawPath(frontFlapPath, brush = themeSpec.frostFrontScrim)
+                            if (bottomDepthBrush != null) {
+                                drawPath(frontFlapPath, brush = bottomDepthBrush)
+                            }
+                            drawPath(lipPath, color = themeSpec.frostInnerLipGlowColor, style = innerGlowStroke)
+                            drawPath(lipPath, brush = themeSpec.frostLipSpecularBrush, style = specularLipStroke)
+                        }
+                        drawPath(backTabPath, color = outerRimColor, style = outerRimStroke)
+                    }
+                }
+        ) {
+            // Label block: floating frosted pill on Crystal, direct bottom-left text on Classic & Mini
+            if (isCrystal) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                        .clip(FolioCrystalPillShape)
+                        .background(themeSpec.crystalPillSurface)
+                        .border(0.5.dp, themeSpec.crystalPillBorder, FolioCrystalPillShape)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = data.name,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = themeSpec.titleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isPinned) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = OnyxPinTopIcon,
+                                contentDescription = "Pinned",
+                                tint = themeSpec.subtitleColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
+                    if (data.subtitleText.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(
+                            text = data.subtitleText,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.5.sp,
+                            color = themeSpec.subtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                val horizPad = if (isMini) 8.dp else 12.dp
+                val bottomPad = if (isMini) 8.dp else 11.dp
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = horizPad, end = horizPad, bottom = bottomPad)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = data.name,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (isMini) 12.sp else 14.5.sp,
+                            color = themeSpec.titleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isPinned) {
+                            Spacer(modifier = Modifier.width(if (isMini) 2.5.dp else 4.dp))
+                            Icon(
+                                imageVector = OnyxPinTopIcon,
+                                contentDescription = "Pinned",
+                                tint = themeSpec.subtitleColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(if (isMini) 10.dp else 12.dp)
+                            )
+                        }
+                    }
+                    if (data.subtitleText.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(if (isMini) 1.dp else 2.dp))
+                        Text(
+                            text = data.subtitleText,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = if (isMini) 10.sp else 11.sp,
+                            color = themeSpec.subtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // Open top-right notch badges: tiny indicator dots on Mini, compact pills on Classic & Crystal
+            if (data.showNew || data.showLast) {
+                if (isMini) {
+                    FolioMiniIndicatorDots(
+                        showNew = data.showNew,
+                        showLast = data.showLast,
+                        accentColor = themeSpec.indicatorAccentColor,
+                        haloColor = themeSpec.indicatorHaloColor,
+                        lastRingColor = themeSpec.indicatorLastRingColor,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 1.dp, end = 6.dp)
+                    )
+                } else {
+                    FolioCompactStatusPills(
+                        showNew = data.showNew,
+                        showLast = data.showLast,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 0.dp, end = 5.dp)
+                    )
+                }
+            }
+
+            if (isMultiSelectMode) {
+                FolderSelectionCheckboxBadge(
+                    isSelected = isSelected,
+                    compact = isMini,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(
+                            top = if (isMini) 1.dp else 2.dp,
+                            start = if (isMini) 3.dp else 4.dp
+                        )
+                )
+            }
         }
     }
 }

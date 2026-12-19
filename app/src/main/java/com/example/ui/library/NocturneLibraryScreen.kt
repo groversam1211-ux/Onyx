@@ -3989,17 +3989,21 @@ internal fun OnyxHomeTabContent(
                                 if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
                                     val endIdx = (lastFolderIdx + 4).coerceAtMost(currentFolders.lastIndex)
                                     val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
+                                    val frontPrefetchW = if (pocketStyle == GlassPocketsFolderStyle.SLEEVE) 220 else 320
+                                    val frontPrefetchH = if (pocketStyle == GlassPocketsFolderStyle.SLEEVE) 140 else 240
+                                    val midPrefetchW = if (pocketStyle == GlassPocketsFolderStyle.SLEEVE) 220 else 240
+                                    val midPrefetchH = if (pocketStyle == GlassPocketsFolderStyle.SLEEVE) 140 else 160
                                     withContext(Dispatchers.IO) {
                                         upcoming.forEach { folder ->
                                             val previews = folder.previewVideos
                                             previews.firstOrNull()?.let { front ->
-                                                if (OnyxThumbnailLoader.getFromMemory(front, 320, 240, isVault = false) == null) {
-                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, 320, 240, isVault = false)
+                                                if (OnyxThumbnailLoader.getFromMemory(front, frontPrefetchW, frontPrefetchH, isVault = false) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontPrefetchW, frontPrefetchH, isVault = false)
                                                 }
                                             }
                                             previews.getOrNull(1)?.let { mid ->
-                                                if (OnyxThumbnailLoader.getFromMemory(mid, 240, 160, isVault = false) == null) {
-                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, mid, 240, 160, isVault = false)
+                                                if (OnyxThumbnailLoader.getFromMemory(mid, midPrefetchW, midPrefetchH, isVault = false) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, mid, midPrefetchW, midPrefetchH, isVault = false)
                                                 }
                                             }
                                         }
@@ -4130,8 +4134,8 @@ internal fun OnyxHomeTabContent(
                                         val prefetchCount = if (isMiniFolio) 6 else 4
                                         val endIdx = (lastFolderIdx + prefetchCount).coerceAtMost(currentFolders.lastIndex)
                                         val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
-                                        val w = if (isMiniFolio) 180 else 320
-                                        val h = if (isMiniFolio) 112 else 180
+                                        val w = if (isMiniFolio) 144 else 220
+                                        val h = if (isMiniFolio) 96 else 140
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
                                                 folder.previewVideos.firstOrNull()?.let { front ->
@@ -4166,23 +4170,62 @@ internal fun OnyxHomeTabContent(
                         ) {
                             val itemContentType = "folder_folio_${folioStyle.name}"
                             val renderFolioItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
-                                val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                                val onCardClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
+                                val bucketId = folder.bucketId
+                                val isFolderSelected = bucketId in selectedFolderBucketIds
+                                val onCardClick = remember(bucketId, folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
                                     {
                                         if (isFolderSelectMode) {
-                                            onToggleSelectFolder(folder.bucketId)
+                                            onToggleSelectFolder(bucketId)
                                         } else {
                                             onOpenFolder(folder)
                                         }
                                     }
                                 }
-                                val onCardLongClick = remember(folder, onFolderLongClick) {
+                                val onCardLongClick = remember(bucketId, folder, onFolderLongClick) {
                                     { onFolderLongClick(folder) }
                                 }
+                                val cardProps = remember(
+                                    bucketId,
+                                    folder.name,
+                                    folder.videoCount,
+                                    folder.totalSizeBytes,
+                                    folder.newVideoCount,
+                                    folder.containsLastPlayed,
+                                    folder.previewVideos,
+                                    isMiniFolio,
+                                    globalSettings.showFolderVideoCount,
+                                    globalSettings.showFolderTotalSize,
+                                    globalSettings.showFolderNewTag,
+                                    globalSettings.highlightLastMediaInFolder
+                                ) {
+                                    val previews = folder.previewVideos
+                                    val subtitleText = if (isMiniFolio) {
+                                        if (globalSettings.showFolderVideoCount) {
+                                            "${folder.videoCount} ${if (folder.videoCount == 1) "video" else "videos"}"
+                                        } else {
+                                            ""
+                                        }
+                                    } else {
+                                        formatFolderMetaSubtitle(
+                                            folder = folder,
+                                            showVideoCount = globalSettings.showFolderVideoCount,
+                                            showTotalSize = globalSettings.showFolderTotalSize,
+                                            compactUnits = false
+                                        )
+                                    }
+                                    FolioCardData(
+                                        bucketId = bucketId,
+                                        name = folder.name,
+                                        subtitleText = subtitleText,
+                                        frontVideo = previews.firstOrNull(),
+                                        secondVideo = if (!isMiniFolio && folder.videoCount >= 2) previews.getOrNull(1) else null,
+                                        showNew = globalSettings.showFolderNewTag && folder.newVideoCount > 0,
+                                        showLast = globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed
+                                    )
+                                }
                                 OnyxFolioFolderCard(
-                                    folder = folder,
+                                    data = cardProps,
                                     style = folioStyle,
-                                    globalSettings = globalSettings,
                                     isSelected = isFolderSelected,
                                     isPinned = isPinned,
                                     isMultiSelectMode = isFolderSelectMode,
@@ -8341,7 +8384,9 @@ fun VideoAsyncThumbnail(
     modifier: Modifier = Modifier,
     targetWidthPx: Int = OnyxThumbnailLoader.DEFAULT_WIDTH_PX,
     targetHeightPx: Int = OnyxThumbnailLoader.DEFAULT_HEIGHT_PX,
-    isVault: Boolean = false
+    isVault: Boolean = false,
+    animateFadeIn: Boolean = true,
+    onBitmapReady: ((ImageBitmap) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isVaultItem = isVault || OnyxThumbnailLoader.isVaultVideo(video)
@@ -8371,13 +8416,14 @@ fun VideoAsyncThumbnail(
             )
             if (loaded != null) {
                 thumb = loaded
+                onBitmapReady?.invoke(loaded)
             }
         }
     }
 
     val currentBmp = thumb
-    if (!startedCold && currentBmp != null) {
-        // Fast-path RAM cache hit: zero theme reads, zero animation, single GPU textured quad.
+    if (currentBmp != null && (!startedCold || !animateFadeIn)) {
+        // Fast-path RAM cache hit (or fade-free mode): zero theme reads, zero animation, single GPU textured quad.
         Image(
             bitmap = currentBmp,
             contentDescription = video.title,
@@ -8385,6 +8431,9 @@ fun VideoAsyncThumbnail(
             filterQuality = FilterQuality.Medium,
             modifier = modifier
         )
+    } else if (!animateFadeIn) {
+        val placeholderSurface = LocalOnyxThemeState.current.glassElevatedColor
+        Box(modifier = modifier.background(placeholderSurface))
     } else {
         val onyxTheme = LocalOnyxThemeState.current
         val fadeAlpha by animateFloatAsState(
