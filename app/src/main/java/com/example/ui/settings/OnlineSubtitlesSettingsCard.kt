@@ -117,42 +117,39 @@ fun OnlineSubtitlesSettingsContent(
     val hasBuiltInKey = remember { onlineSubtitleManager.hasBuiltInApiKey() }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("settings_online_subtitles_card")
     ) {
-        // 1. Default Online Subtitle Language Selector (always visible at top)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 1. Default Online Language — flat full-width row
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(fieldBgColor)
-                    .border(0.8.dp, fieldBorderColor, RoundedCornerShape(12.dp))
                     .clickable { showLangSelector = !showLangSelector }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 2.dp, vertical = 10.dp)
                     .testTag("settings_os_default_language_row")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Language,
                         contentDescription = null,
                         tint = accentColor,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Column {
                         Text(
-                            text = "Default Online Subtitle Language",
+                            text = "Default Online Language",
                             fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
                             color = primaryTextColor
                         )
                         val langLabel = if (selectedLangOption.code.isEmpty()) {
@@ -163,7 +160,7 @@ fun OnlineSubtitlesSettingsContent(
                         Text(
                             text = langLabel,
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             color = accentColor
                         )
                     }
@@ -180,7 +177,9 @@ fun OnlineSubtitlesSettingsContent(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 10.dp)
                 ) {
                     OnlineSubtitleManager.SUPPORTED_LANGUAGES.forEach { option ->
                         val isSelected = option.code.equals(defaultLangCode, ignoreCase = true)
@@ -229,47 +228,50 @@ fun OnlineSubtitlesSettingsContent(
             }
         }
 
-        // 2. OpenSubtitles Account (Optional) — collapsed by default
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = onyxTheme.hairlineDividerColor,
+            modifier = Modifier.padding(vertical = 2.dp)
+        )
+
+        // 2. OpenSubtitles Account — flat full-width row (collapsed by default)
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(fieldBgColor)
-                    .border(0.8.dp, fieldBorderColor, RoundedCornerShape(12.dp))
                     .clickable { isAccountExpanded = !isAccountExpanded }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 2.dp, vertical = 10.dp)
                     .testTag("settings_os_account_expand_row")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = if (isLoggedIn) Icons.Default.CheckCircle else Icons.Default.Person,
                         contentDescription = null,
                         tint = if (isLoggedIn) NocturneEmerald else accentColor,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Column {
                         Text(
-                            text = "OpenSubtitles Account (Optional)",
+                            text = "OpenSubtitles Account",
                             fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
                             color = primaryTextColor
                         )
                         val accountSummary = if (isLoggedIn) {
                             "Signed in as ${username.ifBlank { prefs.openSubtitlesUsername }}"
                         } else {
-                            "Not signed in • Free account increases limit to 20/day"
+                            "Not signed in • 20/day free limit"
                         }
                         Text(
                             text = accountSummary,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             color = if (isLoggedIn) NocturneEmerald else secondaryTextColor
                         )
                     }
@@ -287,7 +289,7 @@ fun OnlineSubtitlesSettingsContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp)
+                        .padding(top = 4.dp, bottom = 10.dp)
                 ) {
                     if (isLoggedIn) {
                         Row(
@@ -519,47 +521,50 @@ fun OnlineSubtitlesSettingsContent(
             }
         }
 
-        // 3. Advanced (Custom OpenSubtitles API Key Override) — collapsed by default
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = onyxTheme.hairlineDividerColor,
+            modifier = Modifier.padding(vertical = 2.dp)
+        )
+
+        // 3. Advanced API Key — flat full-width row (collapsed by default)
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(fieldBgColor)
-                    .border(0.8.dp, fieldBorderColor, RoundedCornerShape(12.dp))
                     .clickable { isAdvancedExpanded = !isAdvancedExpanded }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 2.dp, vertical = 10.dp)
                     .testTag("settings_os_advanced_expand_row")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Key,
                         contentDescription = null,
                         tint = accentColor,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Column {
                         Text(
-                            text = "Advanced",
+                            text = "Advanced API Key",
                             fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
                             color = primaryTextColor
                         )
                         val advancedSummary = when {
-                            apiKey.trim().isNotEmpty() -> "Custom API key active • Override configured"
-                            hasBuiltInKey -> "Built-in key active • Custom API key override"
+                            apiKey.trim().isNotEmpty() -> "Custom API key active"
+                            hasBuiltInKey -> "Built-in key active"
                             else -> "Custom API key override"
                         }
                         Text(
                             text = advancedSummary,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             color = secondaryTextColor
                         )
                     }
@@ -577,7 +582,7 @@ fun OnlineSubtitlesSettingsContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp)
+                        .padding(top = 4.dp, bottom = 6.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

@@ -46,7 +46,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -425,6 +427,7 @@ fun NocturneSettingsScreen(
         SettingsCategory.NAVIGATION_BAR,
         SettingsCategory.VISUAL_STYLING,
         SettingsCategory.APP_FONT -> SettingsCategory.UI_THEMES
+        SettingsCategory.SUBTITLE_FONT -> SettingsCategory.SUBTITLE
         SettingsCategory.GESTURE_SENSITIVITY -> SettingsCategory.PLAYER
         else -> activeCategory
     }
@@ -432,6 +435,7 @@ fun NocturneSettingsScreen(
         SettingsCategory.NAVIGATION_BAR,
         SettingsCategory.VISUAL_STYLING,
         SettingsCategory.APP_FONT,
+        SettingsCategory.SUBTITLE_FONT,
         SettingsCategory.GESTURE_SENSITIVITY -> activeCategory
         else -> null
     }
@@ -711,12 +715,25 @@ fun NocturneSettingsScreen(
                     accentColor = accentColor,
                     prefs = viewModel.prefs,
                     onlineSubtitleManager = viewModel.onlineSubtitleManager,
+                    isSyncEnabled = activeCategory == SettingsCategory.SUBTITLE,
                     highlightedSettingId = highlightedSettingId,
                     highlightScrollToken = highlightScrollToken,
                     onUpdateGlobal = { viewModel.updateGlobalSettings(it) },
                     onUpdateSub = { viewModel.updateSubtitleCustomization(it) },
-                    onDeleteCustomFont = { viewModel.deleteSavedCustomFont(it) },
+                    onOpenSubtitleFont = {
+                        viewModel.openSettingsCategory(SettingsCategory.SUBTITLE_FONT)
+                    },
                     onOpenPreferredSubtitleLanguage = { showPreferredSubtitleLangDialog = true }
+                )
+            }
+
+            SettingsCategory.SUBTITLE_FONT -> {
+                SubtitleFontSettingsSubScreen(
+                    subtitleCustomization = subtitleCustomization,
+                    accentColor = accentColor,
+                    isSyncEnabled = activeCategory == SettingsCategory.SUBTITLE_FONT,
+                    onUpdateSub = { viewModel.updateSubtitleCustomization(it) },
+                    onDeleteCustomFont = { viewModel.deleteSavedCustomFont(it) }
                 )
             }
 
@@ -3767,7 +3784,6 @@ private fun AudioSettingsSubScreen(
 // ============================================================================
 // E. SETTINGS -> SUBTITLE
 // ============================================================================
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SubtitleSettingsSubScreen(
     settings: NocturneGlobalSettings,
@@ -3775,29 +3791,30 @@ private fun SubtitleSettingsSubScreen(
     accentColor: Color,
     prefs: com.example.data.NocturnePrefs,
     onlineSubtitleManager: com.example.player.OnlineSubtitleManager,
+    isSyncEnabled: Boolean = true,
     highlightedSettingId: String? = null,
     highlightScrollToken: Int = 0,
     onUpdateGlobal: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onUpdateSub: ((com.example.model.SubtitleCustomization) -> com.example.model.SubtitleCustomization) -> Unit,
-    onDeleteCustomFont: (String) -> Unit,
+    onOpenSubtitleFont: () -> Unit,
     onOpenPreferredSubtitleLanguage: () -> Unit
 ) {
-    val swatches = listOf(
-        0xFFFFFFFFL to "Pure White",
-        0xFFFFD60AL to "Cinema Yellow",
-        0xFF00E5FFL to "Cyan",
-        0xFF00E676L to "Soft Green"
-    )
+    val onyxTheme = LocalOnyxThemeState.current
+    val swatches = remember {
+        listOf(
+            0xFFFFFFFFL to "Pure White",
+            0xFFFFD60AL to "Cinema Yellow",
+            0xFF00E5FFL to "Cyan",
+            0xFF00E676L to "Soft Green"
+        )
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(highlightedSettingId, highlightScrollToken) {
         val targetIndex = when (highlightedSettingId) {
-            "sub_style_presets" -> 0
-            "sub_font_family" -> 1
-            "sub_font_size", "sub_text_color", "sub_bg_opacity", "sub_bottom_margin" -> 2
-            "sub_preferred_language" -> 3
-            "sub_native_ass" -> 4
-            "sub_autoload_srt" -> 5
-            "sub_opensubtitles" -> 6
+            "sub_style_presets", "sub_font_family", "sub_font_size",
+            "sub_text_color", "sub_bg_opacity", "sub_bottom_margin" -> 1
+            "sub_preferred_language", "sub_native_ass", "sub_autoload_srt" -> 2
+            "sub_opensubtitles" -> 3
             else -> null
         }
         if (targetIndex != null) {
@@ -3805,12 +3822,35 @@ private fun SubtitleSettingsSubScreen(
         }
     }
 
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = accentColor,
+        activeTrackColor = accentColor,
+        inactiveTrackColor = onyxTheme.primaryTextColor.copy(alpha = if (onyxTheme.isLightTheme) 0.16f else 0.22f),
+        activeTickColor = Color.Transparent,
+        inactiveTickColor = Color.Transparent
+    )
+
+    val activeFontSubtitle = remember(
+        subtitleCustomization.fontPreset,
+        subtitleCustomization.customFontDisplayName
+    ) {
+        if (subtitleCustomization.fontPreset == com.example.model.AppFontPreset.CUSTOM &&
+            subtitleCustomization.customFontDisplayName.isNotBlank()
+        ) {
+            "Custom • ${subtitleCustomization.customFontDisplayName}"
+        } else {
+            subtitleCustomization.fontPreset.label
+        }
+    }
+
+    OnyxAutoHideScrollStateSync(listState = listState, enabled = isSyncEnabled)
+
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 16.dp,
+            top = 12.dp,
             bottom = settingsBottomContentPadding()
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -3818,258 +3858,441 @@ private fun SubtitleSettingsSubScreen(
             .fillMaxSize()
             .testTag("subtitle_settings_sub_screen")
     ) {
-        // Point 2: 2-Column Visual Preview Grid for 7 Subtitle Themes
-        item {
-            SettingsSectionCard(
-                title = "SUBTITLE STYLES",
-                isHighlighted = highlightedSettingId == "sub_style_presets"
-            ) {
-                val styles = OnyxSubtitleStyle.entries
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+        // 1. Unified Dark Cinema Live Preview Card
+        item(key = "subtitle_unified_live_preview") {
+            val previewShape = RoundedCornerShape(20.dp)
+            val elevationFraction = ((subtitleCustomization.bottomMarginDp - 8f) / 112f).coerceIn(0f, 1f)
+            val bottomOffsetDp = (10f + elevationFraction * 36f).dp
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(132.dp)
+                        .clip(previewShape)
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to Color(0xFF171C26),
+                                0.52f to Color(0xFF0E1117),
+                                1.00f to Color(0xFF06080B)
+                            )
+                        )
+                        .border(0.85.dp, Color(0x28FFFFFF), previewShape)
+                        .testTag("subtitle_unified_preview_card")
                 ) {
-                    styles.chunked(2).forEach { rowItems ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { style ->
-                                val selected = subtitleCustomization.style == style
-                                SubtitleStylePreviewCard(
-                                    style = style,
-                                    subtitleCustomization = subtitleCustomization,
-                                    selected = selected,
-                                    onClick = { onUpdateSub { it.copy(style = style) } },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("subtitle_style_${style.name.lowercase()}")
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "LIVE PREVIEW",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 1.0.sp,
+                            color = Color.White.copy(alpha = 0.56f)
+                        )
+                        Text(
+                            text = "${subtitleCustomization.style.label} • $activeFontSubtitle",
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.5.sp,
+                            color = Color.White.copy(alpha = 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 12.dp, end = 12.dp, bottom = bottomOffsetDp)
+                    ) {
+                        OnyxStyledSubtitleCue(
+                            text = "The spice must flow.\n01:42:18 — Custom subtitle preview",
+                            customization = subtitleCustomization,
+                            fontSizeOverrideSp = (subtitleCustomization.fontSizeSp * 0.58f).coerceIn(11f, 17.5f),
+                            isMiniPreview = false,
+                            isLightPreview = false
+                        )
                     }
                 }
-            }
-        }
-
-        // Subtitle Font (7 built-in + shared permanent custom font library)
-        item {
-            SettingsSectionCard(
-                title = "SUBTITLE FONT",
-                isHighlighted = highlightedSettingId == "sub_font_family"
-            ) {
-                SubtitleFontSettingsContent(
-                    subtitleCustomization = subtitleCustomization,
-                    accentColor = accentColor,
-                    onUpdateSub = onUpdateSub,
-                    onDeleteCustomFont = onDeleteCustomFont
+                Spacer(modifier = Modifier.height(7.dp))
+                Text(
+                    text = "Applies to SRT & VTT subtitles • ASS/SSA keeps embedded styling",
+                    fontFamily = InterFontFamily,
+                    fontSize = 11.5.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
         }
 
-        item {
+        // 2. Single Compact APPEARANCE Card
+        item(key = "subtitle_appearance_card") {
             SettingsSectionCard(
-                title = "DEFAULT SUBTITLE TYPOGRAPHY",
-                isHighlighted = highlightedSettingId in setOf("sub_font_size", "sub_text_color", "sub_bg_opacity", "sub_bottom_margin")
+                title = "APPEARANCE",
+                isHighlighted = highlightedSettingId in setOf(
+                    "sub_style_presets",
+                    "sub_font_family",
+                    "sub_font_size",
+                    "sub_text_color",
+                    "sub_bg_opacity",
+                    "sub_bottom_margin"
+                )
             ) {
+                // 2a. Subtitle Style Horizontal Strip
                 Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Default Subtitle Font Size", fontSize = 14.sp, color = TextPrimary)
                     Text(
-                        "${subtitleCustomization.fontSizeSp.roundToInt()} sp",
+                        text = "Subtitle Style",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = subtitleCustomization.style.label,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("subtitle_style_horizontal_strip")
+                ) {
+                    items(
+                        items = OnyxSubtitleStyle.entries,
+                        key = { it.name }
+                    ) { style ->
+                        SubtitleStylePreviewCard(
+                            style = style,
+                            subtitleCustomization = subtitleCustomization,
+                            selected = subtitleCustomization.style == style,
+                            onClick = { onUpdateSub { it.copy(style = style) } },
+                            modifier = Modifier
+                                .width(114.dp)
+                                .testTag("subtitle_style_${style.name.lowercase()}")
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = onyxTheme.hairlineDividerColor,
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                // 2b. Subtitle Font Navigation Row -> Dedicated Sub-Screen
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenSubtitleFont() }
+                        .padding(vertical = 4.dp)
+                        .testTag("setting_subtitle_font_button")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.12f else 0.16f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FontDownload,
+                            contentDescription = "Subtitle Font",
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Subtitle Font",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = activeFontSubtitle,
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = onyxTheme.hairlineDividerColor,
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                // 2c. Text Color Swatches (single scrollable row)
+                Text(
+                    text = "Text Color",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("subtitle_color_swatch_row")
+                ) {
+                    val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
+                        Color(0xFF14171F)
+                    } else {
+                        accentColor
+                    }
+                    swatches.forEach { (hex, name) ->
+                        val selected = subtitleCustomization.textColorHex == hex
+                        val swatchColor = Color(hex)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (onyxTheme.isLightTheme) {
+                                        if (selected) lightSelectedBg else onyxTheme.primaryTextColor.copy(alpha = 0.06f)
+                                    } else {
+                                        if (selected) accentColor.copy(alpha = 0.22f) else onyxTheme.glassElevatedColor
+                                    }
+                                )
+                                .border(
+                                    width = if (selected) 1.1.dp else 0.75.dp,
+                                    color = if (onyxTheme.isLightTheme) {
+                                        if (selected) lightSelectedBg else onyxTheme.primaryTextColor.copy(alpha = 0.14f)
+                                    } else {
+                                        if (selected) accentColor else onyxTheme.glassBorderColor.copy(alpha = 0.6f)
+                                    },
+                                    shape = CircleShape
+                                )
+                                .clickable { onUpdateSub { it.copy(textColorHex = hex) } }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(11.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(
+                                        0.7.dp,
+                                        if (onyxTheme.isLightTheme) Color(0x45111318) else Color(0x33FFFFFF),
+                                        CircleShape
+                                    )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = name,
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (onyxTheme.isLightTheme) {
+                                    if (selected) contrastContentColor(lightSelectedBg) else TextPrimary
+                                } else {
+                                    TextPrimary
+                                },
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = onyxTheme.hairlineDividerColor,
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                // 2d. High-Contrast Sliders (Font Size, Background Opacity, Bottom Margin)
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Font Size",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${subtitleCustomization.fontSizeSp.roundToInt()} sp",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        color = NocturneCyan
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        color = accentColor
                     )
                 }
                 Slider(
                     value = subtitleCustomization.fontSizeSp,
                     onValueChange = { sz -> onUpdateSub { it.copy(fontSizeSp = sz) } },
                     valueRange = 14f..42f,
-                    colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = accentColor)
+                    colors = sliderColors,
+                    modifier = Modifier.testTag("subtitle_font_size_slider")
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text("Default Text Color Swatch", fontSize = 12.sp, color = TextSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
-                val subOnyxTheme = LocalOnyxThemeState.current
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    swatches.forEach { (hex, name) ->
-                        val selected = subtitleCustomization.textColorHex == hex
-                        val swatchColor = Color(hex)
-                        val lightSelectedBg = if (subOnyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) Color(0xFF14171F) else accentColor
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (subOnyxTheme.isLightTheme) {
-                                        if (selected) lightSelectedBg else Color(0xFFEBF0F7)
-                                    } else {
-                                        if (selected) accentColor.copy(alpha = 0.22f) else NocturneCardElevated
-                                    }
-                                )
-                                .border(
-                                    1.dp,
-                                    if (subOnyxTheme.isLightTheme) {
-                                        if (selected) lightSelectedBg else Color(0x1A111318)
-                                    } else {
-                                        if (selected) swatchColor else NocturneBorder
-                                    },
-                                    CircleShape
-                                )
-                                .clickable { onUpdateSub { it.copy(textColorHex = hex) } }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchColor)
-                                    .then(
-                                        if (subOnyxTheme.isLightTheme) {
-                                            Modifier.border(0.8.dp, Color(0x40111318), CircleShape)
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = name,
-                                fontSize = 12.sp,
-                                fontWeight = if (subOnyxTheme.isLightTheme && selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (subOnyxTheme.isLightTheme) {
-                                    if (selected) contrastContentColor(lightSelectedBg) else Color(0xFF14171F)
-                                } else {
-                                    TextPrimary
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Background Box Opacity", fontSize = 14.sp, color = TextPrimary)
                     Text(
-                        "${(subtitleCustomization.backgroundOpacity * 100).roundToInt()}%",
+                        text = "Background Opacity",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${(subtitleCustomization.backgroundOpacity * 100).roundToInt()}%",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        color = NocturneCyan
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        color = accentColor
                     )
                 }
                 Slider(
                     value = subtitleCustomization.backgroundOpacity,
                     onValueChange = { op -> onUpdateSub { it.copy(backgroundOpacity = op) } },
                     valueRange = 0f..0.90f,
-                    colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = accentColor)
+                    colors = sliderColors,
+                    modifier = Modifier.testTag("subtitle_bg_opacity_slider")
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Bottom Margin Elevation", fontSize = 14.sp, color = TextPrimary)
                     Text(
-                        "${subtitleCustomization.bottomMarginDp.roundToInt()} dp",
+                        text = "Bottom Margin",
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "${subtitleCustomization.bottomMarginDp.roundToInt()} dp",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        color = NocturneCyan
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        color = accentColor
                     )
                 }
                 Slider(
                     value = subtitleCustomization.bottomMarginDp,
                     onValueChange = { dpVal -> onUpdateSub { it.copy(bottomMarginDp = dpVal) } },
                     valueRange = 8f..120f,
-                    colors = SliderDefaults.colors(thumbColor = NocturneCyan, activeTrackColor = accentColor)
+                    colors = sliderColors,
+                    modifier = Modifier.testTag("subtitle_bottom_margin_slider")
                 )
             }
         }
 
-        item {
+        // 3. Single Merged PLAYBACK & AUTOMATION Card (flat rows, hairline dividers)
+        item(key = "subtitle_playback_automation_card") {
             SettingsSectionCard(
-                title = "PREFERRED SUBTITLE LANGUAGE",
-                isHighlighted = highlightedSettingId == "sub_preferred_language"
+                title = "PLAYBACK & AUTOMATION",
+                isHighlighted = highlightedSettingId in setOf(
+                    "sub_preferred_language",
+                    "sub_native_ass",
+                    "sub_autoload_srt"
+                )
             ) {
+                // Row 1: Preferred Subtitle Language
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(NocturneCardElevated)
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .settingsHighlightPulse(
+                            isHighlighted = highlightedSettingId == "sub_preferred_language",
+                            accentColor = accentColor,
+                            shape = RoundedCornerShape(10.dp)
+                        )
                         .clickable { onOpenPreferredSubtitleLanguage() }
-                        .padding(14.dp)
+                        .padding(vertical = 8.dp)
                         .testTag("setting_preferred_subtitle_language")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = "Preferred Subtitle Language",
-                            tint = accentColor,
-                            modifier = Modifier.size(20.dp)
+                    Icon(
+                        imageVector = Icons.Default.Language,
+                        contentDescription = "Preferred Subtitle Language",
+                        tint = accentColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Preferred Subtitle Language",
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = TextPrimary
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Preferred Subtitle Language",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = OnyxMediaLanguages.resolveSubtitleDisplayLabel(settings.preferredSubtitleLanguage),
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = accentColor
-                            )
-                            Text(
-                                text = "Choose default subtitle language or keep subtitles disabled by default",
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp,
-                                color = TextSecondary
-                            )
-                        }
+                        Text(
+                            text = OnyxMediaLanguages.resolveSubtitleDisplayLabel(settings.preferredSubtitleLanguage),
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
                         contentDescription = null,
-                        tint = TextSecondary
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-        }
 
-        item {
-            SettingsSectionCard(
-                title = "NATIVE ASS / SSA RENDERING",
-                isHighlighted = highlightedSettingId == "sub_native_ass"
-            ) {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = onyxTheme.hairlineDividerColor,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+
+                // Row 2: Native ASS/SSA Styling
                 SettingsCheckboxRow(
                     title = "Native ASS/SSA Styling",
-                    subtitle = "Render anime signs, positioning & embedded fonts via libass",
+                    subtitle = "Render anime signs & embedded fonts via libass",
                     checked = subtitleCustomization.nativeAssStylingEnabled,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "sub_native_ass",
@@ -4078,14 +4301,17 @@ private fun SubtitleSettingsSubScreen(
                     },
                     testTag = "setting_native_ass_styling"
                 )
-            }
-        }
 
-        item {
-            SettingsSectionCard(title = "EXTERNAL SUBTITLE AUTOMATION") {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = onyxTheme.hairlineDividerColor,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+
+                // Row 3: Auto-Load Matching .srt
                 SettingsCheckboxRow(
-                    title = "Auto-Load matching .srt file in same folder",
-                    subtitle = "Automatically detect and attach matching subtitle files on video launch",
+                    title = "Auto-Load Matching .srt",
+                    subtitle = "Attach matching subtitle files in the same folder",
                     checked = settings.autoLoadMatchingSrt,
                     accentColor = accentColor,
                     isHighlighted = highlightedSettingId == "sub_autoload_srt",
@@ -4097,7 +4323,8 @@ private fun SubtitleSettingsSubScreen(
             }
         }
 
-        item {
+        // 4. Flattened ONLINE SUBTITLES (OPENSUBTITLES) Card
+        item(key = "subtitle_opensubtitles_card") {
             SettingsSectionCard(
                 title = "ONLINE SUBTITLES (OPENSUBTITLES)",
                 isHighlighted = highlightedSettingId == "sub_opensubtitles"
@@ -4121,87 +4348,99 @@ private fun SubtitleStylePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
-    val palette = onyxTheme.appThemePalette
     val cardShape = RoundedCornerShape(14.dp)
     val previewShape = RoundedCornerShape(10.dp)
-    val previewCustomization = remember(style, subtitleCustomization.textColorHex) {
+    val previewCustomization = remember(
+        style,
+        subtitleCustomization.textColorHex,
+        subtitleCustomization.fontPreset,
+        subtitleCustomization.customFontFileName
+    ) {
         subtitleCustomization.copy(style = style)
     }
-    val cardBackground = when {
-        selected && palette.isWireframe ->
-            if (onyxTheme.isLightTheme) Color(0x0D111318) else Color(0x0DFFFFFF)
-        selected -> OnyxActivePill
-        palette.isWireframe ->
-            if (onyxTheme.isLightTheme) Color.Transparent else Color(0x05FFFFFF)
-        onyxTheme.isLightTheme -> palette.surfaceCard
-        else -> onyxTheme.glassElevatedColor
+    val cardBg = if (selected) {
+        accentColorOrNeutral(onyxTheme, selected = true)
+    } else {
+        onyxTheme.glassElevatedColor
     }
-    val selectedBorderColor = if (onyxTheme.isLightTheme) onyxTheme.accentColor else Color.White
-    val cardBorderColor = if (selected) selectedBorderColor else palette.surfaceBorder
+    val borderColor = if (selected) onyxTheme.accentColor else onyxTheme.glassBorderColor.copy(alpha = 0.55f)
 
     Column(
         modifier = modifier
             .clip(cardShape)
-            .background(cardBackground)
+            .background(cardBg)
             .border(
-                width = if (selected) 1.5.dp else palette.borderWidthDp.dp,
-                color = cardBorderColor,
+                width = if (selected) 1.4.dp else 0.75.dp,
+                color = borderColor,
                 shape = cardShape
             )
             .clickable(onClick = onClick)
-            .padding(10.dp)
+            .padding(7.dp)
     ) {
-        val lightPreviewBg = lerp(Color(0xFFE6EAF2), palette.themeAmbientTint, 0.25f)
-        // Point 1A.3: Light Mode uses frosted light preview viewport with dark obsidian typography & framing;
-        // AMOLED & Dark modes retain exact dark cinema preview box. Live playback subtitles are never affected.
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(52.dp)
                 .clip(previewShape)
-                .background(if (onyxTheme.isLightTheme) lightPreviewBg else Color(0xFF101218))
-                .border(
-                    width = if (onyxTheme.isLightTheme) 1.dp else 0.7.dp,
-                    color = if (onyxTheme.isLightTheme) Color(0x1C111318) else Color(0x14FFFFFF),
-                    shape = previewShape
-                )
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .background(Color(0xFF0E1117))
+                .border(0.7.dp, Color(0x1CFFFFFF), previewShape)
+                .padding(horizontal = 4.dp, vertical = 4.dp)
         ) {
             OnyxStyledSubtitleCue(
-                text = "We need to move now.",
+                text = "Onyx Sub",
                 customization = previewCustomization,
                 fontSizeOverrideSp = 10.5f,
                 isMiniPreview = true,
-                isLightPreview = onyxTheme.isLightTheme
+                isLightPreview = false
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp)
         ) {
             Text(
                 text = style.label,
                 fontFamily = SpaceGroteskFontFamily,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                fontSize = 12.sp,
-                color = if (selected) TextPrimary else TextPrimary.copy(alpha = 0.88f),
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 11.sp,
+                color = if (selected) TextPrimary else TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (selected) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = "Selected",
-                    tint = selectedBorderColor,
-                    modifier = Modifier.size(14.dp)
-                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(onyxTheme.accentColor)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = contrastContentColor(onyxTheme.accentColor),
+                        modifier = Modifier.size(10.dp)
+                    )
+                }
             }
         }
+    }
+}
+
+private fun accentColorOrNeutral(onyxTheme: com.example.ui.theme.OnyxThemeState, selected: Boolean): Color {
+    return if (!selected) {
+        onyxTheme.glassElevatedColor
+    } else if (onyxTheme.isLightTheme) {
+        onyxTheme.accentColor.copy(alpha = 0.11f)
+    } else {
+        onyxTheme.accentColor.copy(alpha = 0.16f)
     }
 }
 
@@ -8205,9 +8444,9 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         id = "sub_font_family",
         title = "Subtitle Font",
         subtitle = "Choose from 7 built-in fonts or saved custom .ttf / .otf fonts for SRT/VTT",
-        breadcrumb = "Settings › Subtitles",
-        category = SettingsCategory.SUBTITLE,
-        keywords = listOf("subtitle", "font", "typeface", "onyx dune", "inter", "sora", "mono", "ttf", "otf", "custom", "srt", "vtt")
+        breadcrumb = "Settings › Subtitles › Subtitle Font",
+        category = SettingsCategory.SUBTITLE_FONT,
+        keywords = listOf("subtitle", "font", "typeface", "default", "device font", "roboto", "onyx dune", "sora", "mono", "ttf", "otf", "custom", "srt", "vtt")
     ),
     SettingsSearchItem(
         id = "sub_native_ass",

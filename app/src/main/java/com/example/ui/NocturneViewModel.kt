@@ -2477,6 +2477,7 @@ class NocturneViewModel @JvmOverloads constructor(
             SettingsCategory.NAVIGATION_BAR,
             SettingsCategory.VISUAL_STYLING,
             SettingsCategory.APP_FONT -> SettingsCategory.UI_THEMES
+            SettingsCategory.SUBTITLE_FONT -> SettingsCategory.SUBTITLE
             SettingsCategory.ROOT -> SettingsCategory.ROOT
             else -> SettingsCategory.ROOT
         }
@@ -2497,6 +2498,10 @@ class NocturneViewModel @JvmOverloads constructor(
             SettingsCategory.VISUAL_STYLING,
             SettingsCategory.APP_FONT -> {
                 _activeSettingsCategory.value = SettingsCategory.UI_THEMES
+                true
+            }
+            SettingsCategory.SUBTITLE_FONT -> {
+                _activeSettingsCategory.value = SettingsCategory.SUBTITLE
                 true
             }
             SettingsCategory.ROOT -> false

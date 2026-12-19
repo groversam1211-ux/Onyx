@@ -1234,6 +1234,7 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     GESTURE_SENSITIVITY("Gesture Sensitivity", "Swipe seek, volume, brightness, double-tap & zoom"),
     AUDIO("Audio & Volume Boost", "200% boost limit, output channels, focus & headphone rules"),
     SUBTITLE("Subtitles", "Subtitle styles, font size, position & auto-load .srt"),
+    SUBTITLE_FONT("Subtitle Font", "Built-in typefaces & custom .ttf / .otf import"),
     GENERAL("General & Tools", "Network stream, external file picker, backup & diagnostics"),
     ABOUT("About", "Version, playback engine, open-source credits & diagnostics")
 }
