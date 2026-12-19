@@ -72,7 +72,7 @@ import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.RawJetBrainsMonoFontFamily
 import com.example.ui.theme.RawOnyxDuneFontFamily
-import com.example.ui.theme.RawRobotoFontFamily
+import com.example.ui.theme.RawInterFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.resolveBuiltInFontFamily
@@ -122,7 +122,7 @@ internal fun AppFontSettingsSubScreen(
 
     val activePreviewFamily = remember(settings.appFontPreset, customFontFamily) {
         when (settings.appFontPreset) {
-            AppFontPreset.CUSTOM -> customFontFamily ?: RawRobotoFontFamily
+            AppFontPreset.CUSTOM -> customFontFamily ?: RawInterFontFamily
             else -> resolveBuiltInFontFamily(settings.appFontPreset)
         }
     }
@@ -607,7 +607,7 @@ internal fun AppFontSettingsSubScreen(
             key = { "custom_${it.fileName}" }
         ) { saved ->
             val family = remember(saved.fileName) {
-                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawRobotoFontFamily
+                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawInterFontFamily
             }
             val isSelected = settings.appFontPreset == AppFontPreset.CUSTOM &&
                 settings.customFontFileName == saved.fileName
@@ -778,15 +778,6 @@ internal fun AppFontSettingsSubScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Saved permanently in private app storage and shared across App UI and Subtitle Font (independently selectable).",
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    color = onyxTheme.secondaryTextColor,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
 
                 if (!importError.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -844,7 +835,7 @@ internal fun AppFontSettingsSubScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "View Font Licenses (Apache 2.0 & SIL OFL 1.1)",
+                    text = "View Font Licenses (SIL OFL 1.1)",
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
@@ -874,14 +865,14 @@ private fun FontLicensesModalDialog(
                     .bufferedReader(Charsets.UTF_8)
                     .use { it.readText() }
             }.getOrElse {
-                "Roboto is licensed under the Apache License, Version 2.0. Onyx Dune, Plus Jakarta Sans, Space Grotesk, Sora, and JetBrains Mono are licensed under the SIL Open Font License, Version 1.1 (https://scripts.sil.org/OFL)."
+                "Inter, Onyx Dune, Plus Jakarta Sans, Space Grotesk, Sora, and JetBrains Mono are licensed under the SIL Open Font License, Version 1.1 (https://scripts.sil.org/OFL)."
             }
         }
     }
 
     OnyxSettingsModalDialog(
         title = "Font Licenses",
-        subtitle = "Apache 2.0 & SIL Open Font License 1.1",
+        subtitle = "SIL Open Font License 1.1",
         icon = Icons.Rounded.Description,
         onDismiss = onDismiss,
         dialogTestTag = "app_font_licenses_dialog",

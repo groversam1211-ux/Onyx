@@ -14,15 +14,15 @@ import com.example.R
 import com.example.model.AppFontPreset
 
 /**
- * Immutable bundled FontFamily instances (Apache 2.0 Roboto + SIL OFL 1.1 display/mono fonts).
+ * Immutable bundled FontFamily instances (SIL OFL 1.1).
  * Used directly by font picker previews and isolated video subtitle rendering
  * so switching the app-wide UI font never alters previews or video subtitles.
  */
-val RawRobotoFontFamily: FontFamily = FontFamily(
-    Font(R.font.roboto, FontWeight.Normal),
-    Font(R.font.roboto_medium, FontWeight.Medium),
-    Font(R.font.roboto_bold, FontWeight.SemiBold),
-    Font(R.font.roboto_bold, FontWeight.Bold)
+val RawInterFontFamily: FontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.inter, FontWeight.Medium),
+    Font(R.font.inter, FontWeight.SemiBold),
+    Font(R.font.inter, FontWeight.Bold)
 )
 
 val RawOnyxDuneFontFamily: FontFamily = FontFamily(
@@ -61,20 +61,20 @@ val RawJetBrainsMonoFontFamily: FontFamily = FontFamily(
 )
 
 fun resolveBuiltInFontFamily(preset: AppFontPreset): FontFamily = when (preset) {
-    AppFontPreset.DEFAULT -> RawRobotoFontFamily
+    AppFontPreset.DEFAULT -> RawInterFontFamily
     AppFontPreset.DEVICE_FONT -> FontFamily.Default
     AppFontPreset.ONYX_DUNE -> RawOnyxDuneFontFamily
     AppFontPreset.PLUS_JAKARTA_SANS -> RawPlusJakartaSansFontFamily
     AppFontPreset.SPACE_GROTESK -> RawSpaceGroteskFontFamily
     AppFontPreset.SORA -> RawSoraFontFamily
     AppFontPreset.JETBRAINS_MONO -> RawJetBrainsMonoFontFamily
-    AppFontPreset.CUSTOM -> RawRobotoFontFamily
+    AppFontPreset.CUSTOM -> RawInterFontFamily
 }
 
 // Snapshot-backed active font families so every existing UI call site across all screens
 // updates live immediately when the user switches fonts in Settings -> UI & Themes -> App Font.
-private var activeDisplayFamilyState by mutableStateOf<FontFamily>(RawRobotoFontFamily)
-private var activeBodyFamilyState by mutableStateOf<FontFamily>(RawRobotoFontFamily)
+private var activeDisplayFamilyState by mutableStateOf<FontFamily>(RawSpaceGroteskFontFamily)
+private var activeBodyFamilyState by mutableStateOf<FontFamily>(RawInterFontFamily)
 private var activeMonoFamilyState by mutableStateOf<FontFamily>(RawJetBrainsMonoFontFamily)
 private var activePresetState by mutableStateOf(AppFontPreset.DEFAULT)
 
@@ -94,8 +94,14 @@ fun updateActiveAppFont(
     preset: AppFontPreset,
     customFontFamily: FontFamily? = null
 ) {
-    val resolvedPrimary = when (preset) {
-        AppFontPreset.CUSTOM -> customFontFamily ?: RawRobotoFontFamily
+    val resolvedDisplay = when (preset) {
+        AppFontPreset.DEFAULT -> RawSpaceGroteskFontFamily
+        AppFontPreset.CUSTOM -> customFontFamily ?: RawSpaceGroteskFontFamily
+        else -> resolveBuiltInFontFamily(preset)
+    }
+    val resolvedBody = when (preset) {
+        AppFontPreset.DEFAULT -> RawInterFontFamily
+        AppFontPreset.CUSTOM -> customFontFamily ?: RawInterFontFamily
         else -> resolveBuiltInFontFamily(preset)
     }
     val resolvedMono = when (preset) {
@@ -104,87 +110,91 @@ fun updateActiveAppFont(
         AppFontPreset.CUSTOM -> customFontFamily ?: RawJetBrainsMonoFontFamily
         AppFontPreset.DEFAULT -> RawJetBrainsMonoFontFamily
         AppFontPreset.DEVICE_FONT -> FontFamily.Default
-        else -> resolvedPrimary
+        else -> resolvedBody
     }
     if (activePresetState != preset) activePresetState = preset
-    if (activeDisplayFamilyState != resolvedPrimary) activeDisplayFamilyState = resolvedPrimary
-    if (activeBodyFamilyState != resolvedPrimary) activeBodyFamilyState = resolvedPrimary
+    if (activeDisplayFamilyState != resolvedDisplay) activeDisplayFamilyState = resolvedDisplay
+    if (activeBodyFamilyState != resolvedBody) activeBodyFamilyState = resolvedBody
     if (activeMonoFamilyState != resolvedMono) activeMonoFamilyState = resolvedMono
 }
 
 fun buildAppTypography(
     preset: AppFontPreset,
     primaryFamily: FontFamily,
-    monoFamily: FontFamily
+    monoFamily: FontFamily,
+    displayFamily: FontFamily = if (preset == AppFontPreset.DEFAULT) RawSpaceGroteskFontFamily else primaryFamily
 ): Typography {
     // Give Onyx Dune generous vertical breathing room so ascenders/descenders never clip.
     val isOnyxDune = preset == AppFontPreset.ONYX_DUNE
+    val isDefault = preset == AppFontPreset.DEFAULT
     val platformStyle = if (isOnyxDune) {
         PlatformTextStyle(includeFontPadding = true)
     } else {
         null
     }
     val lineBoost = if (isOnyxDune) 2 else 0
+    val displayWeight = if (isDefault) FontWeight.SemiBold else FontWeight.Bold
+    val headlineWeight = if (isDefault) FontWeight.Medium else FontWeight.Bold
 
     // Explicitly populate all 15 Material 3 typography slots so dialogs, sheets,
     // navigation labels, tooltips, and badges never fall back to M3's default SansSerif.
     return Typography(
         displayLarge = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.Bold,
+            fontFamily = displayFamily,
+            fontWeight = displayWeight,
             fontSize = 36.sp,
             lineHeight = (42 + lineBoost).sp,
             letterSpacing = if (isOnyxDune) 0.2.sp else (-0.5).sp,
             platformStyle = platformStyle
         ),
         displayMedium = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.Bold,
+            fontFamily = displayFamily,
+            fontWeight = displayWeight,
             fontSize = 32.sp,
             lineHeight = (38 + lineBoost).sp,
             letterSpacing = if (isOnyxDune) 0.15.sp else (-0.25).sp,
             platformStyle = platformStyle
         ),
         displaySmall = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.Bold,
+            fontFamily = displayFamily,
+            fontWeight = displayWeight,
             fontSize = 28.sp,
             lineHeight = (34 + lineBoost).sp,
             platformStyle = platformStyle
         ),
         headlineLarge = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.Bold,
+            fontFamily = displayFamily,
+            fontWeight = displayWeight,
             fontSize = 28.sp,
             lineHeight = (34 + lineBoost).sp,
             letterSpacing = if (isOnyxDune) 0.1.sp else (-0.4).sp,
             platformStyle = platformStyle
         ),
         headlineMedium = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.Bold,
+            fontFamily = displayFamily,
+            fontWeight = headlineWeight,
             fontSize = 22.sp,
             lineHeight = (28 + lineBoost).sp,
             letterSpacing = if (isOnyxDune) 0.05.sp else (-0.2).sp,
             platformStyle = platformStyle
         ),
         headlineSmall = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.SemiBold,
+            fontFamily = displayFamily,
+            fontWeight = if (isDefault) FontWeight.Medium else FontWeight.SemiBold,
             fontSize = 20.sp,
             lineHeight = (26 + lineBoost).sp,
             platformStyle = platformStyle
         ),
         titleLarge = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.SemiBold,
+            fontFamily = displayFamily,
+            fontWeight = if (isDefault) FontWeight.Medium else FontWeight.SemiBold,
             fontSize = 18.sp,
             lineHeight = (24 + lineBoost).sp,
             platformStyle = platformStyle
         ),
         titleMedium = TextStyle(
-            fontFamily = primaryFamily,
-            fontWeight = FontWeight.SemiBold,
+            fontFamily = displayFamily,
+            fontWeight = if (isDefault) FontWeight.Medium else FontWeight.SemiBold,
             fontSize = 15.sp,
             lineHeight = (20 + lineBoost).sp,
             platformStyle = platformStyle
@@ -219,7 +229,7 @@ fun buildAppTypography(
         ),
         labelLarge = TextStyle(
             fontFamily = primaryFamily,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = if (isDefault) FontWeight.Medium else FontWeight.SemiBold,
             fontSize = 13.sp,
             lineHeight = (16 + lineBoost).sp,
             letterSpacing = 0.4.sp,
@@ -246,6 +256,7 @@ fun buildAppTypography(
 
 val Typography: Typography = buildAppTypography(
     preset = AppFontPreset.DEFAULT,
-    primaryFamily = RawRobotoFontFamily,
-    monoFamily = RawJetBrainsMonoFontFamily
+    primaryFamily = RawInterFontFamily,
+    monoFamily = RawJetBrainsMonoFontFamily,
+    displayFamily = RawSpaceGroteskFontFamily
 )

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
@@ -63,7 +65,7 @@ import com.example.ui.components.OnyxAutoHideScrollStateSync
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
-import com.example.ui.theme.RawRobotoFontFamily
+import com.example.ui.theme.RawInterFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.resolveBuiltInFontFamily
@@ -187,20 +189,30 @@ internal fun SubtitleFontSettingsSubScreen(
         // 1. Compact dark cinema live subtitle preview card
         item(key = "subtitle_font_live_preview") {
             val cardShape = RoundedCornerShape(20.dp)
+            val previewBackdropBrush = if (onyxTheme.isLightTheme) {
+                Brush.verticalGradient(
+                    0.00f to lerp(Color(0xFF2F2D33), accentColor, 0.08f),
+                    1.00f to lerp(Color(0xFF201F24), accentColor, 0.06f)
+                )
+            } else {
+                Brush.verticalGradient(
+                    0.00f to Color(0xFF181B22),
+                    1.00f to Color(0xFF0F1117)
+                )
+            }
+            val previewBorderColor = if (onyxTheme.isLightTheme) {
+                lerp(onyxTheme.glassBorderColor, accentColor, 0.22f).copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
             Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(126.dp)
                         .clip(cardShape)
-                        .background(
-                            Brush.verticalGradient(
-                                0.00f to Color(0xFF171B24),
-                                0.55f to Color(0xFF0E1117),
-                                1.00f to Color(0xFF07090D)
-                            )
-                        )
-                        .border(0.85.dp, Color(0x28FFFFFF), cardShape)
+                        .background(previewBackdropBrush)
+                        .border(1.dp, previewBorderColor, cardShape)
                         .testTag("subtitle_font_live_preview_box")
                 ) {
                     Row(
@@ -389,7 +401,7 @@ internal fun SubtitleFontSettingsSubScreen(
             key = { "sub_custom_${it.fileName}" }
         ) { saved ->
             val family = remember(saved.fileName) {
-                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawRobotoFontFamily
+                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawInterFontFamily
             }
             val isSelected = subtitleCustomization.fontPreset == AppFontPreset.CUSTOM &&
                 subtitleCustomization.customFontFileName == saved.fileName
@@ -560,15 +572,6 @@ internal fun SubtitleFontSettingsSubScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Saved permanently in private app storage and shared across App UI and Subtitle Font (independently selectable).",
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    color = onyxTheme.secondaryTextColor,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
 
                 if (!importError.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(10.dp))

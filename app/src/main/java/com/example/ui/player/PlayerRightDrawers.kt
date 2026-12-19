@@ -1073,7 +1073,7 @@ fun SubtitleRightDrawer(
                             customization.customFontFileName == saved.fileName
                         val chipFamily = remember(saved.fileName) {
                             OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName)
-                                ?: com.example.ui.theme.RawRobotoFontFamily
+                                ?: com.example.ui.theme.RawInterFontFamily
                         }
                         Box(
                             contentAlignment = Alignment.Center,

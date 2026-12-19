@@ -1237,8 +1237,13 @@ fun MyApplicationTheme(
     }
     val activeTypography = remember(effectiveFontPreset, activeCustomFamily) {
         val primaryFamily = when (effectiveFontPreset) {
-            AppFontPreset.CUSTOM -> activeCustomFamily ?: RawRobotoFontFamily
+            AppFontPreset.CUSTOM -> activeCustomFamily ?: RawInterFontFamily
             else -> resolveBuiltInFontFamily(effectiveFontPreset)
+        }
+        val displayFamily = when (effectiveFontPreset) {
+            AppFontPreset.DEFAULT -> RawSpaceGroteskFontFamily
+            AppFontPreset.CUSTOM -> activeCustomFamily ?: RawSpaceGroteskFontFamily
+            else -> primaryFamily
         }
         val monoFamily = when (effectiveFontPreset) {
             AppFontPreset.ONYX_DUNE -> RawOnyxDuneFontFamily
@@ -1252,7 +1257,8 @@ fun MyApplicationTheme(
         buildAppTypography(
             preset = effectiveFontPreset,
             primaryFamily = primaryFamily,
-            monoFamily = monoFamily
+            monoFamily = monoFamily,
+            displayFamily = displayFamily
         )
     }
     val view = LocalView.current

@@ -8,11 +8,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -171,7 +173,9 @@ internal fun NavigationBarSettingsSubScreen(
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
                     ) {
                         NavigationBarMode.entries.forEach { mode ->
                             val selected = settings.navBarMode == mode
@@ -198,7 +202,8 @@ internal fun NavigationBarSettingsSubScreen(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .fillMaxHeight()
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(13.dp))
                                     .background(chipBg)
                                     .border(
@@ -254,7 +259,9 @@ internal fun NavigationBarSettingsSubScreen(
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
                         ) {
                             NavBarScrollSensitivity.entries.forEach { sensitivity ->
                                 val selected = settings.navBarScrollSensitivity == sensitivity
@@ -281,7 +288,8 @@ internal fun NavigationBarSettingsSubScreen(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .fillMaxHeight()
+                                        .heightIn(min = 48.dp)
                                         .clip(CircleShape)
                                         .background(chipBg)
                                         .border(

@@ -30,11 +30,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1307,6 +1309,7 @@ internal fun UiAndThemesSettingsSubScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
                         .clip(RoundedCornerShape(14.dp))
                         .background(onyxTheme.glassElevatedColor)
                         .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
@@ -1319,6 +1322,8 @@ internal fun UiAndThemesSettingsSubScreen(
                             verticalArrangement = Arrangement.Center,
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selected) OnyxActivePill else Color.Transparent)
                                 .border(
@@ -1327,7 +1332,7 @@ internal fun UiAndThemesSettingsSubScreen(
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { onUpdate { it.copy(baseThemeMode = mode) } }
-                                .padding(vertical = 11.dp, horizontal = 6.dp)
+                                .padding(vertical = 10.dp, horizontal = 6.dp)
                                 .testTag("base_theme_mode_${mode.name.lowercase()}")
                         ) {
                             Row(
@@ -1353,7 +1358,10 @@ internal fun UiAndThemesSettingsSubScreen(
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp,
-                                    color = if (selected) TextPrimary else TextSecondary
+                                    color = if (selected) TextPrimary else TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1476,14 +1484,20 @@ internal fun UiAndThemesSettingsSubScreen(
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
                 ) {
                     ThumbnailCornerStyle.entries.forEach { corner ->
                         val selected = settings.thumbnailCornerStyle == corner
+                        val cornerTitle = corner.label.substringBeforeLast(" ")
+                        val cornerValue = "${corner.cornerDp}dp"
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) OnyxActivePill else NocturneCardElevated)
                                 .border(
@@ -1492,16 +1506,37 @@ internal fun UiAndThemesSettingsSubScreen(
                                     shape = RoundedCornerShape(12.dp)
                                 )
                                 .clickable { onUpdate { it.copy(thumbnailCornerStyle = corner) } }
-                                .padding(vertical = 10.dp, horizontal = 6.dp)
+                                .padding(vertical = 9.dp, horizontal = 6.dp)
                                 .testTag("thumbnail_corner_${corner.name.lowercase()}")
                         ) {
-                            Text(
-                                text = corner.label,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = if (selected) TextPrimary else TextSecondary
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = cornerTitle,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    color = if (selected) TextPrimary else TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = cornerValue,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
+                                    color = if (selected) accentColor else TextSecondary.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -1516,7 +1551,9 @@ internal fun UiAndThemesSettingsSubScreen(
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
                 ) {
                     ListRowDensity.entries.forEach { density ->
                         val selected = settings.listRowDensity == density
@@ -1524,6 +1561,8 @@ internal fun UiAndThemesSettingsSubScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) OnyxActivePill else NocturneCardElevated)
                                 .border(
@@ -1540,7 +1579,10 @@ internal fun UiAndThemesSettingsSubScreen(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
-                                color = if (selected) TextPrimary else TextSecondary
+                                color = if (selected) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -3858,25 +3900,35 @@ private fun SubtitleSettingsSubScreen(
             .fillMaxSize()
             .testTag("subtitle_settings_sub_screen")
     ) {
-        // 1. Unified Dark Cinema Live Preview Card
+        // 1. Unified Theme-Harmonized Cinema Live Preview Card
         item(key = "subtitle_unified_live_preview") {
             val previewShape = RoundedCornerShape(20.dp)
             val elevationFraction = ((subtitleCustomization.bottomMarginDp - 8f) / 112f).coerceIn(0f, 1f)
             val bottomOffsetDp = (10f + elevationFraction * 36f).dp
+            val previewBackdropBrush = if (onyxTheme.isLightTheme) {
+                Brush.verticalGradient(
+                    0.00f to lerp(Color(0xFF2F2D33), accentColor, 0.08f),
+                    1.00f to lerp(Color(0xFF201F24), accentColor, 0.06f)
+                )
+            } else {
+                Brush.verticalGradient(
+                    0.00f to Color(0xFF181B22),
+                    1.00f to Color(0xFF0F1117)
+                )
+            }
+            val previewBorderColor = if (onyxTheme.isLightTheme) {
+                lerp(onyxTheme.glassBorderColor, accentColor, 0.22f).copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            }
             Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(132.dp)
                         .clip(previewShape)
-                        .background(
-                            Brush.verticalGradient(
-                                0.00f to Color(0xFF171C26),
-                                0.52f to Color(0xFF0E1117),
-                                1.00f to Color(0xFF06080B)
-                            )
-                        )
-                        .border(0.85.dp, Color(0x28FFFFFF), previewShape)
+                        .background(previewBackdropBrush)
+                        .border(1.dp, previewBorderColor, previewShape)
                         .testTag("subtitle_unified_preview_card")
                 ) {
                     Row(
@@ -3983,7 +4035,7 @@ private fun SubtitleSettingsSubScreen(
                             selected = subtitleCustomization.style == style,
                             onClick = { onUpdateSub { it.copy(style = style) } },
                             modifier = Modifier
-                                .width(114.dp)
+                                .width(124.dp)
                                 .testTag("subtitle_style_${style.name.lowercase()}")
                         )
                     }
@@ -4068,33 +4120,25 @@ private fun SubtitleSettingsSubScreen(
                         .horizontalScroll(rememberScrollState())
                         .testTag("subtitle_color_swatch_row")
                 ) {
-                    val lightSelectedBg = if (onyxTheme.accentOption == AccentThemeOption.OBSIDIAN_MONOCHROME) {
-                        Color(0xFF14171F)
-                    } else {
-                        accentColor
-                    }
                     swatches.forEach { (hex, name) ->
                         val selected = subtitleCustomization.textColorHex == hex
                         val swatchColor = Color(hex)
+                        val dotBorderColor = if (hex == 0xFFFFFFFFL) {
+                            onyxTheme.primaryTextColor.copy(alpha = 0.25f)
+                        } else if (onyxTheme.isLightTheme) {
+                            onyxTheme.primaryTextColor.copy(alpha = 0.18f)
+                        } else {
+                            Color.White.copy(alpha = 0.24f)
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .heightIn(min = 38.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (onyxTheme.isLightTheme) {
-                                        if (selected) lightSelectedBg else onyxTheme.primaryTextColor.copy(alpha = 0.06f)
-                                    } else {
-                                        if (selected) accentColor.copy(alpha = 0.22f) else onyxTheme.glassElevatedColor
-                                    }
-                                )
+                                .background(if (selected) OnyxActivePill else NocturneCardElevated)
                                 .border(
-                                    width = if (selected) 1.1.dp else 0.75.dp,
-                                    color = if (onyxTheme.isLightTheme) {
-                                        if (selected) lightSelectedBg else onyxTheme.primaryTextColor.copy(alpha = 0.14f)
-                                    } else {
-                                        if (selected) accentColor else onyxTheme.glassBorderColor.copy(alpha = 0.6f)
-                                    },
+                                    width = 1.dp,
+                                    color = if (selected) accentColor else NocturneBorder,
                                     shape = CircleShape
                                 )
                                 .clickable { onUpdateSub { it.copy(textColorHex = hex) } }
@@ -4105,11 +4149,7 @@ private fun SubtitleSettingsSubScreen(
                                     .size(11.dp)
                                     .clip(CircleShape)
                                     .background(swatchColor)
-                                    .border(
-                                        0.7.dp,
-                                        if (onyxTheme.isLightTheme) Color(0x45111318) else Color(0x33FFFFFF),
-                                        CircleShape
-                                    )
+                                    .border(1.dp, dotBorderColor, CircleShape)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -4117,12 +4157,9 @@ private fun SubtitleSettingsSubScreen(
                                 fontFamily = InterFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (onyxTheme.isLightTheme) {
-                                    if (selected) contrastContentColor(lightSelectedBg) else TextPrimary
-                                } else {
-                                    TextPrimary
-                                },
-                                maxLines = 1
+                                color = if (selected) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -4377,14 +4414,30 @@ private fun SubtitleStylePreviewCard(
             .clickable(onClick = onClick)
             .padding(7.dp)
     ) {
+        val miniBackdropBrush = if (onyxTheme.isLightTheme) {
+            Brush.verticalGradient(
+                0.00f to lerp(Color(0xFF2F2D33), onyxTheme.accentColor, 0.08f),
+                1.00f to lerp(Color(0xFF201F24), onyxTheme.accentColor, 0.06f)
+            )
+        } else {
+            Brush.verticalGradient(
+                0.00f to Color(0xFF181B22),
+                1.00f to Color(0xFF0F1117)
+            )
+        }
+        val miniBorderColor = if (onyxTheme.isLightTheme) {
+            lerp(onyxTheme.glassBorderColor, onyxTheme.accentColor, 0.22f).copy(alpha = 0.50f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
                 .clip(previewShape)
-                .background(Color(0xFF0E1117))
-                .border(0.7.dp, Color(0x1CFFFFFF), previewShape)
+                .background(miniBackdropBrush)
+                .border(0.9.dp, miniBorderColor, previewShape)
                 .padding(horizontal = 4.dp, vertical = 4.dp)
         ) {
             OnyxStyledSubtitleCue(
@@ -4410,6 +4463,7 @@ private fun SubtitleStylePreviewCard(
                 fontSize = 11.sp,
                 color = if (selected) TextPrimary else TextSecondary,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -5860,8 +5914,8 @@ private fun OpenSourceLicensesDialog(
                 "Real-time frosted glass blur surfaces for floating controls and dock"
             ),
             Triple(
-                "Roboto (Apache 2.0) & Onyx Dune, Plus Jakarta Sans, Space Grotesk, Sora, JetBrains Mono (SIL OFL 1.1)",
-                "Apache 2.0 / SIL OFL 1.1",
+                "Inter, Onyx Dune, Plus Jakarta Sans, Space Grotesk, Sora & JetBrains Mono",
+                "SIL OFL 1.1",
                 "Bundled local UI, display, subtitle, and monospace typefaces"
             ),
             Triple(
@@ -8446,7 +8500,7 @@ private val SETTINGS_SEARCH_REGISTRY: List<SettingsSearchItem> = listOf(
         subtitle = "Choose from 7 built-in fonts or saved custom .ttf / .otf fonts for SRT/VTT",
         breadcrumb = "Settings › Subtitles › Subtitle Font",
         category = SettingsCategory.SUBTITLE_FONT,
-        keywords = listOf("subtitle", "font", "typeface", "default", "device font", "roboto", "onyx dune", "sora", "mono", "ttf", "otf", "custom", "srt", "vtt")
+        keywords = listOf("subtitle", "font", "typeface", "default", "device font", "inter", "onyx dune", "sora", "mono", "ttf", "otf", "custom", "srt", "vtt")
     ),
     SettingsSearchItem(
         id = "sub_native_ass",
