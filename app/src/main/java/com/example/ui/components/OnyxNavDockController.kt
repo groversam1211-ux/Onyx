@@ -181,18 +181,39 @@ class OnyxAutoHideScrollController(
                 reveal()
                 return Offset.Zero
             }
-            if (consumed.y == 0f || abs(consumed.y) <= abs(consumed.x)) {
+
+            // When already at the bottom edge (consumed.y == 0f), let active vertical finger
+            // drags (UserInput ONLY, never fling bounce) in the hide direction (available.y < 0f)
+            // feed the same accumulator while the bar is visible.
+            val deltaX: Float
+            val deltaY: Float
+            if (consumed.y != 0f) {
+                deltaX = consumed.x
+                deltaY = consumed.y
+            } else if (
+                available.y < 0f &&
+                !isBarHidden &&
+                source == NestedScrollSource.UserInput &&
+                abs(available.y) > abs(available.x)
+            ) {
+                deltaX = available.x
+                deltaY = available.y
+            } else {
+                return Offset.Zero
+            }
+
+            if (abs(deltaY) <= abs(deltaX)) {
                 return Offset.Zero
             }
 
             val thresholdPx = sensitivityThresholdPxState.value.coerceAtLeast(1f)
             val jitterTolerancePx = jitterTolerancePxState.value.coerceAtLeast(0f)
 
-            if (consumed.y < 0f) {
+            if (deltaY < 0f) {
                 // Scrolling down the list (content moving up) -> hide once threshold is exceeded
                 if (isBarHidden) {
                     if (scrollHolder.accumulatedDeltaY > 0f) {
-                        scrollHolder.oppositeJitterDeltaY += consumed.y
+                        scrollHolder.oppositeJitterDeltaY += deltaY
                         if (abs(scrollHolder.oppositeJitterDeltaY) >= jitterTolerancePx) {
                             scrollHolder.resetAccumulators()
                         }
@@ -202,7 +223,7 @@ class OnyxAutoHideScrollController(
                     return Offset.Zero
                 }
                 if (scrollHolder.accumulatedDeltaY > 0f) {
-                    scrollHolder.oppositeJitterDeltaY += consumed.y
+                    scrollHolder.oppositeJitterDeltaY += deltaY
                     if (abs(scrollHolder.oppositeJitterDeltaY) < jitterTolerancePx) {
                         return Offset.Zero
                     }
@@ -210,7 +231,7 @@ class OnyxAutoHideScrollController(
                     scrollHolder.oppositeJitterDeltaY = 0f
                 } else {
                     scrollHolder.oppositeJitterDeltaY = 0f
-                    scrollHolder.accumulatedDeltaY += consumed.y
+                    scrollHolder.accumulatedDeltaY += deltaY
                 }
                 if (scrollHolder.accumulatedDeltaY <= -thresholdPx) {
                     isBarHidden = true
@@ -220,7 +241,7 @@ class OnyxAutoHideScrollController(
                 // Scrolling up toward top (content moving down) -> show once threshold is exceeded
                 if (!isBarHidden) {
                     if (scrollHolder.accumulatedDeltaY < 0f) {
-                        scrollHolder.oppositeJitterDeltaY += consumed.y
+                        scrollHolder.oppositeJitterDeltaY += deltaY
                         if (scrollHolder.oppositeJitterDeltaY >= jitterTolerancePx) {
                             scrollHolder.resetAccumulators()
                         }
@@ -230,7 +251,7 @@ class OnyxAutoHideScrollController(
                     return Offset.Zero
                 }
                 if (scrollHolder.accumulatedDeltaY < 0f) {
-                    scrollHolder.oppositeJitterDeltaY += consumed.y
+                    scrollHolder.oppositeJitterDeltaY += deltaY
                     if (scrollHolder.oppositeJitterDeltaY < jitterTolerancePx) {
                         return Offset.Zero
                     }
@@ -238,7 +259,7 @@ class OnyxAutoHideScrollController(
                     scrollHolder.oppositeJitterDeltaY = 0f
                 } else {
                     scrollHolder.oppositeJitterDeltaY = 0f
-                    scrollHolder.accumulatedDeltaY += consumed.y
+                    scrollHolder.accumulatedDeltaY += deltaY
                 }
                 if (scrollHolder.accumulatedDeltaY >= thresholdPx) {
                     isBarHidden = false

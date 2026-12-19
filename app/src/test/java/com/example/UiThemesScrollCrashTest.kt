@@ -651,12 +651,12 @@ class UiThemesScrollCrashTest {
         assertEquals(androidx.compose.ui.geometry.Offset.Zero, nonScrollPost)
 
         // 2. Scrollable screen restored to bottom (!canScrollForward, canScrollBackward == true -> canScroll == true)
-        // Overscroll (consumed.y == 0f), horizontal gestures, and small drags under Balanced (64dp) are ignored
+        // Fling/SideEffect overscroll (consumed.y == 0f), horizontal gestures, and small drags under Balanced (64dp) are ignored
         controller.updateScrollMetrics(atTop = false, canScroll = true, canScrollForward = false)
         val overscrollPost = connection.onPostScroll(
             consumed = androidx.compose.ui.geometry.Offset.Zero,
             available = androidx.compose.ui.geometry.Offset(0f, -dp(150f)),
-            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.SideEffect
         )
         assertEquals(false, controller.isBarHidden)
         assertEquals(androidx.compose.ui.geometry.Offset.Zero, overscrollPost)

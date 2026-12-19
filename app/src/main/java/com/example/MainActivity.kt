@@ -697,7 +697,9 @@ class MainActivity : ComponentActivity() {
             // Point 3C: Enable FLAG_SECURE ONLY while inside Vault or playing a Vault video; clear otherwise
             LaunchedEffect(isVaultContextActive) {
                 if (isVaultContextActive) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    // TODO(v1.6.0-release): Re-enable FLAG_SECURE before publishing v1.6.0
+                    // window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }

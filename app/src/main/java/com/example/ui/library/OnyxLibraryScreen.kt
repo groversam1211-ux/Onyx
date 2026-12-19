@@ -1913,7 +1913,7 @@ private fun OnyxAddVideosToPlaylistPickerSheet(
                                 Text(
                                     text = video.title,
                                     fontFamily = SpaceGroteskFontFamily,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.Normal,
                                     fontSize = 13.5.sp,
                                     color = TextPrimary,
                                     maxLines = 1,

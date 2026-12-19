@@ -72,7 +72,7 @@ import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.RawJetBrainsMonoFontFamily
 import com.example.ui.theme.RawOnyxDuneFontFamily
-import com.example.ui.theme.RawInterFontFamily
+import com.example.ui.theme.RawRobotoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.resolveBuiltInFontFamily
@@ -122,7 +122,7 @@ internal fun AppFontSettingsSubScreen(
 
     val activePreviewFamily = remember(settings.appFontPreset, customFontFamily) {
         when (settings.appFontPreset) {
-            AppFontPreset.CUSTOM -> customFontFamily ?: RawInterFontFamily
+            AppFontPreset.CUSTOM -> customFontFamily ?: RawRobotoFontFamily
             else -> resolveBuiltInFontFamily(settings.appFontPreset)
         }
     }
@@ -130,8 +130,7 @@ internal fun AppFontSettingsSubScreen(
         when (settings.appFontPreset) {
             AppFontPreset.ONYX_DUNE -> RawOnyxDuneFontFamily
             AppFontPreset.JETBRAINS_MONO -> RawJetBrainsMonoFontFamily
-            AppFontPreset.CUSTOM -> customFontFamily ?: RawJetBrainsMonoFontFamily
-            AppFontPreset.DEFAULT -> RawJetBrainsMonoFontFamily
+            AppFontPreset.CUSTOM -> customFontFamily ?: RawRobotoFontFamily
             AppFontPreset.DEVICE_FONT -> FontFamily.Default
             else -> resolveBuiltInFontFamily(settings.appFontPreset)
         }
@@ -607,7 +606,7 @@ internal fun AppFontSettingsSubScreen(
             key = { "custom_${it.fileName}" }
         ) { saved ->
             val family = remember(saved.fileName) {
-                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawInterFontFamily
+                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawRobotoFontFamily
             }
             val isSelected = settings.appFontPreset == AppFontPreset.CUSTOM &&
                 settings.customFontFileName == saved.fileName

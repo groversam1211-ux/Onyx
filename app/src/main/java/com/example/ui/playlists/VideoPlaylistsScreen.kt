@@ -399,7 +399,7 @@ fun VideoPlaylistsScreen(
                             Text(
                                 text = video.title,
                                 fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Normal,
                                 fontSize = 13.sp,
                                 color = TextPrimary,
                                 maxLines = 1,

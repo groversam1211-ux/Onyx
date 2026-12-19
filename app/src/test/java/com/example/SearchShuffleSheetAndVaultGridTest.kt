@@ -163,27 +163,117 @@ class SearchShuffleSheetAndVaultGridTest {
     }
 
     @Test
-    fun sortSheetScrollGuardConsumesUnconsumedVerticalPostScrollAndFlingOnly() {
-        val guard = createSortSheetScrollGuard()
+    fun sortSheetScrollGuardAllowsTopDownwardDismissAndAbsorbsScrollBackAndUpwardOverscroll() {
+        var scrolledFromTop = false
+        val guard = createSortSheetScrollGuard(isScrolledFromTop = { scrolledFromTop })
 
-        // Does not block inner content pre-scroll
+        // 1. At top: downward drag/fling passes straight through so ModalBottomSheet dismisses
         assertEquals(Offset.Zero, guard.onPreScroll(Offset(0f, 120f), NestedScrollSource.UserInput))
-
-        // Consumes any unconsumed vertical post-scroll (e.g. hitting top during fast scroll-up)
         assertEquals(
-            Offset(0f, 340f),
+            Offset.Zero,
             guard.onPostScroll(Offset.Zero, Offset(15f, 340f), NestedScrollSource.UserInput)
         )
         assertEquals(
             Offset.Zero,
             guard.onPostScroll(Offset.Zero, Offset(15f, 0f), NestedScrollSource.UserInput)
         )
+        assertEquals(Velocity.Zero, runBlocking { guard.onPreFling(Velocity(0f, 2400f)) })
+        assertEquals(Velocity.Zero, runBlocking { guard.onPostFling(Velocity.Zero, Velocity(40f, 2400f)) })
 
-        // Consumes remaining vertical fling velocity
-        val consumedVel = runBlocking {
+        // 2. Always absorb unconsumed upward overscroll at bottom edge (zero sheet bounce)
+        assertEquals(
+            Offset(0f, -260f),
+            guard.onPostScroll(Offset.Zero, Offset(10f, -260f), NestedScrollSource.UserInput)
+        )
+        assertEquals(
+            Velocity(0f, -3200f),
+            runBlocking { guard.onPostFling(Velocity.Zero, Velocity(25f, -3200f)) }
+        )
+
+        // 3. Started scrolled down: inner scroll returns to top, leftover downward overscroll/fling
+        //    is absorbed cleanly even after scrollState hits 0, then resets on postFling.
+        scrolledFromTop = true
+        assertEquals(Offset.Zero, guard.onPreScroll(Offset(0f, 180f), NestedScrollSource.UserInput))
+        scrolledFromTop = false // inner verticalScroll just reached 0 during this gesture
+        assertEquals(
+            Offset(0f, 340f),
+            guard.onPostScroll(Offset.Zero, Offset(15f, 340f), NestedScrollSource.SideEffect)
+        )
+        val absorbedVel = runBlocking {
             guard.onPostFling(Velocity.Zero, Velocity(40f, 4500f))
         }
-        assertEquals(Velocity(0f, 4500f), consumedVel)
+        assertEquals(Velocity(0f, 4500f), absorbedVel)
+
+        // 4. Very next downward swipe starts at top -> immediately passes through to dismiss
+        assertEquals(Offset.Zero, guard.onPreScroll(Offset(0f, 140f), NestedScrollSource.UserInput))
+        assertEquals(
+            Offset.Zero,
+            guard.onPostScroll(Offset.Zero, Offset(0f, 280f), NestedScrollSource.UserInput)
+        )
+        assertEquals(
+            Velocity.Zero,
+            runBlocking { guard.onPostFling(Velocity.Zero, Velocity(0f, 2200f)) }
+        )
+    }
+
+    @Test
+    fun foldersSortAndViewSheetDismissesOnBodySwipeDownAtTop() {
+        var dismissCount = 0
+        composeRule.setContent {
+            MyApplicationTheme(globalSettings = NocturneGlobalSettings()) {
+                OnyxSortAndViewBottomSheet(
+                    currentViewMode = ViewMode.ALL_FOLDERS,
+                    currentLayoutMode = LayoutMode.LIST,
+                    currentFolderViewMode = FolderViewMode.CLEAN_LIST,
+                    currentFolderLayoutStyles = FolderLayoutStyles(),
+                    currentSortField = SortField.DATE,
+                    currentSortOrder = SortOrder.NEWEST_FIRST,
+                    globalSettings = NocturneGlobalSettings(),
+                    isInsideFolder = false,
+                    onApplyViewSort = { _, _, _, _ -> },
+                    onUpdateMetadataSettings = {},
+                    onDismiss = { dismissCount++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("onyx_sort_view_sheet").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("onyx_sort_view_sheet_body").performTouchInput {
+            swipeDown()
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, dismissCount)
+    }
+
+    @Test
+    fun folderVideosSortAndViewSheetDismissesOnBodySwipeDownAtTop() {
+        var dismissCount = 0
+        composeRule.setContent {
+            MyApplicationTheme(globalSettings = NocturneGlobalSettings()) {
+                OnyxSortAndViewBottomSheet(
+                    currentViewMode = ViewMode.ALL_FOLDERS,
+                    currentLayoutMode = LayoutMode.LIST,
+                    currentFolderViewMode = FolderViewMode.CLEAN_LIST,
+                    currentFolderLayoutStyles = FolderLayoutStyles(),
+                    currentSortField = SortField.DATE,
+                    currentSortOrder = SortOrder.NEWEST_FIRST,
+                    globalSettings = NocturneGlobalSettings(),
+                    isInsideFolder = true,
+                    onApplyViewSort = { _, _, _, _ -> },
+                    onUpdateMetadataSettings = {},
+                    onDismiss = { dismissCount++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("onyx_sort_view_sheet").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("onyx_sort_view_sheet_body").performTouchInput {
+            swipeDown()
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, dismissCount)
     }
 
     @Test

@@ -6065,16 +6065,8 @@ internal fun OnyxBorderlessVideoRow(
         else -> onyxTheme.accentColor.copy(alpha = 0.28f)
     }
     val showLastHighlightContainer = isLastPlayed && !isSelected
-    val titleColor = when {
-        isLastPlayed -> lerp(TextPrimary, lastAccentTextColor, if (isWireframe) 0f else 0.12f)
-        isSeen -> TextPrimary.copy(alpha = if (onyxTheme.isLightTheme) 0.62f else 0.66f)
-        else -> TextPrimary
-    }
-    val titleWeight = when {
-        isLastPlayed -> FontWeight.Bold
-        isSeen -> FontWeight.Medium
-        else -> FontWeight.SemiBold
-    }
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val titleWeight = FontWeight.Normal
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -6378,16 +6370,8 @@ private fun OnyxCinemaGridCard(
         else -> onyxTheme.accentColor.copy(alpha = 0.30f)
     }
     val showLastCardHighlight = isLastPlayed && !isSelected
-    val titleColor = when {
-        isLastPlayed -> lerp(TextPrimary, lastAccentTextColor, if (isWireframe) 0f else 0.12f)
-        isSeen -> TextPrimary.copy(alpha = if (onyxTheme.isLightTheme) 0.62f else 0.66f)
-        else -> TextPrimary
-    }
-    val titleWeight = when {
-        isLastPlayed -> FontWeight.Bold
-        isSeen -> FontWeight.Medium
-        else -> FontWeight.SemiBold
-    }
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val titleWeight = FontWeight.Normal
 
     Column(
         modifier = Modifier
@@ -7296,9 +7280,9 @@ private fun OnyxHistoryVideoRow(
             Text(
                 text = video.title,
                 fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Normal,
                 fontSize = 15.sp,
-                color = TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

@@ -132,24 +132,69 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Consumes remaining unconsumed vertical scroll and fling velocity from the inner
- * scrollable content of Sort & View bottom sheets so fast scroll-up to the top edge
- * never leaks downward drag/fling momentum into ModalBottomSheet's swipe-to-dismiss handler.
+ * Tracks whether the current drag gesture started while the inner Sort & View body was scrolled
+ * down so:
+ * - Downward drag/fling starting at the top (`scrollState.value == 0`) passes straight through to
+ *   ModalBottomSheet for smooth swipe-to-dismiss anywhere on the sheet body (including short sheets).
+ * - Fast scroll-back flings starting scrolled down stop cleanly at the top instead of accidentally
+ *   dismissing the sheet, then reset on gesture end so the next downward swipe dismisses immediately.
+ * - Upward overscroll at the bottom edge (`available.y < 0`) is always absorbed for zero bounce.
  */
-internal fun createSortSheetScrollGuard(): NestedScrollConnection = object : NestedScrollConnection {
+internal fun createSortSheetScrollGuard(
+    isScrolledFromTop: () -> Boolean = { false }
+): NestedScrollConnection = object : NestedScrollConnection {
+    private var hasActiveGesture = false
+    private var startedScrolledDown = false
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput && available.y != 0f) {
+            if (!hasActiveGesture) {
+                hasActiveGesture = true
+                startedScrolledDown = isScrolledFromTop()
+            } else if (available.y > 0f && isScrolledFromTop()) {
+                // User scrolled down and reversed back up within the same continuous drag.
+                startedScrolledDown = true
+            }
+        }
+        return Offset.Zero
+    }
+
     override fun onPostScroll(
         consumed: Offset,
         available: Offset,
         source: NestedScrollSource
     ): Offset {
-        return if (available.y != 0f) Offset(0f, available.y) else Offset.Zero
+        if (available.y == 0f) return Offset.Zero
+        if (available.y < 0f) {
+            // Always absorb unconsumed upward overscroll at the bottom edge.
+            return available.copy(x = 0f)
+        }
+        // available.y > 0f: absorb only when returning from a scrolled-down gesture.
+        return if (startedScrolledDown || isScrolledFromTop()) {
+            available.copy(x = 0f)
+        } else {
+            Offset.Zero
+        }
     }
+
+    override suspend fun onPreFling(available: Velocity): Velocity = Velocity.Zero
 
     override suspend fun onPostFling(
         consumed: Velocity,
         available: Velocity
     ): Velocity {
-        return if (available.y != 0f) Velocity(0f, available.y) else Velocity.Zero
+        val wasScrolledDown = startedScrolledDown || isScrolledFromTop()
+        hasActiveGesture = false
+        startedScrolledDown = false
+        if (available.y == 0f) return Velocity.Zero
+        if (available.y < 0f) {
+            return Velocity(0f, available.y)
+        }
+        return if (wasScrolledDown) {
+            Velocity(0f, available.y)
+        } else {
+            Velocity.Zero
+        }
     }
 }
 
@@ -180,7 +225,9 @@ fun OnyxSortAndViewBottomSheet(
     val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val contentScrollState = rememberScrollState()
-    val contentScrollGuard = remember { createSortSheetScrollGuard() }
+    val contentScrollGuard = remember(contentScrollState) {
+        createSortSheetScrollGuard(isScrolledFromTop = { contentScrollState.value > 0 })
+    }
     var isDismissing by remember { mutableStateOf(false) }
 
     val dismissSmoothly: () -> Unit = {

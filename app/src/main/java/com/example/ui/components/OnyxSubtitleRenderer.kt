@@ -45,7 +45,7 @@ import com.example.model.AppFontPreset
 import com.example.model.OnyxSubtitleStyle
 import com.example.model.SubtitleBorderStyle
 import com.example.model.SubtitleCustomization
-import com.example.ui.theme.RawInterFontFamily
+import com.example.ui.theme.RawRobotoFontFamily
 import com.example.ui.theme.resolveBuiltInFontFamily
 
 /**
@@ -82,7 +82,7 @@ fun OnyxStyledSubtitleCue(
                 OnyxCustomFontManager.loadCachedCustomFont(
                     context = context,
                     fileName = customization.customFontFileName
-                ) ?: RawInterFontFamily
+                ) ?: RawRobotoFontFamily
             else -> resolveBuiltInFontFamily(customization.fontPreset)
         }
     }
@@ -97,7 +97,7 @@ fun OnyxStyledSubtitleCue(
             else -> FontWeight.Medium
         }
     } else {
-        if (customization.isBold) FontWeight.SemiBold else FontWeight.Medium
+        if (customization.isBold) FontWeight.Bold else FontWeight.Normal
     }
 
     val maxPreviewLines = if (isMiniPreview) 1 else Int.MAX_VALUE

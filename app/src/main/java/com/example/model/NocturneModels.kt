@@ -942,7 +942,7 @@ enum class AppFontPreset(
     val subtitle: String,
     val isBuiltIn: Boolean = true
 ) {
-    DEFAULT("Default", "Clean standard Onyx typeface"),
+    DEFAULT("Default", "Standard Android Roboto"),
     DEVICE_FONT("Device Font", "Matches your phone's system font"),
     ONYX_DUNE("Onyx Dune", "Signature circular arches"),
     PLUS_JAKARTA_SANS("Plus Jakarta Sans", "Warm modern geometric"),

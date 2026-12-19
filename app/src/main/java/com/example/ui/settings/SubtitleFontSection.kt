@@ -68,7 +68,7 @@ import com.example.ui.components.OnyxAutoHideScrollStateSync
 import com.example.ui.components.OnyxStyledSubtitleCue
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
-import com.example.ui.theme.RawInterFontFamily
+import com.example.ui.theme.RawRobotoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.contrastContentColor
 import com.example.ui.theme.resolveBuiltInFontFamily
@@ -342,7 +342,7 @@ internal fun SubtitleFontSettingsSubScreen(
             key = { "sub_custom_${it.fileName}" }
         ) { saved ->
             val family = remember(saved.fileName) {
-                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawInterFontFamily
+                OnyxCustomFontManager.loadCachedCustomFont(context, saved.fileName) ?: RawRobotoFontFamily
             }
             val isSelected = subtitleCustomization.fontPreset == AppFontPreset.CUSTOM &&
                 subtitleCustomization.customFontFileName == saved.fileName

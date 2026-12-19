@@ -4451,7 +4451,7 @@ private fun SubtitleStyleSchematicCue(
                 com.example.data.OnyxCustomFontManager.loadCachedCustomFont(
                     context = context,
                     fileName = customization.customFontFileName
-                ) ?: com.example.ui.theme.RawInterFontFamily
+                ) ?: com.example.ui.theme.RawRobotoFontFamily
             else -> com.example.ui.theme.resolveBuiltInFontFamily(customization.fontPreset)
         }
     }

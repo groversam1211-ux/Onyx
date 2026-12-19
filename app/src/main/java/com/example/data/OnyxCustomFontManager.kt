@@ -386,11 +386,13 @@ object OnyxCustomFontManager {
         }
     }
 
-    private fun loadDefaultInterTypeface(appContext: Context, isBold: Boolean): Typeface {
-        val base = runCatching {
-            ResourcesCompat.getFont(appContext, R.font.inter)
-        }.getOrNull() ?: Typeface.SANS_SERIF
-        return if (isBold) Typeface.create(base, Typeface.BOLD) else base
+    private fun loadDefaultRobotoTypeface(appContext: Context, isBold: Boolean): Typeface {
+        return runCatching {
+            ResourcesCompat.getFont(
+                appContext,
+                if (isBold) R.font.roboto_bold else R.font.roboto
+            )
+        }.getOrNull() ?: if (isBold) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) else Typeface.SANS_SERIF
     }
 
     /**
@@ -408,36 +410,36 @@ object OnyxCustomFontManager {
         typefaceCache[cacheKey]?.let { return it }
 
         val styled: Typeface = when (preset) {
-            AppFontPreset.DEFAULT -> loadDefaultInterTypeface(appContext, isBold)
+            AppFontPreset.DEFAULT -> loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.DEVICE_FONT -> {
                 if (isBold) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
             }
             AppFontPreset.ONYX_DUNE ->
                 runCatching { ResourcesCompat.getFont(appContext, R.font.onyx_dune) }.getOrNull()
-                    ?: loadDefaultInterTypeface(appContext, isBold)
+                    ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.PLUS_JAKARTA_SANS ->
                 runCatching {
                     ResourcesCompat.getFont(
                         appContext,
-                        if (isBold) R.font.plus_jakarta_sans_semibold else R.font.plus_jakarta_sans
+                        if (isBold) R.font.plus_jakarta_sans_bold else R.font.plus_jakarta_sans
                     )
-                }.getOrNull() ?: loadDefaultInterTypeface(appContext, isBold)
+                }.getOrNull() ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.SPACE_GROTESK ->
                 runCatching {
                     ResourcesCompat.getFont(
                         appContext,
-                        if (isBold) R.font.space_grotesk_semibold else R.font.space_grotesk
+                        if (isBold) R.font.space_grotesk_bold else R.font.space_grotesk
                     )
-                }.getOrNull() ?: loadDefaultInterTypeface(appContext, isBold)
+                }.getOrNull() ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.SORA ->
                 runCatching {
-                    ResourcesCompat.getFont(appContext, if (isBold) R.font.sora_semibold else R.font.sora)
-                }.getOrNull() ?: loadDefaultInterTypeface(appContext, isBold)
+                    ResourcesCompat.getFont(appContext, if (isBold) R.font.sora_bold else R.font.sora)
+                }.getOrNull() ?: loadDefaultRobotoTypeface(appContext, isBold)
             AppFontPreset.JETBRAINS_MONO ->
                 runCatching {
                     ResourcesCompat.getFont(
                         appContext,
-                        if (isBold) R.font.jetbrains_mono_semibold else R.font.jetbrains_mono
+                        if (isBold) R.font.jetbrains_mono_bold else R.font.jetbrains_mono
                     )
                 }.getOrNull() ?: Typeface.MONOSPACE
             AppFontPreset.CUSTOM -> {
@@ -445,7 +447,7 @@ object OnyxCustomFontManager {
                 if (customTf != null) {
                     if (isBold) Typeface.create(customTf, Typeface.BOLD) else customTf
                 } else {
-                    loadDefaultInterTypeface(appContext, isBold)
+                    loadDefaultRobotoTypeface(appContext, isBold)
                 }
             }
         }
