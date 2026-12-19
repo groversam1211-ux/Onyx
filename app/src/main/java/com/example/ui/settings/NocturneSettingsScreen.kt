@@ -143,6 +143,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -177,6 +178,7 @@ import kotlinx.coroutines.delay
 import com.example.update.ENABLE_IN_APP_UPDATER
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
+import com.example.model.AppFontPreset
 import com.example.model.AppUiTheme
 import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
@@ -3900,79 +3902,15 @@ private fun SubtitleSettingsSubScreen(
             .fillMaxSize()
             .testTag("subtitle_settings_sub_screen")
     ) {
-        // 1. Unified Theme-Harmonized Cinema Live Preview Card
+        // 1. Atmospheric Mini Cinema Frame Live Preview Card
         item(key = "subtitle_unified_live_preview") {
-            val previewShape = RoundedCornerShape(20.dp)
-            val elevationFraction = ((subtitleCustomization.bottomMarginDp - 8f) / 112f).coerceIn(0f, 1f)
-            val bottomOffsetDp = (10f + elevationFraction * 36f).dp
-            val previewBackdropBrush = if (onyxTheme.isLightTheme) {
-                Brush.verticalGradient(
-                    0.00f to lerp(Color(0xFF2F2D33), accentColor, 0.08f),
-                    1.00f to lerp(Color(0xFF201F24), accentColor, 0.06f)
-                )
-            } else {
-                Brush.verticalGradient(
-                    0.00f to Color(0xFF181B22),
-                    1.00f to Color(0xFF0F1117)
-                )
-            }
-            val previewBorderColor = if (onyxTheme.isLightTheme) {
-                lerp(onyxTheme.glassBorderColor, accentColor, 0.22f).copy(alpha = 0.55f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            }
             Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(132.dp)
-                        .clip(previewShape)
-                        .background(previewBackdropBrush)
-                        .border(1.dp, previewBorderColor, previewShape)
-                        .testTag("subtitle_unified_preview_card")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = "LIVE PREVIEW",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.5.sp,
-                            letterSpacing = 1.0.sp,
-                            color = Color.White.copy(alpha = 0.56f)
-                        )
-                        Text(
-                            text = "${subtitleCustomization.style.label} • $activeFontSubtitle",
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 10.5.sp,
-                            color = Color.White.copy(alpha = 0.68f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(start = 12.dp, end = 12.dp, bottom = bottomOffsetDp)
-                    ) {
-                        OnyxStyledSubtitleCue(
-                            text = "The spice must flow.\n01:42:18 — Custom subtitle preview",
-                            customization = subtitleCustomization,
-                            fontSizeOverrideSp = (subtitleCustomization.fontSizeSp * 0.58f).coerceIn(11f, 17.5f),
-                            isMiniPreview = false,
-                            isLightPreview = false
-                        )
-                    }
-                }
+                OnyxMiniCinemaSubtitlePreview(
+                    subtitleCustomization = subtitleCustomization,
+                    badgeLabel = "${subtitleCustomization.style.label} • $activeFontSubtitle",
+                    accentColor = accentColor,
+                    testTag = "subtitle_unified_preview_card"
+                )
                 Spacer(modifier = Modifier.height(7.dp))
                 Text(
                     text = "Applies to SRT & VTT subtitles • ASS/SSA keeps embedded styling",
@@ -4035,7 +3973,7 @@ private fun SubtitleSettingsSubScreen(
                             selected = subtitleCustomization.style == style,
                             onClick = { onUpdateSub { it.copy(style = style) } },
                             modifier = Modifier
-                                .width(124.dp)
+                                .width(128.dp)
                                 .testTag("subtitle_style_${style.name.lowercase()}")
                         )
                     }
@@ -4414,21 +4352,15 @@ private fun SubtitleStylePreviewCard(
             .clickable(onClick = onClick)
             .padding(7.dp)
     ) {
-        val miniBackdropBrush = if (onyxTheme.isLightTheme) {
-            Brush.verticalGradient(
-                0.00f to lerp(Color(0xFF2F2D33), onyxTheme.accentColor, 0.08f),
-                1.00f to lerp(Color(0xFF201F24), onyxTheme.accentColor, 0.06f)
-            )
+        val canvasBg = if (onyxTheme.isLightTheme) {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         } else {
-            Brush.verticalGradient(
-                0.00f to Color(0xFF181B22),
-                1.00f to Color(0xFF0F1117)
-            )
+            lerp(onyxTheme.glassElevatedColor, Color.White, 0.04f)
         }
-        val miniBorderColor = if (onyxTheme.isLightTheme) {
-            lerp(onyxTheme.glassBorderColor, onyxTheme.accentColor, 0.22f).copy(alpha = 0.50f)
+        val canvasBorderColor = if (onyxTheme.isLightTheme) {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -4436,16 +4368,14 @@ private fun SubtitleStylePreviewCard(
                 .fillMaxWidth()
                 .height(52.dp)
                 .clip(previewShape)
-                .background(miniBackdropBrush)
-                .border(0.9.dp, miniBorderColor, previewShape)
-                .padding(horizontal = 4.dp, vertical = 4.dp)
+                .background(canvasBg)
+                .border(1.dp, canvasBorderColor, previewShape)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
-            OnyxStyledSubtitleCue(
-                text = "Onyx Sub",
+            SubtitleStyleSchematicCue(
+                style = style,
                 customization = previewCustomization,
-                fontSizeOverrideSp = 10.5f,
-                isMiniPreview = true,
-                isLightPreview = false
+                accentColor = onyxTheme.accentColor
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -4495,6 +4425,269 @@ private fun accentColorOrNeutral(onyxTheme: com.example.ui.theme.OnyxThemeState,
         onyxTheme.accentColor.copy(alpha = 0.11f)
     } else {
         onyxTheme.accentColor.copy(alpha = 0.16f)
+    }
+}
+
+/**
+ * Clean theme-native schematic mini-preview for the 7 Subtitle Style carousel cards.
+ * Eliminates heavy black slabs on Light themes while keeping Dark Box unmistakably dark
+ * to match its literal name.
+ */
+@Composable
+private fun SubtitleStyleSchematicCue(
+    style: OnyxSubtitleStyle,
+    customization: com.example.model.SubtitleCustomization,
+    accentColor: Color
+) {
+    val context = LocalContext.current
+    val onyxTheme = LocalOnyxThemeState.current
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val isLight = onyxTheme.isLightTheme
+
+    val sampleFontFamily = remember(customization.fontPreset, customization.customFontFileName) {
+        when (customization.fontPreset) {
+            AppFontPreset.CUSTOM ->
+                com.example.data.OnyxCustomFontManager.loadCachedCustomFont(
+                    context = context,
+                    fileName = customization.customFontFileName
+                ) ?: com.example.ui.theme.RawInterFontFamily
+            else -> com.example.ui.theme.resolveBuiltInFontFamily(customization.fontPreset)
+        }
+    }
+    val platformStyle = if (customization.fontPreset == AppFontPreset.ONYX_DUNE) {
+        androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = true)
+    } else {
+        null
+    }
+    val baseSampleStyle = androidx.compose.ui.text.TextStyle(
+        fontFamily = sampleFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 10.5.sp,
+        lineHeight = 13.sp,
+        platformStyle = platformStyle
+    )
+
+    when (style) {
+        OnyxSubtitleStyle.ONYX_PILL -> {
+            val pillShape = RoundedCornerShape(999.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(pillShape)
+                    .background(if (isLight) surfaceColor else Color.White.copy(alpha = 0.14f))
+                    .border(
+                        width = 0.85.dp,
+                        color = if (isLight) onSurface.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.22f),
+                        shape = pillShape
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Onyx Sub",
+                    style = baseSampleStyle,
+                    color = onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        OnyxSubtitleStyle.OBSIDIAN_GLASS -> {
+            val glassShape = RoundedCornerShape(10.dp)
+            val innerShape = RoundedCornerShape(8.5.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(glassShape)
+                    .background(
+                        if (isLight) {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.72f),
+                                    surfaceColor.copy(alpha = 0.38f)
+                                )
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.18f),
+                                    Color.White.copy(alpha = 0.06f)
+                                )
+                            )
+                        }
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isLight) onSurface.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.38f),
+                        shape = glassShape
+                    )
+                    .padding(1.5.dp)
+                    .border(
+                        width = 0.55.dp,
+                        color = if (isLight) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.18f),
+                        shape = innerShape
+                    )
+                    .padding(horizontal = 9.dp, vertical = 3.5.dp)
+            ) {
+                Text(
+                    text = "Onyx Sub",
+                    style = baseSampleStyle,
+                    color = onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        OnyxSubtitleStyle.MINIMALIST_BAR -> {
+            val stripShape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .height(IntrinsicSize.Min)
+                    .clip(stripShape)
+                    .background(if (isLight) surfaceColor.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.10f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .fillMaxHeight()
+                        .background(accentColor)
+                )
+                Text(
+                    text = "Onyx Sub",
+                    style = baseSampleStyle,
+                    color = onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(start = 7.dp, end = 9.dp, top = 4.dp, bottom = 4.dp)
+                )
+            }
+        }
+
+        OnyxSubtitleStyle.CINEMA_BRACKETS -> {
+            val bracketColor = onSurface.copy(alpha = 0.78f)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .drawBehind {
+                        val arm = 5.5.dp.toPx()
+                        val sw = 1.3.dp.toPx()
+                        val inset = sw / 2f
+                        val w = size.width
+                        val h = size.height
+                        drawLine(bracketColor, androidx.compose.ui.geometry.Offset(inset, inset), androidx.compose.ui.geometry.Offset(inset + arm, inset), sw)
+                        drawLine(bracketColor, androidx.compose.ui.geometry.Offset(inset, inset), androidx.compose.ui.geometry.Offset(inset, inset + arm), sw)
+                        drawLine(bracketColor, androidx.compose.ui.geometry.Offset(w - inset, inset), androidx.compose.ui.geometry.Offset(w - inset - arm, inset), sw)
+                        drawLine(bracketColor, androidx.compose.ui.geometry.Offset(w - inset, inset), androidx.compose.ui.geometry.Offset(w - inset, inset + arm), sw)
+                        drawLine(bracketColor, androidx.compose.ui.geometry.Offset(inset, h - inset), androidx.compose.ui.geometry.Offset(inset + arm, h - inset), sw)
+                        drawLine(bracketColor, androidx.compose.ui.geometry.Offset(inset, h - inset), androidx.compose.ui.geometry.Offset(inset, h - inset - arm), sw)
+                        drawLine(bracketColor, androidx.compose.ui.geometry.Offset(w - inset, h - inset), androidx.compose.ui.geometry.Offset(w - inset - arm, h - inset), sw)
+                        drawLine(bracketColor, androidx.compose.ui.geometry.Offset(w - inset, h - inset), androidx.compose.ui.geometry.Offset(w - inset, h - inset - arm), sw)
+                    }
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Onyx Sub",
+                    style = baseSampleStyle,
+                    color = onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        OnyxSubtitleStyle.SOFT_CINEMA_RIBBON -> {
+            val bandTint = if (isLight) onSurface.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.16f)
+            val ruleTint = if (isLight) onSurface.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.42f)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .background(
+                        Brush.horizontalGradient(
+                            0.00f to Color.Transparent,
+                            0.18f to bandTint,
+                            0.82f to bandTint,
+                            1.00f to Color.Transparent
+                        )
+                    )
+                    .drawBehind {
+                        val rw = 0.85.dp.toPx()
+                        val ruleBrush = Brush.horizontalGradient(
+                            0.00f to Color.Transparent,
+                            0.20f to ruleTint,
+                            0.80f to ruleTint,
+                            1.00f to Color.Transparent
+                        )
+                        drawLine(ruleBrush, androidx.compose.ui.geometry.Offset(0f, rw / 2f), androidx.compose.ui.geometry.Offset(size.width, rw / 2f), rw)
+                        drawLine(ruleBrush, androidx.compose.ui.geometry.Offset(0f, size.height - rw / 2f), androidx.compose.ui.geometry.Offset(size.width, size.height - rw / 2f), rw)
+                    }
+                    .padding(horizontal = 13.dp, vertical = 4.5.dp)
+            ) {
+                Text(
+                    text = "Onyx Sub",
+                    style = baseSampleStyle,
+                    color = onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        OnyxSubtitleStyle.CHAMFERED_PLATE -> {
+            val boxShape = RoundedCornerShape(5.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(boxShape)
+                    .background(Color(0xFF1D2028))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), boxShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Onyx Sub",
+                    style = baseSampleStyle.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        OnyxSubtitleStyle.PURE_FLOATING -> {
+            val outlineColor = if (isLight) surfaceColor else Color(0xCC000000)
+            Box(contentAlignment = Alignment.Center) {
+                // Crisp subtle stroke halo framing containerless text
+                Text(
+                    text = "Onyx Sub",
+                    style = baseSampleStyle.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.6f,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round
+                        )
+                    ),
+                    color = outlineColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = "Onyx Sub",
+                    style = baseSampleStyle.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        shadow = androidx.compose.ui.graphics.Shadow(
+                            color = onSurface.copy(alpha = if (isLight) 0.22f else 0.72f),
+                            offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+                            blurRadius = 3.5f
+                        )
+                    ),
+                    color = if (isLight) onSurface else Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }
 
