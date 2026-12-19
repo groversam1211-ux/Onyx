@@ -684,12 +684,13 @@ internal fun FrostedPocketFolderCard(
 // ============================================================================
 
 /**
- * Silky pre-blurred 48x48 thumbnail cache strictly for `Tabbed`.
- * Runs a fast 2-pass separable box blur (radius = 6) once off the main thread (~9 KB, <0.3 ms)
- * and caches the resulting creamy blurred ImageBitmap in LruCache so scrolling renders at 144Hz
- * on Android 7–15 with zero blocky pixels and zero live RenderEffect / Modifier.blur() cost.
+ * Shared silky pre-blurred 48x48 thumbnail cache used by `Sleeve` (Glass Pockets) and
+ * `Tabbed` (temporary `Folio`). Runs a fast 2-pass separable box blur (radius = 6) once off
+ * the main thread (~9 KB, <0.3 ms) and caches the resulting creamy blurred ImageBitmap in
+ * LruCache so scrolling renders at 144Hz on Android 7–15 with zero blocky pixels and zero
+ * live RenderEffect / Modifier.blur() cost.
  */
-private object TabbedGlassGlowCache {
+internal object FrostedBlurCache {
     private const val BLUR_SIZE = 48
     private const val BLUR_RADIUS = 6
     private val cache = LruCache<String, ImageBitmap>(64)
@@ -1075,7 +1076,7 @@ private fun rememberTabbedFrontFlapShape(): GenericShape {
 }
 
 @Composable
-private fun rememberTabbedGlowBitmap(video: VideoItem?): ImageBitmap? {
+internal fun rememberFrostedBlurredThumbnail(video: VideoItem?): ImageBitmap? {
     val context = LocalContext.current
     val thumbKey = remember(
         video?.uriString,
@@ -1086,12 +1087,12 @@ private fun rememberTabbedGlowBitmap(video: VideoItem?): ImageBitmap? {
         video?.let { OnyxThumbnailLoader.thumbKeyFor(it, 320, 180) }
     }
     var glowBitmap by remember(thumbKey) {
-        mutableStateOf(thumbKey?.let { TabbedGlassGlowCache.get(it) })
+        mutableStateOf(thumbKey?.let { FrostedBlurCache.get(it) })
     }
 
     if (video != null && thumbKey != null && glowBitmap == null) {
         LaunchedEffect(thumbKey) {
-            val cached = TabbedGlassGlowCache.get(thumbKey)
+            val cached = FrostedBlurCache.get(thumbKey)
             if (cached != null) {
                 glowBitmap = cached
                 return@LaunchedEffect
@@ -1106,10 +1107,10 @@ private fun rememberTabbedGlowBitmap(video: VideoItem?): ImageBitmap? {
                 )
             if (src != null) {
                 val blurred = withContext(Dispatchers.Default) {
-                    TabbedGlassGlowCache.blurDownsample(src)
+                    FrostedBlurCache.blurDownsample(src)
                 }
                 if (blurred != null) {
-                    TabbedGlassGlowCache.put(thumbKey, blurred)
+                    FrostedBlurCache.put(thumbKey, blurred)
                     glowBitmap = blurred
                 }
             }
@@ -1228,7 +1229,7 @@ internal fun TabbedPocketFolderCard(
     val frontVideo = previewVideos.firstOrNull()
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
-    val glowBitmap = rememberTabbedGlowBitmap(frontVideo)
+    val glowBitmap = rememberFrostedBlurredThumbnail(frontVideo)
 
     val subtitleText = formatFolderMetaSubtitle(
         folder = folder,
@@ -1504,6 +1505,497 @@ internal fun TabbedPocketFolderCard(
                     .align(Alignment.TopStart)
                     .padding(top = 2.dp, start = 4.dp)
             )
+        }
+    }
+}
+
+// ============================================================================
+// SLEEVE SIDE-PEEK FROSTED SLIPCASE (`Sleeve` style under Glass Pockets)
+// ============================================================================
+
+private val SleeveBodyShape = RoundedCornerShape(
+    topStart = 18.dp,
+    bottomStart = 18.dp,
+    topEnd = 12.dp,
+    bottomEnd = 12.dp
+)
+
+private val SleevePeekCardShape = RoundedCornerShape(
+    topStart = 4.dp,
+    bottomStart = 4.dp,
+    topEnd = 10.dp,
+    bottomEnd = 10.dp
+)
+
+private val SleeveDeckHorizontalFadeMask = Brush.horizontalGradient(
+    0.00f to Color.Transparent,
+    0.16f to Color.Transparent,
+    0.34f to Color.Black.copy(alpha = 0.55f),
+    0.50f to Color.Black,
+    1.00f to Color.Black
+)
+
+@Immutable
+private data class SleeveThemeSpec(
+    val frostBaseColor: Color,
+    val frostGlowFallback: Brush,
+    val frostScrim: Brush,
+    val outerBorderColor: Color,
+    val rightLipSpecularBrush: Brush,
+    val rightInnerGlowBrush: Brush,
+    val sleeveShadowColor: Color,
+    val cardEdgeStrokeColor: Color,
+    val cardBackEdgeStrokeColor: Color,
+    val cardShadowColor: Color,
+    val placeholderFillMid: Color,
+    val placeholderFillFar: Color,
+    val titleColor: Color,
+    val subtitleColor: Color
+)
+
+private fun resolveSleeveThemeSpec(onyxTheme: OnyxThemeState): SleeveThemeSpec {
+    val palette = onyxTheme.appThemePalette
+    val isLight = onyxTheme.isLightTheme
+    val isWireframe = palette.isWireframe
+    val isAmoled = onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED
+    val accent = onyxTheme.accentColor
+
+    return if (isLight) {
+        val milkyBase = onyxTheme.modalSurfaceColor.copy(alpha = 1f)
+        val ambientTint = palette.themeAmbientTint.copy(alpha = 1f)
+        val glowTint = lerp(milkyBase, lerp(ambientTint, accent, 0.24f), 0.26f)
+        val outerBorder = if (isWireframe) {
+            onyxTheme.primaryTextColor.copy(alpha = 0.34f)
+        } else {
+            lerp(palette.dockBorderColor.copy(alpha = 1f), onyxTheme.primaryTextColor, 0.14f)
+                .copy(alpha = 0.58f)
+        }
+        val neutralSlot = lerp(palette.badgeFill.copy(alpha = 1f), ambientTint, 0.30f)
+
+        SleeveThemeSpec(
+            frostBaseColor = milkyBase,
+            frostGlowFallback = Brush.horizontalGradient(
+                0.00f to milkyBase.copy(alpha = 0.90f),
+                0.55f to glowTint.copy(alpha = 0.65f),
+                1.00f to glowTint.copy(alpha = 0.45f)
+            ),
+            // Thicker frost (~82%) behind left text, clearing to ~58% near the right opening lip
+            frostScrim = Brush.horizontalGradient(
+                0.00f to milkyBase.copy(alpha = 0.82f),
+                0.54f to milkyBase.copy(alpha = 0.78f),
+                0.82f to milkyBase.copy(alpha = 0.66f),
+                1.00f to milkyBase.copy(alpha = 0.58f)
+            ),
+            outerBorderColor = outerBorder,
+            rightLipSpecularBrush = Brush.verticalGradient(
+                0.00f to Color.White.copy(alpha = 0.56f),
+                0.24f to Color.White.copy(alpha = 0.92f),
+                0.50f to Color.White.copy(alpha = 0.96f),
+                0.76f to Color.White.copy(alpha = 0.90f),
+                1.00f to Color.White.copy(alpha = 0.52f)
+            ),
+            rightInnerGlowBrush = Brush.horizontalGradient(
+                0.00f to Color.Transparent,
+                1.00f to Color.White.copy(alpha = 0.34f)
+            ),
+            sleeveShadowColor = Color.Black.copy(alpha = 0.16f),
+            cardEdgeStrokeColor = Color.White.copy(alpha = 0.88f),
+            cardBackEdgeStrokeColor = Color.White.copy(alpha = 0.64f),
+            cardShadowColor = Color.Black.copy(alpha = 0.20f),
+            placeholderFillMid = lerp(neutralSlot, onyxTheme.primaryTextColor, 0.06f),
+            placeholderFillFar = lerp(neutralSlot, onyxTheme.primaryTextColor, 0.12f),
+            titleColor = onyxTheme.primaryTextColor,
+            subtitleColor = onyxTheme.secondaryTextColor
+        )
+    } else {
+        val smokedBase = when {
+            isWireframe -> Color(0xFF0E1015)
+            isAmoled -> Color(0xFF0D1017)
+            else -> lerp(palette.surfaceCard.copy(alpha = 1f), Color(0xFF090B10), 0.22f)
+        }
+        val ambientTint = palette.themeAmbientTint.copy(alpha = 1f)
+        val glowTint = lerp(smokedBase, ambientTint, 0.42f)
+        val outerBorder = Color.White.copy(alpha = if (isWireframe) 0.34f else 0.22f)
+        val neutralSlot = when {
+            isWireframe -> Color(0xFF1A1E28)
+            isAmoled -> lerp(Color(0xFF1C202B), ambientTint, 0.20f)
+            else -> lerp(palette.surfaceElevated.copy(alpha = 1f), ambientTint, 0.22f)
+        }
+
+        SleeveThemeSpec(
+            frostBaseColor = smokedBase,
+            frostGlowFallback = Brush.horizontalGradient(
+                0.00f to smokedBase.copy(alpha = 0.92f),
+                0.55f to glowTint.copy(alpha = 0.62f),
+                1.00f to glowTint.copy(alpha = 0.46f)
+            ),
+            // Thicker smoked frost (~84%) behind left text, clearing to ~60% near the right opening lip
+            frostScrim = Brush.horizontalGradient(
+                0.00f to smokedBase.copy(alpha = 0.84f),
+                0.54f to smokedBase.copy(alpha = 0.80f),
+                0.82f to smokedBase.copy(alpha = 0.68f),
+                1.00f to smokedBase.copy(alpha = 0.60f)
+            ),
+            outerBorderColor = outerBorder,
+            rightLipSpecularBrush = Brush.verticalGradient(
+                0.00f to Color.White.copy(alpha = 0.18f),
+                0.24f to Color.White.copy(alpha = if (isWireframe) 0.50f else 0.42f),
+                0.50f to Color.White.copy(alpha = if (isWireframe) 0.58f else 0.48f),
+                0.76f to Color.White.copy(alpha = if (isWireframe) 0.48f else 0.40f),
+                1.00f to Color.White.copy(alpha = 0.16f)
+            ),
+            rightInnerGlowBrush = Brush.horizontalGradient(
+                0.00f to Color.Transparent,
+                1.00f to Color.White.copy(alpha = 0.14f)
+            ),
+            sleeveShadowColor = Color.Black.copy(alpha = 0.48f),
+            cardEdgeStrokeColor = Color.White.copy(alpha = 0.46f),
+            cardBackEdgeStrokeColor = Color.White.copy(alpha = 0.28f),
+            cardShadowColor = Color.Black.copy(alpha = 0.42f),
+            placeholderFillMid = lerp(neutralSlot, Color.White, 0.05f),
+            placeholderFillFar = lerp(neutralSlot, Color.White, 0.01f),
+            titleColor = Color(0xFFF6F7FB),
+            subtitleColor = Color(0xFFC2C7D4)
+        )
+    }
+}
+
+@Composable
+private fun SleevePeekThumbnailCard(
+    video: VideoItem?,
+    fallbackFill: Color,
+    edgeStrokeColor: Color,
+    dimAlpha: Float,
+    shadowElevationDp: Float = 0f,
+    shadowColor: Color = Color.Transparent,
+    isSelected: Boolean = false,
+    accentColor: Color = Color.Unspecified,
+    modifier: Modifier = Modifier
+) {
+    val baseModifier = if (shadowElevationDp > 0f) {
+        modifier.shadow(
+            elevation = shadowElevationDp.dp,
+            shape = SleevePeekCardShape,
+            clip = false,
+            ambientColor = shadowColor,
+            spotColor = shadowColor
+        )
+    } else {
+        modifier
+    }
+    val borderColor = if (isSelected && accentColor != Color.Unspecified) {
+        accentColor
+    } else {
+        edgeStrokeColor
+    }
+    val borderWidth = if (isSelected && accentColor != Color.Unspecified) 1.5.dp else 1.dp
+
+    Box(
+        modifier = baseModifier
+            .clip(SleevePeekCardShape)
+            .background(fallbackFill)
+    ) {
+        if (video != null) {
+            VideoAsyncThumbnail(
+                video = video,
+                targetWidthPx = 320,
+                targetHeightPx = 180,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        drawContent()
+                        if (dimAlpha > 0f) {
+                            drawRect(Color.Black.copy(alpha = dimAlpha))
+                        }
+                    }
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(borderWidth, borderColor, SleevePeekCardShape)
+        )
+    }
+}
+
+/**
+ * 2-Column Horizontal Frosted Vinyl / Blu-ray Slipcase (`Sleeve` style under Glass Pockets).
+ * Up to 3 real thumbnails slide out horizontally from the right edge beneath a translucent
+ * pre-blurred frosted left slipcase (`FrostedBlurCache`, zero live blur).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SleevePocketFolderCard(
+    folder: VideoFolder,
+    globalSettings: NocturneGlobalSettings,
+    isSelected: Boolean,
+    isPinned: Boolean,
+    isMultiSelectMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val haptic = LocalHapticFeedback.current
+    val sleeveSpec = remember(
+        onyxTheme.isLightTheme,
+        onyxTheme.baseThemeMode,
+        onyxTheme.accentColor,
+        onyxTheme.modalSurfaceColor,
+        onyxTheme.appThemePalette
+    ) {
+        resolveSleeveThemeSpec(onyxTheme)
+    }
+    val previewVideos = folder.previewVideos
+    val frontVideo = previewVideos.firstOrNull()
+    val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
+    val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
+    val glowBitmap = rememberFrostedBlurredThumbnail(frontVideo)
+
+    val subtitleText = formatFolderMetaSubtitle(
+        folder = folder,
+        showVideoCount = globalSettings.showFolderVideoCount,
+        showTotalSize = globalSettings.showFolderTotalSize,
+        compactUnits = false
+    )
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.975f else 1f,
+        animationSpec = spring(stiffness = 620f, dampingRatio = 0.72f),
+        label = "sleeve_pocket_scale"
+    )
+    val peekShiftDp by animateDpAsState(
+        targetValue = if (isPressed) 3.dp else 0.dp,
+        animationSpec = spring(stiffness = 620f, dampingRatio = 0.72f),
+        label = "sleeve_pocket_peek"
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1.20f)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+            )
+            .testTag("folder_glass_pocket_${folder.bucketId}")
+    ) {
+        val sleeveWidth = maxWidth * 0.76f
+        val frontCardHeight = maxHeight * 0.84f
+        val secondCardHeight = maxHeight * 0.78f
+        val thirdCardHeight = maxHeight * 0.72f
+        val cardWidthFront = maxWidth * 0.62f
+        val cardWidthMid = maxWidth * 0.58f
+        val cardWidthBack = maxWidth * 0.54f
+
+        // Right-peeking thumbnail deck sliding horizontally out of the frosted slipcase opening
+        Box(
+            contentAlignment = Alignment.CenterEnd,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(end = 3.dp)
+                .graphicsLayer {
+                    translationX = peekShiftDp.toPx()
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = SleeveDeckHorizontalFadeMask,
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+        ) {
+            // 3rd card peeking softly behind
+            SleevePeekThumbnailCard(
+                video = thirdVideo,
+                fallbackFill = sleeveSpec.placeholderFillFar,
+                edgeStrokeColor = sleeveSpec.cardBackEdgeStrokeColor,
+                dimAlpha = 0.24f,
+                modifier = Modifier
+                    .width(cardWidthBack)
+                    .height(thirdCardHeight)
+                    .graphicsLayer {
+                        translationX = (-8).dp.toPx()
+                        translationY = (-3.5).dp.toPx()
+                        rotationZ = 3.2f
+                    }
+            )
+            // 2nd card counter-tilted ~2° with 3.dp vertical offset
+            SleevePeekThumbnailCard(
+                video = secondVideo,
+                fallbackFill = sleeveSpec.placeholderFillMid,
+                edgeStrokeColor = sleeveSpec.cardBackEdgeStrokeColor,
+                dimAlpha = 0.12f,
+                modifier = Modifier
+                    .width(cardWidthMid)
+                    .height(secondCardHeight)
+                    .graphicsLayer {
+                        translationX = (-3.5).dp.toPx()
+                        translationY = 3.dp.toPx()
+                        rotationZ = -2.2f
+                    }
+            )
+            // Front card extending furthest right (~24% exposed past frosted sleeve lip)
+            SleevePeekThumbnailCard(
+                video = frontVideo,
+                fallbackFill = sleeveSpec.placeholderFillMid,
+                edgeStrokeColor = sleeveSpec.cardEdgeStrokeColor,
+                dimAlpha = 0f,
+                shadowElevationDp = 2.5f,
+                shadowColor = sleeveSpec.cardShadowColor,
+                isSelected = isSelected,
+                accentColor = onyxTheme.accentColor,
+                modifier = Modifier
+                    .width(cardWidthFront)
+                    .height(frontCardHeight)
+            )
+        }
+
+        // Translucent frosted left slipcase body covering ~76% width
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .width(sleeveWidth)
+                .fillMaxHeight()
+                .shadow(
+                    elevation = 5.dp,
+                    shape = SleeveBodyShape,
+                    clip = false,
+                    ambientColor = sleeveSpec.sleeveShadowColor,
+                    spotColor = sleeveSpec.sleeveShadowColor
+                )
+                .clip(SleeveBodyShape)
+                .background(sleeveSpec.frostBaseColor)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(sleeveSpec.frostGlowFallback)
+            )
+            if (glowBitmap != null) {
+                Image(
+                    bitmap = glowBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            // Horizontal frost scrim: lighter near right opening lip (~58-60%), thicker behind left text (~82-84%)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(sleeveSpec.frostScrim)
+            )
+
+            // Soft 3.dp inner frost glow hugging the right opening lip
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(sleeveSpec.rightInnerGlowBrush)
+            )
+
+            // Crisp 1.dp luminous vertical highlight along the right slipcase lip
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(sleeveSpec.rightLipSpecularBrush)
+            )
+
+            // Compact outer border (or 1.8.dp accent when selected)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(
+                        width = if (isSelected) 1.8.dp else 0.8.dp,
+                        color = if (isSelected) onyxTheme.accentColor else sleeveSpec.outerBorderColor,
+                        shape = SleeveBodyShape
+                    )
+            )
+
+            // Multi-select checkbox anchored cleanly top-left inside sleeve
+            if (isMultiSelectMode) {
+                FolderSelectionCheckboxBadge(
+                    isSelected = isSelected,
+                    compact = false,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 8.dp, start = 8.dp)
+                )
+            }
+
+            // Compact NEW / LAST badges anchored top-right inside sleeve, clear of both checkbox & peeking cards
+            FolderOverlayStatusBadges(
+                folder = folder,
+                globalSettings = globalSettings,
+                onDarkMedia = false,
+                compact = true,
+                extraCompact = true,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp)
+            )
+
+            // Left-face folder title & metadata
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 10.dp, bottom = 12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = folder.name,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
+                        lineHeight = 17.sp,
+                        color = sleeveSpec.titleColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isPinned) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = OnyxPinTopIcon,
+                            contentDescription = "Pinned",
+                            tint = sleeveSpec.subtitleColor.copy(alpha = 0.85f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.5.dp))
+                Text(
+                    text = subtitleText.ifEmpty { "Folder" },
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.5.sp,
+                    color = sleeveSpec.subtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

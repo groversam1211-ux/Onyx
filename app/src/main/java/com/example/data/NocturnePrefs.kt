@@ -9,13 +9,13 @@ import com.example.model.AspectRatioMode
 import com.example.model.AudioOutputChannelMode
 import com.example.model.BottomTab
 import com.example.model.CenterDoubleTapAction
-import com.example.model.CinemaCardsFolderStyle
 import com.example.model.CleanListFolderStyle
 import com.example.model.CompactListFolderStyle
 import com.example.model.CutoutMode
 import com.example.model.DecoderMode
 import com.example.model.DefaultOrientationOption
 import com.example.model.EqPreset
+import com.example.model.FolioFolderStyle
 import com.example.model.FolderLayoutStyles
 import com.example.model.FolderSwipeAction
 import com.example.model.FolderViewMode
@@ -102,12 +102,17 @@ class NocturnePrefs(context: Context) {
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    init {
+        migrateLegacyFolderLayoutPrefs()
+    }
+
     internal fun getSharedPreferencesForBackup(): SharedPreferences = prefs
 
     internal fun onBackupRestored() {
         invalidateSavedProgressCache()
         invalidateVaultMediaEntriesCache()
         invalidateCustomVideoTitlesCache()
+        migrateLegacyFolderLayoutPrefs()
     }
 
     var defaultDecoderMode: DecoderMode
@@ -137,9 +142,100 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putString(KEY_LAYOUT_MODE, value.name).apply()
         }
 
+    private fun safeGetString(key: String): String? = try {
+        prefs.getString(key, null)
+    } catch (_: ClassCastException) {
+        null
+    }
+
+    private fun migrateLegacyFolderLayoutPrefs() {
+        val rawViewMode = safeGetString(KEY_FOLDER_VIEW_MODE)
+        val rawCleanStyle = safeGetString(KEY_CLEAN_LIST_FOLDER_STYLE)
+        val rawGlassStyle = safeGetString(KEY_GLASS_POCKETS_FOLDER_STYLE)
+        val rawFolioStyle = safeGetString(KEY_FOLIO_FOLDER_STYLE)
+
+        var editor: SharedPreferences.Editor? = null
+        fun ensureEditor(): SharedPreferences.Editor = editor ?: prefs.edit().also { editor = it }
+
+        var viewModeHandled = false
+        var cleanHandled = false
+        var glassHandled = false
+        var folioHandled = false
+
+        // Legacy Cinema Cards tab (Strip / Cinema / Poster) -> Clean List + Cinema banner
+        if (rawViewMode == "CINEMA_CARDS") {
+            ensureEditor()
+                .putString(KEY_FOLDER_VIEW_MODE, FolderViewMode.CLEAN_LIST.name)
+                .putString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.CINEMA.name)
+            viewModeHandled = true
+            cleanHandled = true
+        }
+
+        // Legacy Clean List Showcase -> Clean List Cinema
+        if (!cleanHandled && rawCleanStyle == "SHOWCASE") {
+            ensureEditor().putString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.CINEMA.name)
+            cleanHandled = true
+        }
+
+        // Legacy Glass Pockets styles (Tabbed / 3-Column / Stacked)
+        when (rawGlassStyle) {
+            "TABBED" -> {
+                if (rawViewMode == "GLASS_POCKETS") {
+                    ensureEditor()
+                        .putString(KEY_FOLDER_VIEW_MODE, FolderViewMode.FOLIO.name)
+                        .putString(KEY_FOLIO_FOLDER_STYLE, FolioFolderStyle.CLASSIC.name)
+                    viewModeHandled = true
+                    folioHandled = true
+                } else if (rawFolioStyle == null) {
+                    ensureEditor().putString(KEY_FOLIO_FOLDER_STYLE, FolioFolderStyle.CLASSIC.name)
+                    folioHandled = true
+                }
+                ensureEditor().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FANNED.name)
+                glassHandled = true
+            }
+
+            "THREE_COLUMN" -> {
+                if (rawViewMode == "GLASS_POCKETS") {
+                    ensureEditor()
+                        .putString(KEY_FOLDER_VIEW_MODE, FolderViewMode.FOLIO.name)
+                        .putString(KEY_FOLIO_FOLDER_STYLE, FolioFolderStyle.MINI.name)
+                    viewModeHandled = true
+                    folioHandled = true
+                } else if (rawFolioStyle == null) {
+                    ensureEditor().putString(KEY_FOLIO_FOLDER_STYLE, FolioFolderStyle.MINI.name)
+                    folioHandled = true
+                }
+                ensureEditor().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FANNED.name)
+                glassHandled = true
+            }
+
+            "STACKED" -> {
+                ensureEditor().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FROSTED.name)
+                glassHandled = true
+            }
+        }
+
+        // Safe defaults for unknown persisted values
+        if (!viewModeHandled && rawViewMode != null && FolderViewMode.entries.none { it.name == rawViewMode }) {
+            ensureEditor().putString(KEY_FOLDER_VIEW_MODE, FolderViewMode.CLEAN_LIST.name)
+        }
+        if (!cleanHandled && rawCleanStyle != null && CleanListFolderStyle.entries.none { it.name == rawCleanStyle }) {
+            ensureEditor().putString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.BALANCED.name)
+        }
+        if (!glassHandled && rawGlassStyle != null && GlassPocketsFolderStyle.entries.none { it.name == rawGlassStyle }) {
+            ensureEditor().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FANNED.name)
+        }
+        if (!folioHandled && rawFolioStyle != null && FolioFolderStyle.entries.none { it.name == rawFolioStyle }) {
+            ensureEditor().putString(KEY_FOLIO_FOLDER_STYLE, FolioFolderStyle.CLASSIC.name)
+        }
+
+        editor?.apply()
+    }
+
     var folderViewMode: FolderViewMode
         get() {
-            val raw = prefs.getString(KEY_FOLDER_VIEW_MODE, FolderViewMode.CLEAN_LIST.name)
+            migrateLegacyFolderLayoutPrefs()
+            val raw = safeGetString(KEY_FOLDER_VIEW_MODE)
             return FolderViewMode.entries.find { it.name == raw } ?: FolderViewMode.CLEAN_LIST
         }
         set(value) {
@@ -148,7 +244,8 @@ class NocturnePrefs(context: Context) {
 
     var cleanListFolderStyle: CleanListFolderStyle
         get() {
-            val raw = prefs.getString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.BALANCED.name)
+            migrateLegacyFolderLayoutPrefs()
+            val raw = safeGetString(KEY_CLEAN_LIST_FOLDER_STYLE)
             return CleanListFolderStyle.entries.find { it.name == raw } ?: CleanListFolderStyle.BALANCED
         }
         set(value) {
@@ -157,7 +254,7 @@ class NocturnePrefs(context: Context) {
 
     var compactListFolderStyle: CompactListFolderStyle
         get() {
-            val raw = prefs.getString(KEY_COMPACT_LIST_FOLDER_STYLE, CompactListFolderStyle.THUMBNAIL.name)
+            val raw = safeGetString(KEY_COMPACT_LIST_FOLDER_STYLE)
             return CompactListFolderStyle.entries.find { it.name == raw } ?: CompactListFolderStyle.THUMBNAIL
         }
         set(value) {
@@ -166,43 +263,40 @@ class NocturnePrefs(context: Context) {
 
     var glassPocketsFolderStyle: GlassPocketsFolderStyle
         get() {
-            val raw = try {
-                prefs.getString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FANNED.name)
-            } catch (_: ClassCastException) {
-                null
-            }
-            val resolved = GlassPocketsFolderStyle.fromPersistedName(raw)
-            if (raw != null && raw != resolved.name) {
-                prefs.edit().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, resolved.name).apply()
-            }
-            return resolved
+            migrateLegacyFolderLayoutPrefs()
+            val raw = safeGetString(KEY_GLASS_POCKETS_FOLDER_STYLE)
+            return GlassPocketsFolderStyle.fromPersistedName(raw)
         }
         set(value) {
             prefs.edit().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, value.name).apply()
         }
 
-    var cinemaCardsFolderStyle: CinemaCardsFolderStyle
+    var folioFolderStyle: FolioFolderStyle
         get() {
-            val raw = prefs.getString(KEY_CINEMA_CARDS_FOLDER_STYLE, CinemaCardsFolderStyle.CINEMA.name)
-            return CinemaCardsFolderStyle.entries.find { it.name == raw } ?: CinemaCardsFolderStyle.CINEMA
+            migrateLegacyFolderLayoutPrefs()
+            val raw = safeGetString(KEY_FOLIO_FOLDER_STYLE)
+            return FolioFolderStyle.fromPersistedName(raw)
         }
         set(value) {
-            prefs.edit().putString(KEY_CINEMA_CARDS_FOLDER_STYLE, value.name).apply()
+            prefs.edit().putString(KEY_FOLIO_FOLDER_STYLE, value.name).apply()
         }
 
     var folderLayoutStyles: FolderLayoutStyles
-        get() = FolderLayoutStyles(
-            cleanList = cleanListFolderStyle,
-            compactList = compactListFolderStyle,
-            glassPockets = glassPocketsFolderStyle,
-            cinemaCards = cinemaCardsFolderStyle
-        )
+        get() {
+            migrateLegacyFolderLayoutPrefs()
+            return FolderLayoutStyles(
+                cleanList = cleanListFolderStyle,
+                compactList = compactListFolderStyle,
+                glassPockets = glassPocketsFolderStyle,
+                folio = folioFolderStyle
+            )
+        }
         set(value) {
             prefs.edit()
                 .putString(KEY_CLEAN_LIST_FOLDER_STYLE, value.cleanList.name)
                 .putString(KEY_COMPACT_LIST_FOLDER_STYLE, value.compactList.name)
                 .putString(KEY_GLASS_POCKETS_FOLDER_STYLE, value.glassPockets.name)
-                .putString(KEY_CINEMA_CARDS_FOLDER_STYLE, value.cinemaCards.name)
+                .putString(KEY_FOLIO_FOLDER_STYLE, value.folio.name)
                 .apply()
         }
 
@@ -2572,7 +2666,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_CLEAN_LIST_FOLDER_STYLE = "folder_style_clean_list"
         private const val KEY_COMPACT_LIST_FOLDER_STYLE = "folder_style_compact_list"
         private const val KEY_GLASS_POCKETS_FOLDER_STYLE = "folder_style_glass_pockets"
-        private const val KEY_CINEMA_CARDS_FOLDER_STYLE = "folder_style_cinema_cards"
+        private const val KEY_FOLIO_FOLDER_STYLE = "folder_style_folio"
         private const val KEY_SORT_FIELD = "sort_field"
         private const val KEY_SORT_ORDER = "sort_order"
         private const val KEY_FOLDER_SORT_FIELD = "folder_sort_field"

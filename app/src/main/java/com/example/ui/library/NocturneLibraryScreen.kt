@@ -246,9 +246,9 @@ import com.example.data.OnyxVaultHeaderLock
 import com.example.data.VideoThumbnailCache
 import com.example.model.BottomTab
 import com.example.model.DecoderMode
-import com.example.model.CinemaCardsFolderStyle
 import com.example.model.CleanListFolderStyle
 import com.example.model.CompactListFolderStyle
+import com.example.model.FolioFolderStyle
 import com.example.model.FolderLayoutStyles
 import com.example.model.FolderSwipeAction
 import com.example.model.FolderViewMode
@@ -3647,7 +3647,8 @@ internal fun OnyxHomeTabContent(
 
     LaunchedEffect(scrollToTopTick) {
         if (scrollToTopTick > 0) {
-            val isGridFolderView = folderViewMode == FolderViewMode.GLASS_POCKETS
+            val isGridFolderView = folderViewMode == FolderViewMode.GLASS_POCKETS ||
+                folderViewMode == FolderViewMode.FOLIO
             if (isGridFolderView) {
                 foldersGridState.animateScrollToItem(0)
             } else {
@@ -4086,36 +4087,35 @@ internal fun OnyxHomeTabContent(
                     }
                 }
 
-                FolderViewMode.CINEMA_CARDS -> {
-                    val cinemaStyle = folderLayoutStyles.cinemaCards
-                    val cardSpacing = when (cinemaStyle) {
-                        CinemaCardsFolderStyle.STRIP -> 10.dp
-                        CinemaCardsFolderStyle.CINEMA -> 14.dp
-                        CinemaCardsFolderStyle.POSTER -> 16.dp
-                    }
-                    LaunchedEffect(foldersListState) {
+                FolderViewMode.FOLIO -> {
+                    val folioStyle = folderLayoutStyles.folio
+                    val isMiniFolio = folioStyle == FolioFolderStyle.MINI
+                    LaunchedEffect(foldersGridState, isMiniFolio) {
                         snapshotFlow {
-                            if (foldersListState.isScrollInProgress) {
+                            if (foldersGridState.isScrollInProgress) {
                                 null
                             } else {
-                                foldersListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                                foldersGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
                             }
                         }
                             .distinctUntilChanged()
                             .collectLatest { lastVisibleItemIndex ->
                                 if (lastVisibleItemIndex == null) return@collectLatest
                                 delay(70L)
-                                if (foldersListState.isScrollInProgress) return@collectLatest
+                                if (foldersGridState.isScrollInProgress) return@collectLatest
                                 val lastFolderIdx = lastVisibleItemIndex - 1
                                 val currentFolders = latestVisibleFolders
                                 if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
-                                    val endIdx = (lastFolderIdx + 3).coerceAtMost(currentFolders.lastIndex)
+                                    val prefetchCount = if (isMiniFolio) 6 else 4
+                                    val endIdx = (lastFolderIdx + prefetchCount).coerceAtMost(currentFolders.lastIndex)
                                     val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
+                                    val w = if (isMiniFolio) 240 else 320
+                                    val h = if (isMiniFolio) 135 else 180
                                     withContext(Dispatchers.IO) {
                                         upcoming.forEach { folder ->
                                             folder.previewVideos.firstOrNull()?.let { front ->
-                                                if (OnyxThumbnailLoader.getFromMemory(front, 480, 270, isVault = false) == null) {
-                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, 480, 270, isVault = false)
+                                                if (OnyxThumbnailLoader.getFromMemory(front, w, h, isVault = false) == null) {
+                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, w, h, isVault = false)
                                                 }
                                             }
                                         }
@@ -4124,58 +4124,26 @@ internal fun OnyxHomeTabContent(
                             }
                     }
                     OnyxAutoHideScrollStateSync(
-                        listState = foldersListState,
+                        gridState = foldersGridState,
                         enabled = isHomeTabActive && selectedFolder == null
                     )
-                    LazyColumn(
-                        state = foldersListState,
+                    LazyVerticalGrid(
+                        state = foldersGridState,
+                        columns = GridCells.Fixed(if (isMiniFolio) 3 else 2),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
                             top = 4.dp,
                             bottom = folderBottomPadding
                         ),
-                        verticalArrangement = Arrangement.spacedBy(cardSpacing),
+                        horizontalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 14.dp),
                         modifier = Modifier
                             .fillMaxSize()
-                            .testTag("folders_cinema_cards_list")
+                            .testTag("folders_folio_grid")
                     ) {
-                        val renderCinemaFolderItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoFolder, Boolean) -> Unit = { folder, isPinned ->
+                        val renderFolioItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
                             val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                            val rightFolderAction = remember(
-                                globalSettings.folderSwipeRightAction,
-                                folder,
-                                onPlayFolder,
-                                handleSwipeHideFolder,
-                                onMarkFolderWatched,
-                                onInspectFolder
-                            ) {
-                                buildFolderSwipeAction(
-                                    action = globalSettings.folderSwipeRightAction,
-                                    folder = folder,
-                                    onPlayFolder = onPlayFolder,
-                                    onHideFolder = handleSwipeHideFolder,
-                                    onMarkFolderWatched = onMarkFolderWatched,
-                                    onInspectFolder = onInspectFolder
-                                )
-                            }
-                            val leftFolderAction = remember(
-                                globalSettings.folderSwipeLeftAction,
-                                folder,
-                                onPlayFolder,
-                                handleSwipeHideFolder,
-                                onMarkFolderWatched,
-                                onInspectFolder
-                            ) {
-                                buildFolderSwipeAction(
-                                    action = globalSettings.folderSwipeLeftAction,
-                                    folder = folder,
-                                    onPlayFolder = onPlayFolder,
-                                    onHideFolder = handleSwipeHideFolder,
-                                    onMarkFolderWatched = onMarkFolderWatched,
-                                    onInspectFolder = onInspectFolder
-                                )
-                            }
                             val onCardClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
                                 {
                                     if (isFolderSelectMode) {
@@ -4188,57 +4156,49 @@ internal fun OnyxHomeTabContent(
                             val onCardLongClick = remember(folder, onFolderLongClick) {
                                 { onFolderLongClick(folder) }
                             }
-                            OnyxSwipeActionRow(
-                                enabled = globalSettings.listSwipeGesturesEnabled &&
-                                    globalSettings.swipeHomeFoldersEnabled &&
-                                    !isFolderSelectMode &&
-                                    (rightFolderAction != null || leftFolderAction != null),
-                                startAction = rightFolderAction,
-                                endAction = leftFolderAction,
-                                pillCornerRadius = 18.dp,
-                                pillHorizontalMargin = 6.dp,
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = OnyxSwipeFadeInSpec,
-                                    fadeOutSpec = OnyxSwipeFadeOutSpec,
-                                    placementSpec = OnyxSwipePlacementSpec
-                                )
-                            ) {
-                                OnyxCinemaBannerFolderCard(
-                                    folder = folder,
-                                    globalSettings = globalSettings,
-                                    style = cinemaStyle,
-                                    isSelected = isFolderSelected,
-                                    isPinned = isPinned,
-                                    isMultiSelectMode = isFolderSelectMode,
-                                    onClick = onCardClick,
-                                    onLongClick = onCardLongClick
-                                )
-                            }
+                            OnyxFolioFolderCard(
+                                folder = folder,
+                                style = folioStyle,
+                                globalSettings = globalSettings,
+                                isSelected = isFolderSelected,
+                                isPinned = isPinned,
+                                isMultiSelectMode = isFolderSelectMode,
+                                onClick = onCardClick,
+                                onLongClick = onCardLongClick
+                            )
                         }
                         if (keyedPinnedFolders.isNotEmpty()) {
-                            item(key = "folders_header_pinned_cinema", contentType = "section_header") {
+                            item(
+                                key = "folders_header_pinned_folio",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "section_header"
+                            ) {
                                 OnyxSectionOverlineHeader(
                                     title = "PINNED",
                                     horizontalPadding = 0.dp,
                                     topPadding = 4.dp,
-                                    bottomPadding = 0.dp
+                                    bottomPadding = 2.dp
                                 )
                             }
-                            items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_cinema_banner" }) { (folder, _) ->
-                                renderCinemaFolderItem(folder, true)
+                            items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_folio_card" }) { (folder, _) ->
+                                renderFolioItem(folder, true)
                             }
                         }
                         if (keyedUnpinnedFolders.isNotEmpty()) {
-                            item(key = "folders_header_cinema", contentType = "section_header") {
+                            item(
+                                key = "folders_header_folio",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "section_header"
+                            ) {
                                 OnyxSectionOverlineHeader(
                                     title = "DEVICE FOLDERS",
                                     horizontalPadding = 0.dp,
                                     topPadding = 4.dp,
-                                    bottomPadding = 0.dp
+                                    bottomPadding = 2.dp
                                 )
                             }
-                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_cinema_banner" }) { (folder, _) ->
-                                renderCinemaFolderItem(folder, false)
+                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_folio_card" }) { (folder, _) ->
+                                renderFolioItem(folder, false)
                             }
                         }
                     }
@@ -4249,12 +4209,13 @@ internal fun OnyxHomeTabContent(
                     val compactFolder = folderViewMode == FolderViewMode.COMPACT_LIST
                     val cleanStyle = folderLayoutStyles.cleanList
                     val compactStyle = folderLayoutStyles.compactList
+                    val isCinemaBannerClean = !compactFolder && cleanStyle == CleanListFolderStyle.CINEMA
                     val isTextOnlyCompact = compactFolder && compactStyle == CompactListFolderStyle.TEXT_ONLY
                     val dividerStartPadding = when {
                         compactFolder && compactStyle == CompactListFolderStyle.FOLDER_ICON -> 16.dp + 46.dp + 13.dp
                         compactFolder -> 16.dp + (onyxTheme.rowFolderThumbWidth * 0.85f).coerceAtLeast(54.dp) + 14.dp
                         cleanStyle == CleanListFolderStyle.SNUG -> 16.dp + (onyxTheme.rowFolderThumbWidth * 0.80f).coerceIn(74.dp, 80.dp) + 12.dp
-                        cleanStyle == CleanListFolderStyle.SHOWCASE -> 16.dp + (onyxTheme.rowFolderThumbWidth * 1.24f).coerceIn(112.dp, 120.dp) + 15.dp
+                        cleanStyle == CleanListFolderStyle.CINEMA -> 16.dp + (onyxTheme.rowFolderThumbWidth * 1.24f).coerceIn(112.dp, 120.dp) + 15.dp
                         else -> 16.dp + onyxTheme.rowFolderThumbWidth + 14.dp
                     }
                     LaunchedEffect(foldersListState, isTextOnlyCompact) {
@@ -4278,9 +4239,17 @@ internal fun OnyxHomeTabContent(
                                     val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
                                     withContext(Dispatchers.IO) {
                                         upcoming.forEach { folder ->
-                                            folder.latestVideo?.let { front ->
-                                                if (OnyxThumbnailLoader.getFromMemory(front, 320, 240, isVault = false) == null) {
-                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, 320, 240, isVault = false)
+                                            if (isCinemaBannerClean) {
+                                                folder.previewVideos.firstOrNull()?.let { front ->
+                                                    if (OnyxThumbnailLoader.getFromMemory(front, 480, 270, isVault = false) == null) {
+                                                        OnyxThumbnailLoader.loadThumbnail(folderContext, front, 480, 270, isVault = false)
+                                                    }
+                                                }
+                                            } else {
+                                                folder.latestVideo?.let { front ->
+                                                    if (OnyxThumbnailLoader.getFromMemory(front, 320, 240, isVault = false) == null) {
+                                                        OnyxThumbnailLoader.loadThumbnail(folderContext, front, 320, 240, isVault = false)
+                                                    }
                                                 }
                                             }
                                         }
@@ -4347,44 +4316,77 @@ internal fun OnyxHomeTabContent(
                             val onRowLongClick = remember(folder, onFolderLongClick) {
                                 { onFolderLongClick(folder) }
                             }
-                            Column(
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = OnyxSwipeFadeInSpec,
-                                    fadeOutSpec = OnyxSwipeFadeOutSpec,
-                                    placementSpec = OnyxSwipePlacementSpec
-                                )
-                            ) {
-                                OnyxSwipeActionRow(
-                                    enabled = globalSettings.listSwipeGesturesEnabled &&
-                                        globalSettings.swipeHomeFoldersEnabled &&
-                                        !isFolderSelectMode &&
-                                        (rightFolderAction != null || leftFolderAction != null),
-                                    startAction = rightFolderAction,
-                                    endAction = leftFolderAction
-                                ) {
-                                    OnyxBorderlessFolderRow(
-                                        folder = folder,
-                                        compact = compactFolder,
-                                        useFilmDeckThumbnail = !compactFolder,
-                                        cleanListStyle = cleanStyle,
-                                        compactListStyle = compactStyle,
-                                        globalSettings = globalSettings,
-                                        isSelected = isFolderSelected,
-                                        isPinned = isPinned,
-                                        isMultiSelectMode = isFolderSelectMode,
-                                        onClick = onRowClick,
-                                        onLongClick = onRowLongClick
-                                    )
-                                }
-                                if (!isTextOnlyCompact) {
-                                    HorizontalDivider(
-                                        color = OnyxHairlineDivider,
-                                        thickness = 0.5.dp,
-                                        modifier = Modifier.padding(
-                                            start = dividerStartPadding,
-                                            end = 16.dp
+                            if (isCinemaBannerClean) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                                        .animateItem(
+                                            fadeInSpec = OnyxSwipeFadeInSpec,
+                                            fadeOutSpec = OnyxSwipeFadeOutSpec,
+                                            placementSpec = OnyxSwipePlacementSpec
                                         )
+                                ) {
+                                    OnyxSwipeActionRow(
+                                        enabled = globalSettings.listSwipeGesturesEnabled &&
+                                            globalSettings.swipeHomeFoldersEnabled &&
+                                            !isFolderSelectMode &&
+                                            (rightFolderAction != null || leftFolderAction != null),
+                                        startAction = rightFolderAction,
+                                        endAction = leftFolderAction,
+                                        pillCornerRadius = 18.dp,
+                                        pillHorizontalMargin = 6.dp
+                                    ) {
+                                        OnyxCinemaBannerFolderCard(
+                                            folder = folder,
+                                            globalSettings = globalSettings,
+                                            isSelected = isFolderSelected,
+                                            isPinned = isPinned,
+                                            isMultiSelectMode = isFolderSelectMode,
+                                            onClick = onRowClick,
+                                            onLongClick = onRowLongClick
+                                        )
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = OnyxSwipeFadeInSpec,
+                                        fadeOutSpec = OnyxSwipeFadeOutSpec,
+                                        placementSpec = OnyxSwipePlacementSpec
                                     )
+                                ) {
+                                    OnyxSwipeActionRow(
+                                        enabled = globalSettings.listSwipeGesturesEnabled &&
+                                            globalSettings.swipeHomeFoldersEnabled &&
+                                            !isFolderSelectMode &&
+                                            (rightFolderAction != null || leftFolderAction != null),
+                                        startAction = rightFolderAction,
+                                        endAction = leftFolderAction
+                                    ) {
+                                        OnyxBorderlessFolderRow(
+                                            folder = folder,
+                                            compact = compactFolder,
+                                            useFilmDeckThumbnail = !compactFolder,
+                                            cleanListStyle = cleanStyle,
+                                            compactListStyle = compactStyle,
+                                            globalSettings = globalSettings,
+                                            isSelected = isFolderSelected,
+                                            isPinned = isPinned,
+                                            isMultiSelectMode = isFolderSelectMode,
+                                            onClick = onRowClick,
+                                            onLongClick = onRowLongClick
+                                        )
+                                    }
+                                    if (!isTextOnlyCompact) {
+                                        HorizontalDivider(
+                                            color = OnyxHairlineDivider,
+                                            thickness = 0.5.dp,
+                                            modifier = Modifier.padding(
+                                                start = dividerStartPadding,
+                                                end = 16.dp
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4741,25 +4743,25 @@ private fun OnyxBorderlessFolderRow(
         isTextOnlyCompact -> 10.dp
         compact -> (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
         cleanListStyle == CleanListFolderStyle.SNUG -> (onyxTheme.rowVerticalPadding * 0.62f).coerceAtLeast(4.dp)
-        cleanListStyle == CleanListFolderStyle.SHOWCASE -> (onyxTheme.rowVerticalPadding * 1.25f).coerceAtLeast(10.dp)
+        cleanListStyle == CleanListFolderStyle.CINEMA -> (onyxTheme.rowVerticalPadding * 1.25f).coerceAtLeast(10.dp)
         else -> onyxTheme.rowVerticalPadding
     }
     val thumbH = when {
         compact -> (onyxTheme.rowThumbnailHeight * 0.85f).coerceAtLeast(40.dp)
         cleanListStyle == CleanListFolderStyle.SNUG -> (onyxTheme.rowThumbnailHeight * 0.82f).coerceIn(44.dp, 50.dp)
-        cleanListStyle == CleanListFolderStyle.SHOWCASE -> (onyxTheme.rowThumbnailHeight * 1.22f).coerceIn(66.dp, 72.dp)
+        cleanListStyle == CleanListFolderStyle.CINEMA -> (onyxTheme.rowThumbnailHeight * 1.22f).coerceIn(66.dp, 72.dp)
         else -> onyxTheme.rowThumbnailHeight
     }
     val thumbW = when {
         compact -> (onyxTheme.rowFolderThumbWidth * 0.85f).coerceAtLeast(54.dp)
         cleanListStyle == CleanListFolderStyle.SNUG -> (onyxTheme.rowFolderThumbWidth * 0.80f).coerceIn(74.dp, 80.dp)
-        cleanListStyle == CleanListFolderStyle.SHOWCASE -> (onyxTheme.rowFolderThumbWidth * 1.24f).coerceIn(112.dp, 120.dp)
+        cleanListStyle == CleanListFolderStyle.CINEMA -> (onyxTheme.rowFolderThumbWidth * 1.24f).coerceIn(112.dp, 120.dp)
         else -> onyxTheme.rowFolderThumbWidth
     }
     val deckPeekStep = when (cleanListStyle) {
         CleanListFolderStyle.SNUG -> 4.5.dp
         CleanListFolderStyle.BALANCED -> 5.5.dp
-        CleanListFolderStyle.SHOWCASE -> 6.5.dp
+        CleanListFolderStyle.CINEMA -> 6.5.dp
     }
     val deckExtraHeight = (deckPeekStep * 2f - 0.5.dp).coerceAtLeast(deckPeekStep)
     val titleFontSize = when {
@@ -4767,7 +4769,7 @@ private fun OnyxBorderlessFolderRow(
         isFolderIconCompact -> 14.5.sp
         compact -> 14.sp
         cleanListStyle == CleanListFolderStyle.SNUG -> 15.sp
-        cleanListStyle == CleanListFolderStyle.SHOWCASE -> 16.5.sp
+        cleanListStyle == CleanListFolderStyle.CINEMA -> 16.5.sp
         else -> 16.sp
     }
     val subtitleFontSize = when {
@@ -4829,7 +4831,7 @@ private fun OnyxBorderlessFolderRow(
                             when (cleanListStyle) {
                                 CleanListFolderStyle.SNUG -> 12.dp
                                 CleanListFolderStyle.BALANCED -> 14.dp
-                                CleanListFolderStyle.SHOWCASE -> 15.dp
+                                CleanListFolderStyle.CINEMA -> 15.dp
                             }
                         )
                     )

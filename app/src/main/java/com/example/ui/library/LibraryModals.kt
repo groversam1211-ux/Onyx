@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
@@ -99,9 +100,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
-import com.example.model.CinemaCardsFolderStyle
 import com.example.model.CleanListFolderStyle
 import com.example.model.CompactListFolderStyle
+import com.example.model.FolioFolderStyle
 import com.example.model.FolderLayoutStyles
 import com.example.model.FolderViewMode
 import com.example.model.GlassPocketsFolderStyle
@@ -432,7 +433,7 @@ fun OnyxSortAndViewBottomSheet(
                     ),
                     listOf(
                         FolderViewMode.GLASS_POCKETS to Icons.Default.Layers,
-                        FolderViewMode.CINEMA_CARDS to Icons.Default.ViewAgenda
+                        FolderViewMode.FOLIO to Icons.Default.FolderCopy
                     )
                 )
                 Column(
@@ -520,10 +521,10 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     }
 
-                    FolderViewMode.CINEMA_CARDS -> CinemaCardsFolderStyle.entries.map { style ->
-                        Triple(style.label, selectedFolderLayoutStyles.cinemaCards == style) {
-                            selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(cinemaCards = style)
-                            onUpdateFolderLayoutStyles { it.copy(cinemaCards = style) }
+                    FolderViewMode.FOLIO -> FolioFolderStyle.entries.map { style ->
+                        Triple(style.label, selectedFolderLayoutStyles.folio == style) {
+                            selectedFolderLayoutStyles = selectedFolderLayoutStyles.copy(folio = style)
+                            onUpdateFolderLayoutStyles { it.copy(folio = style) }
                         }
                     }
                 }

@@ -589,12 +589,12 @@ class UiThemesScrollCrashTest {
             .performTouchInput { swipeUp(); swipeUp(); swipeUp() }
         composeRule.waitForIdle()
 
-        // Switch to Cinema Cards and Glass Pockets grids and fast-scroll them too
-        currentMode = com.example.model.FolderViewMode.CINEMA_CARDS
+        // Switch to Folio and Glass Pockets grids and fast-scroll them too
+        currentMode = com.example.model.FolderViewMode.FOLIO
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("folders_cinema_cards_list")
+        composeRule.onNodeWithTag("folders_folio_grid")
             .performScrollToIndex(24)
-        composeRule.onNodeWithTag("folders_cinema_cards_list")
+        composeRule.onNodeWithTag("folders_folio_grid")
             .performTouchInput { swipeUp(); swipeUp(); swipeUp() }
         composeRule.waitForIdle()
 

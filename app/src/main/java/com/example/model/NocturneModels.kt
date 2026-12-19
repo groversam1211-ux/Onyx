@@ -51,13 +51,13 @@ enum class FolderViewMode(val label: String) {
     CLEAN_LIST("Clean List"),
     COMPACT_LIST("Compact List"),
     GLASS_POCKETS("Glass Pockets"),
-    CINEMA_CARDS("Cinema Cards")
+    FOLIO("Folio")
 }
 
 enum class CleanListFolderStyle(val label: String) {
     SNUG("Snug"),
     BALANCED("Balanced"),
-    SHOWCASE("Showcase")
+    CINEMA("Cinema")
 }
 
 enum class CompactListFolderStyle(val label: String) {
@@ -69,22 +69,31 @@ enum class CompactListFolderStyle(val label: String) {
 enum class GlassPocketsFolderStyle(val label: String) {
     FANNED("Fanned"),
     FROSTED("Frosted"),
-    TABBED("Tabbed");
+    SLEEVE("Sleeve");
 
     companion object {
         fun fromPersistedName(raw: String?): GlassPocketsFolderStyle = when (raw) {
             FANNED.name -> FANNED
             FROSTED.name, "STACKED" -> FROSTED
-            TABBED.name, "THREE_COLUMN" -> TABBED
+            SLEEVE.name -> SLEEVE
             else -> FANNED
         }
     }
 }
 
-enum class CinemaCardsFolderStyle(val label: String) {
-    STRIP("Strip"),
-    CINEMA("Cinema"),
-    POSTER("Poster")
+enum class FolioFolderStyle(val label: String) {
+    CLASSIC("Classic"),
+    MINI("Mini"),
+    CRYSTAL("Crystal");
+
+    companion object {
+        fun fromPersistedName(raw: String?): FolioFolderStyle = when (raw) {
+            CLASSIC.name -> CLASSIC
+            MINI.name, "THREE_COLUMN" -> MINI
+            CRYSTAL.name -> CRYSTAL
+            else -> CLASSIC
+        }
+    }
 }
 
 @Immutable
@@ -92,7 +101,7 @@ data class FolderLayoutStyles(
     val cleanList: CleanListFolderStyle = CleanListFolderStyle.BALANCED,
     val compactList: CompactListFolderStyle = CompactListFolderStyle.THUMBNAIL,
     val glassPockets: GlassPocketsFolderStyle = GlassPocketsFolderStyle.FANNED,
-    val cinemaCards: CinemaCardsFolderStyle = CinemaCardsFolderStyle.CINEMA
+    val folio: FolioFolderStyle = FolioFolderStyle.CLASSIC
 )
 
 enum class SortField(val label: String) {

@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AppBaseThemeMode
-import com.example.model.CinemaCardsFolderStyle
 import com.example.model.GlassPocketsFolderStyle
 import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoFolder
@@ -557,7 +556,7 @@ internal fun FolderOverlayStatusBadges(
 }
 
 // ============================================================================
-// LAYOUT 3: GLASS POCKETS (Fanned | Frosted | Tabbed)
+// LAYOUT 3: GLASS POCKETS (Fanned | Frosted | Sleeve)
 // ============================================================================
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -585,8 +584,8 @@ fun OnyxGlassPocketFolderCard(
             )
             return
         }
-        GlassPocketsFolderStyle.TABBED -> {
-            TabbedPocketFolderCard(
+        GlassPocketsFolderStyle.SLEEVE -> {
+            SleevePocketFolderCard(
                 folder = folder,
                 globalSettings = globalSettings,
                 isSelected = isSelected,
@@ -896,7 +895,7 @@ internal fun PocketDeckSlotCard(
 }
 
 // ============================================================================
-// LAYOUT 4: CINEMA CARDS (Strip | Cinema | Poster)
+// CLEAN LIST BANNER: CINEMA
 // ============================================================================
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -904,7 +903,6 @@ internal fun PocketDeckSlotCard(
 fun OnyxCinemaBannerFolderCard(
     folder: VideoFolder,
     globalSettings: NocturneGlobalSettings,
-    style: CinemaCardsFolderStyle = CinemaCardsFolderStyle.CINEMA,
     isSelected: Boolean = false,
     isPinned: Boolean = false,
     isMultiSelectMode: Boolean = false,
@@ -923,53 +921,15 @@ fun OnyxCinemaBannerFolderCard(
         showTotalSize = globalSettings.showFolderTotalSize
     )
 
-    val rimStep = when (style) {
-        CinemaCardsFolderStyle.STRIP -> 5.dp
-        CinemaCardsFolderStyle.CINEMA -> 6.dp
-        CinemaCardsFolderStyle.POSTER -> 6.5.dp
-    }
-    val frontShape = remember(style) {
-        RoundedCornerShape(
-            when (style) {
-                CinemaCardsFolderStyle.STRIP -> 15.dp
-                CinemaCardsFolderStyle.CINEMA -> 16.dp
-                CinemaCardsFolderStyle.POSTER -> 18.dp
-            }
-        )
-    }
-    val rimCornerRadius = when (style) {
-        CinemaCardsFolderStyle.STRIP -> 13.dp
-        CinemaCardsFolderStyle.CINEMA -> 14.dp
-        CinemaCardsFolderStyle.POSTER -> 16.dp
-    }
-    val sizingModifier = when (style) {
-        CinemaCardsFolderStyle.STRIP -> Modifier
-            .fillMaxWidth()
-            .height(118.dp)
-
-        CinemaCardsFolderStyle.CINEMA -> Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 7f)
-
-        CinemaCardsFolderStyle.POSTER -> Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 10.5f)
-    }
-    val badgePadding = when (style) {
-        CinemaCardsFolderStyle.STRIP -> 9.dp
-        CinemaCardsFolderStyle.CINEMA -> 11.dp
-        CinemaCardsFolderStyle.POSTER -> 12.dp
-    }
-    val titleFontSize = when (style) {
-        CinemaCardsFolderStyle.STRIP -> 16.sp
-        CinemaCardsFolderStyle.CINEMA -> 17.5.sp
-        CinemaCardsFolderStyle.POSTER -> 19.sp
-    }
-    val subtitleFontSize = when (style) {
-        CinemaCardsFolderStyle.STRIP -> 11.sp
-        CinemaCardsFolderStyle.CINEMA -> 11.5.sp
-        CinemaCardsFolderStyle.POSTER -> 12.sp
-    }
+    val rimStep = 6.dp
+    val frontShape = remember { RoundedCornerShape(16.dp) }
+    val rimCornerRadius = 14.dp
+    val sizingModifier = Modifier
+        .fillMaxWidth()
+        .aspectRatio(16f / 7f)
+    val badgePadding = 11.dp
+    val titleFontSize = 17.5.sp
+    val subtitleFontSize = 11.5.sp
 
     Box(
         modifier = Modifier
@@ -1058,12 +1018,8 @@ fun OnyxCinemaBannerFolderCard(
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .padding(
-                        horizontal = if (style == CinemaCardsFolderStyle.POSTER) 16.dp else 15.dp,
-                        vertical = when (style) {
-                            CinemaCardsFolderStyle.STRIP -> 10.dp
-                            CinemaCardsFolderStyle.CINEMA -> 12.dp
-                            CinemaCardsFolderStyle.POSTER -> 14.dp
-                        }
+                        horizontal = 15.dp,
+                        vertical = 12.dp
                     )
             ) {
                 Row(
@@ -1074,7 +1030,7 @@ fun OnyxCinemaBannerFolderCard(
                         imageVector = Icons.Default.Folder,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.size(if (style == CinemaCardsFolderStyle.POSTER) 16.dp else 15.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -1099,7 +1055,7 @@ fun OnyxCinemaBannerFolderCard(
                 }
 
                 if (subtitleText.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(if (style == CinemaCardsFolderStyle.STRIP) 2.dp else 3.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = subtitleText,
                         fontFamily = JetBrainsMonoFontFamily,
