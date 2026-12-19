@@ -33,11 +33,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -48,11 +53,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.model.AppBaseThemeMode
 import com.example.model.GlassPocketsFolderStyle
 import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
+import com.example.ui.components.OnyxAnimatedBadgeCheckbox
+import com.example.ui.components.OnyxMotion
+import com.example.ui.components.performSelectionToggleHaptic
+import com.example.ui.components.rememberCheckboxToggleBounce
+import com.example.ui.components.rememberSelectionProgress
+import com.example.ui.components.rememberUnselectedDimAlpha
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.OnyxThemeState
@@ -428,12 +440,18 @@ internal fun FolderSelectionCheckboxBadge(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val bounceScale = rememberCheckboxToggleBounce(isSelected)
     val badgeSize = if (compact) 20.dp else 24.dp
     val iconSize = if (compact) 13.5.dp else 16.dp
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(badgeSize)
+            .graphicsLayer {
+                val s = bounceScale.value
+                scaleX = s
+                scaleY = s
+            }
             .clip(CircleShape)
             .background(Color(0xC2090B10))
             .border(
@@ -624,22 +642,35 @@ fun OnyxGlassPocketFolderCard(
     val frameShape = PocketFrameShapeTwoCol
 
     val lipHighlightBrush = if (onyxTheme.isLightTheme) PocketLipLightBrush else PocketLipDarkBrush
-    val pocketSleeveBorderColor = when {
-        isSelected -> onyxTheme.accentColor
+    val basePocketSleeveBorderColor = when {
         onyxTheme.isLightTheme -> Color(0xFF0F172A).copy(alpha = 0.12f)
         onyxTheme.baseThemeMode == AppBaseThemeMode.AMOLED -> Color.White.copy(alpha = 0.20f)
         else -> onyxTheme.glassBorderColor
     }
+    val accentColor = onyxTheme.accentColor
+    // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawWithContent {}
+    val selectionProgressState = rememberSelectionProgress(isSelected)
+    val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
 
-    // No outer rectangular box/border wrapping the top half:
-    // Thumbnails sit openly against the page background and tuck cleanly into the lower frosted sleeve.
+    // No outer rectangular box/border clipping the top half:
+    // Thumbnails sit openly against the page background, glide upward on select, and tuck inside the sleeve.
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(cardHeight)
-            .clip(outerShape)
+            .zIndex(if (isSelected) 1f else 0f)
+            .graphicsLayer {
+                val p = selectionProgressState.value
+                val s = 1f + (OnyxMotion.SelectedCardScale - 1f) * p
+                scaleX = s
+                scaleY = s
+                alpha = dimAlphaState.value
+            }
             .combinedClickable(
-                onClick = onClick,
+                onClick = {
+                    if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
+                    onClick()
+                },
                 onLongClick = if (onLongClick != null) {
                     {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -649,7 +680,7 @@ fun OnyxGlassPocketFolderCard(
             )
             .testTag("folder_glass_pocket_${folder.bucketId}")
     ) {
-        // Default 2-column Fanned Glass Pockets (kept 100% identical)
+        // Default 2-column Fanned Glass Pockets (resting layout identical, lifts & fans wider on select)
         Box(
             contentAlignment = Alignment.BottomCenter,
             modifier = Modifier
@@ -668,8 +699,10 @@ fun OnyxGlassPocketFolderCard(
                     .fillMaxWidth(0.65f)
                     .height(78.dp)
                     .graphicsLayer {
-                        translationX = (-20).dp.toPx()
-                        rotationZ = -10.0f
+                        val p = selectionProgressState.value
+                        translationX = (-20f - 2.5f * p).dp.toPx()
+                        translationY = (-8f * p).dp.toPx()
+                        rotationZ = -10.0f - 4.0f * p
                     }
             )
             PocketDeckSlotCard(
@@ -682,8 +715,10 @@ fun OnyxGlassPocketFolderCard(
                     .fillMaxWidth(0.65f)
                     .height(78.dp)
                     .graphicsLayer {
-                        translationX = 20.dp.toPx()
-                        rotationZ = 10.0f
+                        val p = selectionProgressState.value
+                        translationX = (20f + 2.5f * p).dp.toPx()
+                        translationY = (-8f * p).dp.toPx()
+                        rotationZ = 10.0f + 4.0f * p
                     }
             )
             PocketPrimaryFrontCard(
@@ -691,11 +726,13 @@ fun OnyxGlassPocketFolderCard(
                 shape = frameShape,
                 spec = spec,
                 isSelected = isSelected,
-                accentColor = onyxTheme.accentColor,
+                accentColor = accentColor,
                 modifier = Modifier
                     .fillMaxWidth(0.76f)
                     .height(88.dp)
-                    .offset(y = 10.dp)
+                    .graphicsLayer {
+                        translationY = (10f - 6f * selectionProgressState.value).dp.toPx()
+                    }
             )
         }
 
@@ -720,10 +757,32 @@ fun OnyxGlassPocketFolderCard(
                     useLiveBackdropBlur = false
                 )
                 .border(
-                    width = if (isSelected) 1.8.dp else 0.85.dp,
-                    color = pocketSleeveBorderColor,
+                    width = 0.85.dp,
+                    color = basePocketSleeveBorderColor,
                     shape = pocketLipShape
                 )
+                .drawWithCache {
+                    val cornerPx = 22.dp.toPx()
+                    val stroke = Stroke(width = 1.8.dp.toPx())
+                    val borderPath = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                left = 0f,
+                                top = 0f,
+                                right = size.width,
+                                bottom = size.height,
+                                cornerRadius = CornerRadius(cornerPx, cornerPx)
+                            )
+                        )
+                    }
+                    onDrawWithContent {
+                        drawContent()
+                        val p = selectionProgressState.value
+                        if (p > 0.001f) {
+                            drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
+                        }
+                    }
+                }
         ) {
             // Luminous top-edge specular lip highlight
             Box(
@@ -803,15 +862,16 @@ fun OnyxGlassPocketFolderCard(
                 .padding(top = if (isThreeCol) 4.dp else 6.dp, end = if (isThreeCol) 4.dp else 6.dp)
         )
 
-        if (isMultiSelectMode) {
-            FolderSelectionCheckboxBadge(
-                isSelected = isSelected,
-                compact = isThreeCol,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = if (isThreeCol) 4.dp else 6.dp, start = if (isThreeCol) 4.dp else 6.dp)
-            )
-        }
+        OnyxAnimatedBadgeCheckbox(
+            visible = isMultiSelectMode,
+            isSelected = isSelected,
+            contentDescription = "Select Folder",
+            accentColor = accentColor,
+            compact = isThreeCol,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = if (isThreeCol) 4.dp else 6.dp, start = if (isThreeCol) 4.dp else 6.dp)
+        )
     }
 }
 
@@ -931,11 +991,20 @@ fun OnyxCinemaBannerFolderCard(
     val titleFontSize = 17.5.sp
     val subtitleFontSize = 11.5.sp
 
+    val accentColor = onyxTheme.accentColor
+    val selectionProgressState = rememberSelectionProgress(isSelected)
+    val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .zIndex(if (isSelected) 1f else 0f)
+            .graphicsLayer { alpha = dimAlphaState.value }
             .combinedClickable(
-                onClick = onClick,
+                onClick = {
+                    if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
+                    onClick()
+                },
                 onLongClick = if (onLongClick != null) {
                     {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -961,10 +1030,32 @@ fun OnyxCinemaBannerFolderCard(
                 .clip(frontShape)
                 .background(spec.cardFallbackBg)
                 .border(
-                    width = if (isSelected) 1.8.dp else spec.frontBorderWidth,
-                    color = if (isSelected) onyxTheme.accentColor else spec.frontBorderColor,
+                    width = spec.frontBorderWidth,
+                    color = spec.frontBorderColor,
                     shape = frontShape
                 )
+                .drawWithCache {
+                    val cornerPx = 16.dp.toPx()
+                    val stroke = Stroke(width = 1.8.dp.toPx())
+                    val borderPath = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                left = 0f,
+                                top = 0f,
+                                right = size.width,
+                                bottom = size.height,
+                                cornerRadius = CornerRadius(cornerPx, cornerPx)
+                            )
+                        )
+                    }
+                    onDrawWithContent {
+                        drawContent()
+                        val p = selectionProgressState.value
+                        if (p > 0.001f) {
+                            drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
+                        }
+                    }
+                }
         ) {
             val primaryVideo = previewVideos.firstOrNull()
             if (primaryVideo != null) {
@@ -974,6 +1065,11 @@ fun OnyxCinemaBannerFolderCard(
                     targetHeightPx = 270,
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            val s = 1f + (OnyxMotion.SelectedThumbZoomScale - 1f) * selectionProgressState.value
+                            scaleX = s
+                            scaleY = s
+                        }
                         .drawWithContent {
                             drawContent()
                             // Smooth Apple TV-style readability scrim drawn in one pass (zero extra child Boxes)
@@ -992,14 +1088,15 @@ fun OnyxCinemaBannerFolderCard(
                 )
             }
 
-            if (isMultiSelectMode) {
-                FolderSelectionCheckboxBadge(
-                    isSelected = isSelected,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(badgePadding)
-                )
-            }
+            OnyxAnimatedBadgeCheckbox(
+                visible = isMultiSelectMode,
+                isSelected = isSelected,
+                contentDescription = "Select Folder",
+                accentColor = accentColor,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(badgePadding)
+            )
 
             // Top-right corner: Sleek compact frosted NEW / LAST badges
             FolderOverlayStatusBadges(

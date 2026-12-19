@@ -66,12 +66,21 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import com.example.ui.components.OnyxAnimatedBadgeCheckbox
+import com.example.ui.components.OnyxMotion
+import com.example.ui.components.performSelectionToggleHaptic
+import com.example.ui.components.rememberSelectionProgress
+import com.example.ui.components.rememberUnselectedDimAlpha
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -491,32 +500,28 @@ internal fun FrostedPocketFolderCard(
         compactUnits = false
     )
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.975f else 1f,
-        animationSpec = spring(stiffness = 620f, dampingRatio = 0.72f),
-        label = "frosted_pocket_scale"
-    )
-    val thumbLiftDp by animateDpAsState(
-        targetValue = if (isPressed) (-3).dp else 0.dp,
-        animationSpec = spring(stiffness = 620f, dampingRatio = 0.72f),
-        label = "frosted_pocket_lift"
-    )
+    // Zero-recomposition GPU states read strictly inside graphicsLayer {} and drawWithContent {}
+    val selectionProgressState = rememberSelectionProgress(isSelected)
+    val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+    val accentColor = onyxTheme.accentColor
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(154.dp)
+            .zIndex(if (isSelected) 1f else 0f)
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                val p = selectionProgressState.value
+                val s = 1f + (OnyxMotion.SelectedCardScale - 1f) * p
+                scaleX = s
+                scaleY = s
+                alpha = dimAlphaState.value
             }
-            .clip(FrostedPouchShape)
             .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
+                onClick = {
+                    if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
+                    onClick()
+                },
                 onLongClick = if (onLongClick != null) {
                     {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -536,7 +541,6 @@ internal fun FrostedPocketFolderCard(
                 .height(112.dp)
                 .padding(start = 6.dp, end = 6.dp, top = 2.dp)
                 .graphicsLayer {
-                    translationY = thumbLiftDp.toPx()
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
                 .drawWithContent {
@@ -557,9 +561,10 @@ internal fun FrostedPocketFolderCard(
                     .fillMaxWidth(0.64f)
                     .height(76.dp)
                     .graphicsLayer {
-                        translationX = (-17).dp.toPx()
-                        translationY = (-18).dp.toPx()
-                        rotationZ = -7.0f
+                        val p = selectionProgressState.value
+                        translationX = (-17f - 2.5f * p).dp.toPx()
+                        translationY = (-18f - 8f * p).dp.toPx()
+                        rotationZ = -7.0f - 4.0f * p
                     }
             )
             PocketDeckSlotCard(
@@ -572,9 +577,10 @@ internal fun FrostedPocketFolderCard(
                     .fillMaxWidth(0.64f)
                     .height(76.dp)
                     .graphicsLayer {
-                        translationX = 17.dp.toPx()
-                        translationY = (-14).dp.toPx()
-                        rotationZ = 7.0f
+                        val p = selectionProgressState.value
+                        translationX = (17f + 2.5f * p).dp.toPx()
+                        translationY = (-14f - 8f * p).dp.toPx()
+                        rotationZ = 7.0f + 4.0f * p
                     }
             )
             PocketPrimaryFrontCard(
@@ -582,12 +588,12 @@ internal fun FrostedPocketFolderCard(
                 shape = FrostedThumbShape,
                 spec = deckSpec,
                 isSelected = isSelected,
-                accentColor = onyxTheme.accentColor,
+                accentColor = accentColor,
                 modifier = Modifier
                     .fillMaxWidth(0.76f)
                     .height(84.dp)
                     .graphicsLayer {
-                        translationY = (-2).dp.toPx()
+                        translationY = (-2f - 6f * selectionProgressState.value).dp.toPx()
                     }
             )
         }
@@ -599,13 +605,29 @@ internal fun FrostedPocketFolderCard(
                 .fillMaxWidth()
                 .height(88.dp)
                 .clip(FrostedPouchShape)
-                .then(
-                    if (isSelected) {
-                        Modifier.border(1.8.dp, onyxTheme.accentColor, FrostedPouchShape)
-                    } else {
-                        Modifier.border(1.dp, frostSpec.specularBorderBrush, FrostedPouchShape)
+                .border(1.dp, frostSpec.specularBorderBrush, FrostedPouchShape)
+                .drawWithCache {
+                    val cornerPx = 22.dp.toPx()
+                    val stroke = Stroke(width = 1.8.dp.toPx())
+                    val borderPath = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                left = 0f,
+                                top = 0f,
+                                right = size.width,
+                                bottom = size.height,
+                                cornerRadius = CornerRadius(cornerPx, cornerPx)
+                            )
+                        )
                     }
-                )
+                    onDrawWithContent {
+                        drawContent()
+                        val p = selectionProgressState.value
+                        if (p > 0.001f) {
+                            drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
+                        }
+                    }
+                }
         ) {
             PocketAmbientColorBleedLayer(
                 video = frontVideo,
@@ -678,15 +700,16 @@ internal fun FrostedPocketFolderCard(
                 .padding(top = 6.dp, end = 6.dp)
         )
 
-        if (isMultiSelectMode) {
-            FolderSelectionCheckboxBadge(
-                isSelected = isSelected,
-                compact = false,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 6.dp, start = 6.dp)
-            )
-        }
+        OnyxAnimatedBadgeCheckbox(
+            visible = isMultiSelectMode,
+            isSelected = isSelected,
+            contentDescription = "Select Folder",
+            accentColor = accentColor,
+            compact = false,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 6.dp, start = 6.dp)
+        )
     }
 }
 
@@ -1848,15 +1871,28 @@ private fun SleevePocketFolderCardContent(
         targetHeightPx = 140
     )
 
-    val outerBorderColor = if (isSelected) onyxTheme.accentColor else sleeveSpec.outerBorderColor
-    val outerBorderWidthDp = if (isSelected) 1.8f else 0.8f
+    val accentColor = onyxTheme.accentColor
+    // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawBehind {}
+    val selectionProgressState = rememberSelectionProgress(isSelected)
+    val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1.20f)
+            .zIndex(if (isSelected) 1f else 0f)
+            .graphicsLayer {
+                val p = selectionProgressState.value
+                val s = 1f + (OnyxMotion.SelectedCardScale - 1f) * p
+                scaleX = s
+                scaleY = s
+                alpha = dimAlphaState.value
+            }
             .combinedClickable(
-                onClick = onClick,
+                onClick = {
+                    if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
+                    onClick()
+                },
                 onLongClick = if (onLongClick != null) {
                     {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1889,10 +1925,14 @@ private fun SleevePocketFolderCardContent(
                 }
                 val backCardPivot = Offset(backLeft + backW * 0.5f, backTop + backH * 0.5f)
                 val backStroke = Stroke(width = 1.dp.toPx())
+                val slideOutPx = 9.dp.toPx()
                 onDrawBehind {
-                    rotate(degrees = 3.2f, pivot = backCardPivot) {
-                        drawPath(backCardPath, color = sleeveSpec.placeholderFillFar)
-                        drawPath(backCardPath, color = sleeveSpec.cardBackEdgeStrokeColor, style = backStroke)
+                    val p = selectionProgressState.value
+                    translate(left = slideOutPx * p) {
+                        rotate(degrees = 3.2f + 2.5f * p, pivot = backCardPivot) {
+                            drawPath(backCardPath, color = sleeveSpec.placeholderFillFar)
+                            drawPath(backCardPath, color = sleeveSpec.cardBackEdgeStrokeColor, style = backStroke)
+                        }
                     }
                 }
             }
@@ -1912,9 +1952,10 @@ private fun SleevePocketFolderCardContent(
                 .fillMaxWidth(0.58f)
                 .fillMaxHeight(0.78f)
                 .graphicsLayer {
-                    translationX = (-3.5).dp.toPx()
+                    val p = selectionProgressState.value
+                    translationX = (-3.5f + 7.5f * p).dp.toPx()
                     translationY = 3.dp.toPx()
-                    rotationZ = -2.2f
+                    rotationZ = -2.2f + 2.0f * p
                 }
         )
 
@@ -1927,13 +1968,16 @@ private fun SleevePocketFolderCardContent(
             targetWidthPx = 220,
             targetHeightPx = 140,
             isSelected = isSelected,
-            accentColor = onyxTheme.accentColor,
+            accentColor = accentColor,
             onBitmapReady = onFrontBitmapReady,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 3.dp)
                 .fillMaxWidth(0.62f)
                 .fillMaxHeight(0.84f)
+                .graphicsLayer {
+                    translationX = (6f * selectionProgressState.value).dp.toPx()
+                }
         )
 
         // Foreground frosted left slipcase drawn directly with GPU drawPath + ShaderBrush(ImageShader)
@@ -1971,7 +2015,8 @@ private fun SleevePocketFolderCardContent(
                         startY = size.height - bottomDepthPx,
                         endY = size.height
                     )
-                    val outerStroke = Stroke(width = outerBorderWidthDp.dp.toPx())
+                    val outerStroke = Stroke(width = 0.8.dp.toPx())
+                    val selectedStroke = Stroke(width = 1.8.dp.toPx())
                     onDrawBehind {
                         drawPath(sleevePath, color = sleeveSpec.frostBaseColor)
                         if (blurBrush != null) {
@@ -1991,19 +2036,24 @@ private fun SleevePocketFolderCardContent(
                             topLeft = Offset(size.width - lipWidthPx, lipTopInsetPx),
                             size = Size(lipWidthPx, lipHeightPx)
                         )
-                        drawPath(sleevePath, color = outerBorderColor, style = outerStroke)
+                        drawPath(sleevePath, color = sleeveSpec.outerBorderColor, style = outerStroke)
+                        val p = selectionProgressState.value
+                        if (p > 0.001f) {
+                            drawPath(sleevePath, color = accentColor.copy(alpha = p), style = selectedStroke)
+                        }
                     }
                 }
         ) {
-            if (isMultiSelectMode) {
-                FolderSelectionCheckboxBadge(
-                    isSelected = isSelected,
-                    compact = false,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(top = 8.dp, start = 8.dp)
-                )
-            }
+            OnyxAnimatedBadgeCheckbox(
+                visible = isMultiSelectMode,
+                isSelected = isSelected,
+                contentDescription = "Select Folder",
+                accentColor = accentColor,
+                compact = false,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 8.dp, start = 8.dp)
+            )
 
             if (showNew || showLast) {
                 FolioCompactStatusPills(

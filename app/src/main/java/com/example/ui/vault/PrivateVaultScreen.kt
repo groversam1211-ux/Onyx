@@ -89,7 +89,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -112,12 +121,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+import com.example.ui.components.OnyxAnimatedBadgeCheckbox
+import com.example.ui.components.OnyxAnimatedInlineCheckbox
 import com.example.ui.components.OnyxAutoHideScrollStateSync
+import com.example.ui.components.OnyxMotion
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.OnyxSwipeFadeInSpec
 import com.example.ui.components.OnyxSwipeFadeOutSpec
+import com.example.ui.components.performSelectionToggleHaptic
+import com.example.ui.components.rememberOnyxReducedMotion
+import com.example.ui.components.rememberSelectionProgress
+import com.example.ui.components.rememberUnselectedDimAlpha
 import com.example.ui.components.OnyxSwipePlacementSpec
 import com.example.ui.library.OnyxSelectionSelectAllToggleButton
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -511,6 +527,9 @@ fun PrivateVaultScreen(
                                 }
                                 var showCardMenu by remember(itemKey) { mutableStateOf(false) }
 
+                                val selectionProgressState = rememberSelectionProgress(isSelected)
+                                val dimAlphaState = rememberUnselectedDimAlpha(isVaultSelectionActive, isSelected)
+
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -519,9 +538,11 @@ fun PrivateVaultScreen(
                                             fadeOutSpec = OnyxSwipeFadeOutSpec,
                                             placementSpec = OnyxSwipePlacementSpec
                                         )
+                                        .graphicsLayer { alpha = dimAlphaState.value }
                                         .combinedClickable(
                                             onClick = {
                                                 if (isVaultSelectionActive) {
+                                                    haptic.performSelectionToggleHaptic()
                                                     toggleSelection()
                                                 } else {
                                                     onPlayVaultVideo(video, vaultVideos)
@@ -541,23 +562,53 @@ fun PrivateVaultScreen(
                                             .clip(thumbShape)
                                             .background(Color(0xFF141416))
                                             .border(
-                                                width = if (isSelected) 1.5.dp else 0.6.dp,
-                                                color = if (isSelected) accent else Color.White.copy(alpha = 0.10f),
+                                                width = 0.6.dp,
+                                                color = Color.White.copy(alpha = 0.10f),
                                                 shape = thumbShape
                                             )
+                                            .drawWithCache {
+                                                val cornerPx = onyxTheme.thumbnailCornerRadius.toPx()
+                                                val stroke = Stroke(width = 1.6.dp.toPx())
+                                                val borderPath = Path().apply {
+                                                    addRoundRect(
+                                                        RoundRect(
+                                                            left = 0f,
+                                                            top = 0f,
+                                                            right = size.width,
+                                                            bottom = size.height,
+                                                            cornerRadius = CornerRadius(cornerPx, cornerPx)
+                                                        )
+                                                    )
+                                                }
+                                                onDrawWithContent {
+                                                    drawContent()
+                                                    val p = selectionProgressState.value
+                                                    if (p > 0.001f) {
+                                                        drawPath(borderPath, color = accent.copy(alpha = p), style = stroke)
+                                                    }
+                                                }
+                                            }
                                     ) {
-                                        thumbnailContent(video, Modifier.fillMaxSize())
-                                        if (isVaultSelectionActive) {
-                                            Icon(
-                                                imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                                                contentDescription = "Select Vault Video",
-                                                tint = if (isSelected) accent else Color.White,
-                                                modifier = Modifier
-                                                    .align(Alignment.TopStart)
-                                                    .padding(6.dp)
-                                                    .size(18.dp)
-                                            )
-                                        }
+                                        thumbnailContent(
+                                            video,
+                                            Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    val s = 1f + (OnyxMotion.SelectedThumbZoomScale - 1f) * selectionProgressState.value
+                                                    scaleX = s
+                                                    scaleY = s
+                                                }
+                                        )
+                                        OnyxAnimatedBadgeCheckbox(
+                                            visible = isVaultSelectionActive,
+                                            isSelected = isSelected,
+                                            contentDescription = "Select Vault Video",
+                                            accentColor = accent,
+                                            compact = true,
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(6.dp)
+                                        )
                                         if (durationLabel.isNotEmpty()) {
                                             Box(
                                                 modifier = Modifier
@@ -788,14 +839,32 @@ fun PrivateVaultScreen(
                                     startAction = restoreSwipeAction,
                                     endAction = deleteSwipeAction
                                 ) {
+                                    val selectionProgressState = rememberSelectionProgress(isSelected)
+                                    val dimAlphaState = rememberUnselectedDimAlpha(isVaultSelectionActive, isSelected)
+                                    val selectedHighlightColor = onyxTheme.activeTabPillColor
+
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(if (isSelected) onyxTheme.activeTabPillColor else Color.Transparent)
+                                            .graphicsLayer { alpha = dimAlphaState.value }
+                                            .drawBehind {
+                                                val p = selectionProgressState.value
+                                                if (p > 0.001f) {
+                                                    drawRect(color = selectedHighlightColor.copy(alpha = p))
+                                                    val inset = 0.6.dp.toPx()
+                                                    drawRect(
+                                                        color = accent.copy(alpha = p * 0.72f),
+                                                        topLeft = Offset(inset, inset),
+                                                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                                                        style = Stroke(width = 1.2.dp.toPx())
+                                                    )
+                                                }
+                                            }
                                             .combinedClickable(
                                                 onClick = {
                                                     if (isVaultSelectionActive) {
+                                                        haptic.performSelectionToggleHaptic()
                                                         toggleSelection()
                                                     } else {
                                                         onPlayVaultVideo(video, vaultVideos)
@@ -812,16 +881,13 @@ fun PrivateVaultScreen(
                                                 else "vault_video_item_${video.id}"
                                             )
                                     ) {
-                                        if (isVaultSelectionActive) {
-                                            Icon(
-                                                imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                                                contentDescription = "Select Vault Video",
-                                                tint = if (isSelected) TextPrimary else TextSecondary,
-                                                modifier = Modifier
-                                                    .padding(end = 10.dp)
-                                                    .size(20.dp)
-                                            )
-                                        }
+                                        OnyxAnimatedInlineCheckbox(
+                                            visible = isVaultSelectionActive,
+                                            isSelected = isSelected,
+                                            contentDescription = "Select Vault Video",
+                                            checkedTint = accent,
+                                            uncheckedTint = TextSecondary
+                                        )
 
                                         Box(
                                             modifier = Modifier
@@ -830,12 +896,43 @@ fun PrivateVaultScreen(
                                                 .clip(thumbShape)
                                                 .background(Color(0xFF141416))
                                                 .border(
-                                                    width = if (isSelected) 1.4.dp else 0.6.dp,
-                                                    color = if (isSelected) accent else Color.White.copy(alpha = 0.10f),
+                                                    width = 0.6.dp,
+                                                    color = Color.White.copy(alpha = 0.10f),
                                                     shape = thumbShape
                                                 )
+                                                .drawWithCache {
+                                                    val cornerPx = onyxTheme.thumbnailCornerRadius.toPx()
+                                                    val stroke = Stroke(width = 1.5.dp.toPx())
+                                                    val borderPath = Path().apply {
+                                                        addRoundRect(
+                                                            RoundRect(
+                                                                left = 0f,
+                                                                top = 0f,
+                                                                right = size.width,
+                                                                bottom = size.height,
+                                                                cornerRadius = CornerRadius(cornerPx, cornerPx)
+                                                            )
+                                                        )
+                                                    }
+                                                    onDrawWithContent {
+                                                        drawContent()
+                                                        val p = selectionProgressState.value
+                                                        if (p > 0.001f) {
+                                                            drawPath(borderPath, color = accent.copy(alpha = p), style = stroke)
+                                                        }
+                                                    }
+                                                }
                                         ) {
-                                            thumbnailContent(video, Modifier.fillMaxSize())
+                                            thumbnailContent(
+                                                video,
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .graphicsLayer {
+                                                        val s = 1f + (OnyxMotion.SelectedThumbZoomScale - 1f) * selectionProgressState.value
+                                                        scaleX = s
+                                                        scaleY = s
+                                                    }
+                                            )
                                             if (durationLabel.isNotEmpty()) {
                                                 Box(
                                                     modifier = Modifier
@@ -1012,10 +1109,11 @@ fun PrivateVaultScreen(
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 16.dp, bottom = selectionBarBottomPadding)
                     ) {
+                        val reducedMotion = rememberOnyxReducedMotion()
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isVaultSelectionActive,
-                            enter = slideInVertically { it } + fadeIn(),
-                            exit = slideOutVertically { it } + fadeOut()
+                            enter = OnyxMotion.selectionBarEnter(reducedMotion),
+                            exit = OnyxMotion.selectionBarExit(reducedMotion)
                         ) {
                             VaultMultiSelectBatchBar(
                                 selectedCount = selectedVaultUris.size,
