@@ -142,7 +142,7 @@ enum class NavBarScrollSensitivity(
     val label: String,
     val thresholdDp: Float
 ) {
-    LOW("Low", 110f),
+    LOW("Low", 96f),
     BALANCED("Balanced", 64f),
     HIGH("High", 32f);
 

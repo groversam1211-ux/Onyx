@@ -117,16 +117,23 @@ class OnyxAutoHideScrollTracker(
  */
 private class ScrollAccumulationHolder {
     var accumulatedDeltaY: Float = 0f
+    var oppositeJitterDeltaY: Float = 0f
     var isScrollAtTop: Boolean = true
     var canListScroll: Boolean = false
     var canListScrollForward: Boolean = true
+
+    fun resetAccumulators() {
+        accumulatedDeltaY = 0f
+        oppositeJitterDeltaY = 0f
+    }
 }
 
 @Stable
 class OnyxAutoHideScrollController(
     private val barModeState: State<NavigationBarMode>,
     private val isForcedVisibleState: State<Boolean>,
-    private val sensitivityThresholdPxState: State<Float>
+    private val sensitivityThresholdPxState: State<Float>,
+    private val jitterTolerancePxState: State<Float> = mutableStateOf(6f)
 ) {
     var isBarHidden by mutableStateOf(false)
         private set
@@ -155,54 +162,8 @@ class OnyxAutoHideScrollController(
 
     val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (shouldStayVisible()) {
+            if (shouldStayVisible() || !scrollHolder.canListScroll || (scrollHolder.isScrollAtTop && available.y >= 0f)) {
                 reveal()
-                return Offset.Zero
-            }
-            if (source != NestedScrollSource.UserInput) {
-                return Offset.Zero
-            }
-            if (!scrollHolder.canListScroll) {
-                reveal()
-                return Offset.Zero
-            }
-            if (scrollHolder.isScrollAtTop && available.y >= 0f) {
-                reveal()
-                return Offset.Zero
-            }
-            if (abs(available.y) <= abs(available.x) || abs(available.y) < 0.5f) {
-                return Offset.Zero
-            }
-
-            val thresholdPx = sensitivityThresholdPxState.value.coerceAtLeast(1f)
-            if (available.y < 0f) {
-                // Scrolling down the list (finger moving up) -> hide once threshold is exceeded
-                if (isBarHidden) {
-                    scrollHolder.accumulatedDeltaY = 0f
-                    return Offset.Zero
-                }
-                if (scrollHolder.accumulatedDeltaY > 0f) {
-                    scrollHolder.accumulatedDeltaY = 0f
-                }
-                scrollHolder.accumulatedDeltaY += available.y
-                if (scrollHolder.accumulatedDeltaY <= -thresholdPx) {
-                    isBarHidden = true
-                    scrollHolder.accumulatedDeltaY = 0f
-                }
-            } else {
-                // Scrolling up toward top (finger moving down) -> show once threshold is exceeded
-                if (!isBarHidden) {
-                    scrollHolder.accumulatedDeltaY = 0f
-                    return Offset.Zero
-                }
-                if (scrollHolder.accumulatedDeltaY < 0f) {
-                    scrollHolder.accumulatedDeltaY = 0f
-                }
-                scrollHolder.accumulatedDeltaY += available.y
-                if (scrollHolder.accumulatedDeltaY >= thresholdPx) {
-                    isBarHidden = false
-                    scrollHolder.accumulatedDeltaY = 0f
-                }
             }
             return Offset.Zero
         }
@@ -211,12 +172,85 @@ class OnyxAutoHideScrollController(
             consumed: Offset,
             available: Offset,
             source: NestedScrollSource
-        ): Offset = Offset.Zero
+        ): Offset {
+            if (shouldStayVisible() || !scrollHolder.canListScroll) {
+                reveal()
+                return Offset.Zero
+            }
+            if (scrollHolder.isScrollAtTop && consumed.y >= 0f) {
+                reveal()
+                return Offset.Zero
+            }
+            if (consumed.y == 0f || abs(consumed.y) <= abs(consumed.x)) {
+                return Offset.Zero
+            }
+
+            val thresholdPx = sensitivityThresholdPxState.value.coerceAtLeast(1f)
+            val jitterTolerancePx = jitterTolerancePxState.value.coerceAtLeast(0f)
+
+            if (consumed.y < 0f) {
+                // Scrolling down the list (content moving up) -> hide once threshold is exceeded
+                if (isBarHidden) {
+                    if (scrollHolder.accumulatedDeltaY > 0f) {
+                        scrollHolder.oppositeJitterDeltaY += consumed.y
+                        if (abs(scrollHolder.oppositeJitterDeltaY) >= jitterTolerancePx) {
+                            scrollHolder.resetAccumulators()
+                        }
+                    } else {
+                        scrollHolder.resetAccumulators()
+                    }
+                    return Offset.Zero
+                }
+                if (scrollHolder.accumulatedDeltaY > 0f) {
+                    scrollHolder.oppositeJitterDeltaY += consumed.y
+                    if (abs(scrollHolder.oppositeJitterDeltaY) < jitterTolerancePx) {
+                        return Offset.Zero
+                    }
+                    scrollHolder.accumulatedDeltaY = scrollHolder.oppositeJitterDeltaY
+                    scrollHolder.oppositeJitterDeltaY = 0f
+                } else {
+                    scrollHolder.oppositeJitterDeltaY = 0f
+                    scrollHolder.accumulatedDeltaY += consumed.y
+                }
+                if (scrollHolder.accumulatedDeltaY <= -thresholdPx) {
+                    isBarHidden = true
+                    scrollHolder.resetAccumulators()
+                }
+            } else {
+                // Scrolling up toward top (content moving down) -> show once threshold is exceeded
+                if (!isBarHidden) {
+                    if (scrollHolder.accumulatedDeltaY < 0f) {
+                        scrollHolder.oppositeJitterDeltaY += consumed.y
+                        if (scrollHolder.oppositeJitterDeltaY >= jitterTolerancePx) {
+                            scrollHolder.resetAccumulators()
+                        }
+                    } else {
+                        scrollHolder.resetAccumulators()
+                    }
+                    return Offset.Zero
+                }
+                if (scrollHolder.accumulatedDeltaY < 0f) {
+                    scrollHolder.oppositeJitterDeltaY += consumed.y
+                    if (scrollHolder.oppositeJitterDeltaY < jitterTolerancePx) {
+                        return Offset.Zero
+                    }
+                    scrollHolder.accumulatedDeltaY = scrollHolder.oppositeJitterDeltaY
+                    scrollHolder.oppositeJitterDeltaY = 0f
+                } else {
+                    scrollHolder.oppositeJitterDeltaY = 0f
+                    scrollHolder.accumulatedDeltaY += consumed.y
+                }
+                if (scrollHolder.accumulatedDeltaY >= thresholdPx) {
+                    isBarHidden = false
+                    scrollHolder.resetAccumulators()
+                }
+            }
+            return Offset.Zero
+        }
 
         override suspend fun onPreFling(available: Velocity): Velocity = Velocity.Zero
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            scrollHolder.accumulatedDeltaY = 0f
             val totalVelocityY = consumed.y + available.y
             if (shouldStayVisible() || !scrollHolder.canListScroll || (scrollHolder.isScrollAtTop && totalVelocityY >= 0f)) {
                 reveal()
@@ -236,7 +270,7 @@ class OnyxAutoHideScrollController(
     }
 
     fun reveal() {
-        scrollHolder.accumulatedDeltaY = 0f
+        scrollHolder.resetAccumulators()
         if (isBarHidden) {
             isBarHidden = false
         }
@@ -256,12 +290,15 @@ fun rememberOnyxAutoHideScrollController(
     val density = LocalDensity.current
     val sensitivityThresholdPx = with(density) { sensitivity.thresholdDp.dp.toPx() }
     val sensitivityThresholdPxState = rememberUpdatedState(sensitivityThresholdPx)
+    val jitterTolerancePx = with(density) { 6.dp.toPx() }
+    val jitterTolerancePxState = rememberUpdatedState(jitterTolerancePx)
 
     val controller = remember {
         OnyxAutoHideScrollController(
             barModeState = barModeState,
             isForcedVisibleState = isForcedVisibleState,
-            sensitivityThresholdPxState = sensitivityThresholdPxState
+            sensitivityThresholdPxState = sensitivityThresholdPxState,
+            jitterTolerancePxState = jitterTolerancePxState
         )
     }
 

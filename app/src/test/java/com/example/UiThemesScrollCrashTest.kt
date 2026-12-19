@@ -611,6 +611,7 @@ class UiThemesScrollCrashTest {
     fun autoHideBottomEdgeRestoredListHidesOnUpwardDragAndFlickWithoutOverscroll() {
         var controllerRef: com.example.ui.components.OnyxAutoHideScrollController? = null
         var scopeRef: kotlinx.coroutines.CoroutineScope? = null
+        var densityRef: androidx.compose.ui.unit.Density? = null
         var sensitivityState by androidx.compose.runtime.mutableStateOf(
             com.example.model.NavBarScrollSensitivity.BALANCED
         )
@@ -623,91 +624,171 @@ class UiThemesScrollCrashTest {
             )
             controllerRef = controller
             scopeRef = androidx.compose.runtime.rememberCoroutineScope()
+            densityRef = androidx.compose.ui.platform.LocalDensity.current
         }
         composeRule.waitForIdle()
 
         val controller = controllerRef!!
         val scope = scopeRef!!
+        val density = densityRef!!
         val connection = controller.nestedScrollConnection
+        val dp = { value: Float -> with(density) { value.dp.toPx() } }
 
         // 1. Short non-scrollable list keeps dock visible (0f) and consumes nothing
         controller.updateScrollMetrics(atTop = true, canScroll = false, canScrollForward = false)
-        val nonScrollConsumed = connection.onPreScroll(
-            available = androidx.compose.ui.geometry.Offset(0f, -120f),
+        val nonScrollPre = connection.onPreScroll(
+            available = androidx.compose.ui.geometry.Offset(0f, -dp(120f)),
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        val nonScrollPost = connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -dp(120f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         assertEquals(false, controller.isBarHidden)
         assertEquals(0f, controller.hideProgress.value, 0.001f)
-        assertEquals(androidx.compose.ui.geometry.Offset.Zero, nonScrollConsumed)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, nonScrollPre)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, nonScrollPost)
 
-        // 2. Scrollable screen restored to the very bottom (!canScrollForward, canScrollBackward == true -> canScroll == true)
-        // Small accidental touches under Balanced threshold (64dp) and horizontal drags are ignored
+        // 2. Scrollable screen restored to bottom (!canScrollForward, canScrollBackward == true -> canScroll == true)
+        // Overscroll (consumed.y == 0f), horizontal gestures, and small drags under Balanced (64dp) are ignored
         controller.updateScrollMetrics(atTop = false, canScroll = true, canScrollForward = false)
-        val horizontalConsumed = connection.onPreScroll(
-            available = androidx.compose.ui.geometry.Offset(-100f, -40f),
+        val overscrollPost = connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset.Zero,
+            available = androidx.compose.ui.geometry.Offset(0f, -dp(150f)),
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         assertEquals(false, controller.isBarHidden)
-        assertEquals(androidx.compose.ui.geometry.Offset.Zero, horizontalConsumed)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, overscrollPost)
 
-        val smallTouchConsumed = connection.onPreScroll(
-            available = androidx.compose.ui.geometry.Offset(0f, -24f),
+        val horizontalPost = connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(-dp(100f), -dp(40f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         assertEquals(false, controller.isBarHidden)
-        assertEquals(androidx.compose.ui.geometry.Offset.Zero, smallTouchConsumed)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, horizontalPost)
 
-        // Crossing Balanced threshold hides dock smoothly while ALWAYS returning Offset.Zero
-        val crossThresholdConsumed = connection.onPreScroll(
-            available = androidx.compose.ui.geometry.Offset(0f, -90f),
+        val smallTouchPost = connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -dp(24f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(false, controller.isBarHidden)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, smallTouchPost)
+
+        // Crossing Balanced threshold (64dp) hides dock smoothly while ALWAYS returning Offset.Zero
+        val preScrollResult = connection.onPreScroll(
+            available = androidx.compose.ui.geometry.Offset(0f, -dp(66f)),
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, preScrollResult)
+        val crossThresholdPost = connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -dp(66f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         composeRule.waitForIdle()
         assertEquals(true, controller.isBarHidden)
         assertEquals(1f, controller.hideProgress.value, 0.01f)
-        assertEquals(androidx.compose.ui.geometry.Offset.Zero, crossThresholdConsumed)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, crossThresholdPost)
 
-        val postScrollConsumed = connection.onPostScroll(
-            consumed = androidx.compose.ui.geometry.Offset(0f, -30f),
-            available = androidx.compose.ui.geometry.Offset(0f, -30f),
-            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
-        )
-        assertEquals(androidx.compose.ui.geometry.Offset.Zero, postScrollConsumed)
-
-        // 3. Upward scroll past threshold reveals dock, and fling callbacks are 100% passive
-        val revealConsumed = connection.onPreScroll(
-            available = androidx.compose.ui.geometry.Offset(0f, 100f),
+        // 3. Upward consumed scroll past Balanced threshold reveals dock
+        val revealPost = connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, dp(70f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         composeRule.waitForIdle()
         assertEquals(false, controller.isBarHidden)
         assertEquals(0f, controller.hideProgress.value, 0.01f)
-        assertEquals(androidx.compose.ui.geometry.Offset.Zero, revealConsumed)
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, revealPost)
 
-        // Partial drag followed by onPostFling resets accumulator so separate tiny touches never add up
-        connection.onPreScroll(
-            available = androidx.compose.ui.geometry.Offset(0f, -45f),
+        // 4. LOW sensitivity (96dp): quick 70dp drag + inertial SideEffect fling hides across onPreFling/onPostFling
+        sensitivityState = com.example.model.NavBarScrollSensitivity.LOW
+        composeRule.waitForIdle()
+        connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -dp(70f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
+        assertEquals(false, controller.isBarHidden)
+
+        // Small 3dp opposite-direction wobble must NOT wipe the accumulator
+        connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, dp(3f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(false, controller.isBarHidden)
+
         var preFlingResult = androidx.compose.ui.unit.Velocity(99f, 99f)
         var postFlingResult = androidx.compose.ui.unit.Velocity(99f, 99f)
         scope.launch {
             preFlingResult = connection.onPreFling(androidx.compose.ui.unit.Velocity(0f, -2400f))
+        }
+        composeRule.waitForIdle()
+        assertEquals(androidx.compose.ui.unit.Velocity.Zero, preFlingResult)
+        assertEquals(false, controller.isBarHidden)
+
+        // Inertial fling momentum (SideEffect) finishes crossing 96dp and hides the bar
+        val flingHidePost = connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -dp(30f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.SideEffect
+        )
+        composeRule.waitForIdle()
+        assertEquals(androidx.compose.ui.geometry.Offset.Zero, flingHidePost)
+        assertEquals(true, controller.isBarHidden)
+        assertEquals(1f, controller.hideProgress.value, 0.01f)
+
+        // Upward drag + SideEffect fling on LOW (96dp) reveals without waiting for index 0
+        connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, dp(60f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(true, controller.isBarHidden)
+        connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, dp(40f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.SideEffect
+        )
+        scope.launch {
             postFlingResult = connection.onPostFling(
-                consumed = androidx.compose.ui.unit.Velocity(0f, -2400f),
+                consumed = androidx.compose.ui.unit.Velocity(0f, 2400f),
                 available = androidx.compose.ui.unit.Velocity.Zero
             )
         }
         composeRule.waitForIdle()
-        assertEquals(androidx.compose.ui.unit.Velocity.Zero, preFlingResult)
         assertEquals(androidx.compose.ui.unit.Velocity.Zero, postFlingResult)
         assertEquals(false, controller.isBarHidden)
+        assertEquals(0f, controller.hideProgress.value, 0.01f)
 
-        // Live sensitivity switch to HIGH (32dp) takes effect immediately
+        // Deliberate opposite scroll >= 6dp resets the partial accumulator
+        connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -dp(70f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, dp(8f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -dp(40f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
+            source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
+        )
+        assertEquals(false, controller.isBarHidden)
+
+        // 5. Live sensitivity switch to HIGH (32dp) takes effect immediately
         sensitivityState = com.example.model.NavBarScrollSensitivity.HIGH
         composeRule.waitForIdle()
-        connection.onPreScroll(
-            available = androidx.compose.ui.geometry.Offset(0f, -45f),
+        connection.onPostScroll(
+            consumed = androidx.compose.ui.geometry.Offset(0f, -dp(34f)),
+            available = androidx.compose.ui.geometry.Offset.Zero,
             source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
         )
         composeRule.waitForIdle()
@@ -746,7 +827,8 @@ class UiThemesScrollCrashTest {
                     accentColor = theme.accentColor,
                     onUpdate = {},
                     onOpenNavigationBar = {},
-                    onOpenVisualStyling = {}
+                    onOpenVisualStyling = {},
+                    onOpenAppFont = {}
                 )
             }
         }
