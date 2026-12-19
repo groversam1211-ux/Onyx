@@ -75,8 +75,7 @@ class OnyxPipActivity : ComponentActivity() {
         val session = OnyxPipSessionHolder.currentSession()
         if (session == null || !OnyxPipSessionHolder.hasActiveSession() || session.isVaultVideo()) {
             if (session?.isVaultVideo() == true) {
-                // TODO(v1.6.0-release): Re-enable FLAG_SECURE before publishing v1.6.0
-                // window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
             finishPipActivityQuietly()
             return
