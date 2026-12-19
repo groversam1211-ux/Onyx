@@ -188,6 +188,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         }
         OnyxCrashLogger.install(applicationContext)
         window.setBackgroundDrawableResource(android.R.color.black)
+        window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge(

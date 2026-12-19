@@ -1031,10 +1031,43 @@ class NocturnePrefs(context: Context) {
             lockedVaultUris = value
         }
 
-    var isVaultGridView: Boolean
-        get() = prefs.getBoolean(KEY_VAULT_LAYOUT_MODE, false)
+    var vaultLayoutMode: LayoutMode
+        get() {
+            val raw = try {
+                prefs.getString(KEY_VAULT_LAYOUT_MODE_V2, null)
+            } catch (_: ClassCastException) {
+                null
+            }
+            if (raw != null) {
+                LayoutMode.entries.find { it.name == raw }?.let { return it }
+            }
+            // Safely migrate legacy 2-state Boolean preference without crashing or resetting.
+            val legacyGrid = try {
+                if (prefs.contains(KEY_VAULT_LAYOUT_MODE)) {
+                    prefs.getBoolean(KEY_VAULT_LAYOUT_MODE, false)
+                } else {
+                    false
+                }
+            } catch (_: ClassCastException) {
+                false
+            }
+            val migrated = if (legacyGrid) LayoutMode.GRID else LayoutMode.LIST
+            if (prefs.contains(KEY_VAULT_LAYOUT_MODE)) {
+                prefs.edit().putString(KEY_VAULT_LAYOUT_MODE_V2, migrated.name).apply()
+            }
+            return migrated
+        }
         set(value) {
-            prefs.edit().putBoolean(KEY_VAULT_LAYOUT_MODE, value).apply()
+            prefs.edit()
+                .putString(KEY_VAULT_LAYOUT_MODE_V2, value.name)
+                .putBoolean(KEY_VAULT_LAYOUT_MODE, value == LayoutMode.GRID)
+                .apply()
+        }
+
+    var isVaultGridView: Boolean
+        get() = vaultLayoutMode == LayoutMode.GRID
+        set(value) {
+            vaultLayoutMode = if (value) LayoutMode.GRID else LayoutMode.LIST
         }
 
     fun lockVideosInVault(uris: Collection<String>): Set<String> {
@@ -2561,6 +2594,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_IGNORED_NOTICE_IDS = "onyx_ignored_notice_ids_v1"
         private const val KEY_RECENT_SETTINGS_SEARCHES = "onyx_recent_settings_searches_v1"
         private const val KEY_VAULT_LAYOUT_MODE = "onyx_vault_layout_mode_v1"
+        private const val KEY_VAULT_LAYOUT_MODE_V2 = "onyx_vault_layout_mode_v2"
         internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
         private const val MAX_RECENT_SETTINGS_SEARCHES = 6
 

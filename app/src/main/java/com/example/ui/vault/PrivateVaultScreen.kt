@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -101,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.OnyxThumbnailLoader
+import com.example.model.LayoutMode
 import com.example.model.VideoItem
 import com.example.model.formatDuration
 import com.example.model.formatFileSize
@@ -152,6 +154,8 @@ fun PrivateVaultScreen(
     listSwipeGesturesEnabled: Boolean = true,
     isGridView: Boolean = false,
     onToggleGridView: () -> Unit = {},
+    layoutMode: LayoutMode = if (isGridView) LayoutMode.GRID else LayoutMode.LIST,
+    onCycleLayoutMode: () -> Unit = onToggleGridView,
     thumbnailContent: @Composable (VideoItem, Modifier) -> Unit,
     isScrollSyncEnabled: Boolean = true
 ) {
@@ -271,19 +275,19 @@ fun PrivateVaultScreen(
                             .clip(CircleShape)
                             .background(onyxTheme.glassSurfaceColor)
                             .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                            .clickable(onClick = onToggleGridView)
+                            .clickable(onClick = onCycleLayoutMode)
                             .testTag("vault_view_toggle_button")
                     ) {
                         Icon(
-                            imageVector = if (isGridView) {
-                                Icons.AutoMirrored.Filled.FormatListBulleted
-                            } else {
-                                Icons.Default.GridView
+                            imageVector = when (layoutMode) {
+                                LayoutMode.LIST -> Icons.AutoMirrored.Filled.FormatListBulleted
+                                LayoutMode.COMPACT_LIST -> Icons.Default.ViewHeadline
+                                LayoutMode.GRID -> Icons.Default.GridView
                             },
-                            contentDescription = if (isGridView) {
-                                "Switch to List View"
-                            } else {
-                                "Switch to Grid View"
+                            contentDescription = when (layoutMode) {
+                                LayoutMode.LIST -> "Clean List view. Tap to switch layout."
+                                LayoutMode.COMPACT_LIST -> "Compact List view. Tap to switch layout."
+                                LayoutMode.GRID -> "Cinema Grid view. Tap to switch layout."
                             },
                             tint = TextPrimary,
                             modifier = Modifier.size(18.dp)
@@ -437,7 +441,7 @@ fun PrivateVaultScreen(
                         visibleVaultVideos.withUniqueLazyKeys { it.stableItemKey }
                     }
 
-                    if (isGridView) {
+                    if (layoutMode == LayoutMode.GRID) {
                         val vaultGridState = rememberOnyxLazyGridState(prefetchLineCount = 2)
                         LaunchedEffect(vaultGridState) {
                             snapshotFlow {
@@ -716,18 +720,22 @@ fun PrivateVaultScreen(
                                 }
                         }
 
+                        val isCompactList = layoutMode == LayoutMode.COMPACT_LIST
+                        val compactThumbH = (onyxTheme.rowThumbnailHeight * 0.85f).coerceAtLeast(42.dp)
+                        val compactThumbW = (onyxTheme.rowVideoThumbWidth * 0.85f).coerceAtLeast(72.dp)
+                        val compactVerticalPad = (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
                         OnyxAutoHideScrollStateSync(listState = vaultListState, enabled = isScrollSyncEnabled)
                         LazyColumn(
                             state = vaultListState,
                             contentPadding = PaddingValues(bottom = listBottomPadding),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .testTag("vault_videos_list")
+                                .testTag(if (isCompactList) "vault_videos_compact_list" else "vault_videos_list")
                         ) {
                         items(
                             items = keyedVaultVideos,
                             key = { it.second },
-                            contentType = { "vault_video_row" }
+                            contentType = { if (isCompactList) "vault_video_compact_row" else "vault_video_row" }
                         ) { (video, _) ->
                             val uriStr = video.uriString
                             val itemKey = video.stableItemKey
@@ -763,6 +771,11 @@ fun PrivateVaultScreen(
                                     onTrigger = { vaultVideosToDelete = listOf(video) }
                                 )
                             }
+                            val rowThumbH = if (isCompactList) compactThumbH else thumbH
+                            val rowThumbW = if (isCompactList) compactThumbW else thumbW
+                            val rowVerticalPad = if (isCompactList) compactVerticalPad else onyxTheme.rowVerticalPadding
+                            var showRowMenu by remember(itemKey) { mutableStateOf(false) }
+
                             Column(
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = OnyxSwipeFadeInSpec,
@@ -793,8 +806,11 @@ fun PrivateVaultScreen(
                                                     toggleSelection()
                                                 }
                                             )
-                                            .padding(horizontal = 16.dp, vertical = onyxTheme.rowVerticalPadding)
-                                            .testTag("vault_video_item_${video.id}")
+                                            .padding(horizontal = 16.dp, vertical = rowVerticalPad)
+                                            .testTag(
+                                                if (isCompactList) "vault_compact_item_${video.id}"
+                                                else "vault_video_item_${video.id}"
+                                            )
                                     ) {
                                         if (isVaultSelectionActive) {
                                             Icon(
@@ -809,8 +825,8 @@ fun PrivateVaultScreen(
 
                                         Box(
                                             modifier = Modifier
-                                                .width(thumbW)
-                                                .height(thumbH)
+                                                .width(rowThumbW)
+                                                .height(rowThumbH)
                                                 .clip(thumbShape)
                                                 .background(Color(0xFF141416))
                                                 .border(
@@ -827,7 +843,10 @@ fun PrivateVaultScreen(
                                                         .padding(4.dp)
                                                         .clip(badgeShape4Dp)
                                                         .background(OledBlack.copy(alpha = 0.82f))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        .padding(
+                                                            horizontal = if (isCompactList) 4.dp else 5.dp,
+                                                            vertical = 1.dp
+                                                        )
                                                 ) {
                                                     Text(
                                                         text = durationLabel,
@@ -845,8 +864,8 @@ fun PrivateVaultScreen(
                                             Text(
                                                 text = video.title,
                                                 fontFamily = SpaceGroteskFontFamily,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 15.sp,
+                                                fontWeight = if (isCompactList) FontWeight.Normal else FontWeight.SemiBold,
+                                                fontSize = if (isCompactList) 14.sp else 15.sp,
                                                 color = TextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -856,37 +875,116 @@ fun PrivateVaultScreen(
                                                 text = metaLabel,
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontSize = 11.sp,
-                                                color = TextSecondary
+                                                color = TextSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
 
                                         if (!isVaultSelectionActive) {
-                                            Spacer(modifier = Modifier.width(8.dp))
+                                            if (isCompactList) {
+                                                Box {
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .clip(CircleShape)
+                                                            .clickable { showRowMenu = true }
+                                                            .padding(6.dp)
+                                                            .testTag("vault_compact_more_${video.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.MoreVert,
+                                                            contentDescription = "Vault Video Actions",
+                                                            tint = TextSecondary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                    DropdownMenu(
+                                                        expanded = showRowMenu,
+                                                        onDismissRequest = { showRowMenu = false },
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        containerColor = if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else onyxTheme.glassSurfaceColor,
+                                                        tonalElevation = 0.dp,
+                                                        shadowElevation = 0.dp,
+                                                        border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Play", color = TextPrimary, fontSize = 13.sp) },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    Icons.Default.PlayArrow,
+                                                                    contentDescription = null,
+                                                                    tint = TextPrimary,
+                                                                    modifier = Modifier.size(17.dp)
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                showRowMenu = false
+                                                                onPlayVaultVideo(video, vaultVideos)
+                                                            }
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("Restore to Public", color = TextPrimary, fontSize = 13.sp) },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    Icons.Default.LockOpen,
+                                                                    contentDescription = null,
+                                                                    tint = TextPrimary,
+                                                                    modifier = Modifier.size(17.dp)
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                showRowMenu = false
+                                                                optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                                                                onRestoreVideoToPublic(video)
+                                                            }
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("Delete", color = NocturneCoral, fontSize = 13.sp) },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    Icons.Default.DeleteOutline,
+                                                                    contentDescription = null,
+                                                                    tint = NocturneCoral,
+                                                                    modifier = Modifier.size(17.dp)
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                showRowMenu = false
+                                                                vaultVideosToDelete = listOf(video)
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                Spacer(modifier = Modifier.width(8.dp))
 
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(onyxTheme.glassSurfaceColor)
-                                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                                                    .clickable { onRestoreVideoToPublic(video) }
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                                    .testTag("vault_restore_video_${video.id}")
-                                            ) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.LockOpen,
-                                                        contentDescription = "Restore",
-                                                        tint = TextPrimary,
-                                                        modifier = Modifier.size(13.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = "Restore",
-                                                        fontFamily = SpaceGroteskFontFamily,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        fontSize = 11.sp,
-                                                        color = TextPrimary
-                                                    )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(onyxTheme.glassSurfaceColor)
+                                                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                                                        .clickable { onRestoreVideoToPublic(video) }
+                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                        .testTag("vault_restore_video_${video.id}")
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.LockOpen,
+                                                            contentDescription = "Restore",
+                                                            tint = TextPrimary,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Restore",
+                                                            fontFamily = SpaceGroteskFontFamily,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 11.sp,
+                                                            color = TextPrimary
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -895,7 +993,7 @@ fun PrivateVaultScreen(
                                 HorizontalDivider(
                                     color = onyxTheme.hairlineDividerColor,
                                     thickness = 0.5.dp,
-                                    modifier = Modifier.padding(start = 16.dp + thumbW + 14.dp, end = 16.dp)
+                                    modifier = Modifier.padding(start = 16.dp + rowThumbW + 14.dp, end = 16.dp)
                                 )
                             }
                         }

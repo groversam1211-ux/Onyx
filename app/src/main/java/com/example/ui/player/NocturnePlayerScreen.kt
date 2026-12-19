@@ -2704,32 +2704,6 @@ fun NocturnePlayerScreen(
             }
         }
 
-        // 1A. SurfaceView-safe first-frame reveal curtain: hides pre-first-frame 16:9 default layout
-        // or decoder warm-up pop strictly above video (zIndex 0.5f) and below subtitles/HUD, without
-        // ever modifying SurfaceView alpha or punch-through composition. Removed once revealed.
-        val isFirstFrameReadyForReveal = hasRenderedFirstFrame ||
-            (playbackState == Player.STATE_READY && hasVideoTrack && videoWidth > 0 && videoHeight > 0)
-        val shouldShowFirstFrameCurtain = displaySettings.videoDisplayEnabled &&
-            !isSystemPipMode &&
-            !(playbackState == Player.STATE_READY && !hasVideoTrack)
-        val firstFrameCurtainAlpha by animateFloatAsState(
-            targetValue = if (shouldShowFirstFrameCurtain && !isFirstFrameReadyForReveal) 1f else 0f,
-            animationSpec = tween(
-                durationMillis = if (isFirstFrameReadyForReveal) 120 else 0,
-                easing = FastOutSlowInEasing
-            ),
-            label = "firstFrameCurtainAlpha"
-        )
-        if (firstFrameCurtainAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(0.5f)
-                    .graphicsLayer { alpha = firstFrameCurtainAlpha }
-                    .background(OledBlack)
-            )
-        }
-
         // 1B. SECTION 4.1: BRIEF WHITE CAMERA-SHUTTER FLASH OVERLAY (120ms) ON SCREENSHOT CAPTURE
         AnimatedVisibility(
             visible = showScreenshotFlash,
@@ -3502,6 +3476,7 @@ fun NocturnePlayerScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .zIndex(5f)
         ) {
             val hudAlpha = globalSettings.hudGlassStyle.alpha
             val topCutoutInsets = WindowInsets.displayCutout

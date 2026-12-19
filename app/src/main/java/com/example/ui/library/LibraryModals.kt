@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -86,6 +87,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -140,21 +143,21 @@ import kotlin.math.roundToInt
  *   dismissing the sheet, then reset on gesture end so the next downward swipe dismisses immediately.
  * - Upward overscroll at the bottom edge (`available.y < 0`) is always absorbed for zero bounce.
  */
-internal fun createSortSheetScrollGuard(
-    isScrolledFromTop: () -> Boolean = { false }
-): NestedScrollConnection = object : NestedScrollConnection {
-    private var hasActiveGesture = false
+internal class SortSheetScrollGuard(
+    private val isScrolledFromTop: () -> Boolean = { false }
+) : NestedScrollConnection {
+    private var pointerDownSnapshotted = false
     private var startedScrolledDown = false
 
+    fun onPointerDown() {
+        startedScrolledDown = isScrolledFromTop()
+        pointerDownSnapshotted = true
+    }
+
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (source == NestedScrollSource.UserInput && available.y != 0f) {
-            if (!hasActiveGesture) {
-                hasActiveGesture = true
-                startedScrolledDown = isScrolledFromTop()
-            } else if (available.y > 0f && isScrolledFromTop()) {
-                // User scrolled down and reversed back up within the same continuous drag.
-                startedScrolledDown = true
-            }
+        if (!pointerDownSnapshotted && source == NestedScrollSource.UserInput && available.y != 0f) {
+            startedScrolledDown = isScrolledFromTop()
+            pointerDownSnapshotted = true
         }
         return Offset.Zero
     }
@@ -169,11 +172,12 @@ internal fun createSortSheetScrollGuard(
             // Always absorb unconsumed upward overscroll at the bottom edge.
             return available.copy(x = 0f)
         }
-        // available.y > 0f: absorb only when returning from a scrolled-down gesture.
-        return if (startedScrolledDown || isScrolledFromTop()) {
-            available.copy(x = 0f)
-        } else {
+        // available.y > 0f: pass straight through to ModalBottomSheet when drag started at top;
+        // absorb leftover overscroll/fling when returning from a scrolled-down position.
+        return if (!startedScrolledDown && !isScrolledFromTop()) {
             Offset.Zero
+        } else {
+            available.copy(x = 0f)
         }
     }
 
@@ -184,7 +188,7 @@ internal fun createSortSheetScrollGuard(
         available: Velocity
     ): Velocity {
         val wasScrolledDown = startedScrolledDown || isScrolledFromTop()
-        hasActiveGesture = false
+        pointerDownSnapshotted = false
         startedScrolledDown = false
         if (available.y == 0f) return Velocity.Zero
         if (available.y < 0f) {
@@ -197,6 +201,10 @@ internal fun createSortSheetScrollGuard(
         }
     }
 }
+
+internal fun createSortSheetScrollGuard(
+    isScrolledFromTop: () -> Boolean = { false }
+): SortSheetScrollGuard = SortSheetScrollGuard(isScrolledFromTop)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -317,6 +325,17 @@ fun OnyxSortAndViewBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
+                    .pointerInput(contentScrollState) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial
+                                )
+                                contentScrollGuard.onPointerDown()
+                            }
+                        }
+                    }
                     .nestedScroll(contentScrollGuard)
                     .verticalScroll(contentScrollState)
                     .padding(horizontal = 20.dp)

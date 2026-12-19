@@ -907,7 +907,10 @@ class NocturneViewModel @JvmOverloads constructor(
     private val _lockedVaultUris = MutableStateFlow(prefs.lockedVaultUris)
     val lockedVaultUris: StateFlow<Set<String>> = _lockedVaultUris.asStateFlow()
 
-    private val _isVaultGridView = MutableStateFlow(prefs.isVaultGridView)
+    private val _vaultLayoutMode = MutableStateFlow(prefs.vaultLayoutMode)
+    val vaultLayoutMode: StateFlow<LayoutMode> = _vaultLayoutMode.asStateFlow()
+
+    private val _isVaultGridView = MutableStateFlow(_vaultLayoutMode.value == LayoutMode.GRID)
     val isVaultGridView: StateFlow<Boolean> = _isVaultGridView.asStateFlow()
 
     private val _selectedVideoUris = MutableStateFlow<Set<String>>(emptySet())
@@ -5281,14 +5284,28 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
+    fun setVaultLayoutMode(mode: LayoutMode) {
+        if (_vaultLayoutMode.value == mode) return
+        prefs.vaultLayoutMode = mode
+        _vaultLayoutMode.value = mode
+        _isVaultGridView.value = mode == LayoutMode.GRID
+    }
+
+    fun cycleVaultLayoutMode() {
+        val next = when (_vaultLayoutMode.value) {
+            LayoutMode.LIST -> LayoutMode.COMPACT_LIST
+            LayoutMode.COMPACT_LIST -> LayoutMode.GRID
+            LayoutMode.GRID -> LayoutMode.LIST
+        }
+        setVaultLayoutMode(next)
+    }
+
     fun setVaultGridView(enabled: Boolean) {
-        if (_isVaultGridView.value == enabled) return
-        prefs.isVaultGridView = enabled
-        _isVaultGridView.value = enabled
+        setVaultLayoutMode(if (enabled) LayoutMode.GRID else LayoutMode.LIST)
     }
 
     fun toggleVaultGridView() {
-        setVaultGridView(!_isVaultGridView.value)
+        cycleVaultLayoutMode()
     }
 
     fun moveVideosToPrivateVault(

@@ -689,6 +689,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(isPlayerOpen) {
                 if (isPlayerOpen) {
                     window.setBackgroundDrawableResource(android.R.color.black)
+                    window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
                     clearLingeringSplashIfPlayerActive()
                 }
             }
@@ -843,11 +844,9 @@ class MainActivity : ComponentActivity() {
                                             animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
                                         )).togetherWith(ExitTransition.None)
                                 } else {
-                                    // Entering player: SurfaceView-safe crisp fade (no scaleIn on SurfaceView)
-                                    fadeIn(tween(durationMillis = 150, easing = FastOutSlowInEasing))
-                                        .togetherWith(
-                                            fadeOut(tween(durationMillis = 120, easing = FastOutLinearInEasing))
-                                        )
+                                    // Entering player: instant Frame-0 cut to pure #000000 player root so no
+                                    // light-theme library frame crossfades or flashes during portrait-to-landscape rotation.
+                                    EnterTransition.None.togetherWith(ExitTransition.None)
                                 }
                             },
                             label = "NocturneRootTransition"

@@ -372,7 +372,7 @@ fun NocturneLibraryScreen(
     val isVaultPinConfigured by viewModel.isVaultPinConfigured.collectAsState()
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val vaultVideos by viewModel.vaultVideos.collectAsState()
-    val isVaultGridView by viewModel.isVaultGridView.collectAsState()
+    val vaultLayoutMode by viewModel.vaultLayoutMode.collectAsState()
     val customStreamEntries by viewModel.customStreamEntries.collectAsState()
     val favoriteStreamUris by viewModel.favoriteStreamUris.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
@@ -1165,8 +1165,8 @@ fun NocturneLibraryScreen(
                                         requestLockInVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
-                                    isGridView = isVaultGridView,
-                                    onToggleGridView = { viewModel.toggleVaultGridView() },
+                                    layoutMode = vaultLayoutMode,
+                                    onCycleLayoutMode = { viewModel.cycleVaultLayoutMode() },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) },
                                     isScrollSyncEnabled = isDisplayTabActive
                                 )
@@ -1437,8 +1437,8 @@ fun NocturneLibraryScreen(
                                         requestLockInVault(uris)
                                     },
                                     listSwipeGesturesEnabled = globalSettings.listSwipeGesturesEnabled && globalSettings.swipeVaultEnabled,
-                                    isGridView = isVaultGridView,
-                                    onToggleGridView = { viewModel.toggleVaultGridView() },
+                                    layoutMode = vaultLayoutMode,
+                                    onCycleLayoutMode = { viewModel.cycleVaultLayoutMode() },
                                     thumbnailContent = { v, mod -> VideoAsyncThumbnail(v, mod, isVault = true) },
                                     isScrollSyncEnabled = targetSubScreen == LibrarySubScreen.PRIVATE_VAULT
                                 )

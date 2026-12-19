@@ -254,15 +254,15 @@ internal class OnyxQueueShuffleTracker {
     }
 }
 
-internal const val LOCAL_BUFFER_FOR_PLAYBACK_MS = 500
-internal const val LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_000
+internal const val LOCAL_BUFFER_FOR_PLAYBACK_MS = 250
+internal const val LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 500
 
 /**
  * Adaptive RAM-aware local-storage DefaultLoadControl tuned for high-bitrate 4K UHD Blu-ray
  * Remuxes (60-120+ Mbps) on flagship/mid-range devices while staying OOM-safe on low-RAM devices:
- * - High-RAM (>= 6 GB): 5s/20s/500ms/1000ms, 8s back-buffer, prioritizeTimeOverSize = true, 128 MB
- * - Mid-RAM (4-6 GB):   5s/20s/500ms/1000ms, 8s back-buffer, prioritizeTimeOverSize = true, 64 MB
- * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/500ms/1000ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
+ * - High-RAM (>= 6 GB): 5s/20s/250ms/500ms, 8s back-buffer, prioritizeTimeOverSize = true, 128 MB
+ * - Mid-RAM (4-6 GB):   5s/20s/250ms/500ms, 8s back-buffer, prioritizeTimeOverSize = true, 64 MB
+ * - Low-RAM (< 4 GB or isLowRamDevice): 3s/10s/250ms/500ms, 4s back-buffer, prioritizeTimeOverSize = false, 24 MB
  */
 @OptIn(UnstableApi::class)
 internal fun buildFastLocalLoadControl(context: Context? = null): DefaultLoadControl {
@@ -2430,7 +2430,7 @@ class PlayerEngineManager(
                 prefs.globalSettings.pauseOnAudioFocusLoss
             )
             .setHandleAudioBecomingNoisy(prefs.globalSettings.autoPauseOnHeadphoneDisconnect)
-            .setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            .setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             .build()
 
         activeScrubbingToleranceFraction?.let { tol ->
@@ -3148,15 +3148,16 @@ class PlayerEngineManager(
             }
         }
 
-        // Single-Pass Fast Seek with CLOSEST_SYNC on initial resume (startPosMs > 0L)
-        // BEFORE prepare() so large 4K HEVC MKVs render Frame 1 on the nearest keyframe immediately,
-        // then restore preferredNonScrubSeekParameters() on STATE_READY / onRenderedFirstFrame().
+        // Single-Pass Fast Seek with PREVIOUS_SYNC on initial resume (startPosMs > 0L)
+        // BEFORE prepare() so large 4K HEVC MKVs jump straight to the preceding keyframe
+        // without scanning ahead to compare two sync samples, then restore
+        // preferredNonScrubSeekParameters() on STATE_READY / onRenderedFirstFrame().
         val currentGlobalSettings = prefs.globalSettings
         fastKeyframeScrubbingEnabled = currentGlobalSettings.fastKeyframeScrubbing
         clearScrubbingStateAndTolerance(player)
         if (startPosMs > 0L) {
             pendingRestorePreviousSyncAfterReady = true
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         } else {
             pendingRestorePreviousSyncAfterReady = false
             player.setSeekParameters(preferredNonScrubSeekParameters())
@@ -3372,7 +3373,7 @@ class PlayerEngineManager(
         }
         if (startPosMs > 0L) {
             pendingRestorePreviousSyncAfterReady = true
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         } else {
             pendingRestorePreviousSyncAfterReady = false
             player.setSeekParameters(preferredNonScrubSeekParameters())
@@ -3723,7 +3724,7 @@ class PlayerEngineManager(
         pendingRestorePreviousSyncAfterReady = false
         fastKeyframeScrubbingEnabled = stagedGlobalSettings.fastKeyframeScrubbing
         if (clampedPos > 0L && fastKeyframeScrubbingEnabled) {
-            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
         } else {
             player.setSeekParameters(preferredNonScrubSeekParameters())
         }
@@ -5236,9 +5237,11 @@ class PlayerEngineManager(
         val expectedVideoUri = video.uri
         val initialFrameSignal = _firstFrameRenderedSignal.value
         scope.launch(Dispatchers.IO) {
-            // Wait briefly for the first rendered frame (max 250ms) so sibling file checks never compete with Frame 1 decode
-            withTimeoutOrNull(250L) {
-                _firstFrameRenderedSignal.first { it > initialFrameSignal }
+            // Wait for the first rendered frame (max 1500ms) so sibling file checks never compete with Frame 1 decode
+            if (!_hasRenderedFirstFrame.value) {
+                withTimeoutOrNull(1_500L) {
+                    _firstFrameRenderedSignal.first { it > initialFrameSignal }
+                }
             }
             val sidecar = withTimeoutOrNull(400L) {
                 val videoFile = File(videoPath)
@@ -5310,7 +5313,10 @@ class PlayerEngineManager(
                 if (cues.isEmpty() || isAssFormat) {
                     val player = _exoPlayerFlow.value
                     val currentMediaItem = player?.currentMediaItem
-                    if (player != null && currentMediaItem != null) {
+                    val alreadyAttached = currentMediaItem?.localConfiguration?.subtitleConfigurations
+                        .orEmpty()
+                        .any { it.uri == normalizedUri || it.uri == uri }
+                    if (player != null && currentMediaItem != null && !alreadyAttached) {
                         val resumePos = player.currentPosition.takeIf { it > 0L }
                             ?: _currentPositionMs.value.coerceAtLeast(0L)
                         val wasPlaying = player.playWhenReady
@@ -5320,7 +5326,7 @@ class PlayerEngineManager(
                             .build()
                         if (resumePos > 0L) {
                             pendingRestorePreviousSyncAfterReady = true
-                            player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
                         }
                         player.setMediaItem(updatedItem, resumePos)
                         player.prepare()
@@ -5408,7 +5414,7 @@ class PlayerEngineManager(
                         .build()
                     if (resumePos > 0L) {
                         pendingRestorePreviousSyncAfterReady = true
-                        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                        player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
                     }
                     player.setMediaItem(updatedItem, resumePos)
                     player.prepare()

@@ -109,8 +109,8 @@ class OnyxPlayerOrientationTest {
 
     @Test
     fun localLoadControlStartupThresholdsAreTunedWhileNetworkRemainsUnchanged() {
-        assertEquals(500, LOCAL_BUFFER_FOR_PLAYBACK_MS)
-        assertEquals(1_000, LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+        assertEquals(250, LOCAL_BUFFER_FOR_PLAYBACK_MS)
+        assertEquals(500, LOCAL_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
         assertEquals(2_500, REMOTE_NETWORK_BUFFER_FOR_PLAYBACK_MS)
         assertEquals(5_000, REMOTE_NETWORK_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
     }

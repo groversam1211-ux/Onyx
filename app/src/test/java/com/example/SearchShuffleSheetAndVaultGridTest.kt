@@ -214,6 +214,25 @@ class SearchShuffleSheetAndVaultGridTest {
             Velocity.Zero,
             runBlocking { guard.onPostFling(Velocity.Zero, Velocity(0f, 2200f)) }
         )
+
+        // 5. Slow drag back to top WITHOUT onPostFling -> next onPointerDown() at top resets cleanly
+        scrolledFromTop = true
+        guard.onPointerDown()
+        scrolledFromTop = false
+        assertEquals(
+            Offset(0f, 120f),
+            guard.onPostScroll(Offset.Zero, Offset(0f, 120f), NestedScrollSource.UserInput)
+        )
+        // Fresh touch down at scrollState.value == 0 immediately clears startedScrolledDown
+        guard.onPointerDown()
+        assertEquals(
+            Offset.Zero,
+            guard.onPostScroll(Offset.Zero, Offset(0f, 220f), NestedScrollSource.UserInput)
+        )
+        assertEquals(
+            Velocity.Zero,
+            runBlocking { guard.onPostFling(Velocity.Zero, Velocity(0f, 1900f)) }
+        )
     }
 
     @Test
@@ -345,7 +364,7 @@ class SearchShuffleSheetAndVaultGridTest {
 
         composeRule.setContent {
             val settings by viewModel.globalSettings.collectAsState()
-            val isGrid by viewModel.isVaultGridView.collectAsState()
+            val vaultLayout by viewModel.vaultLayoutMode.collectAsState()
             MyApplicationTheme(globalSettings = settings) {
                 CompositionLocalProvider(LocalOnyxDockBottomClearance provides 0.dp) {
                     PrivateVaultScreen(
@@ -361,8 +380,8 @@ class SearchShuffleSheetAndVaultGridTest {
                         onPlayVaultVideo = { _, _ -> },
                         onRestoreVideoToPublic = {},
                         onLockPublicVideosInVault = {},
-                        isGridView = isGrid,
-                        onToggleGridView = { viewModel.toggleVaultGridView() },
+                        layoutMode = vaultLayout,
+                        onCycleLayoutMode = { viewModel.cycleVaultLayoutMode() },
                         thumbnailContent = { video, modifier ->
                             Box(modifier = modifier)
                         }
@@ -372,13 +391,26 @@ class SearchShuffleSheetAndVaultGridTest {
         }
 
         composeRule.waitForIdle()
-        // Starts in List View
+        // 1. Starts in Clean List View
         composeRule.onNodeWithTag("vault_videos_list").assertIsDisplayed()
+        assertEquals(LayoutMode.LIST, viewModel.vaultLayoutMode.value)
         assertFalse(viewModel.isVaultGridView.value)
 
-        // Toggle to Grid View -> persists independently of public layoutMode
+        // 2. Tap icon-only switcher -> Compact List View (persisted independently)
         composeRule.onNodeWithTag("vault_view_toggle_button").performClick()
         composeRule.waitForIdle()
+        assertEquals(LayoutMode.COMPACT_LIST, viewModel.vaultLayoutMode.value)
+        assertEquals(LayoutMode.COMPACT_LIST, viewModel.prefs.vaultLayoutMode)
+        assertFalse(viewModel.isVaultGridView.value)
+        assertEquals(LayoutMode.LIST, viewModel.layoutMode.value)
+        composeRule.onNodeWithTag("vault_videos_compact_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("vault_compact_item_101").assertIsDisplayed()
+        composeRule.onNodeWithTag("vault_compact_more_101").assertIsDisplayed()
+
+        // 3. Tap icon-only switcher -> Cinema Grid View
+        composeRule.onNodeWithTag("vault_view_toggle_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(LayoutMode.GRID, viewModel.vaultLayoutMode.value)
         assertTrue(viewModel.isVaultGridView.value)
         assertTrue(viewModel.prefs.isVaultGridView)
         assertEquals(LayoutMode.LIST, viewModel.layoutMode.value)
