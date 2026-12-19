@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,9 +34,12 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -210,6 +215,21 @@ internal fun AppFontSettingsSubScreen(
             } else {
                 null
             }
+            val activeFontLabel = if (hasValidCustomFont) {
+                settings.customFontDisplayName.ifBlank { AppFontPreset.CUSTOM.label }
+            } else {
+                if (settings.appFontPreset == AppFontPreset.CUSTOM) {
+                    AppFontPreset.DEFAULT.label
+                } else {
+                    settings.appFontPreset.label
+                }
+            }
+            val previewTextStyle = TextStyle(platformStyle = includeFontPad)
+            val thumbnailShape = RoundedCornerShape(10.dp)
+            val progressTrackColor = onyxTheme.primaryTextColor.copy(
+                alpha = if (onyxTheme.isLightTheme) 0.12f else 0.16f
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -220,97 +240,240 @@ internal fun AppFontSettingsSubScreen(
                         color = onyxTheme.glassBorderColor.copy(alpha = 0.72f),
                         shape = cardShape
                     )
-                    .padding(horizontal = 18.dp, vertical = 18.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
                     .testTag("app_font_live_preview_card")
             ) {
+                // Header row: muted label + active font pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "LIVE PREVIEW",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.1.sp,
-                        color = accentColor
-                    )
-                    Text(
-                        text = if (hasValidCustomFont) {
-                            settings.customFontDisplayName.ifBlank { AppFontPreset.CUSTOM.label }
-                        } else {
-                            if (settings.appFontPreset == AppFontPreset.CUSTOM) AppFontPreset.DEFAULT.label else settings.appFontPreset.label
-                        },
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                        color = onyxTheme.secondaryTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "ONYX  |  Onyx",
-                    fontFamily = activePreviewFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    lineHeight = 32.sp,
-                    color = onyxTheme.primaryTextColor,
-                    style = TextStyle(platformStyle = includeFontPad)
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "Background Clips • 58 videos • 2.33 GB",
-                    fontFamily = activePreviewFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = onyxTheme.primaryTextColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(platformStyle = includeFontPad)
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Balanced spacing, crisp arches, effortless readability at 12sp.",
-                    fontFamily = activePreviewFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    color = onyxTheme.secondaryTextColor,
-                    style = TextStyle(platformStyle = includeFontPad)
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.12f else 0.16f))
-                        .border(
-                            width = 0.7.dp,
-                            color = accentColor.copy(alpha = 0.30f),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = "01:42:18 / 02:15:09",
-                        fontFamily = activePreviewMonoFamily,
+                        text = "Preview",
+                        fontFamily = activePreviewFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
-                        color = accentColor,
-                        style = TextStyle(platformStyle = includeFontPad)
+                        color = onyxTheme.secondaryTextColor,
+                        style = previewTextStyle,
+                        modifier = Modifier.padding(end = 8.dp)
                     )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.11f else 0.16f))
+                            .border(
+                                width = 0.7.dp,
+                                color = accentColor.copy(alpha = 0.26f),
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = activeFontLabel,
+                            fontFamily = activePreviewFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = accentColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            style = previewTextStyle
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Mini Onyx media card row
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    // 16:9 dark cinema thumbnail placeholder
+                    Box(
+                        modifier = Modifier
+                            .width(92.dp)
+                            .height(52.dp)
+                            .clip(thumbnailShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFF202736),
+                                        Color(0xFF121620),
+                                        Color(0xFF0A0D14)
+                                    )
+                                )
+                            )
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        accentColor.copy(alpha = 0.22f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 0.6.dp,
+                                color = Color.White.copy(alpha = 0.10f),
+                                shape = thumbnailShape
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Preview video playback",
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(22.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 4.dp, bottom = 3.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "1:42:18",
+                                fontFamily = activePreviewMonoFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Visible,
+                                style = TextStyle(
+                                    fontFeatureSettings = "tnum",
+                                    platformStyle = includeFontPad
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    // Title, metadata & playback progress bar
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Onyx Cinema",
+                            fontFamily = activePreviewFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            color = onyxTheme.primaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = previewTextStyle
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "4K HDR • 2.33 GB • MKV",
+                            fontFamily = activePreviewFamily,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = onyxTheme.secondaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = previewTextStyle
+                        )
+                        Spacer(modifier = Modifier.height(9.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(progressTrackColor)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.65f)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(accentColor)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Secondary list + tabular timestamp row
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Text(
+                            text = "Background Clips",
+                            fontFamily = activePreviewFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = onyxTheme.primaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = previewTextStyle
+                        )
+                        Text(
+                            text = "58 videos",
+                            fontFamily = activePreviewFamily,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            color = onyxTheme.secondaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = previewTextStyle
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .wrapContentWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accentColor.copy(alpha = if (onyxTheme.isLightTheme) 0.12f else 0.16f))
+                            .border(
+                                width = 0.7.dp,
+                                color = accentColor.copy(alpha = 0.28f),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "01:42:18 / 02:15:09",
+                            fontFamily = activePreviewMonoFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            letterSpacing = 0.sp,
+                            color = accentColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Visible,
+                            style = TextStyle(
+                                fontFeatureSettings = "tnum",
+                                platformStyle = includeFontPad
+                            ),
+                            modifier = Modifier.wrapContentWidth()
+                        )
+                    }
                 }
             }
         }
