@@ -39,6 +39,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import com.example.ui.components.OnyxAnimatedBadgeCheckbox
+import com.example.ui.components.OnyxFolderOverlayCheckbox
 import com.example.ui.components.OnyxMotion
 import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.rememberFolderSelectionProgress
@@ -506,8 +507,9 @@ internal fun FrostedPocketFolderCard(
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and drawWithContent {}
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
-    val isPopped by remember(isSelected) {
-        derivedStateOf { isSelected || selectionProgressState.value > 0.01f }
+    val latestIsSelected = rememberUpdatedState(isSelected)
+    val isElevated by remember {
+        derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
     }
     val interactionSource = remember { MutableInteractionSource() }
     val accentColor = onyxTheme.accentColor
@@ -516,7 +518,7 @@ internal fun FrostedPocketFolderCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(154.dp)
-            .zIndex(if (isPopped) 20f else 0f)
+            .zIndex(if (isElevated) 20f else 0f)
             .graphicsLayer {
                 clip = false
                 val p = selectionProgressState.value
@@ -718,7 +720,7 @@ internal fun FrostedPocketFolderCard(
                 .padding(top = 6.dp, end = 6.dp)
         )
 
-        OnyxAnimatedBadgeCheckbox(
+        OnyxFolderOverlayCheckbox(
             visible = isMultiSelectMode,
             isSelected = isSelected,
             contentDescription = "Select Folder",
@@ -1893,8 +1895,9 @@ private fun SleevePocketFolderCardContent(
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawBehind {}
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
-    val isPopped by remember(isSelected) {
-        derivedStateOf { isSelected || selectionProgressState.value > 0.01f }
+    val latestIsSelected = rememberUpdatedState(isSelected)
+    val isElevated by remember {
+        derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
     }
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -1902,7 +1905,7 @@ private fun SleevePocketFolderCardContent(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1.20f)
-            .zIndex(if (isPopped) 20f else 0f)
+            .zIndex(if (isElevated) 20f else 0f)
             .graphicsLayer {
                 clip = false
                 val p = selectionProgressState.value
@@ -2075,7 +2078,7 @@ private fun SleevePocketFolderCardContent(
                     }
                 }
         ) {
-            OnyxAnimatedBadgeCheckbox(
+            OnyxFolderOverlayCheckbox(
                 visible = isMultiSelectMode,
                 isSelected = isSelected,
                 contentDescription = "Select Folder",

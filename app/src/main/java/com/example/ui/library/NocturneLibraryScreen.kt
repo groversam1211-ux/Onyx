@@ -291,6 +291,7 @@ import com.example.ui.components.OnyxSwipePlacementSpec
 import com.example.ui.components.navIcon
 import com.example.ui.components.onyxDockClearanceAboveNavBarDp
 import com.example.ui.components.performSelectionToggleHaptic
+import com.example.ui.components.OnyxReducedMotionSync
 import com.example.ui.components.rememberOnyxAutoHideScrollController
 import com.example.ui.components.rememberOnyxLazyGridState
 import com.example.ui.components.rememberOnyxLazyListState
@@ -898,6 +899,27 @@ fun NocturneLibraryScreen(
                     val isDisplayTabActive = activeSubScreen == LibrarySubScreen.NONE &&
                         activeTab == displayTab
 
+                    val latestSelectedFolderIdsForCallback by rememberUpdatedState(selectedFolderBucketIds)
+                    val stableToggleSelectFolder: (String) -> Unit = remember {
+                        { bucketId ->
+                            val current = latestSelectedFolderIdsForCallback
+                            selectedFolderBucketIds = if (bucketId in current) {
+                                current - bucketId
+                            } else {
+                                current + bucketId
+                            }
+                        }
+                    }
+                    val stableFolderLongClick: (VideoFolder) -> Unit = remember {
+                        { folder ->
+                            val current = latestSelectedFolderIdsForCallback
+                            selectedFolderBucketIds = if (folder.bucketId in current) {
+                                current - folder.bucketId
+                            } else {
+                                current + folder.bucketId
+                            }
+                        }
+                    }
                     val renderTabBody: @Composable () -> Unit = {
                         when (displayTab) {
                             BottomTab.HOME -> {
@@ -944,20 +966,8 @@ fun NocturneLibraryScreen(
                                     onManagePartialAccess = launchRuntimeVideoPermission,
                                     onOpenAppSettings = openAppPermissionSettings,
                                     onOpenFolder = { folder -> viewModel.openFolder(folder) },
-                                    onToggleSelectFolder = { bucketId ->
-                                        selectedFolderBucketIds = if (bucketId in selectedFolderBucketIds) {
-                                            selectedFolderBucketIds - bucketId
-                                        } else {
-                                            selectedFolderBucketIds + bucketId
-                                        }
-                                    },
-                                    onFolderLongClick = { folder ->
-                                        selectedFolderBucketIds = if (folder.bucketId in selectedFolderBucketIds) {
-                                            selectedFolderBucketIds - folder.bucketId
-                                        } else {
-                                            selectedFolderBucketIds + folder.bucketId
-                                        }
-                                    },
+                                    onToggleSelectFolder = stableToggleSelectFolder,
+                                    onFolderLongClick = stableFolderLongClick,
                                     onPlayFolder = { folder ->
                                         val queue = folder.videos
                                         val startVideo = queue
@@ -1943,15 +1953,30 @@ fun NocturneLibraryScreen(
                 val selectedFolders = remember(folders, selectedFolderBucketIds) {
                     folders.filter { it.bucketId in selectedFolderBucketIds }
                 }
-                val allFoldersSelected = folders.isNotEmpty() &&
-                    selectedFolderBucketIds.size == folders.size &&
-                    folders.all { it.bucketId in selectedFolderBucketIds }
-                val allSelectedFoldersWatched = remember(selectedFolders) {
-                    val allVids = selectedFolders.flatMap { it.videos }
-                    allVids.isNotEmpty() && allVids.all { it.watchStatus == WatchStatus.WATCHED }
+                val allFoldersSelected = remember(folders, selectedFolderBucketIds) {
+                    folders.isNotEmpty() &&
+                        selectedFolderBucketIds.size == folders.size &&
+                        folders.all { it.bucketId in selectedFolderBucketIds }
                 }
-                val allSelectedFoldersPinned = selectedFolderBucketIds.isNotEmpty() &&
-                    selectedFolderBucketIds.all { it in pinnedFolderIds }
+                val allSelectedFoldersWatched = remember(selectedFolders) {
+                    var hasAny = false
+                    var allWatched = true
+                    for (folder in selectedFolders) {
+                        for (video in folder.videos) {
+                            hasAny = true
+                            if (video.watchStatus != WatchStatus.WATCHED) {
+                                allWatched = false
+                                break
+                            }
+                        }
+                        if (!allWatched) break
+                    }
+                    hasAny && allWatched
+                }
+                val allSelectedFoldersPinned = remember(selectedFolderBucketIds, pinnedFolderIds) {
+                    selectedFolderBucketIds.isNotEmpty() &&
+                        selectedFolderBucketIds.all { it in pinnedFolderIds }
+                }
 
                 FolderMultiSelectBatchActionBar(
                     selectedCount = selectedFolders.size,
@@ -3656,6 +3681,7 @@ internal fun OnyxHomeTabContent(
     onOpenNetworkStream: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    OnyxReducedMotionSync()
     var isPartialAccessChipDismissed by remember { mutableStateOf(false) }
 
     LaunchedEffect(scrollToTopTick) {
@@ -4043,18 +4069,22 @@ internal fun OnyxHomeTabContent(
                             .testTag("folders_glass_pockets_grid")
                     ) {
                         val renderGlassPocketItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
-                            val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                            val onCardClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
+                            val bucketId = folder.bucketId
+                            val isFolderSelected = bucketId in selectedFolderBucketIds
+                            val latestIsFolderSelectMode = rememberUpdatedState(isFolderSelectMode)
+                            val latestOnOpenFolder = rememberUpdatedState(onOpenFolder)
+                            val latestFolder = rememberUpdatedState(folder)
+                            val onCardClick = remember(bucketId, onToggleSelectFolder) {
                                 {
-                                    if (isFolderSelectMode) {
-                                        onToggleSelectFolder(folder.bucketId)
+                                    if (latestIsFolderSelectMode.value) {
+                                        onToggleSelectFolder(bucketId)
                                     } else {
-                                        onOpenFolder(folder)
+                                        latestOnOpenFolder.value(latestFolder.value)
                                     }
                                 }
                             }
-                            val onCardLongClick = remember(folder, onFolderLongClick) {
-                                { onFolderLongClick(folder) }
+                            val onCardLongClick = remember(bucketId, onFolderLongClick) {
+                                { onFolderLongClick(latestFolder.value) }
                             }
                             OnyxGlassPocketFolderCard(
                                 folder = folder,
@@ -4184,17 +4214,20 @@ internal fun OnyxHomeTabContent(
                             val renderFolioItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
                                 val bucketId = folder.bucketId
                                 val isFolderSelected = bucketId in selectedFolderBucketIds
-                                val onCardClick = remember(bucketId, folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
+                                val latestIsFolderSelectMode = rememberUpdatedState(isFolderSelectMode)
+                                val latestOnOpenFolder = rememberUpdatedState(onOpenFolder)
+                                val latestFolder = rememberUpdatedState(folder)
+                                val onCardClick = remember(bucketId, onToggleSelectFolder) {
                                     {
-                                        if (isFolderSelectMode) {
+                                        if (latestIsFolderSelectMode.value) {
                                             onToggleSelectFolder(bucketId)
                                         } else {
-                                            onOpenFolder(folder)
+                                            latestOnOpenFolder.value(latestFolder.value)
                                         }
                                     }
                                 }
-                                val onCardLongClick = remember(bucketId, folder, onFolderLongClick) {
-                                    { onFolderLongClick(folder) }
+                                val onCardLongClick = remember(bucketId, onFolderLongClick) {
+                                    { onFolderLongClick(latestFolder.value) }
                                 }
                                 val cardProps = remember(
                                     bucketId,

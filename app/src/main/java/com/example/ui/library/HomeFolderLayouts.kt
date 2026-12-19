@@ -33,6 +33,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +65,7 @@ import com.example.model.NocturneGlobalSettings
 import com.example.model.VideoFolder
 import com.example.model.VideoItem
 import com.example.ui.components.OnyxAnimatedBadgeCheckbox
+import com.example.ui.components.OnyxFolderOverlayCheckbox
 import com.example.ui.components.OnyxMotion
 import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.rememberCheckboxToggleBounce
@@ -656,8 +658,9 @@ fun OnyxGlassPocketFolderCard(
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawWithContent {}
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
-    val isPopped by remember(isSelected) {
-        derivedStateOf { isSelected || selectionProgressState.value > 0.01f }
+    val latestIsSelected = rememberUpdatedState(isSelected)
+    val isElevated by remember {
+        derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
     }
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -667,7 +670,7 @@ fun OnyxGlassPocketFolderCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(cardHeight)
-            .zIndex(if (isPopped) 20f else 0f)
+            .zIndex(if (isElevated) 20f else 0f)
             .graphicsLayer {
                 clip = false
                 val p = selectionProgressState.value
@@ -899,7 +902,7 @@ fun OnyxGlassPocketFolderCard(
                 .padding(top = if (isThreeCol) 4.dp else 6.dp, end = if (isThreeCol) 4.dp else 6.dp)
         )
 
-        OnyxAnimatedBadgeCheckbox(
+        OnyxFolderOverlayCheckbox(
             visible = isMultiSelectMode,
             isSelected = isSelected,
             contentDescription = "Select Folder",

@@ -133,35 +133,71 @@ internal object OnyxMotion {
         }
 }
 
-private fun readSystemReducedMotion(context: android.content.Context): Boolean {
-    return runCatching {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        ) == 0f
-    }.getOrDefault(false)
+private object OnyxReducedMotionCache {
+    @Volatile
+    private var initialized: Boolean = false
+    private val state = mutableStateOf(false)
+
+    private fun readSystemReducedMotion(context: android.content.Context): Boolean {
+        return runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
+
+    fun get(context: android.content.Context): Boolean {
+        if (!initialized) {
+            synchronized(this) {
+                if (!initialized) {
+                    val value = readSystemReducedMotion(context.applicationContext)
+                    state.value = value
+                    initialized = true
+                }
+            }
+        }
+        return state.value
+    }
+
+    fun refresh(context: android.content.Context) {
+        val value = readSystemReducedMotion(context.applicationContext)
+        initialized = true
+        if (state.value != value) {
+            state.value = value
+        }
+    }
 }
 
 /**
- * Observes Android's system reduced-motion setting (`ANIMATOR_DURATION_SCALE == 0f`),
- * refreshing automatically when the host lifecycle resumes.
+ * Mount once at a screen/tab root to refresh the cached `ANIMATOR_DURATION_SCALE`
+ * on lifecycle `ON_RESUME` without registering per-card observers or running IPC per card.
  */
 @Composable
-internal fun rememberOnyxReducedMotion(): Boolean {
+internal fun OnyxReducedMotionSync() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var reduced by remember(context) { mutableStateOf(readSystemReducedMotion(context)) }
     DisposableEffect(context, lifecycleOwner) {
+        OnyxReducedMotionCache.refresh(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                reduced = readSystemReducedMotion(context)
+                OnyxReducedMotionCache.refresh(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    return reduced
+}
+
+/**
+ * Zero-IPC, zero-DisposableEffect cached reader for Android's system reduced-motion setting
+ * (`ANIMATOR_DURATION_SCALE == 0f`). Refreshed automatically via [OnyxReducedMotionSync].
+ */
+@Composable
+internal fun rememberOnyxReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return OnyxReducedMotionCache.get(context)
 }
 
 /**
@@ -214,22 +250,31 @@ internal fun rememberUnselectedDimAlpha(
  * `graphicsLayer { ... }` whenever [isSelected] toggles after initial composition.
  */
 @Composable
-internal fun rememberCheckboxToggleBounce(isSelected: Boolean): State<Float> {
+internal fun rememberCheckboxToggleBounce(
+    isSelected: Boolean,
+    isVisible: Boolean = true
+): State<Float> {
     val reducedMotion = rememberOnyxReducedMotion()
     val bounce = remember { Animatable(1f) }
     var hasMounted by remember { mutableStateOf(false) }
-    LaunchedEffect(isSelected, reducedMotion) {
+    var previousSelected by remember { mutableStateOf(isSelected) }
+    LaunchedEffect(isSelected, isVisible, reducedMotion) {
         if (!hasMounted) {
             hasMounted = true
+            previousSelected = isSelected
             return@LaunchedEffect
         }
-        if (reducedMotion) {
+        if (reducedMotion || !isVisible) {
+            previousSelected = isSelected
             bounce.snapTo(1f)
             return@LaunchedEffect
         }
-        bounce.snapTo(1f)
-        bounce.animateTo(1.12f, animationSpec = OnyxMotion.CheckPopSpring)
-        bounce.animateTo(1f, animationSpec = OnyxMotion.CheckPopSpring)
+        if (isSelected != previousSelected) {
+            previousSelected = isSelected
+            bounce.snapTo(1f)
+            bounce.animateTo(1.12f, animationSpec = OnyxMotion.CheckPopSpring)
+            bounce.animateTo(1f, animationSpec = OnyxMotion.CheckPopSpring)
+        }
     }
     return bounce.asState()
 }
@@ -341,5 +386,60 @@ internal fun OnyxAnimatedBadgeCheckbox(
                     }
             )
         }
+    }
+}
+
+/**
+ * Zero-relayout always-mounted overlay checkbox badge for `Glass Pockets` and `Folio` cards.
+ * Eliminates `AnimatedVisibility` tree insertion/removal spikes across 12–18 visible cards on
+ * frame 1 when entering multi-select mode by driving scale and alpha strictly inside
+ * `Modifier.graphicsLayer { ... }`.
+ */
+@Composable
+internal fun OnyxFolderOverlayCheckbox(
+    visible: Boolean,
+    isSelected: Boolean,
+    contentDescription: String,
+    accentColor: Color,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = rememberOnyxReducedMotion()
+    val visibilityProgress = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = OnyxMotion.checkPopFloatSpec(reducedMotion),
+        label = "onyx_folder_checkbox_visibility"
+    )
+    val bounceScale = rememberCheckboxToggleBounce(
+        isSelected = isSelected,
+        isVisible = visible
+    )
+    val badgeSize = if (compact) 20.dp else 24.dp
+    val iconSize = if (compact) 13.5.dp else 16.dp
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(badgeSize)
+            .graphicsLayer {
+                val v = visibilityProgress.value
+                alpha = v.coerceIn(0f, 1f)
+                val s = (0.7f + 0.3f * v) * bounceScale.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(CircleShape)
+            .background(Color(0xC2090B10))
+            .border(
+                width = 0.9.dp,
+                color = if (isSelected) accentColor else Color.White.copy(alpha = 0.30f),
+                shape = CircleShape
+            )
+    ) {
+        Icon(
+            imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+            contentDescription = if (visible) contentDescription else null,
+            tint = if (isSelected) accentColor else Color.White,
+            modifier = Modifier.size(iconSize)
+        )
     }
 }
