@@ -162,6 +162,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -4090,115 +4091,138 @@ internal fun OnyxHomeTabContent(
                 FolderViewMode.FOLIO -> {
                     val folioStyle = folderLayoutStyles.folio
                     val isMiniFolio = folioStyle == FolioFolderStyle.MINI
-                    LaunchedEffect(foldersGridState, isMiniFolio) {
-                        snapshotFlow {
-                            if (foldersGridState.isScrollInProgress) {
-                                null
-                            } else {
-                                foldersGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                    val folioColumnCount = if (isMiniFolio) 3 else 2
+                    val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val folioBottomPadding = maxOf(
+                        folderBottomPadding,
+                        (if (isFolderSelectMode) 216.dp else 136.dp) + navBarBottomInset
+                    )
+                    key(folioColumnCount) {
+                        val activeFolioGridState = if (isMiniFolio) {
+                            rememberOnyxLazyGridState(prefetchLineCount = 2)
+                        } else {
+                            foldersGridState
+                        }
+                        if (isMiniFolio) {
+                            val initialTick = remember { scrollToTopTick }
+                            LaunchedEffect(scrollToTopTick) {
+                                if (scrollToTopTick != initialTick && scrollToTopTick > 0) {
+                                    activeFolioGridState.animateScrollToItem(0)
+                                }
                             }
                         }
-                            .distinctUntilChanged()
-                            .collectLatest { lastVisibleItemIndex ->
-                                if (lastVisibleItemIndex == null) return@collectLatest
-                                delay(70L)
-                                if (foldersGridState.isScrollInProgress) return@collectLatest
-                                val lastFolderIdx = lastVisibleItemIndex - 1
-                                val currentFolders = latestVisibleFolders
-                                if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
-                                    val prefetchCount = if (isMiniFolio) 6 else 4
-                                    val endIdx = (lastFolderIdx + prefetchCount).coerceAtMost(currentFolders.lastIndex)
-                                    val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
-                                    val w = if (isMiniFolio) 240 else 320
-                                    val h = if (isMiniFolio) 135 else 180
-                                    withContext(Dispatchers.IO) {
-                                        upcoming.forEach { folder ->
-                                            folder.previewVideos.firstOrNull()?.let { front ->
-                                                if (OnyxThumbnailLoader.getFromMemory(front, w, h, isVault = false) == null) {
-                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, front, w, h, isVault = false)
+                        LaunchedEffect(activeFolioGridState, isMiniFolio) {
+                            snapshotFlow {
+                                if (activeFolioGridState.isScrollInProgress) {
+                                    null
+                                } else {
+                                    activeFolioGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                                }
+                            }
+                                .distinctUntilChanged()
+                                .collectLatest { lastVisibleItemIndex ->
+                                    if (lastVisibleItemIndex == null) return@collectLatest
+                                    delay(70L)
+                                    if (activeFolioGridState.isScrollInProgress) return@collectLatest
+                                    val lastFolderIdx = lastVisibleItemIndex - 1
+                                    val currentFolders = latestVisibleFolders
+                                    if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
+                                        val prefetchCount = if (isMiniFolio) 6 else 4
+                                        val endIdx = (lastFolderIdx + prefetchCount).coerceAtMost(currentFolders.lastIndex)
+                                        val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
+                                        val w = if (isMiniFolio) 180 else 320
+                                        val h = if (isMiniFolio) 112 else 180
+                                        withContext(Dispatchers.IO) {
+                                            upcoming.forEach { folder ->
+                                                folder.previewVideos.firstOrNull()?.let { front ->
+                                                    if (OnyxThumbnailLoader.getFromMemory(front, w, h, isVault = false) == null) {
+                                                        OnyxThumbnailLoader.loadThumbnail(folderContext, front, w, h, isVault = false)
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                    }
-                    OnyxAutoHideScrollStateSync(
-                        gridState = foldersGridState,
-                        enabled = isHomeTabActive && selectedFolder == null
-                    )
-                    LazyVerticalGrid(
-                        state = foldersGridState,
-                        columns = GridCells.Fixed(if (isMiniFolio) 3 else 2),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 4.dp,
-                            bottom = folderBottomPadding
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 14.dp),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("folders_folio_grid")
-                    ) {
-                        val renderFolioItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
-                            val isFolderSelected = folder.bucketId in selectedFolderBucketIds
-                            val onCardClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
-                                {
-                                    if (isFolderSelectMode) {
-                                        onToggleSelectFolder(folder.bucketId)
-                                    } else {
-                                        onOpenFolder(folder)
+                        }
+                        OnyxAutoHideScrollStateSync(
+                            gridState = activeFolioGridState,
+                            enabled = isHomeTabActive && selectedFolder == null
+                        )
+                        LazyVerticalGrid(
+                            state = activeFolioGridState,
+                            columns = GridCells.Fixed(folioColumnCount),
+                            userScrollEnabled = true,
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 4.dp,
+                                bottom = folioBottomPadding
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 14.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("folders_folio_grid")
+                        ) {
+                            val itemContentType = "folder_folio_${folioStyle.name}"
+                            val renderFolioItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
+                                val isFolderSelected = folder.bucketId in selectedFolderBucketIds
+                                val onCardClick = remember(folder, isFolderSelectMode, onToggleSelectFolder, onOpenFolder) {
+                                    {
+                                        if (isFolderSelectMode) {
+                                            onToggleSelectFolder(folder.bucketId)
+                                        } else {
+                                            onOpenFolder(folder)
+                                        }
                                     }
                                 }
-                            }
-                            val onCardLongClick = remember(folder, onFolderLongClick) {
-                                { onFolderLongClick(folder) }
-                            }
-                            OnyxFolioFolderCard(
-                                folder = folder,
-                                style = folioStyle,
-                                globalSettings = globalSettings,
-                                isSelected = isFolderSelected,
-                                isPinned = isPinned,
-                                isMultiSelectMode = isFolderSelectMode,
-                                onClick = onCardClick,
-                                onLongClick = onCardLongClick
-                            )
-                        }
-                        if (keyedPinnedFolders.isNotEmpty()) {
-                            item(
-                                key = "folders_header_pinned_folio",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "section_header"
-                            ) {
-                                OnyxSectionOverlineHeader(
-                                    title = "PINNED",
-                                    horizontalPadding = 0.dp,
-                                    topPadding = 4.dp,
-                                    bottomPadding = 2.dp
+                                val onCardLongClick = remember(folder, onFolderLongClick) {
+                                    { onFolderLongClick(folder) }
+                                }
+                                OnyxFolioFolderCard(
+                                    folder = folder,
+                                    style = folioStyle,
+                                    globalSettings = globalSettings,
+                                    isSelected = isFolderSelected,
+                                    isPinned = isPinned,
+                                    isMultiSelectMode = isFolderSelectMode,
+                                    onClick = onCardClick,
+                                    onLongClick = onCardLongClick
                                 )
                             }
-                            items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_folio_card" }) { (folder, _) ->
-                                renderFolioItem(folder, true)
+                            if (keyedPinnedFolders.isNotEmpty()) {
+                                item(
+                                    key = "folders_header_pinned_folio",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = "section_header"
+                                ) {
+                                    OnyxSectionOverlineHeader(
+                                        title = "PINNED",
+                                        horizontalPadding = 0.dp,
+                                        topPadding = 4.dp,
+                                        bottomPadding = 2.dp
+                                    )
+                                }
+                                items(keyedPinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
+                                    renderFolioItem(folder, true)
+                                }
                             }
-                        }
-                        if (keyedUnpinnedFolders.isNotEmpty()) {
-                            item(
-                                key = "folders_header_folio",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "section_header"
-                            ) {
-                                OnyxSectionOverlineHeader(
-                                    title = "DEVICE FOLDERS",
-                                    horizontalPadding = 0.dp,
-                                    topPadding = 4.dp,
-                                    bottomPadding = 2.dp
-                                )
-                            }
-                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_folio_card" }) { (folder, _) ->
-                                renderFolioItem(folder, false)
+                            if (keyedUnpinnedFolders.isNotEmpty()) {
+                                item(
+                                    key = "folders_header_folio",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = "section_header"
+                                ) {
+                                    OnyxSectionOverlineHeader(
+                                        title = "DEVICE FOLDERS",
+                                        horizontalPadding = 0.dp,
+                                        topPadding = 4.dp,
+                                        bottomPadding = 2.dp
+                                    )
+                                }
+                                items(keyedUnpinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
+                                    renderFolioItem(folder, false)
+                                }
                             }
                         }
                     }
