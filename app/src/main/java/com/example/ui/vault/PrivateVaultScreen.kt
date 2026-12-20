@@ -130,8 +130,10 @@ import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.OnyxSwipeFadeInSpec
 import com.example.ui.components.OnyxSwipeFadeOutSpec
+import com.example.ui.components.drawInsetRoundedSelectionBackdrop
 import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.rememberOnyxReducedMotion
+import com.example.ui.components.rememberSelectionModeProgress
 import com.example.ui.components.rememberSelectionProgress
 import com.example.ui.components.rememberUnselectedDimAlpha
 import com.example.ui.components.OnyxSwipePlacementSpec
@@ -529,6 +531,9 @@ fun PrivateVaultScreen(
 
                                 val selectionProgressState = rememberSelectionProgress(isSelected)
                                 val dimAlphaState = rememberUnselectedDimAlpha(isVaultSelectionActive, isSelected)
+                                val modeProgressState = rememberSelectionModeProgress(isVaultSelectionActive)
+                                val isLightTheme = onyxTheme.isLightTheme
+                                val cardInteractionSource = remember(itemKey) { MutableInteractionSource() }
 
                                 Column(
                                     modifier = Modifier
@@ -538,8 +543,25 @@ fun PrivateVaultScreen(
                                             fadeOutSpec = OnyxSwipeFadeOutSpec,
                                             placementSpec = OnyxSwipePlacementSpec
                                         )
-                                        .graphicsLayer { alpha = dimAlphaState.value }
+                                        .drawBehind {
+                                            drawInsetRoundedSelectionBackdrop(
+                                                progress = selectionProgressState.value,
+                                                isLightTheme = isLightTheme,
+                                                horizontalInset = 0.dp,
+                                                verticalInset = 0.dp,
+                                                cornerRadius = onyxTheme.thumbnailCornerRadius + 2.dp
+                                            )
+                                        }
+                                        .graphicsLayer {
+                                            alpha = dimAlphaState.value
+                                            val p = selectionProgressState.value
+                                            val s = 1f + (OnyxMotion.SelectedCardInsetScale - 1f) * p
+                                            scaleX = s
+                                            scaleY = s
+                                        }
                                         .combinedClickable(
+                                            interactionSource = cardInteractionSource,
+                                            indication = null,
                                             onClick = {
                                                 if (isVaultSelectionActive) {
                                                     haptic.performSelectionToggleHaptic()
@@ -566,28 +588,6 @@ fun PrivateVaultScreen(
                                                 color = Color.White.copy(alpha = 0.10f),
                                                 shape = thumbShape
                                             )
-                                            .drawWithCache {
-                                                val cornerPx = onyxTheme.thumbnailCornerRadius.toPx()
-                                                val stroke = Stroke(width = 1.6.dp.toPx())
-                                                val borderPath = Path().apply {
-                                                    addRoundRect(
-                                                        RoundRect(
-                                                            left = 0f,
-                                                            top = 0f,
-                                                            right = size.width,
-                                                            bottom = size.height,
-                                                            cornerRadius = CornerRadius(cornerPx, cornerPx)
-                                                        )
-                                                    )
-                                                }
-                                                onDrawWithContent {
-                                                    drawContent()
-                                                    val p = selectionProgressState.value
-                                                    if (p > 0.001f) {
-                                                        drawPath(borderPath, color = accent.copy(alpha = p), style = stroke)
-                                                    }
-                                                }
-                                            }
                                     ) {
                                         thumbnailContent(
                                             video,
@@ -657,25 +657,28 @@ fun PrivateVaultScreen(
                                             }
                                         }
 
-                                        if (!isVaultSelectionActive) {
-                                            Box {
-                                                Box(
-                                                    contentAlignment = Alignment.TopEnd,
-                                                    modifier = Modifier
-                                                        .minimumInteractiveComponentSize()
-                                                        .clip(CircleShape)
-                                                        .clickable { showCardMenu = true }
-                                                        .padding(4.dp)
-                                                        .testTag("vault_grid_more_${video.id}")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.MoreVert,
-                                                        contentDescription = "Vault Video Actions",
-                                                        tint = TextSecondary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                                DropdownMenu(
+                                        Box(
+                                            modifier = Modifier.graphicsLayer {
+                                                alpha = 1f - modeProgressState.value.coerceIn(0f, 1f)
+                                            }
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.TopEnd,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(CircleShape)
+                                                    .clickable(enabled = !isVaultSelectionActive) { showCardMenu = true }
+                                                    .padding(4.dp)
+                                                    .testTag("vault_grid_more_${video.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.MoreVert,
+                                                    contentDescription = if (isVaultSelectionActive) null else "Vault Video Actions",
+                                                    tint = TextSecondary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            DropdownMenu(
                                                     expanded = showCardMenu,
                                                     onDismissRequest = { showCardMenu = false },
                                                     shape = RoundedCornerShape(14.dp),
@@ -736,8 +739,7 @@ fun PrivateVaultScreen(
                                     }
                                 }
                             }
-                        }
-                    } else {
+                        } else {
                         val vaultListState = rememberOnyxLazyListState(prefetchItemCount = 4)
                         LaunchedEffect(vaultListState) {
                             snapshotFlow {
@@ -841,7 +843,9 @@ fun PrivateVaultScreen(
                                 ) {
                                     val selectionProgressState = rememberSelectionProgress(isSelected)
                                     val dimAlphaState = rememberUnselectedDimAlpha(isVaultSelectionActive, isSelected)
-                                    val selectedHighlightColor = onyxTheme.activeTabPillColor
+                                    val modeProgressState = rememberSelectionModeProgress(isVaultSelectionActive)
+                                    val isLightTheme = onyxTheme.isLightTheme
+                                    val rowInteractionSource = remember(itemKey) { MutableInteractionSource() }
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -849,19 +853,14 @@ fun PrivateVaultScreen(
                                             .fillMaxWidth()
                                             .graphicsLayer { alpha = dimAlphaState.value }
                                             .drawBehind {
-                                                val p = selectionProgressState.value
-                                                if (p > 0.001f) {
-                                                    drawRect(color = selectedHighlightColor.copy(alpha = p))
-                                                    val inset = 0.6.dp.toPx()
-                                                    drawRect(
-                                                        color = accent.copy(alpha = p * 0.72f),
-                                                        topLeft = Offset(inset, inset),
-                                                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                                                        style = Stroke(width = 1.2.dp.toPx())
-                                                    )
-                                                }
+                                                drawInsetRoundedSelectionBackdrop(
+                                                    progress = selectionProgressState.value,
+                                                    isLightTheme = isLightTheme
+                                                )
                                             }
                                             .combinedClickable(
+                                                interactionSource = rowInteractionSource,
+                                                indication = null,
                                                 onClick = {
                                                     if (isVaultSelectionActive) {
                                                         haptic.performSelectionToggleHaptic()
@@ -900,28 +899,6 @@ fun PrivateVaultScreen(
                                                     color = Color.White.copy(alpha = 0.10f),
                                                     shape = thumbShape
                                                 )
-                                                .drawWithCache {
-                                                    val cornerPx = onyxTheme.thumbnailCornerRadius.toPx()
-                                                    val stroke = Stroke(width = 1.5.dp.toPx())
-                                                    val borderPath = Path().apply {
-                                                        addRoundRect(
-                                                            RoundRect(
-                                                                left = 0f,
-                                                                top = 0f,
-                                                                right = size.width,
-                                                                bottom = size.height,
-                                                                cornerRadius = CornerRadius(cornerPx, cornerPx)
-                                                            )
-                                                        )
-                                                    }
-                                                    onDrawWithContent {
-                                                        drawContent()
-                                                        val p = selectionProgressState.value
-                                                        if (p > 0.001f) {
-                                                            drawPath(borderPath, color = accent.copy(alpha = p), style = stroke)
-                                                        }
-                                                    }
-                                                }
                                         ) {
                                             thumbnailContent(
                                                 video,
@@ -978,110 +955,115 @@ fun PrivateVaultScreen(
                                             )
                                         }
 
-                                        if (!isVaultSelectionActive) {
-                                            if (isCompactList) {
-                                                Box {
-                                                    Box(
-                                                        contentAlignment = Alignment.Center,
-                                                        modifier = Modifier
-                                                            .minimumInteractiveComponentSize()
-                                                            .clip(CircleShape)
-                                                            .clickable { showRowMenu = true }
-                                                            .padding(6.dp)
-                                                            .testTag("vault_compact_more_${video.id}")
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.MoreVert,
-                                                            contentDescription = "Vault Video Actions",
-                                                            tint = TextSecondary,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                    DropdownMenu(
-                                                        expanded = showRowMenu,
-                                                        onDismissRequest = { showRowMenu = false },
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        containerColor = if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else onyxTheme.glassSurfaceColor,
-                                                        tonalElevation = 0.dp,
-                                                        shadowElevation = 0.dp,
-                                                        border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
-                                                    ) {
-                                                        DropdownMenuItem(
-                                                            text = { Text("Play", color = TextPrimary, fontSize = 13.sp) },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    Icons.Default.PlayArrow,
-                                                                    contentDescription = null,
-                                                                    tint = TextPrimary,
-                                                                    modifier = Modifier.size(17.dp)
-                                                                )
-                                                            },
-                                                            onClick = {
-                                                                showRowMenu = false
-                                                                onPlayVaultVideo(video, vaultVideos)
-                                                            }
-                                                        )
-                                                        DropdownMenuItem(
-                                                            text = { Text("Restore to Public", color = TextPrimary, fontSize = 13.sp) },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    Icons.Default.LockOpen,
-                                                                    contentDescription = null,
-                                                                    tint = TextPrimary,
-                                                                    modifier = Modifier.size(17.dp)
-                                                                )
-                                                            },
-                                                            onClick = {
-                                                                showRowMenu = false
-                                                                optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
-                                                                onRestoreVideoToPublic(video)
-                                                            }
-                                                        )
-                                                        DropdownMenuItem(
-                                                            text = { Text("Delete", color = NocturneCoral, fontSize = 13.sp) },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    Icons.Default.DeleteOutline,
-                                                                    contentDescription = null,
-                                                                    tint = NocturneCoral,
-                                                                    modifier = Modifier.size(17.dp)
-                                                                )
-                                                            },
-                                                            onClick = {
-                                                                showRowMenu = false
-                                                                vaultVideosToDelete = listOf(video)
-                                                            }
-                                                        )
-                                                    }
+                                        if (isCompactList) {
+                                            Box(
+                                                modifier = Modifier.graphicsLayer {
+                                                    alpha = 1f - modeProgressState.value.coerceIn(0f, 1f)
                                                 }
-                                            } else {
-                                                Spacer(modifier = Modifier.width(8.dp))
-
+                                            ) {
                                                 Box(
+                                                    contentAlignment = Alignment.Center,
                                                     modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
                                                         .clip(CircleShape)
-                                                        .background(onyxTheme.glassSurfaceColor)
-                                                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
-                                                        .clickable { onRestoreVideoToPublic(video) }
-                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                                        .testTag("vault_restore_video_${video.id}")
+                                                        .clickable(enabled = !isVaultSelectionActive) { showRowMenu = true }
+                                                        .padding(6.dp)
+                                                        .testTag("vault_compact_more_${video.id}")
                                                 ) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.LockOpen,
-                                                            contentDescription = "Restore",
-                                                            tint = TextPrimary,
-                                                            modifier = Modifier.size(13.dp)
-                                                        )
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        Text(
-                                                            text = "Restore",
-                                                            fontFamily = SpaceGroteskFontFamily,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            fontSize = 11.sp,
-                                                            color = TextPrimary
-                                                        )
+                                                    Icon(
+                                                        imageVector = Icons.Default.MoreVert,
+                                                        contentDescription = if (isVaultSelectionActive) null else "Vault Video Actions",
+                                                        tint = TextSecondary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                DropdownMenu(
+                                                    expanded = showRowMenu,
+                                                    onDismissRequest = { showRowMenu = false },
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    containerColor = if (onyxTheme.isLightTheme) onyxTheme.modalSurfaceColor else onyxTheme.glassSurfaceColor,
+                                                    tonalElevation = 0.dp,
+                                                    shadowElevation = 0.dp,
+                                                    border = BorderStroke(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor)
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Play", color = TextPrimary, fontSize = 13.sp) },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                Icons.Default.PlayArrow,
+                                                                contentDescription = null,
+                                                                tint = TextPrimary,
+                                                                modifier = Modifier.size(17.dp)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showRowMenu = false
+                                                            onPlayVaultVideo(video, vaultVideos)
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Restore to Public", color = TextPrimary, fontSize = 13.sp) },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                Icons.Default.LockOpen,
+                                                                contentDescription = null,
+                                                                tint = TextPrimary,
+                                                                modifier = Modifier.size(17.dp)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showRowMenu = false
+                                                            optimisticallyRemovedKeys = optimisticallyRemovedKeys + itemKey
+                                                            onRestoreVideoToPublic(video)
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Delete", color = NocturneCoral, fontSize = 13.sp) },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                Icons.Default.DeleteOutline,
+                                                                contentDescription = null,
+                                                                tint = NocturneCoral,
+                                                                modifier = Modifier.size(17.dp)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showRowMenu = false
+                                                            vaultVideosToDelete = listOf(video)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Spacer(modifier = Modifier.width(8.dp))
+
+                                            Box(
+                                                modifier = Modifier
+                                                    .graphicsLayer {
+                                                        alpha = 1f - modeProgressState.value.coerceIn(0f, 1f)
                                                     }
+                                                    .clip(CircleShape)
+                                                    .background(onyxTheme.glassSurfaceColor)
+                                                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, CircleShape)
+                                                    .clickable(enabled = !isVaultSelectionActive) { onRestoreVideoToPublic(video) }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    .testTag("vault_restore_video_${video.id}")
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.LockOpen,
+                                                        contentDescription = if (isVaultSelectionActive) null else "Restore",
+                                                        tint = TextPrimary,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "Restore",
+                                                        fontFamily = SpaceGroteskFontFamily,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 11.sp,
+                                                        color = TextPrimary
+                                                    )
                                                 }
                                             }
                                         }

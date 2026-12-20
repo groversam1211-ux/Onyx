@@ -292,10 +292,12 @@ import com.example.ui.components.navIcon
 import com.example.ui.components.onyxDockClearanceAboveNavBarDp
 import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.OnyxReducedMotionSync
+import com.example.ui.components.drawInsetRoundedSelectionBackdrop
 import com.example.ui.components.rememberOnyxAutoHideScrollController
 import com.example.ui.components.rememberOnyxLazyGridState
 import com.example.ui.components.rememberOnyxLazyListState
 import com.example.ui.components.rememberOnyxReducedMotion
+import com.example.ui.components.rememberSelectionModeProgress
 import com.example.ui.components.rememberSelectionProgress
 import com.example.ui.components.rememberUnselectedDimAlpha
 import com.example.ui.player.ControlsAndGesturesDialog
@@ -4894,8 +4896,10 @@ private fun OnyxBorderlessFolderRow(
 
     val selectionProgressState = rememberSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+    val modeProgressState = rememberSelectionModeProgress(isMultiSelectMode)
     val accentColor = onyxTheme.accentColor
-    val selectedHighlightColor = onyxTheme.activeTabPillColor
+    val isLightTheme = onyxTheme.isLightTheme
+    val rowInteractionSource = remember { MutableInteractionSource() }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -4904,19 +4908,14 @@ private fun OnyxBorderlessFolderRow(
                 .fillMaxWidth()
                 .graphicsLayer { alpha = dimAlphaState.value }
                 .drawBehind {
-                    val p = selectionProgressState.value
-                    if (p > 0.001f) {
-                        drawRect(color = selectedHighlightColor.copy(alpha = p))
-                        val inset = 0.6.dp.toPx()
-                        drawRect(
-                            color = accentColor.copy(alpha = p * 0.72f),
-                            topLeft = Offset(inset, inset),
-                            size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                            style = Stroke(width = 1.2.dp.toPx())
-                        )
-                    }
+                    drawInsetRoundedSelectionBackdrop(
+                        progress = selectionProgressState.value,
+                        isLightTheme = isLightTheme
+                    )
                 }
                 .combinedClickable(
+                    interactionSource = rowInteractionSource,
+                    indication = null,
                     onClick = {
                         if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
                         onClick()
@@ -4951,7 +4950,7 @@ private fun OnyxBorderlessFolderRow(
                         cornerRadius = onyxTheme.thumbnailCornerRadius,
                         stackPeekStep = deckPeekStep,
                         showFolderGlyph = false,
-                        isSelected = isSelected,
+                        isSelected = false,
                         modifier = Modifier
                             .width(thumbW)
                             .height(thumbH + deckExtraHeight)
@@ -4980,6 +4979,13 @@ private fun OnyxBorderlessFolderRow(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(46.dp)
+                            .graphicsLayer {
+                                val p = selectionProgressState.value
+                                val s = 1f + 0.06f * p
+                                scaleX = s
+                                scaleY = s
+                                rotationZ = -4.5f * p
+                            }
                             .onyxGlassSurface(
                                 shape = iconTileShape,
                                 theme = onyxTheme,
@@ -4990,42 +4996,12 @@ private fun OnyxBorderlessFolderRow(
                                 color = onyxTheme.glassBorderColor,
                                 shape = iconTileShape
                             )
-                            .drawWithCache {
-                                val cornerPx = 13.dp.toPx()
-                                val stroke = Stroke(width = 1.5.dp.toPx())
-                                val borderPath = Path().apply {
-                                    addRoundRect(
-                                        RoundRect(
-                                            left = 0f,
-                                            top = 0f,
-                                            right = size.width,
-                                            bottom = size.height,
-                                            cornerRadius = CornerRadius(cornerPx, cornerPx)
-                                        )
-                                    )
-                                }
-                                onDrawWithContent {
-                                    drawContent()
-                                    val p = selectionProgressState.value
-                                    if (p > 0.001f) {
-                                        drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
-                                    }
-                                }
-                            }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Folder,
                             contentDescription = null,
                             tint = if (isSelected) accentColor else accentColor.copy(alpha = 0.90f),
-                            modifier = Modifier
-                                .size(22.dp)
-                                .graphicsLayer {
-                                    val p = selectionProgressState.value
-                                    val s = 1f + 0.08f * p
-                                    scaleX = s
-                                    scaleY = s
-                                    rotationZ = -4f * p
-                                }
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(13.dp))
@@ -5044,28 +5020,6 @@ private fun OnyxBorderlessFolderRow(
                                 color = Color.White.copy(alpha = 0.10f),
                                 shape = thumbShape
                             )
-                            .drawWithCache {
-                                val cornerPx = onyxTheme.thumbnailCornerRadius.toPx()
-                                val stroke = Stroke(width = 1.5.dp.toPx())
-                                val borderPath = Path().apply {
-                                    addRoundRect(
-                                        RoundRect(
-                                            left = 0f,
-                                            top = 0f,
-                                            right = size.width,
-                                            bottom = size.height,
-                                            cornerRadius = CornerRadius(cornerPx, cornerPx)
-                                        )
-                                    )
-                                }
-                                onDrawWithContent {
-                                    drawContent()
-                                    val p = selectionProgressState.value
-                                    if (p > 0.001f) {
-                                        drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
-                                    }
-                                }
-                            }
                     ) {
                         if (latestVideo != null) {
                             VideoAsyncThumbnail(
@@ -5176,15 +5130,15 @@ private fun OnyxBorderlessFolderRow(
                 }
             }
 
-            // Right side: subtle right chevron aligned with 16dp end padding (hidden during folder multi-select)
-            if (!isMultiSelectMode) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Open Folder",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            // Right side: subtle right chevron aligned with 16dp end padding (faded out during folder multi-select)
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (isMultiSelectMode) null else "Open Folder",
+                tint = TextSecondary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { alpha = 1f - modeProgressState.value.coerceIn(0f, 1f) }
+            )
         }
 
         if (isTextOnlyCompact) {
@@ -6265,8 +6219,11 @@ internal fun OnyxBorderlessVideoRow(
 
     val selectionProgressState = rememberSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+    val modeProgressState = rememberSelectionModeProgress(isMultiSelectMode)
     val accentColor = onyxTheme.accentColor
-    val selectedHighlightColor = onyxTheme.activeTabPillColor
+    val isLightTheme = onyxTheme.isLightTheme
+    val rowInteractionSource = remember { MutableInteractionSource() }
+    val thumbInteractionSource = remember { MutableInteractionSource() }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -6274,19 +6231,14 @@ internal fun OnyxBorderlessVideoRow(
             .fillMaxWidth()
             .graphicsLayer { alpha = dimAlphaState.value }
             .drawBehind {
-                val p = selectionProgressState.value
-                if (p > 0.001f) {
-                    drawRect(color = selectedHighlightColor.copy(alpha = p))
-                    val inset = 0.6.dp.toPx()
-                    drawRect(
-                        color = accentColor.copy(alpha = p * 0.72f),
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                        style = Stroke(width = 1.2.dp.toPx())
-                    )
-                }
+                drawInsetRoundedSelectionBackdrop(
+                    progress = selectionProgressState.value,
+                    isLightTheme = isLightTheme
+                )
             }
             .combinedClickable(
+                interactionSource = rowInteractionSource,
+                indication = null,
                 onClick = {
                     if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
                     onClick()
@@ -6332,29 +6284,9 @@ internal fun OnyxBorderlessVideoRow(
                     color = Color.White.copy(alpha = 0.10f),
                     shape = thumbShape
                 )
-                .drawWithCache {
-                    val cornerPx = onyxTheme.thumbnailCornerRadius.toPx()
-                    val stroke = Stroke(width = 1.5.dp.toPx())
-                    val borderPath = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                left = 0f,
-                                top = 0f,
-                                right = size.width,
-                                bottom = size.height,
-                                cornerRadius = CornerRadius(cornerPx, cornerPx)
-                            )
-                        )
-                    }
-                    onDrawWithContent {
-                        drawContent()
-                        val p = selectionProgressState.value
-                        if (p > 0.001f) {
-                            drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
-                        }
-                    }
-                }
                 .combinedClickable(
+                    interactionSource = thumbInteractionSource,
+                    indication = null,
                     onClick = {
                         if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
                         onThumbnailClick()
@@ -6499,17 +6431,19 @@ internal fun OnyxBorderlessVideoRow(
             }
         }
 
-        // Three dots menu icon (⋮)
+        // Three dots menu icon (⋮) — faded out and disabled during multi-select
         Box {
             IconButton(
                 onClick = { showMenu = true },
+                enabled = !isMultiSelectMode,
                 modifier = Modifier
                     .size(34.dp)
+                    .graphicsLayer { alpha = 1f - modeProgressState.value.coerceIn(0f, 1f) }
                     .testTag("video_more_menu_${video.id}")
             ) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Video Actions",
+                    contentDescription = if (isMultiSelectMode) null else "Video Actions",
                     tint = TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
@@ -6604,13 +6538,34 @@ private fun OnyxCinemaGridCard(
 
     val selectionProgressState = rememberSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+    val modeProgressState = rememberSelectionModeProgress(isMultiSelectMode)
     val accentColor = onyxTheme.accentColor
+    val isLightTheme = onyxTheme.isLightTheme
+    val cardInteractionSource = remember { MutableInteractionSource() }
+    val thumbInteractionSource = remember { MutableInteractionSource() }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = dimAlphaState.value }
+            .drawBehind {
+                drawInsetRoundedSelectionBackdrop(
+                    progress = selectionProgressState.value,
+                    isLightTheme = isLightTheme,
+                    horizontalInset = 0.dp,
+                    verticalInset = 0.dp,
+                    cornerRadius = onyxTheme.thumbnailCornerRadius + 2.dp
+                )
+            }
+            .graphicsLayer {
+                alpha = dimAlphaState.value
+                val p = selectionProgressState.value
+                val s = 1f + (OnyxMotion.SelectedCardInsetScale - 1f) * p
+                scaleX = s
+                scaleY = s
+            }
             .combinedClickable(
+                interactionSource = cardInteractionSource,
+                indication = null,
                 onClick = {
                     if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
                     onClick()
@@ -6655,29 +6610,9 @@ private fun OnyxCinemaGridCard(
                     color = Color.White.copy(alpha = 0.10f),
                     shape = gridShape
                 )
-                .drawWithCache {
-                    val cornerPx = onyxTheme.thumbnailCornerRadius.toPx()
-                    val stroke = Stroke(width = 1.6.dp.toPx())
-                    val borderPath = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                left = 0f,
-                                top = 0f,
-                                right = size.width,
-                                bottom = size.height,
-                                cornerRadius = CornerRadius(cornerPx, cornerPx)
-                            )
-                        )
-                    }
-                    onDrawWithContent {
-                        drawContent()
-                        val p = selectionProgressState.value
-                        if (p > 0.001f) {
-                            drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
-                        }
-                    }
-                }
                 .combinedClickable(
+                    interactionSource = thumbInteractionSource,
+                    indication = null,
                     onClick = {
                         if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
                         onThumbnailClick()
@@ -6831,11 +6766,14 @@ private fun OnyxCinemaGridCard(
             Box {
                 IconButton(
                     onClick = { showMenu = true },
-                    modifier = Modifier.size(26.dp)
+                    enabled = !isMultiSelectMode,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .graphicsLayer { alpha = 1f - modeProgressState.value.coerceIn(0f, 1f) }
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "More",
+                        contentDescription = if (isMultiSelectMode) null else "More",
                         tint = TextSecondary,
                         modifier = Modifier.size(16.dp)
                     )

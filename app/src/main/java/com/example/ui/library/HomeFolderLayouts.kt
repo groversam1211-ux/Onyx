@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -67,6 +68,7 @@ import com.example.model.VideoItem
 import com.example.ui.components.OnyxAnimatedBadgeCheckbox
 import com.example.ui.components.OnyxFolderOverlayCheckbox
 import com.example.ui.components.OnyxMotion
+import com.example.ui.components.drawInsetRoundedSelectionBackdrop
 import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.rememberCheckboxToggleBounce
 import com.example.ui.components.rememberFolderSelectionProgress
@@ -1032,15 +1034,34 @@ fun OnyxCinemaBannerFolderCard(
     val subtitleFontSize = 11.5.sp
 
     val accentColor = onyxTheme.accentColor
+    val isLightTheme = onyxTheme.isLightTheme
     val selectionProgressState = rememberSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+    val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .zIndex(if (isSelected) 1f else 0f)
-            .graphicsLayer { alpha = dimAlphaState.value }
+            .drawBehind {
+                drawInsetRoundedSelectionBackdrop(
+                    progress = selectionProgressState.value,
+                    isLightTheme = isLightTheme,
+                    horizontalInset = 0.dp,
+                    verticalInset = 0.dp,
+                    cornerRadius = 18.dp
+                )
+            }
+            .graphicsLayer {
+                alpha = dimAlphaState.value
+                val p = selectionProgressState.value
+                val s = 1f + (OnyxMotion.SelectedCardInsetScale - 1f) * p
+                scaleX = s
+                scaleY = s
+            }
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = {
                     if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
                     onClick()
@@ -1074,28 +1095,6 @@ fun OnyxCinemaBannerFolderCard(
                     color = spec.frontBorderColor,
                     shape = frontShape
                 )
-                .drawWithCache {
-                    val cornerPx = 16.dp.toPx()
-                    val stroke = Stroke(width = 1.8.dp.toPx())
-                    val borderPath = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                left = 0f,
-                                top = 0f,
-                                right = size.width,
-                                bottom = size.height,
-                                cornerRadius = CornerRadius(cornerPx, cornerPx)
-                            )
-                        )
-                    }
-                    onDrawWithContent {
-                        drawContent()
-                        val p = selectionProgressState.value
-                        if (p > 0.001f) {
-                            drawPath(borderPath, color = accentColor.copy(alpha = p), style = stroke)
-                        }
-                    }
-                }
         ) {
             val primaryVideo = previewVideos.firstOrNull()
             if (primaryVideo != null) {

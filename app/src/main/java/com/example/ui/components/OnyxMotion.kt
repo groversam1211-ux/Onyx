@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,14 +38,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -87,6 +97,7 @@ internal object OnyxMotion {
 
     const val UnselectedDimAlpha: Float = 0.86f
     const val SelectedCardScale: Float = 1.022f
+    const val SelectedCardInsetScale: Float = 0.965f
     const val SelectedFolderLiftScale: Float = 1.03f
     const val SelectedThumbZoomScale: Float = 1.045f
 
@@ -285,9 +296,118 @@ internal fun HapticFeedback.performSelectionToggleHaptic() {
 }
 
 /**
- * Animated inline checkbox used in Clean List, Compact List, Video rows, and Private Vault rows.
- * Enters/exits with `CheckPopSpring` (`0.7f <-> 1f` + fade) and bounces (`1f -> 1.12f -> 1f`)
- * strictly inside `graphicsLayer` on toggle.
+ * Animated `0f -> 1f` progress [State] tracking whether multi-select mode is active.
+ * Read strictly inside `graphicsLayer { alpha = 1f - modeP.value }` to smoothly fade out
+ * trailing overflow menus (`⋮`) and chevrons (`>`) without recomposing or relayouting rows.
+ */
+@Composable
+internal fun rememberSelectionModeProgress(isMultiSelectMode: Boolean): State<Float> {
+    val reducedMotion = rememberOnyxReducedMotion()
+    return animateFloatAsState(
+        targetValue = if (isMultiSelectMode) 1f else 0f,
+        animationSpec = OnyxMotion.selectionFloatSpec(reducedMotion),
+        label = "onyx_selection_mode_progress"
+    )
+}
+
+/**
+ * Draws a floating, zero-relayout inset rounded selection backdrop inside `DrawScope`
+ * (`10.dp` horizontal inset, `2.dp` vertical inset, `18.dp` corner radius by default).
+ *
+ * Uses soft luminous white fill + delicate white rim on light themes and translucent
+ * elevated glass fill + whisper-thin white hairline on dark/AMOLED themes — never harsh
+ * dark/black rectangular outlines.
+ */
+internal fun DrawScope.drawInsetRoundedSelectionBackdrop(
+    progress: Float,
+    isLightTheme: Boolean,
+    horizontalInset: Dp = 10.dp,
+    verticalInset: Dp = 2.dp,
+    cornerRadius: Dp = 18.dp
+) {
+    val p = progress.coerceIn(0f, 1f)
+    if (p <= 0.001f) return
+    val insetX = horizontalInset.toPx()
+    val insetY = verticalInset.toPx()
+    val rectW = (size.width - insetX * 2f).coerceAtLeast(0f)
+    val rectH = (size.height - insetY * 2f).coerceAtLeast(0f)
+    val radiusPx = cornerRadius.toPx()
+    val corner = CornerRadius(radiusPx, radiusPx)
+    val topLeft = Offset(insetX, insetY)
+    val rectSize = Size(rectW, rectH)
+
+    val fillColor = if (isLightTheme) {
+        Color.White.copy(alpha = 0.72f * p)
+    } else {
+        Color.White.copy(alpha = 0.09f * p)
+    }
+    val rimColor = if (isLightTheme) {
+        Color.White.copy(alpha = 0.45f * p)
+    } else {
+        Color.White.copy(alpha = 0.14f * p)
+    }
+
+    drawRoundRect(
+        color = fillColor,
+        topLeft = topLeft,
+        size = rectSize,
+        cornerRadius = corner
+    )
+    drawRoundRect(
+        color = rimColor,
+        topLeft = topLeft,
+        size = rectSize,
+        cornerRadius = corner,
+        style = Stroke(width = 0.75.dp.toPx())
+    )
+}
+
+/**
+ * Returns an [Animatable] pop scale (`0.85f -> 1.08f -> 1f`) for circular checkmarks
+ * read strictly inside `graphicsLayer { ... }` whenever [isSelected] toggles.
+ */
+@Composable
+private fun rememberCircularCheckPopScale(
+    isSelected: Boolean,
+    isVisible: Boolean
+): State<Float> {
+    val reducedMotion = rememberOnyxReducedMotion()
+    val pop = remember { Animatable(1f) }
+    var hasMounted by remember { mutableStateOf(false) }
+    var previousSelected by remember { mutableStateOf(isSelected) }
+    LaunchedEffect(isSelected, isVisible, reducedMotion) {
+        if (!hasMounted) {
+            hasMounted = true
+            previousSelected = isSelected
+            return@LaunchedEffect
+        }
+        if (reducedMotion || !isVisible) {
+            previousSelected = isSelected
+            pop.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (isSelected != previousSelected) {
+            previousSelected = isSelected
+            if (isSelected) {
+                pop.snapTo(0.85f)
+                pop.animateTo(1.08f, animationSpec = OnyxMotion.CheckPopSpring)
+                pop.animateTo(1f, animationSpec = OnyxMotion.CheckPopSpring)
+            } else {
+                pop.animateTo(1f, animationSpec = OnyxMotion.CheckPopSpring)
+            }
+        }
+    }
+    return pop.asState()
+}
+
+/**
+ * Zero-relayout, always-mounted `22.dp` circular inline checkbox used in Clean List,
+ * Compact List, Video rows, and Private Vault list rows.
+ *
+ * Avoids `AnimatedVisibility` subtree insertion/removal spikes on frame 1 by expanding
+ * its horizontal footprint smoothly inside `Modifier.layout` while animating scale,
+ * alpha, ring-to-fill transition, and `0.85f -> 1.08f -> 1f` check pop strictly in
+ * `graphicsLayer` and `drawBehind`.
  */
 @Composable
 internal fun OnyxAnimatedInlineCheckbox(
@@ -296,36 +416,96 @@ internal fun OnyxAnimatedInlineCheckbox(
     contentDescription: String,
     checkedTint: Color,
     uncheckedTint: Color,
-    iconSize: Dp = 20.dp,
+    iconSize: Dp = 22.dp,
     endPadding: Dp = 10.dp,
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = rememberOnyxReducedMotion()
-    AnimatedVisibility(
-        visible = visible,
-        enter = OnyxMotion.checkboxEnter(reducedMotion),
-        exit = OnyxMotion.checkboxExit(reducedMotion),
+    val visibilityProgress = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = OnyxMotion.checkPopFloatSpec(reducedMotion),
+        label = "onyx_inline_check_visibility"
+    )
+    val selectedProgress = animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = OnyxMotion.checkPopFloatSpec(reducedMotion),
+        label = "onyx_inline_check_selected"
+    )
+    val popScale = rememberCircularCheckPopScale(isSelected = isSelected, isVisible = visible)
+    val checkTint = remember(checkedTint) {
+        if (checkedTint.luminance() > 0.55f) Color(0xFF0E1015) else Color.White
+    }
+
+    Box(
+        contentAlignment = Alignment.CenterStart,
         modifier = modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                val v = visibilityProgress.value.coerceIn(0f, 1.08f)
+                val animatedWidth = (placeable.width * v).roundToInt().coerceAtLeast(0)
+                layout(animatedWidth, placeable.height) {
+                    placeable.placeRelative(
+                        x = animatedWidth - placeable.width,
+                        y = 0
+                    )
+                }
+            }
+            .padding(end = endPadding)
     ) {
-        val bounceScale = rememberCheckboxToggleBounce(isSelected)
-        Icon(
-            imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-            contentDescription = contentDescription,
-            tint = if (isSelected) checkedTint else uncheckedTint,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .padding(end = endPadding)
                 .size(iconSize)
                 .graphicsLayer {
-                    val s = bounceScale.value
+                    val v = visibilityProgress.value
+                    alpha = v.coerceIn(0f, 1f)
+                    val s = (0.78f + 0.22f * v) * popScale.value
                     scaleX = s
                     scaleY = s
                 }
-        )
+                .drawBehind {
+                    val p = selectedProgress.value.coerceIn(0f, 1f)
+                    val strokePx = 1.5.dp.toPx()
+                    val ringRadius = (size.minDimension - strokePx) * 0.5f
+                    if (p < 0.999f) {
+                        drawCircle(
+                            color = uncheckedTint.copy(alpha = 0.45f * (1f - p)),
+                            radius = ringRadius,
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                    if (p > 0.001f) {
+                        drawCircle(
+                            color = checkedTint.copy(alpha = p),
+                            radius = size.minDimension * 0.5f * (0.85f + 0.15f * p)
+                        )
+                    }
+                }
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = if (visible) contentDescription else null,
+                tint = checkTint,
+                modifier = Modifier
+                    .size(14.dp)
+                    .graphicsLayer {
+                        val p = selectedProgress.value.coerceIn(0f, 1f)
+                        alpha = p
+                        val s = 0.55f + 0.45f * p
+                        scaleX = s
+                        scaleY = s
+                    }
+            )
+        }
     }
 }
 
 /**
- * Animated overlay checkbox badge for media cards (Cinema Grid, Vault Grid, and folder decks).
+ * Zero-relayout, always-mounted `22.dp` circular overlay checkmark badge for media cards
+ * (`Clean List: Cinema`, Video Cinema Grid, and Vault Grid).
+ *
+ * Avoids `AnimatedVisibility` stalls by driving visibility, fill, and `0.85f -> 1.08f -> 1f`
+ * pop strictly in `graphicsLayer` and `drawBehind`.
  */
 @Composable
 internal fun OnyxAnimatedBadgeCheckbox(
@@ -338,54 +518,73 @@ internal fun OnyxAnimatedBadgeCheckbox(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = rememberOnyxReducedMotion()
-    AnimatedVisibility(
-        visible = visible,
-        enter = OnyxMotion.checkboxEnter(reducedMotion),
-        exit = OnyxMotion.checkboxExit(reducedMotion),
+    val visibilityProgress = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = OnyxMotion.checkPopFloatSpec(reducedMotion),
+        label = "onyx_badge_check_visibility"
+    )
+    val selectedProgress = animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = OnyxMotion.checkPopFloatSpec(reducedMotion),
+        label = "onyx_badge_check_selected"
+    )
+    val popScale = rememberCircularCheckPopScale(isSelected = isSelected, isVisible = visible)
+    val checkTint = remember(accentColor) {
+        if (accentColor.luminance() > 0.55f) Color(0xFF0E1015) else Color.White
+    }
+    val badgeSize = 22.dp
+    val checkIconSize = 14.dp
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-    ) {
-        val bounceScale = rememberCheckboxToggleBounce(isSelected)
-        if (showDarkPill) {
-            val badgeSize = if (compact) 20.dp else 24.dp
-            val iconSize = if (compact) 13.5.dp else 16.dp
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(badgeSize)
-                    .graphicsLayer {
-                        val s = bounceScale.value
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(CircleShape)
-                    .background(Color(0xC2090B10))
-                    .border(
-                        width = 0.9.dp,
-                        color = if (isSelected) accentColor else Color.White.copy(alpha = 0.30f),
-                        shape = CircleShape
-                    )
-            ) {
-                Icon(
-                    imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                    contentDescription = contentDescription,
-                    tint = if (isSelected) accentColor else Color.White,
-                    modifier = Modifier.size(iconSize)
-                )
+            .size(badgeSize)
+            .graphicsLayer {
+                val v = visibilityProgress.value
+                alpha = v.coerceIn(0f, 1f)
+                val s = (0.76f + 0.24f * v) * popScale.value
+                scaleX = s
+                scaleY = s
             }
-        } else {
-            Icon(
-                imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                contentDescription = contentDescription,
-                tint = if (isSelected) accentColor else Color.White,
-                modifier = Modifier
-                    .size(if (compact) 16.dp else 18.dp)
-                    .graphicsLayer {
-                        val s = bounceScale.value
-                        scaleX = s
-                        scaleY = s
+            .drawBehind {
+                val p = selectedProgress.value.coerceIn(0f, 1f)
+                val strokePx = 1.5.dp.toPx()
+                val ringRadius = (size.minDimension - strokePx) * 0.5f
+                if (p < 0.999f) {
+                    if (showDarkPill) {
+                        drawCircle(
+                            color = Color(0x5A0A0D12).copy(alpha = 0.36f * (1f - p)),
+                            radius = size.minDimension * 0.5f
+                        )
                     }
-            )
-        }
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.72f * (1f - p)),
+                        radius = ringRadius,
+                        style = Stroke(width = strokePx)
+                    )
+                }
+                if (p > 0.001f) {
+                    drawCircle(
+                        color = accentColor.copy(alpha = p),
+                        radius = size.minDimension * 0.5f * (0.85f + 0.15f * p)
+                    )
+                }
+            }
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = if (visible) contentDescription else null,
+            tint = checkTint,
+            modifier = Modifier
+                .size(checkIconSize)
+                .graphicsLayer {
+                    val p = selectedProgress.value.coerceIn(0f, 1f)
+                    alpha = p
+                    val s = 0.55f + 0.45f * p
+                    scaleX = s
+                    scaleY = s
+                }
+        )
     }
 }
 
