@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.example.ui.theme.LocalOnyxThemeState
 import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -589,10 +591,12 @@ internal fun OnyxAnimatedBadgeCheckbox(
 }
 
 /**
- * Zero-relayout always-mounted overlay checkbox badge for `Glass Pockets` and `Folio` cards.
+ * Zero-relayout always-mounted high-contrast circular overlay checkbox badge for `Glass Pockets`
+ * and `Folio` cards.
+ *
  * Eliminates `AnimatedVisibility` tree insertion/removal spikes across 12–18 visible cards on
- * frame 1 when entering multi-select mode by driving scale and alpha strictly inside
- * `Modifier.graphicsLayer { ... }`.
+ * frame 1 when entering multi-select mode by driving scale, alpha, ring, fill, and outer halo
+ * strictly inside `Modifier.graphicsLayer { ... }` and `Modifier.drawBehind { ... }`.
  */
 @Composable
 internal fun OnyxFolderOverlayCheckbox(
@@ -603,42 +607,99 @@ internal fun OnyxFolderOverlayCheckbox(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val isLightTheme = onyxTheme.isLightTheme
+    val isWireframe = onyxTheme.appThemePalette.isWireframe
     val reducedMotion = rememberOnyxReducedMotion()
     val visibilityProgress = animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = OnyxMotion.checkPopFloatSpec(reducedMotion),
         label = "onyx_folder_checkbox_visibility"
     )
+    val selectedProgress = animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = OnyxMotion.checkPopFloatSpec(reducedMotion),
+        label = "onyx_folder_checkbox_selected"
+    )
     val bounceScale = rememberCheckboxToggleBounce(
         isSelected = isSelected,
         isVisible = visible
     )
-    val badgeSize = if (compact) 20.dp else 24.dp
-    val iconSize = if (compact) 13.5.dp else 16.dp
+
+    val selectedFillColor = remember(isLightTheme, isWireframe, accentColor, onyxTheme.primaryTextColor) {
+        if (isLightTheme) {
+            val candidate = if (isWireframe || accentColor.luminance() > 0.55f) {
+                onyxTheme.primaryTextColor
+            } else {
+                accentColor
+            }
+            if (candidate.luminance() > 0.55f) Color(0xFF1A1D24) else candidate
+        } else {
+            if (accentColor.luminance() < 0.28f) Color.White else accentColor
+        }
+    }
+    val selectedOuterRimColor = if (isLightTheme) Color.White else Color.Black.copy(alpha = 0.5f)
+    val selectedCheckTint = if (isLightTheme) Color.White else Color(0xFF0E1015)
+
+    val badgeSize = if (compact) 22.dp else 24.dp
+    val iconSize = if (compact) 13.5.dp else 15.dp
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .zIndex(12f)
             .size(badgeSize)
             .graphicsLayer {
                 val v = visibilityProgress.value
                 alpha = v.coerceIn(0f, 1f)
-                val s = (0.7f + 0.3f * v) * bounceScale.value
+                val s = (0.72f + 0.28f * v) * bounceScale.value
                 scaleX = s
                 scaleY = s
             }
-            .clip(CircleShape)
-            .background(Color(0xC2090B10))
-            .border(
-                width = 0.9.dp,
-                color = if (isSelected) accentColor else Color.White.copy(alpha = 0.30f),
-                shape = CircleShape
-            )
+            .drawBehind {
+                val p = selectedProgress.value.coerceIn(0f, 1f)
+                if (p < 0.999f) {
+                    val ringStrokePx = 1.75.dp.toPx()
+                    val ringRadius = (size.minDimension - ringStrokePx) * 0.5f
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.32f * (1f - p)),
+                        radius = size.minDimension * 0.5f
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 1f - p),
+                        radius = ringRadius,
+                        style = Stroke(width = ringStrokePx)
+                    )
+                }
+                if (p > 0.001f) {
+                    val haloStrokePx = 1.5.dp.toPx()
+                    val outerRadius = (size.minDimension - haloStrokePx) * 0.5f
+                    val fillRadius = (size.minDimension - haloStrokePx) * 0.5f * (0.86f + 0.14f * p)
+                    drawCircle(
+                        color = selectedFillColor.copy(alpha = p),
+                        radius = fillRadius
+                    )
+                    drawCircle(
+                        color = selectedOuterRimColor.copy(alpha = selectedOuterRimColor.alpha * p),
+                        radius = outerRadius,
+                        style = Stroke(width = haloStrokePx)
+                    )
+                }
+            }
     ) {
         Icon(
-            imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+            imageVector = Icons.Rounded.Check,
             contentDescription = if (visible) contentDescription else null,
-            tint = if (isSelected) accentColor else Color.White,
-            modifier = Modifier.size(iconSize)
+            tint = selectedCheckTint,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    val p = selectedProgress.value.coerceIn(0f, 1f)
+                    alpha = p
+                    val s = 0.55f + 0.45f * p
+                    scaleX = s
+                    scaleY = s
+                }
         )
     }
 }

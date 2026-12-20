@@ -4196,22 +4196,29 @@ internal fun OnyxHomeTabContent(
                             gridState = activeFolioGridState,
                             enabled = isHomeTabActive && selectedFolder == null
                         )
-                        LazyVerticalGrid(
-                            state = activeFolioGridState,
-                            columns = GridCells.Fixed(folioColumnCount),
-                            userScrollEnabled = true,
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 4.dp,
-                                bottom = folioBottomPadding
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 14.dp),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("folders_folio_grid")
-                        ) {
+                            val isClassicFolio = folioStyle == FolioFolderStyle.CLASSIC
+                            LazyVerticalGrid(
+                                state = activeFolioGridState,
+                                columns = GridCells.Fixed(folioColumnCount),
+                                userScrollEnabled = true,
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 4.dp,
+                                    bottom = folioBottomPadding
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    when {
+                                        isMiniFolio -> 10.dp
+                                        isClassicFolio -> 18.dp
+                                        else -> 14.dp
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("folders_folio_grid")
+                            ) {
                             val itemContentType = "folder_folio_${folioStyle.name}"
                             val renderFolioItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
                                 val bucketId = folder.bucketId

@@ -52,9 +52,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -187,11 +190,49 @@ private val FolioMiniGeometry = FolioGeometrySpec(
     outerRimWidthDp = 0.75f
 )
 
+private val FolioClassicGeometry = FolioGeometrySpec(
+    aspectRatio = 1.20f,
+    tabDropDp = 9f,
+    tabFlatEndFraction = 0.36f,
+    tabShoulderEndFraction = 0.47f,
+    backTopLeftCornerDp = 11.5f,
+    backTopRightCornerDp = 11.5f,
+    bottomCornerDp = 14f,
+    frontLeftYFraction = 0.44f,
+    frontRightYFraction = 0.375f,
+    frontTopCornerDp = 8.5f,
+    frontCurveStartFraction = 0.38f,
+    frontCurveEndFraction = 0.52f,
+    stackTopPaddingDp = 12f,
+    cardFrontHorizontalInsetDp = 5f,
+    cardCornerTopDp = 7f,
+    cardCornerBottomDp = 2.5f,
+    cardMidExtraInsetDp = 0.85f,
+    cardMidTopStepDp = 3.5f,
+    cardMidOffsetXDp = -1.5f,
+    cardMidAngleDeg = -1.3f,
+    cardBackExtraInsetDp = 1.5f,
+    cardBackTopStepDp = 7f,
+    cardBackOffsetXDp = 1.75f,
+    cardBackAngleDeg = 1.6f,
+    cardFrontAngleDeg = 0.25f,
+    lipStrokeWidthDp = 1.15f,
+    innerLipGlowWidthDp = 5f,
+    outerRimWidthDp = 0.75f
+)
+
 private val FolioRegularSheetShape = RoundedCornerShape(
     topStart = 8.dp,
     topEnd = 8.dp,
     bottomStart = 3.dp,
     bottomEnd = 3.dp
+)
+
+private val FolioClassicSheetShape = RoundedCornerShape(
+    topStart = 7.dp,
+    topEnd = 7.dp,
+    bottomStart = 2.5.dp,
+    bottomEnd = 2.5.dp
 )
 
 private val FolioCrystalSheetShape = RoundedCornerShape(
@@ -209,7 +250,10 @@ private val FolioMiniSheetShape = RoundedCornerShape(
 )
 
 private val FolioCrystalPillShape = RoundedCornerShape(12.dp)
-private val FolioBadgePillShape = RoundedCornerShape(4.dp)
+private val FolioBadgePillShape = RoundedCornerShape(6.dp)
+private val FolioBadgeTextStyle = TextStyle(
+    platformStyle = PlatformTextStyle(includeFontPadding = false)
+)
 
 @Immutable
 private data class FolioThemeSpec(
@@ -642,8 +686,8 @@ private fun FolioMiniIndicatorDots(
 }
 
 /**
- * Primitive-parameter compact `NEW` / `LAST` badge strip shared by `Folio` and `Sleeve`
- * so badge composition stays strictly skippable during scrolling.
+ * Primitive-parameter opaque high-contrast `NEW` / `LAST` badge strip shared by `Folio` and
+ * `Sleeve` so badge text stays sharp and unclipped over bright or dark peeking thumbnails.
  */
 @Composable
 internal fun FolioCompactStatusPills(
@@ -652,54 +696,83 @@ internal fun FolioCompactStatusPills(
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
+    val isLight = onyxTheme.isLightTheme
     val isWireframe = onyxTheme.appThemePalette.isWireframe
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
     ) {
         if (showNew) {
+            val newBg = if (isLight) Color(0xFFFFFFFF) else Color(0xFF1C2029)
+            val newBorder = if (isLight) {
+                onyxTheme.primaryTextColor.copy(alpha = 0.24f)
+            } else {
+                Color.White.copy(alpha = 0.34f)
+            }
+            val newText = if (isLight) Color(0xFF161920) else Color(0xFFF6F7FB)
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(FolioBadgePillShape)
-                    .background(onyxTheme.badgeFillColor)
+                    .background(newBg)
                     .border(
-                        width = onyxTheme.badgeBorderWidth,
-                        color = onyxTheme.badgeBorderColor,
+                        width = 1.dp,
+                        color = newBorder,
                         shape = FolioBadgePillShape
                     )
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.5.dp)
             ) {
                 Text(
                     text = "NEW",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 6.5.sp,
-                    color = onyxTheme.primaryTextColor
+                    fontSize = 7.5.sp,
+                    lineHeight = 9.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = FolioBadgeTextStyle,
+                    color = newText
                 )
             }
         }
         if (showLast) {
-            val accentPillColor = if (isWireframe) onyxTheme.primaryTextColor else onyxTheme.accentColor
+            val lastBg = if (isLight) {
+                Color(0xFF161920)
+            } else {
+                val accent = onyxTheme.accentColor
+                if (isWireframe || accent.luminance() < 0.28f) Color(0xFFF4F6FA) else accent
+            }
+            val lastText = if (lastBg.luminance() > 0.52f) Color(0xFF0E1015) else Color.White
+            val lastBorder = if (isLight) {
+                Color.White.copy(alpha = 0.90f)
+            } else if (lastBg.luminance() > 0.52f) {
+                Color.Black.copy(alpha = 0.45f)
+            } else {
+                Color.White.copy(alpha = 0.38f)
+            }
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(FolioBadgePillShape)
-                    .background(
-                        if (isWireframe) Color.Transparent else onyxTheme.accentColor.copy(alpha = 0.20f)
-                    )
+                    .background(lastBg)
                     .border(
-                        width = if (isWireframe) 1.1.dp else 0.8.dp,
-                        color = if (isWireframe) onyxTheme.badgeBorderColor else accentPillColor.copy(alpha = 0.88f),
+                        width = 1.dp,
+                        color = lastBorder,
                         shape = FolioBadgePillShape
                     )
-                    .padding(horizontal = 3.5.dp, vertical = 1.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.5.dp)
             ) {
                 Text(
                     text = "LAST",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 6.5.sp,
-                    color = accentPillColor
+                    fontSize = 7.5.sp,
+                    lineHeight = 9.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = FolioBadgeTextStyle,
+                    color = lastText
                 )
             }
         }
@@ -733,11 +806,17 @@ internal fun OnyxFolioFolderCard(
     onLongClick: (() -> Unit)?
 ) {
     val isMini = style == FolioFolderStyle.MINI
+    val isClassic = style == FolioFolderStyle.CLASSIC
     val isCrystal = style == FolioFolderStyle.CRYSTAL
-    val geo = if (isMini) FolioMiniGeometry else FolioRegularGeometry
+    val geo = when {
+        isMini -> FolioMiniGeometry
+        isClassic -> FolioClassicGeometry
+        else -> FolioRegularGeometry
+    }
     val sheetShape = when {
         isMini -> FolioMiniSheetShape
         isCrystal -> FolioCrystalSheetShape
+        isClassic -> FolioClassicSheetShape
         else -> FolioRegularSheetShape
     }
 
@@ -800,10 +879,16 @@ internal fun OnyxFolioFolderCard(
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(geo.aspectRatio)
             .zIndex(if (isElevated) 20f else 0f)
+            .graphicsLayer { clip = false }
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(if (isClassic) 0.82f else 1f)
+            .aspectRatio(geo.aspectRatio)
             .graphicsLayer {
                 clip = false
                 val p = selectionProgressState.value
@@ -1167,8 +1252,31 @@ internal fun OnyxFolioFolderCard(
                     }
                 }
             } else {
-                val horizPad = if (isMini) 8.dp else 12.dp
-                val bottomPad = if (isMini) 8.dp else 11.dp
+                val horizPad = when {
+                    isMini -> 8.dp
+                    isClassic -> 10.dp
+                    else -> 12.dp
+                }
+                val bottomPad = when {
+                    isMini -> 8.dp
+                    isClassic -> 9.dp
+                    else -> 11.dp
+                }
+                val titleFontSize = when {
+                    isMini -> 12.sp
+                    isClassic -> 13.sp
+                    else -> 14.5.sp
+                }
+                val subtitleFontSize = when {
+                    isMini -> 10.sp
+                    isClassic -> 10.sp
+                    else -> 11.sp
+                }
+                val pinSize = when {
+                    isMini -> 10.dp
+                    isClassic -> 11.dp
+                    else -> 12.dp
+                }
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -1183,28 +1291,28 @@ internal fun OnyxFolioFolderCard(
                             text = data.name,
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = if (isMini) 12.sp else 14.5.sp,
+                            fontSize = titleFontSize,
                             color = themeSpec.titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isPinned) {
-                            Spacer(modifier = Modifier.width(if (isMini) 2.5.dp else 4.dp))
+                            Spacer(modifier = Modifier.width(if (isMini) 2.5.dp else 3.5.dp))
                             Icon(
                                 imageVector = OnyxPinTopIcon,
                                 contentDescription = "Pinned",
                                 tint = themeSpec.subtitleColor.copy(alpha = 0.85f),
-                                modifier = Modifier.size(if (isMini) 10.dp else 12.dp)
+                                modifier = Modifier.size(pinSize)
                             )
                         }
                     }
                     if (data.subtitleText.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(if (isMini) 1.dp else 2.dp))
+                        Spacer(modifier = Modifier.height(if (isMini) 1.dp else if (isClassic) 1.5.dp else 2.dp))
                         Text(
                             text = data.subtitleText,
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = if (isMini) 10.sp else 11.sp,
+                            fontSize = subtitleFontSize,
                             color = themeSpec.subtitleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1214,7 +1322,7 @@ internal fun OnyxFolioFolderCard(
                 }
             }
 
-            // Open top-right notch badges: tiny indicator dots on Mini, compact pills on Classic & Crystal
+            // Open top-right notch badges: tiny indicator dots on Mini, opaque high-contrast pills on Classic & Crystal
             if (data.showNew || data.showLast) {
                 if (isMini) {
                     FolioMiniIndicatorDots(
@@ -1224,6 +1332,7 @@ internal fun OnyxFolioFolderCard(
                         haloColor = themeSpec.indicatorHaloColor,
                         lastRingColor = themeSpec.indicatorLastRingColor,
                         modifier = Modifier
+                            .zIndex(10f)
                             .align(Alignment.TopEnd)
                             .padding(top = 1.dp, end = 6.dp)
                     )
@@ -1232,8 +1341,9 @@ internal fun OnyxFolioFolderCard(
                         showNew = data.showNew,
                         showLast = data.showLast,
                         modifier = Modifier
+                            .zIndex(10f)
                             .align(Alignment.TopEnd)
-                            .padding(top = 0.dp, end = 5.dp)
+                            .padding(top = 0.dp, end = 2.dp)
                     )
                 }
             }
@@ -1245,6 +1355,7 @@ internal fun OnyxFolioFolderCard(
                 accentColor = accentColor,
                 compact = isMini,
                 modifier = Modifier
+                    .zIndex(12f)
                     .align(Alignment.TopStart)
                     .padding(
                         top = if (isMini) 1.dp else 2.dp,
@@ -1252,5 +1363,6 @@ internal fun OnyxFolioFolderCard(
                     )
             )
         }
+    }
     }
 }
