@@ -535,13 +535,14 @@ fun PrivateVaultScreen(
                                 val isLightTheme = onyxTheme.isLightTheme
                                 val cardInteractionSource = remember(itemKey) { MutableInteractionSource() }
 
+                                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .animateItem(
-                                            fadeInSpec = OnyxSwipeFadeInSpec,
-                                            fadeOutSpec = OnyxSwipeFadeOutSpec,
-                                            placementSpec = OnyxSwipePlacementSpec
+                                            fadeInSpec = null,
+                                            fadeOutSpec = null,
+                                            placementSpec = itemPlacementSpec
                                         )
                                         .drawBehind {
                                             drawInsetRoundedSelectionBackdrop(
@@ -829,11 +830,12 @@ fun PrivateVaultScreen(
                             val rowVerticalPad = if (isCompactList) compactVerticalPad else onyxTheme.rowVerticalPadding
                             var showRowMenu by remember(itemKey) { mutableStateOf(false) }
 
+                            val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                             Column(
                                 modifier = Modifier.animateItem(
-                                    fadeInSpec = OnyxSwipeFadeInSpec,
-                                    fadeOutSpec = OnyxSwipeFadeOutSpec,
-                                    placementSpec = OnyxSwipePlacementSpec
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = itemPlacementSpec
                                 )
                             ) {
                                 OnyxSwipeActionRow(

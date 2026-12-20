@@ -89,6 +89,7 @@ internal data class FolioCardData(
     val subtitleText: String,
     val frontVideo: VideoItem?,
     val secondVideo: VideoItem?,
+    val thirdVideo: VideoItem? = null,
     val showNew: Boolean,
     val showLast: Boolean
 )
@@ -809,8 +810,11 @@ internal fun OnyxFolioFolderCard(
 
     val frontW = if (isMini) 144 else 220
     val frontH = if (isMini) 96 else 140
+    val backThumbW = if (isMini) 96 else 128
+    val backThumbH = if (isMini) 64 else 82
     val frontVideo = data.frontVideo
-    val secondVideo = if (isMini) null else data.secondVideo
+    val secondVideo = data.secondVideo
+    val thirdVideo = data.thirdVideo
 
     val blurKey = remember(
         frontVideo?.uriString,
@@ -848,6 +852,8 @@ internal fun OnyxFolioFolderCard(
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
     val latestIsSelected = rememberUpdatedState(isSelected)
+    val latestShowCanvasBack3 = rememberUpdatedState(thirdVideo == null)
+    val latestShowCanvasMid2 = rememberUpdatedState(isMini && secondVideo == null)
     val isElevated by remember {
         derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
     }
@@ -898,7 +904,7 @@ internal fun OnyxFolioFolderCard(
                 val blurBrush = glowBitmap?.let { createCroppedImageShaderBrush(it, size) }
                 val backStroke = Stroke(width = 1.dp.toPx())
 
-                // Canvas-only Sheet 3 (far back): tall enough to stay anchored inside front flap even at -36.dp pop
+                // Canvas-only placeholder Sheet 3 (far back): shown only when folder has <3 videos
                 val stackTopPx = geo.stackTopPaddingDp.dp.toPx()
                 val frontInsetPx = geo.cardFrontHorizontalInsetDp.dp.toPx()
                 val sheetTopCornerPx = geo.cardCornerTopDp.dp.toPx()
@@ -922,7 +928,7 @@ internal fun OnyxFolioFolderCard(
                 )
                 val back3Pivot = Offset(back3Left + back3W * 0.5f, stackTopPx + back3H * 0.5f)
 
-                // On Mini (3-col), Sheet 2 (middle) is also drawn directly in Canvas (1 real thumbnail total)
+                // On Mini (3-col), Sheet 2 placeholder is drawn in Canvas only when folder has <2 videos
                 val mid2Path: Path?
                 val mid2Pivot: Offset?
                 if (isMini) {
@@ -961,27 +967,33 @@ internal fun OnyxFolioFolderCard(
                     }
                     drawPath(backTabPath, brush = themeSpec.backWashOverlay)
 
-                    // Bottom-only clipRect: infinite freedom up/left/right, anchored above bottom edge
-                    clipRect(
-                        left = -500f,
-                        top = -500f,
-                        right = size.width + 500f,
-                        bottom = size.height
-                    ) {
-                        translate(left = back3SpreadPx * p, top = back3LiftPx * p) {
-                            rotate(degrees = geo.cardBackAngleDeg + back3ExtraAngle * p, pivot = back3Pivot) {
-                                val backScale = 1f + back3MaxScaleDelta * p
-                                scale(scaleX = backScale, scaleY = backScale, pivot = back3Pivot) {
-                                    drawPath(back3Path, color = themeSpec.placeholderFarColor)
-                                    drawPath(back3Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                    val showCanvasBack3 = latestShowCanvasBack3.value
+                    val showCanvasMid2 = latestShowCanvasMid2.value
+                    if (showCanvasBack3 || (showCanvasMid2 && mid2Path != null)) {
+                        // Bottom-only clipRect: infinite freedom up/left/right, anchored above bottom edge
+                        clipRect(
+                            left = -500f,
+                            top = -500f,
+                            right = size.width + 500f,
+                            bottom = size.height
+                        ) {
+                            if (showCanvasBack3) {
+                                translate(left = back3SpreadPx * p, top = back3LiftPx * p) {
+                                    rotate(degrees = geo.cardBackAngleDeg + back3ExtraAngle * p, pivot = back3Pivot) {
+                                        val backScale = 1f + back3MaxScaleDelta * p
+                                        scale(scaleX = backScale, scaleY = backScale, pivot = back3Pivot) {
+                                            drawPath(back3Path, color = themeSpec.placeholderFarColor)
+                                            drawPath(back3Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        if (mid2Path != null && mid2Pivot != null) {
-                            translate(left = mid2SpreadPx * p, top = mid2LiftPx * p) {
-                                rotate(degrees = geo.cardMidAngleDeg + mid2ExtraAngle * p, pivot = mid2Pivot) {
-                                    drawPath(mid2Path, color = themeSpec.placeholderMidColor)
-                                    drawPath(mid2Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                            if (showCanvasMid2 && mid2Path != null && mid2Pivot != null) {
+                                translate(left = mid2SpreadPx * p, top = mid2LiftPx * p) {
+                                    rotate(degrees = geo.cardMidAngleDeg + mid2ExtraAngle * p, pivot = mid2Pivot) {
+                                        drawPath(mid2Path, color = themeSpec.placeholderMidColor)
+                                        drawPath(mid2Path, color = themeSpec.cardBackEdgeStrokeColor, style = backStroke)
+                                    }
                                 }
                             }
                         }
@@ -1012,8 +1024,51 @@ internal fun OnyxFolioFolderCard(
                     }
                 )
         ) {
-            // Real thumbnail #2 (Classic & Crystal only; Mini renders Sheet 2 in Canvas above)
-            if (!isMini) {
+            // Real thumbnail #3 (far back sheet across Classic, Mini, and Crystal; Canvas placeholder if null)
+            if (thirdVideo != null) {
+                val back3LiftDp = if (isMini) -26f else -36f
+                val back3SpreadDp = if (isMini) 7.5f else 11f
+                val back3ExtraAngle = if (isMini) 11f else 12f
+                val back3MaxScaleDelta = if (isMini) 0f else 0.03f
+                val backModifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(
+                        top = geo.stackTopPaddingDp.dp,
+                        start = (geo.cardFrontHorizontalInsetDp + geo.cardBackExtraInsetDp).dp,
+                        end = (geo.cardFrontHorizontalInsetDp + geo.cardBackExtraInsetDp).dp
+                    )
+                    .fillMaxWidth()
+                    .then(
+                        when {
+                            isCrystal -> Modifier.fillMaxHeight().padding(bottom = 6.dp)
+                            isMini -> Modifier.fillMaxHeight(0.74f)
+                            else -> Modifier.fillMaxHeight(0.72f)
+                        }
+                    )
+                    .graphicsLayer {
+                        clip = false
+                        val p = selectionProgressState.value
+                        val s = 1f + back3MaxScaleDelta * p
+                        scaleX = s
+                        scaleY = s
+                        translationX = (geo.cardBackOffsetXDp + back3SpreadDp * p).dp.toPx()
+                        translationY = (back3LiftDp * p).dp.toPx()
+                        rotationZ = geo.cardBackAngleDeg + back3ExtraAngle * p
+                    }
+                FolioSheetCard(
+                    video = thirdVideo,
+                    shape = sheetShape,
+                    fallbackFill = themeSpec.placeholderFarColor,
+                    edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
+                    dimAlpha = if (isCrystal) 0.22f else 0.19f,
+                    targetWidthPx = backThumbW,
+                    targetHeightPx = backThumbH,
+                    modifier = backModifier
+                )
+            }
+
+            // Real thumbnail #2 (middle sheet across Classic, Crystal, and Mini; Mini falls back to Canvas placeholder if null)
+            if (!isMini || secondVideo != null) {
                 val midModifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(
@@ -1022,16 +1077,28 @@ internal fun OnyxFolioFolderCard(
                         end = (geo.cardFrontHorizontalInsetDp + geo.cardMidExtraInsetDp).dp
                     )
                     .fillMaxWidth()
-                    .then(if (isCrystal) Modifier.fillMaxHeight() else Modifier.fillMaxHeight(0.66f))
+                    .then(
+                        when {
+                            isCrystal -> Modifier.fillMaxHeight()
+                            isMini -> Modifier.fillMaxHeight(0.70f)
+                            else -> Modifier.fillMaxHeight(0.66f)
+                        }
+                    )
                     .graphicsLayer {
                         clip = false
                         val p = selectionProgressState.value
-                        val s = 1f + 0.04f * p
-                        scaleX = s
-                        scaleY = s
-                        translationX = (geo.cardMidOffsetXDp - 10f * p).dp.toPx()
-                        translationY = (-28f * p).dp.toPx()
-                        rotationZ = geo.cardMidAngleDeg - 10f * p
+                        if (isMini) {
+                            translationX = (geo.cardMidOffsetXDp - 7f * p).dp.toPx()
+                            translationY = (-20f * p).dp.toPx()
+                            rotationZ = geo.cardMidAngleDeg - 9f * p
+                        } else {
+                            val s = 1f + 0.04f * p
+                            scaleX = s
+                            scaleY = s
+                            translationX = (geo.cardMidOffsetXDp - 10f * p).dp.toPx()
+                            translationY = (-28f * p).dp.toPx()
+                            rotationZ = geo.cardMidAngleDeg - 10f * p
+                        }
                     }
                 FolioSheetCard(
                     video = secondVideo,
@@ -1039,8 +1106,8 @@ internal fun OnyxFolioFolderCard(
                     fallbackFill = themeSpec.placeholderMidColor,
                     edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
                     dimAlpha = if (isCrystal) 0.14f else 0.12f,
-                    targetWidthPx = frontW,
-                    targetHeightPx = frontH,
+                    targetWidthPx = backThumbW,
+                    targetHeightPx = backThumbH,
                     modifier = midModifier
                 )
             }

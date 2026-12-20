@@ -1814,6 +1814,7 @@ internal fun SleevePocketFolderCard(
     val previewVideos = folder.previewVideos
     val frontVideo = previewVideos.firstOrNull()
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
+    val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
     val subtitleText = remember(
         folder.videoCount,
         folder.totalSizeBytes,
@@ -1836,6 +1837,7 @@ internal fun SleevePocketFolderCard(
         subtitleText = subtitleText,
         frontVideo = frontVideo,
         secondVideo = secondVideo,
+        thirdVideo = thirdVideo,
         showNew = showNew,
         showLast = showLast,
         isSelected = isSelected,
@@ -1854,6 +1856,7 @@ private fun SleevePocketFolderCardContent(
     subtitleText: String,
     frontVideo: VideoItem?,
     secondVideo: VideoItem?,
+    thirdVideo: VideoItem?,
     showNew: Boolean,
     showLast: Boolean,
     isSelected: Boolean,
@@ -1900,6 +1903,7 @@ private fun SleevePocketFolderCardContent(
     val isElevated by remember {
         derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
     }
+    val latestShowBack3Placeholder = rememberUpdatedState(thirdVideo == null)
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
@@ -1931,7 +1935,7 @@ private fun SleevePocketFolderCardContent(
                 } else null
             )
             .drawWithCache {
-                // Canvas-only 3rd deepest peeking card (eliminates 1 redundant VideoAsyncThumbnail decode)
+                // Canvas-only placeholder 3rd deepest peeking card when folder has <3 videos
                 val endPadPx = 3.dp.toPx()
                 val backW = size.width * 0.54f
                 val backH = size.height * 0.72f
@@ -1958,6 +1962,7 @@ private fun SleevePocketFolderCardContent(
                 val slideOutXPx = 38.dp.toPx()
                 val slideOutYPx = 9.dp.toPx()
                 onDrawBehind {
+                    if (!latestShowBack3Placeholder.value) return@onDrawBehind
                     val p = selectionProgressState.value
                     translate(left = slideOutXPx * p, top = slideOutYPx * p) {
                         rotate(degrees = 3.2f + 10f * p, pivot = backCardPivot) {
@@ -1969,14 +1974,38 @@ private fun SleevePocketFolderCardContent(
             }
             .testTag("folder_glass_pocket_$bucketId")
     ) {
-        // 2nd card counter-tilted ~2.2° behind front card (real thumbnail #2 at 220×140)
+        // 3rd deepest card (real RGB_565 thumbnail #3 capped at 128×82 when folder has 3+ videos)
+        if (thirdVideo != null) {
+            SleevePeekThumbnailCard(
+                video = thirdVideo,
+                fallbackFill = sleeveSpec.placeholderFillFar,
+                edgeStrokeColor = sleeveSpec.cardBackEdgeStrokeColor,
+                dimAlpha = 0.19f,
+                targetWidthPx = 128,
+                targetHeightPx = 82,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 3.dp)
+                    .fillMaxWidth(0.54f)
+                    .fillMaxHeight(0.72f)
+                    .graphicsLayer {
+                        clip = false
+                        val p = selectionProgressState.value
+                        translationX = (-8f + 38f * p).dp.toPx()
+                        translationY = (-3.5f + 9f * p).dp.toPx()
+                        rotationZ = 3.2f + 10f * p
+                    }
+            )
+        }
+
+        // 2nd card counter-tilted ~2.2° behind front card (real RGB_565 thumbnail #2 capped at 128×82)
         SleevePeekThumbnailCard(
             video = secondVideo,
             fallbackFill = sleeveSpec.placeholderFillMid,
             edgeStrokeColor = sleeveSpec.cardBackEdgeStrokeColor,
             dimAlpha = 0.12f,
-            targetWidthPx = 220,
-            targetHeightPx = 140,
+            targetWidthPx = 128,
+            targetHeightPx = 82,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 3.dp)

@@ -25,6 +25,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -285,9 +286,6 @@ import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
-import com.example.ui.components.OnyxSwipeFadeInSpec
-import com.example.ui.components.OnyxSwipeFadeOutSpec
-import com.example.ui.components.OnyxSwipePlacementSpec
 import com.example.ui.components.navIcon
 import com.example.ui.components.onyxDockClearanceAboveNavBarDp
 import com.example.ui.components.performSelectionToggleHaptic
@@ -781,6 +779,17 @@ fun NocturneLibraryScreen(
                 val navBarInsetPx = with(fabDensity) { navBarBottomInset.toPx() }
                 val fabBottomClearancePx = with(fabDensity) { fabBottomClearance.toPx() }
                 val fabHideProgressState = autoHideController.hideProgress
+                val isResumeMultiSelectHidden = isMultiSelectActive || isFolderMultiSelectActive
+                val resumeReducedMotion = rememberOnyxReducedMotion()
+                val resumeMultiSelectHideAnim = animateFloatAsState(
+                    targetValue = if (isResumeMultiSelectHidden) 1f else 0f,
+                    animationSpec = if (resumeReducedMotion) {
+                        snap()
+                    } else {
+                        spring(dampingRatio = 0.80f, stiffness = 520f)
+                    },
+                    label = "resumeFabMultiSelectHide"
+                )
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -793,22 +802,24 @@ fun NocturneLibraryScreen(
                             } else {
                                 0f
                             }
-                            val gateHideProgress = (1f - fabGateAnim.value).coerceIn(0f, 1f)
-                            val hideProgress = maxOf(scrollHideProgress, gateHideProgress).coerceIn(0f, 1f)
+                            val imeHideProgress = if (isImeVisible) (1f - fabGateAnim.value).coerceIn(0f, 1f) else 0f
+                            val slideHideProgress = maxOf(scrollHideProgress, imeHideProgress).coerceIn(0f, 1f)
+                            val msHide = resumeMultiSelectHideAnim.value.coerceIn(0f, 1f)
                             val offScreenTravelPx = (size.height + fabBottomClearancePx + navBarInsetPx + 24.dp.toPx())
                                 .coerceAtLeast(160.dp.toPx())
-                            val fabScale = 1f - (0.12f * hideProgress)
-                            alpha = (1f - hideProgress).coerceIn(0f, 1f)
-                            scaleX = fabScale
-                            scaleY = fabScale
-                            translationY = offScreenTravelPx * hideProgress
+                            val baseScale = 1f - (0.12f * slideHideProgress)
+                            val msScale = 1f - (0.22f * msHide)
+                            alpha = ((1f - slideHideProgress) * (1f - msHide)).coerceIn(0f, 1f)
+                            scaleX = baseScale * msScale
+                            scaleY = baseScale * msScale
+                            translationY = offScreenTravelPx * slideHideProgress
                         }
                 ) {
                     OnyxLiveResumeFabHost(
                         viewModel = viewModel,
                         resumeTarget = resumeTarget,
                         localCurrentEngineVideo = localCurrentEngineVideo,
-                        isInteractable = isFabInteractable
+                        isInteractable = isFabInteractable && !isResumeMultiSelectHidden
                     )
                 }
             }
@@ -3145,6 +3156,16 @@ private fun OnyxFloatingResumeFab(
     val ambientTint = palette.themeAmbientTint
 
     val clampedProgress = progressFraction.coerceIn(0f, 1f)
+    val reducedMotion = rememberOnyxReducedMotion()
+    val animatedProgress = animateFloatAsState(
+        targetValue = clampedProgress,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        },
+        label = "resumeFabProgress"
+    )
     val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -3280,8 +3301,9 @@ private fun OnyxFloatingResumeFab(
             )
 
             // 4. Razor-Sharp Progress Arc + Compact Micro-Sheen (contained well inside button bounds)
-            if (clampedProgress > 0.005f) {
-                val sweep = 360f * clampedProgress
+            val drawProgress = animatedProgress.value.coerceIn(0f, 1f)
+            if (drawProgress > 0.005f) {
+                val sweep = 360f * drawProgress
                 drawArc(
                     color = progressSheenColor,
                     startAngle = -90f,
@@ -4029,10 +4051,10 @@ internal fun OnyxHomeTabContent(
                                 if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
                                     val endIdx = (lastFolderIdx + 4).coerceAtMost(currentFolders.lastIndex)
                                     val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
-                                    val frontPrefetchW = if (pocketStyle == GlassPocketsFolderStyle.SLEEVE) 220 else 320
-                                    val frontPrefetchH = if (pocketStyle == GlassPocketsFolderStyle.SLEEVE) 140 else 240
-                                    val midPrefetchW = if (pocketStyle == GlassPocketsFolderStyle.SLEEVE) 220 else 240
-                                    val midPrefetchH = if (pocketStyle == GlassPocketsFolderStyle.SLEEVE) 140 else 160
+                                    val frontPrefetchW = 220
+                                    val frontPrefetchH = 140
+                                    val midPrefetchW = 128
+                                    val midPrefetchH = 82
                                     withContext(Dispatchers.IO) {
                                         upcoming.forEach { folder ->
                                             val previews = folder.previewVideos
@@ -4113,7 +4135,19 @@ internal fun OnyxHomeTabContent(
                                 )
                             }
                             items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_glass_pocket_card" }) { (folder, _) ->
-                                renderGlassPocketItem(folder, true)
+                                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
+                                val isSelected = folder.bucketId in selectedFolderBucketIds
+                                Box(
+                                    modifier = Modifier
+                                        .zIndex(if (isSelected) 20f else 0f)
+                                        .animateItem(
+                                            fadeInSpec = null,
+                                            fadeOutSpec = null,
+                                            placementSpec = itemPlacementSpec
+                                        )
+                                ) {
+                                    renderGlassPocketItem(folder, true)
+                                }
                             }
                         }
                         if (keyedUnpinnedFolders.isNotEmpty()) {
@@ -4130,7 +4164,19 @@ internal fun OnyxHomeTabContent(
                                 )
                             }
                             items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_glass_pocket_card" }) { (folder, _) ->
-                                renderGlassPocketItem(folder, false)
+                                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
+                                val isSelected = folder.bucketId in selectedFolderBucketIds
+                                Box(
+                                    modifier = Modifier
+                                        .zIndex(if (isSelected) 20f else 0f)
+                                        .animateItem(
+                                            fadeInSpec = null,
+                                            fadeOutSpec = null,
+                                            placementSpec = itemPlacementSpec
+                                        )
+                                ) {
+                                    renderGlassPocketItem(folder, false)
+                                }
                             }
                         }
                     }
@@ -4272,7 +4318,8 @@ internal fun OnyxHomeTabContent(
                                         name = folder.name,
                                         subtitleText = subtitleText,
                                         frontVideo = previews.firstOrNull(),
-                                        secondVideo = if (!isMiniFolio && folder.videoCount >= 2) previews.getOrNull(1) else null,
+                                        secondVideo = if (folder.videoCount >= 2) previews.getOrNull(1) else null,
+                                        thirdVideo = if (folder.videoCount >= 3) previews.getOrNull(2) else null,
                                         showNew = globalSettings.showFolderNewTag && folder.newVideoCount > 0,
                                         showLast = globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed
                                     )
@@ -4301,7 +4348,19 @@ internal fun OnyxHomeTabContent(
                                     )
                                 }
                                 items(keyedPinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
-                                    renderFolioItem(folder, true)
+                                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
+                                    val isSelected = folder.bucketId in selectedFolderBucketIds
+                                    Box(
+                                        modifier = Modifier
+                                            .zIndex(if (isSelected) 20f else 0f)
+                                            .animateItem(
+                                                fadeInSpec = null,
+                                                fadeOutSpec = null,
+                                                placementSpec = itemPlacementSpec
+                                            )
+                                    ) {
+                                        renderFolioItem(folder, true)
+                                    }
                                 }
                             }
                             if (keyedUnpinnedFolders.isNotEmpty()) {
@@ -4318,7 +4377,19 @@ internal fun OnyxHomeTabContent(
                                     )
                                 }
                                 items(keyedUnpinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
-                                    renderFolioItem(folder, false)
+                                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
+                                    val isSelected = folder.bucketId in selectedFolderBucketIds
+                                    Box(
+                                        modifier = Modifier
+                                            .zIndex(if (isSelected) 20f else 0f)
+                                            .animateItem(
+                                                fadeInSpec = null,
+                                                fadeOutSpec = null,
+                                                placementSpec = itemPlacementSpec
+                                            )
+                                    ) {
+                                        renderFolioItem(folder, false)
+                                    }
                                 }
                             }
                         }
@@ -4437,14 +4508,15 @@ internal fun OnyxHomeTabContent(
                             val onRowLongClick = remember(folder, onFolderLongClick) {
                                 { onFolderLongClick(folder) }
                             }
+                            val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                             if (isCinemaBannerClean) {
                                 Box(
                                     modifier = Modifier
                                         .padding(horizontal = 16.dp, vertical = 7.dp)
                                         .animateItem(
-                                            fadeInSpec = OnyxSwipeFadeInSpec,
-                                            fadeOutSpec = OnyxSwipeFadeOutSpec,
-                                            placementSpec = OnyxSwipePlacementSpec
+                                            fadeInSpec = null,
+                                            fadeOutSpec = null,
+                                            placementSpec = itemPlacementSpec
                                         )
                                 ) {
                                     OnyxSwipeActionRow(
@@ -4471,9 +4543,9 @@ internal fun OnyxHomeTabContent(
                             } else {
                                 Column(
                                     modifier = Modifier.animateItem(
-                                        fadeInSpec = OnyxSwipeFadeInSpec,
-                                        fadeOutSpec = OnyxSwipeFadeOutSpec,
-                                        placementSpec = OnyxSwipePlacementSpec
+                                        fadeInSpec = null,
+                                        fadeOutSpec = null,
+                                        placementSpec = itemPlacementSpec
                                     )
                                 ) {
                                     OnyxSwipeActionRow(
@@ -5753,7 +5825,16 @@ private fun OnyxVideosCollectionContent(
                     )
                 }
                 items(keyedPinnedGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
-                    renderVideoGridCard(video, true)
+                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
+                    Box(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
+                            placementSpec = itemPlacementSpec
+                        )
+                    ) {
+                        renderVideoGridCard(video, true)
+                    }
                 }
                 if (keyedUnpinnedGridVideos.isNotEmpty()) {
                     item(
@@ -5769,12 +5850,30 @@ private fun OnyxVideosCollectionContent(
                         )
                     }
                     items(keyedUnpinnedGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
-                        renderVideoGridCard(video, false)
+                        val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
+                        Box(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
+                                placementSpec = itemPlacementSpec
+                            )
+                        ) {
+                            renderVideoGridCard(video, false)
+                        }
                     }
                 }
             } else {
                 items(keyedAllGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
-                    renderVideoGridCard(video, video.uriString in pinnedVideoUris)
+                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
+                    Box(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
+                            placementSpec = itemPlacementSpec
+                        )
+                    ) {
+                        renderVideoGridCard(video, video.uriString in pinnedVideoUris)
+                    }
                 }
             }
         }
@@ -5964,11 +6063,12 @@ private fun OnyxVideosCollectionContent(
                         }
                     }
                 }
+                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                 Column(
                     modifier = Modifier.animateItem(
-                        fadeInSpec = OnyxSwipeFadeInSpec,
-                        fadeOutSpec = OnyxSwipeFadeOutSpec,
-                        placementSpec = OnyxSwipePlacementSpec
+                        fadeInSpec = null,
+                        fadeOutSpec = null,
+                        placementSpec = itemPlacementSpec
                     )
                 ) {
                     OnyxSwipeActionRow(
@@ -7225,11 +7325,12 @@ private fun OnyxHistoryTabContent(
                             }
                         )
                     }
+                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Column(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = OnyxSwipeFadeInSpec,
-                            fadeOutSpec = OnyxSwipeFadeOutSpec,
-                            placementSpec = OnyxSwipePlacementSpec
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
+                            placementSpec = itemPlacementSpec
                         )
                     ) {
                         OnyxSwipeActionRow(
@@ -7280,11 +7381,12 @@ private fun OnyxHistoryTabContent(
                             }
                         )
                     }
+                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Column(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = OnyxSwipeFadeInSpec,
-                            fadeOutSpec = OnyxSwipeFadeOutSpec,
-                            placementSpec = OnyxSwipePlacementSpec
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
+                            placementSpec = itemPlacementSpec
                         )
                     ) {
                         OnyxSwipeActionRow(
@@ -7335,11 +7437,12 @@ private fun OnyxHistoryTabContent(
                             }
                         )
                     }
+                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Column(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = OnyxSwipeFadeInSpec,
-                            fadeOutSpec = OnyxSwipeFadeOutSpec,
-                            placementSpec = OnyxSwipePlacementSpec
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
+                            placementSpec = itemPlacementSpec
                         )
                     ) {
                         OnyxSwipeActionRow(
@@ -7893,11 +7996,12 @@ private fun OnyxSearchTabContent(
                         }
                     }
                 }
+                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                 Column(
                     modifier = Modifier.animateItem(
-                        fadeInSpec = OnyxSwipeFadeInSpec,
-                        fadeOutSpec = OnyxSwipeFadeOutSpec,
-                        placementSpec = OnyxSwipePlacementSpec
+                        fadeInSpec = null,
+                        fadeOutSpec = null,
+                        placementSpec = itemPlacementSpec
                     )
                 ) {
                     OnyxSwipeActionRow(

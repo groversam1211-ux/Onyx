@@ -2,6 +2,12 @@ package com.example.ui.library
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,8 +25,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -74,6 +82,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +93,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -91,12 +101,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.rememberOnyxReducedMotion
 import androidx.compose.ui.window.Dialog
 import com.example.model.AccentThemeOption
 import com.example.model.AppBaseThemeMode
@@ -344,6 +357,14 @@ fun OnyxSortAndViewBottomSheet(
                     .testTag("onyx_sort_view_sheet_body")
             ) {
 
+            val reducedMotion = rememberOnyxReducedMotion()
+            val chipColorSpec = remember(reducedMotion) {
+                if (reducedMotion) snap<Color>() else tween<Color>(durationMillis = 180, easing = FastOutSlowInEasing)
+            }
+            val segmentColorSpec = remember(reducedMotion) {
+                if (reducedMotion) snap<Color>() else tween<Color>(durationMillis = 160, easing = FastOutSlowInEasing)
+            }
+
             // 1. View Mode Selector: ONLY shown on root Homepage (Cases A & B); hidden inside a specific folder (Case C)
             if (!isInsideFolder) {
                 Text(
@@ -353,29 +374,35 @@ fun OnyxSortAndViewBottomSheet(
                     color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                        .padding(4.dp)
+                val viewOptions = listOf(
+                    ViewMode.ALL_FOLDERS to "Folders",
+                    ViewMode.FILES to "All Videos"
+                )
+                val selectedViewIndex = if (selectedViewMode == ViewMode.FILES) 1 else 0
+                GlidingSegmentedTrack(
+                    segmentCount = viewOptions.size,
+                    selectedIndex = selectedViewIndex,
+                    spacing = 8.dp,
+                    reducedMotion = reducedMotion,
+                    containerColor = onyxTheme.glassElevatedColor,
+                    borderWidth = onyxTheme.glassBorderWidth,
+                    borderColor = onyxTheme.glassBorderColor,
+                    pillColor = OnyxActivePill
                 ) {
-                    val viewOptions = listOf(
-                        ViewMode.ALL_FOLDERS to "Folders",
-                        ViewMode.FILES to "All Videos"
-                    )
                     viewOptions.forEach { (mode, label) ->
                         val active = (selectedViewMode == ViewMode.FILES && mode == ViewMode.FILES) ||
                             (selectedViewMode != ViewMode.FILES && mode == ViewMode.ALL_FOLDERS)
+                        val contentColor by animateColorAsState(
+                            targetValue = if (active) TextPrimary else TextSecondary,
+                            animationSpec = segmentColorSpec,
+                            label = "viewModeContentColor"
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) OnyxActivePill else Color.Transparent)
                                 .clickable {
                                     selectedViewMode = mode
                                     val nextIsFoldersContext = !isInsideFolder && mode != ViewMode.FILES
@@ -399,7 +426,7 @@ fun OnyxSortAndViewBottomSheet(
                             Icon(
                                 imageVector = if (mode == ViewMode.ALL_FOLDERS) Icons.Default.Folder else Icons.Default.Movie,
                                 contentDescription = label,
-                                tint = if (active) TextPrimary else TextSecondary,
+                                tint = contentColor,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -408,7 +435,7 @@ fun OnyxSortAndViewBottomSheet(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
-                                color = if (active) TextPrimary else TextSecondary
+                                color = contentColor
                             )
                         }
                     }
@@ -447,15 +474,41 @@ fun OnyxSortAndViewBottomSheet(
                         ) {
                             rowItems.forEach { (mode, icon) ->
                                 val active = selectedFolderViewMode == mode
+                                val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
+                                val chipBgColor by animateColorAsState(
+                                    targetValue = if (active) OnyxActivePill else onyxTheme.glassElevatedColor,
+                                    animationSpec = chipColorSpec,
+                                    label = "folderLayoutBg"
+                                )
+                                val chipBorderColor by animateColorAsState(
+                                    targetValue = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                    animationSpec = chipColorSpec,
+                                    label = "folderLayoutBorder"
+                                )
+                                val chipIconTint by animateColorAsState(
+                                    targetValue = if (active) onyxTheme.accentColor else TextSecondary,
+                                    animationSpec = chipColorSpec,
+                                    label = "folderLayoutIcon"
+                                )
+                                val chipTextColor by animateColorAsState(
+                                    targetValue = if (active) TextPrimary else TextSecondary,
+                                    animationSpec = chipColorSpec,
+                                    label = "folderLayoutText"
+                                )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .weight(1f)
+                                        .graphicsLayer {
+                                            val s = chipScale.value
+                                            scaleX = s
+                                            scaleY = s
+                                        }
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
+                                        .background(chipBgColor)
                                         .border(
                                             width = if (active) 1.1.dp else onyxTheme.glassBorderWidth,
-                                            color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                            color = chipBorderColor,
                                             shape = RoundedCornerShape(12.dp)
                                         )
                                         .clickable {
@@ -468,7 +521,7 @@ fun OnyxSortAndViewBottomSheet(
                                     Icon(
                                         imageVector = icon,
                                         contentDescription = mode.label,
-                                        tint = if (active) onyxTheme.accentColor else TextSecondary,
+                                        tint = chipIconTint,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(7.dp))
@@ -477,7 +530,7 @@ fun OnyxSortAndViewBottomSheet(
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.5.sp,
-                                        color = if (active) TextPrimary else TextSecondary,
+                                        color = chipTextColor,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -528,24 +581,30 @@ fun OnyxSortAndViewBottomSheet(
                         }
                     }
                 }
+                val selectedStyleIndex = styleSegments.indexOfFirst { it.second }.coerceAtLeast(0)
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                        .padding(4.dp)
-                        .testTag("folder_layout_style_bar")
+                GlidingSegmentedTrack(
+                    segmentCount = styleSegments.size,
+                    selectedIndex = selectedStyleIndex,
+                    spacing = 6.dp,
+                    reducedMotion = reducedMotion,
+                    containerColor = onyxTheme.glassElevatedColor,
+                    borderWidth = onyxTheme.glassBorderWidth,
+                    borderColor = onyxTheme.glassBorderColor,
+                    pillColor = OnyxActivePill,
+                    modifier = Modifier.testTag("folder_layout_style_bar")
                 ) {
                     styleSegments.forEachIndexed { idx, (label, active, onSelect) ->
+                        val labelColor by animateColorAsState(
+                            targetValue = if (active) TextPrimary else TextSecondary,
+                            animationSpec = segmentColorSpec,
+                            label = "folderLayoutStyleColor_$idx"
+                        )
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) OnyxActivePill else Color.Transparent)
                                 .clickable { onSelect() }
                                 .padding(vertical = 9.dp, horizontal = 4.dp)
                                 .testTag("folder_layout_style_option_$idx")
@@ -567,7 +626,7 @@ fun OnyxSortAndViewBottomSheet(
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 12.5.sp,
-                                    color = if (active) TextPrimary else TextSecondary,
+                                    color = labelColor,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -588,16 +647,37 @@ fun OnyxSortAndViewBottomSheet(
                             LayoutMode.COMPACT_LIST -> "Compact List"
                             LayoutMode.GRID -> "Cinema Grid"
                         }
+                        val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
+                        val chipBgColor by animateColorAsState(
+                            targetValue = if (active) OnyxActivePill else onyxTheme.glassElevatedColor,
+                            animationSpec = chipColorSpec,
+                            label = "layoutModeBg"
+                        )
+                        val chipBorderColor by animateColorAsState(
+                            targetValue = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                            animationSpec = chipColorSpec,
+                            label = "layoutModeBorder"
+                        )
+                        val chipContentColor by animateColorAsState(
+                            targetValue = if (active) TextPrimary else TextSecondary,
+                            animationSpec = chipColorSpec,
+                            label = "layoutModeContent"
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier
                                 .weight(1f)
+                                .graphicsLayer {
+                                    val s = chipScale.value
+                                    scaleX = s
+                                    scaleY = s
+                                }
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
+                                .background(chipBgColor)
                                 .border(
                                     width = onyxTheme.glassBorderWidth,
-                                    color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                    color = chipBorderColor,
                                     shape = RoundedCornerShape(12.dp)
                                 )
                                 .clickable {
@@ -615,7 +695,7 @@ fun OnyxSortAndViewBottomSheet(
                                     LayoutMode.GRID -> Icons.Default.GridView
                                 },
                                 contentDescription = layoutLabel,
-                                tint = if (active) TextPrimary else TextSecondary,
+                                tint = chipContentColor,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -624,7 +704,7 @@ fun OnyxSortAndViewBottomSheet(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.5.sp,
-                                color = if (active) TextPrimary else TextSecondary,
+                                color = chipContentColor,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -668,15 +748,36 @@ fun OnyxSortAndViewBottomSheet(
             ) {
                 contextSortFields.forEach { (field, displayLabel) ->
                     val active = selectedSortField == field
+                    val chipScale = rememberChipSelectScale(active = active, reducedMotion = reducedMotion)
+                    val chipBgColor by animateColorAsState(
+                        targetValue = if (active) OnyxActivePill else onyxTheme.glassElevatedColor,
+                        animationSpec = chipColorSpec,
+                        label = "sortFieldBg"
+                    )
+                    val chipBorderColor by animateColorAsState(
+                        targetValue = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                        animationSpec = chipColorSpec,
+                        label = "sortFieldBorder"
+                    )
+                    val chipContentColor by animateColorAsState(
+                        targetValue = if (active) TextPrimary else TextSecondary,
+                        animationSpec = chipColorSpec,
+                        label = "sortFieldContent"
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .weight(1f)
+                            .graphicsLayer {
+                                val s = chipScale.value
+                                scaleX = s
+                                scaleY = s
+                            }
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) OnyxActivePill else onyxTheme.glassElevatedColor)
+                            .background(chipBgColor)
                             .border(
                                 width = onyxTheme.glassBorderWidth,
-                                color = if (active) onyxTheme.accentColor else onyxTheme.glassBorderColor,
+                                color = chipBorderColor,
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable {
@@ -690,7 +791,7 @@ fun OnyxSortAndViewBottomSheet(
                         Icon(
                             imageVector = iconForSortField(field),
                             contentDescription = displayLabel,
-                            tint = if (active) TextPrimary else TextSecondary,
+                            tint = chipContentColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -698,7 +799,7 @@ fun OnyxSortAndViewBottomSheet(
                             text = displayLabel,
                             fontSize = 12.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) TextPrimary else TextSecondary,
+                            color = chipContentColor,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -726,27 +827,33 @@ fun OnyxSortAndViewBottomSheet(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(onyxTheme.glassElevatedColor)
-                    .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, RoundedCornerShape(14.dp))
-                    .padding(4.dp)
+            val sortOrderOptions = listOf(
+                SortOrder.OLDEST_FIRST to ascendingLabel,
+                SortOrder.NEWEST_FIRST to descendingLabel
+            )
+            val selectedSortOrderIndex = if (selectedSortOrder == SortOrder.NEWEST_FIRST) 1 else 0
+            GlidingSegmentedTrack(
+                segmentCount = sortOrderOptions.size,
+                selectedIndex = selectedSortOrderIndex,
+                spacing = 8.dp,
+                reducedMotion = reducedMotion,
+                containerColor = onyxTheme.glassElevatedColor,
+                borderWidth = onyxTheme.glassBorderWidth,
+                borderColor = onyxTheme.glassBorderColor,
+                pillColor = OnyxActivePill
             ) {
-                val sortOrderOptions = listOf(
-                    SortOrder.OLDEST_FIRST to ascendingLabel,
-                    SortOrder.NEWEST_FIRST to descendingLabel
-                )
                 sortOrderOptions.forEach { (order, label) ->
                     val active = selectedSortOrder == order
+                    val labelColor by animateColorAsState(
+                        targetValue = if (active) TextPrimary else TextSecondary,
+                        animationSpec = segmentColorSpec,
+                        label = "sortOrderContentColor"
+                    )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) OnyxActivePill else Color.Transparent)
                             .clickable {
                                 selectedSortOrder = order
                                 val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
@@ -772,7 +879,7 @@ fun OnyxSortAndViewBottomSheet(
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
-                                color = if (active) TextPrimary else TextSecondary,
+                                color = labelColor,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1767,4 +1874,104 @@ private fun iconForSortField(field: SortField): ImageVector {
         SortField.VIDEO_COUNT -> Icons.Default.Movie
         else -> Icons.Default.SortByAlpha
     }
+}
+
+/**
+ * Connected segmented track with one shared pill indicator that glides physically
+ * to [selectedIndex] strictly inside `Modifier.graphicsLayer { translationX = ... }`.
+ */
+@Composable
+private fun GlidingSegmentedTrack(
+    segmentCount: Int,
+    selectedIndex: Int,
+    spacing: Dp,
+    reducedMotion: Boolean,
+    containerColor: Color,
+    borderWidth: Dp,
+    borderColor: Color,
+    pillColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    val safeCount = segmentCount.coerceAtLeast(1)
+    val clampedIndex = selectedIndex.coerceIn(0, safeCount - 1)
+    val indicatorIndex = animateFloatAsState(
+        targetValue = clampedIndex.toFloat(),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.80f, stiffness = 500f)
+        },
+        label = "sortSheetGlidingPillIndex"
+    )
+    val density = LocalDensity.current
+    val outerShape = RoundedCornerShape(14.dp)
+    val pillShape = RoundedCornerShape(10.dp)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(outerShape)
+            .background(containerColor)
+            .border(borderWidth, borderColor, outerShape)
+            .padding(4.dp)
+    ) {
+        val totalSpacing = spacing * (safeCount - 1)
+        val slotWidth = ((maxWidth - totalSpacing) / safeCount).coerceAtLeast(0.dp)
+        val stepPx = with(density) { (slotWidth + spacing).toPx() }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.matchParentSize()) {
+                Box(
+                    modifier = Modifier
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            translationX = indicatorIndex.value * stepPx
+                        }
+                        .clip(pillShape)
+                        .background(pillColor)
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                modifier = Modifier.fillMaxWidth(),
+                content = content
+            )
+        }
+    }
+}
+
+/**
+ * Crisp micro-scale pulse (`1.0f -> 0.97f -> 1.0f`) for detached chips when selected,
+ * read strictly inside `Modifier.graphicsLayer { ... }`.
+ */
+@Composable
+private fun rememberChipSelectScale(
+    active: Boolean,
+    reducedMotion: Boolean
+): androidx.compose.runtime.State<Float> {
+    val scale = remember { Animatable(1f) }
+    var hasMounted by remember { mutableStateOf(false) }
+    var prevActive by remember { mutableStateOf(active) }
+    LaunchedEffect(active, reducedMotion) {
+        if (!hasMounted) {
+            hasMounted = true
+            prevActive = active
+            return@LaunchedEffect
+        }
+        if (reducedMotion) {
+            prevActive = active
+            scale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (active && !prevActive) {
+            prevActive = true
+            scale.animateTo(0.97f, animationSpec = tween(durationMillis = 65, easing = FastOutSlowInEasing))
+            scale.animateTo(1f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 540f))
+        } else {
+            prevActive = active
+            scale.animateTo(1f, animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f))
+        }
+    }
+    return scale.asState()
 }

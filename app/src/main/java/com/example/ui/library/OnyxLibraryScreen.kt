@@ -96,13 +96,12 @@ import com.example.model.VideoItem
 import com.example.model.VideoPlaylist
 import com.example.model.formatDuration
 import com.example.model.withUniqueLazyKeys
+import com.example.ui.components.OnyxMotion
 import com.example.ui.components.OnyxOverlayTransition
 import com.example.ui.components.OnyxSwipeAction
 import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
-import com.example.ui.components.OnyxSwipeFadeInSpec
-import com.example.ui.components.OnyxSwipeFadeOutSpec
-import com.example.ui.components.OnyxSwipePlacementSpec
+import com.example.ui.components.rememberOnyxReducedMotion
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxDockBottomClearance
 import com.example.ui.theme.LocalOnyxThemeState
@@ -827,11 +826,12 @@ private fun OnyxLibraryFavoritesTab(
                 )
             }
 
+            val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
             Column(
                 modifier = Modifier.animateItem(
-                    fadeInSpec = OnyxSwipeFadeInSpec,
-                    fadeOutSpec = OnyxSwipeFadeOutSpec,
-                    placementSpec = OnyxSwipePlacementSpec
+                    fadeInSpec = null,
+                    fadeOutSpec = null,
+                    placementSpec = itemPlacementSpec
                 )
             ) {
                 OnyxSwipeActionRow(
@@ -923,6 +923,7 @@ private fun OnyxLibraryPlaylistsTab(
             key = { it.second },
             contentType = { "playlist_card" }
         ) { (resolved, _) ->
+            val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
             OnyxPlaylistCard(
                 resolved = resolved,
                 onClick = { onOpenPlaylist(resolved) },
@@ -931,9 +932,9 @@ private fun OnyxLibraryPlaylistsTab(
                 onRename = { onRenamePlaylist(resolved.playlist) },
                 onDelete = { onDeletePlaylist(resolved.playlist) },
                 modifier = Modifier.animateItem(
-                    fadeInSpec = OnyxSwipeFadeInSpec,
-                    fadeOutSpec = OnyxSwipeFadeOutSpec,
-                    placementSpec = OnyxSwipePlacementSpec
+                    fadeInSpec = null,
+                    fadeOutSpec = null,
+                    placementSpec = itemPlacementSpec
                 )
             )
         }
@@ -1362,11 +1363,12 @@ private fun OnyxPlaylistDetailOverlay(
                         )
                     }
 
+                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Column(
                         modifier = Modifier.animateItem(
-                            fadeInSpec = OnyxSwipeFadeInSpec,
-                            fadeOutSpec = OnyxSwipeFadeOutSpec,
-                            placementSpec = OnyxSwipePlacementSpec
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
+                            placementSpec = itemPlacementSpec
                         )
                     ) {
                         OnyxSwipeActionRow(

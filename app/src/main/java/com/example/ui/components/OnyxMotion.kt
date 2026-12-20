@@ -94,6 +94,12 @@ internal object OnyxMotion {
         stiffness = 480f
     )
 
+    /** Smooth, crisp reorder glide for sort/pin changes across lists and grids. */
+    val ItemPlacementSpring: FiniteAnimationSpec<IntOffset> = spring(
+        dampingRatio = 0.84f,
+        stiffness = 480f
+    )
+
     val BarFadeInSpec: FiniteAnimationSpec<Float> = tween(durationMillis = 180)
     val BarFadeOutSpec: FiniteAnimationSpec<Float> = tween(durationMillis = 150)
 
@@ -114,6 +120,9 @@ internal object OnyxMotion {
 
     fun barSlideOffsetSpec(reducedMotion: Boolean): FiniteAnimationSpec<IntOffset> =
         if (reducedMotion) snap() else BarSlideSpring
+
+    fun itemPlacementSpec(reducedMotion: Boolean): FiniteAnimationSpec<IntOffset> =
+        if (reducedMotion) snap() else ItemPlacementSpring
 
     fun selectionBarEnter(reducedMotion: Boolean): EnterTransition =
         if (reducedMotion) {
