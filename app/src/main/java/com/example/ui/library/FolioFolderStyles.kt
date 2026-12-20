@@ -42,6 +42,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -251,6 +252,7 @@ private val FolioMiniSheetShape = RoundedCornerShape(
 
 private val FolioCrystalPillShape = RoundedCornerShape(12.dp)
 private val FolioBadgePillShape = RoundedCornerShape(6.dp)
+private val FolioMiniBadgePillShape = RoundedCornerShape(5.dp)
 private val FolioBadgeTextStyle = TextStyle(
     platformStyle = PlatformTextStyle(includeFontPadding = false)
 )
@@ -647,60 +649,31 @@ private fun FolioSheetCard(
 }
 
 /**
- * Tiny anti-clutter indicator dots for `Mini` (3-col) Folio folders in the top-right notch.
- * Solid 6.dp accent dot for `NEW`, subtle ringed dot for `LAST`.
- */
-@Composable
-private fun FolioMiniIndicatorDots(
-    showNew: Boolean,
-    showLast: Boolean,
-    accentColor: Color,
-    haloColor: Color,
-    lastRingColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = modifier
-    ) {
-        if (showNew) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(accentColor)
-                    .border(0.75.dp, haloColor, CircleShape)
-            )
-        }
-        if (showLast) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(Color.Transparent)
-                    .border(1.3.dp, lastRingColor, CircleShape)
-            )
-        }
-    }
-}
-
-/**
- * Primitive-parameter opaque high-contrast `NEW` / `LAST` badge strip shared by `Folio` and
- * `Sleeve` so badge text stays sharp and unclipped over bright or dark peeking thumbnails.
+ * Primitive-parameter opaque high-contrast `NEW` / `LAST` badge strip shared by `Folio`
+ * (`Classic`, `Mini`, `Crystal`) and `Sleeve` so badge text stays sharp and unclipped over
+ * bright or dark peeking thumbnails.
  */
 @Composable
 internal fun FolioCompactStatusPills(
     showNew: Boolean,
     showLast: Boolean,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val isLight = onyxTheme.isLightTheme
     val isWireframe = onyxTheme.appThemePalette.isWireframe
+    val pillShape = if (compact) FolioMiniBadgePillShape else FolioBadgePillShape
+    val horizontalPad = if (compact) 4.dp else 6.dp
+    val verticalPad = if (compact) 1.5.dp else 2.5.dp
+    val gap = if (compact) 3.dp else 4.dp
+    val borderWidth = if (compact) 0.9.dp else 1.dp
+    val labelLetterSpacing = if (compact) 0.2.sp else 0.sp
+    val labelLineHeight = if (compact) 8.5.sp else 9.sp
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(gap),
         modifier = modifier
     ) {
         if (showNew) {
@@ -714,21 +687,22 @@ internal fun FolioCompactStatusPills(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .clip(FolioBadgePillShape)
+                    .clip(pillShape)
                     .background(newBg)
                     .border(
-                        width = 1.dp,
+                        width = borderWidth,
                         color = newBorder,
-                        shape = FolioBadgePillShape
+                        shape = pillShape
                     )
-                    .padding(horizontal = 6.dp, vertical = 2.5.dp)
+                    .padding(horizontal = horizontalPad, vertical = verticalPad)
             ) {
                 Text(
                     text = "NEW",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 7.5.sp,
-                    lineHeight = 9.sp,
+                    letterSpacing = labelLetterSpacing,
+                    lineHeight = labelLineHeight,
                     maxLines = 1,
                     softWrap = false,
                     style = FolioBadgeTextStyle,
@@ -754,21 +728,22 @@ internal fun FolioCompactStatusPills(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .clip(FolioBadgePillShape)
+                    .clip(pillShape)
                     .background(lastBg)
                     .border(
-                        width = 1.dp,
+                        width = borderWidth,
                         color = lastBorder,
-                        shape = FolioBadgePillShape
+                        shape = pillShape
                     )
-                    .padding(horizontal = 6.dp, vertical = 2.5.dp)
+                    .padding(horizontal = horizontalPad, vertical = verticalPad)
             ) {
                 Text(
                     text = "LAST",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 7.5.sp,
-                    lineHeight = 9.sp,
+                    letterSpacing = labelLetterSpacing,
+                    lineHeight = labelLineHeight,
                     maxLines = 1,
                     softWrap = false,
                     style = FolioBadgeTextStyle,
@@ -883,13 +858,17 @@ internal fun OnyxFolioFolderCard(
         modifier = Modifier
             .fillMaxWidth()
             .zIndex(if (isElevated) 20f else 0f)
-            .graphicsLayer { clip = false }
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                clip = false
+            }
     ) {
     Box(
         modifier = Modifier
             .fillMaxWidth(if (isClassic) 0.82f else 1f)
             .aspectRatio(geo.aspectRatio)
             .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 clip = false
                 val p = selectionProgressState.value
                 val s = 1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * p
@@ -1322,30 +1301,17 @@ internal fun OnyxFolioFolderCard(
                 }
             }
 
-            // Open top-right notch badges: tiny indicator dots on Mini, opaque high-contrast pills on Classic & Crystal
+            // Open top-right notch badges: opaque high-contrast pills across Classic, Mini (compact), and Crystal
             if (data.showNew || data.showLast) {
-                if (isMini) {
-                    FolioMiniIndicatorDots(
-                        showNew = data.showNew,
-                        showLast = data.showLast,
-                        accentColor = themeSpec.indicatorAccentColor,
-                        haloColor = themeSpec.indicatorHaloColor,
-                        lastRingColor = themeSpec.indicatorLastRingColor,
-                        modifier = Modifier
-                            .zIndex(10f)
-                            .align(Alignment.TopEnd)
-                            .padding(top = 1.dp, end = 6.dp)
-                    )
-                } else {
-                    FolioCompactStatusPills(
-                        showNew = data.showNew,
-                        showLast = data.showLast,
-                        modifier = Modifier
-                            .zIndex(10f)
-                            .align(Alignment.TopEnd)
-                            .padding(top = 0.dp, end = 2.dp)
-                    )
-                }
+                FolioCompactStatusPills(
+                    showNew = data.showNew,
+                    showLast = data.showLast,
+                    compact = isMini,
+                    modifier = Modifier
+                        .zIndex(10f)
+                        .align(Alignment.TopEnd)
+                        .padding(top = 0.dp, end = if (isMini) 1.dp else 2.dp)
+                )
             }
 
             OnyxFolderOverlayCheckbox(

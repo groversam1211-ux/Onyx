@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -674,6 +675,7 @@ fun OnyxGlassPocketFolderCard(
             .height(cardHeight)
             .zIndex(if (isElevated) 20f else 0f)
             .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 clip = false
                 val p = selectionProgressState.value
                 val s = 1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * p

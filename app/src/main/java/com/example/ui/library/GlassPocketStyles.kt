@@ -520,6 +520,7 @@ internal fun FrostedPocketFolderCard(
             .height(154.dp)
             .zIndex(if (isElevated) 20f else 0f)
             .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 clip = false
                 val p = selectionProgressState.value
                 val s = 1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * p
@@ -1907,6 +1908,7 @@ private fun SleevePocketFolderCardContent(
             .aspectRatio(1.20f)
             .zIndex(if (isElevated) 20f else 0f)
             .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 clip = false
                 val p = selectionProgressState.value
                 val s = 1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * p

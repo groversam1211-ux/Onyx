@@ -253,7 +253,7 @@ internal fun rememberUnselectedDimAlpha(
     val reducedMotion = rememberOnyxReducedMotion()
     return animateFloatAsState(
         targetValue = if (isMultiSelectMode && !isSelected) OnyxMotion.UnselectedDimAlpha else 1f,
-        animationSpec = OnyxMotion.selectionFloatSpec(reducedMotion),
+        animationSpec = if (reducedMotion || isSelected) snap() else OnyxMotion.SelectionSpring,
         label = "onyx_unselected_dim_alpha"
     )
 }
