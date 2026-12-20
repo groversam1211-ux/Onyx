@@ -165,7 +165,7 @@ object OnyxThumbnailLoader {
 
     fun isVaultVideo(video: VideoItem): Boolean {
         return OnyxVaultHeaderLock.isVaultPath(video.path) ||
-            OnyxVaultHeaderLock.isVaultPath(video.uri.toString())
+            OnyxVaultHeaderLock.isVaultPath(video.uriString)
     }
 
     private fun normalizeBucketWidth(widthPx: Int): Int {

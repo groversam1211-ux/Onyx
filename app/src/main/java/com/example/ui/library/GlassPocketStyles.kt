@@ -100,8 +100,11 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -762,6 +765,9 @@ internal object FrostedBlurCache {
     @OptIn(ExperimentalCoroutinesApi::class)
     val blurDispatcher = Dispatchers.Default.limitedParallelism(2)
 
+    private val scratchBufA = ThreadLocal.withInitial { IntArray(BLUR_SIZE * BLUR_SIZE) }
+    private val scratchBufB = ThreadLocal.withInitial { IntArray(BLUR_SIZE * BLUR_SIZE) }
+
     fun blurKeyFor(video: VideoItem): String =
         "${video.uriString}|${video.sizeBytes}|${video.dateModifiedSec}"
 
@@ -791,9 +797,8 @@ internal object FrostedBlurCache {
             } else {
                 scaled.copy(Bitmap.Config.ARGB_8888, false)
             }
-            val count = BLUR_SIZE * BLUR_SIZE
-            val bufA = IntArray(count)
-            val bufB = IntArray(count)
+            val bufA = scratchBufA.get() ?: IntArray(BLUR_SIZE * BLUR_SIZE)
+            val bufB = scratchBufB.get() ?: IntArray(BLUR_SIZE * BLUR_SIZE)
             argb.getPixels(bufA, 0, BLUR_SIZE, 0, 0, BLUR_SIZE, BLUR_SIZE)
             if (argb !== scaled) argb.recycle()
             if (scaled !== safeSrc && scaled !== rawSrc) scaled.recycle()
@@ -1231,6 +1236,96 @@ internal fun rememberFrostedBlurredThumbnail(
         }
     }
     return glowBitmap
+}
+
+/**
+ * Deferred blur holder that NEVER triggers host-card recomposition or `drawWithCache` invalidation
+ * when a cold blur completes. Callers read [Pair.first].value strictly inside `onDrawBehind { ... }`
+ * and pass [Pair.second] directly to `VideoAsyncThumbnail(onBitmapReady = ...)`.
+ */
+@Composable
+internal fun rememberDeferredFrostedBlur(
+    video: VideoItem?,
+    targetWidthPx: Int,
+    targetHeightPx: Int,
+    enabled: Boolean = true
+): Pair<State<ImageBitmap?>, ((ImageBitmap) -> Unit)?> {
+    val blurKey = remember(
+        enabled,
+        video?.uriString,
+        video?.sizeBytes,
+        video?.dateModifiedSec
+    ) {
+        if (!enabled) null else video?.let { FrostedBlurCache.blurKeyFor(it) }
+    }
+    val initialSyncGlow = remember(blurKey) {
+        blurKey?.let { FrostedBlurCache.getFromMemorySync(it) }
+    }
+    val glowBitmapState = remember(blurKey) {
+        mutableStateOf<ImageBitmap?>(initialSyncGlow)
+    }
+    val coroutineScope = rememberCoroutineScope()
+
+    val onFrontBitmapReady: ((ImageBitmap) -> Unit)? = if (blurKey == null) {
+        null
+    } else {
+        remember(blurKey, glowBitmapState, coroutineScope) {
+            { bmp: ImageBitmap ->
+                if (glowBitmapState.value == null) {
+                    val cached = FrostedBlurCache.getFromMemorySync(blurKey)
+                    if (cached != null) {
+                        glowBitmapState.value = cached
+                    } else {
+                        coroutineScope.launch(FrostedBlurCache.blurDispatcher) {
+                            val existing = FrostedBlurCache.getFromMemorySync(blurKey)
+                            val resolved = existing ?: FrostedBlurCache.blurDownsample(bmp)?.also {
+                                FrostedBlurCache.put(blurKey, it)
+                            }
+                            if (resolved != null) {
+                                withContext(Dispatchers.Main.immediate) {
+                                    if (glowBitmapState.value == null) {
+                                        glowBitmapState.value = resolved
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Handle RAM-cache-hit front thumbnails where VideoAsyncThumbnail skips onBitmapReady.
+    // Check plain val `initialSyncGlow` (never read glowBitmapState.value during composition).
+    if (blurKey != null && video != null && initialSyncGlow == null) {
+        val thumbKey = remember(blurKey, targetWidthPx, targetHeightPx) {
+            OnyxThumbnailLoader.thumbKeyFor(video, targetWidthPx, targetHeightPx)
+        }
+        val ramSource = remember(thumbKey) {
+            OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
+        }
+        if (ramSource != null) {
+            LaunchedEffect(blurKey, ramSource) {
+                if (glowBitmapState.value != null) return@LaunchedEffect
+                val cached = FrostedBlurCache.getFromMemorySync(blurKey)
+                if (cached != null) {
+                    glowBitmapState.value = cached
+                    return@LaunchedEffect
+                }
+                val blurred = withContext(FrostedBlurCache.blurDispatcher) {
+                    FrostedBlurCache.blurDownsample(ramSource)
+                }
+                if (blurred != null) {
+                    FrostedBlurCache.put(blurKey, blurred)
+                    if (glowBitmapState.value == null) {
+                        glowBitmapState.value = blurred
+                    }
+                }
+            }
+        }
+    }
+
+    return glowBitmapState to onFrontBitmapReady
 }
 
 @Composable
@@ -1896,23 +1991,12 @@ private fun SleevePocketFolderCardContent(
         resolveSleeveThemeSpec(onyxTheme)
     }
 
-    val blurKey = remember(
-        frontVideo?.uriString,
-        frontVideo?.sizeBytes,
-        frontVideo?.dateModifiedSec
-    ) {
-        frontVideo?.let { FrostedBlurCache.blurKeyFor(it) }
-    }
-    var loadedFrontBitmap by remember(blurKey) { mutableStateOf<ImageBitmap?>(null) }
-    val onFrontBitmapReady = remember(blurKey) {
-        { bmp: ImageBitmap -> loadedFrontBitmap = bmp }
-    }
-    val glowBitmap = rememberFrostedBlurredThumbnail(
+    val (glowBitmapState, onFrontBitmapReady) = rememberDeferredFrostedBlur(
         video = frontVideo,
-        sourceBitmap = loadedFrontBitmap,
         targetWidthPx = 360,
         targetHeightPx = 240
     )
+    val sleeveShaderBrushHolder = remember { FolioShaderBrushHolder() }
 
     val accentColor = onyxTheme.accentColor
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawBehind {}
@@ -2087,7 +2171,6 @@ private fun SleevePocketFolderCardContent(
                             )
                         )
                     }
-                    val blurBrush = glowBitmap?.let { createCroppedImageShaderBrush(it, size) }
                     val lipWidthPx = 1.dp.toPx()
                     val innerGlowWidthPx = 3.dp.toPx()
                     val lipTopInsetPx = rightRadius.y * 0.55f
@@ -2102,6 +2185,7 @@ private fun SleevePocketFolderCardContent(
                     val outerStroke = Stroke(width = 0.8.dp.toPx())
                     val selectedStroke = Stroke(width = 1.8.dp.toPx())
                     onDrawBehind {
+                        val blurBrush = sleeveShaderBrushHolder.getOrCreate(glowBitmapState.value, size)
                         drawPath(sleevePath, color = sleeveSpec.frostBaseColor)
                         if (blurBrush != null) {
                             drawPath(sleevePath, brush = blurBrush)

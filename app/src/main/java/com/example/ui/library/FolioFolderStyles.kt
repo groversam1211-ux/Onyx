@@ -24,12 +24,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,14 +40,19 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -64,6 +68,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -75,10 +82,13 @@ import com.example.ui.components.OnyxMotion
 import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.rememberFolderSelectionProgress
 import com.example.ui.components.rememberUnselectedDimAlpha
+import com.example.ui.theme.AppThemePalette
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalOnyxThemeState
 import com.example.ui.theme.OnyxThemeState
 import com.example.ui.theme.SpaceGroteskFontFamily
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 // ============================================================================
 // SKIPPABLE IMMUTABLE UI MODEL (Classic | Mini | Crystal)
@@ -696,7 +706,7 @@ private fun getOrBuildFolioGeometry(
     }
 }
 
-private class FolioShaderBrushHolder {
+internal class FolioShaderBrushHolder {
     private var lastBitmap: ImageBitmap? = null
     private var lastSize: Size = Size.Unspecified
     private var cachedBrush: ShaderBrush? = null
@@ -716,6 +726,144 @@ private class FolioShaderBrushHolder {
         lastSize = size
         cachedBrush = next
         return next
+    }
+}
+
+private data class FolioThemeCacheKey(
+    val isLightTheme: Boolean,
+    val baseThemeMode: AppBaseThemeMode,
+    val accentColor: Color,
+    val modalSurfaceColor: Color,
+    val appThemePalette: AppThemePalette,
+    val primaryTextColor: Color
+)
+
+private data class FolioChromeCacheKey(
+    val widthPx: Int,
+    val heightPx: Int,
+    val densityBits: Int,
+    val style: FolioFolderStyle,
+    val themeKey: FolioThemeCacheKey
+)
+
+private class FolioChromeBitmapEntry(
+    val bitmap: ImageBitmap,
+    val padPx: Int
+)
+
+private val FolioStaticChromeCache = LruCache<FolioChromeCacheKey, FolioChromeBitmapEntry>(8)
+
+/**
+ * Bakes all static S-curve front-wall layers (`mouthInnerShadow`, frost/crystal scrims,
+ * sheen, inner lip glow, specular lip rim, and outer back-tab rim) into a single shared
+ * `ImageBitmap` keyed by `(widthPx, heightPx, density, style, themeKey)`.
+ *
+ * Padding by half the widest stroke keeps `StrokeCap.Round` overhang pixel-for-pixel identical
+ * to the original unclipped `onDrawBehind` calls while cutting per-frame curved `drawPath`
+ * calls down to a single GPU `drawImage` blit.
+ */
+private fun getOrBuildFolioFrontChromeBitmap(
+    size: Size,
+    density: Density,
+    layoutDirection: LayoutDirection,
+    style: FolioFolderStyle,
+    geo: FolioGeometrySpec,
+    themeSpec: FolioThemeSpec,
+    themeKey: FolioThemeCacheKey,
+    cachedGeo: FolioCachedGeometry,
+    baseOuterRimColor: Color,
+    baseOuterRimWidthDp: Float
+): FolioChromeBitmapEntry {
+    val widthPx = size.width.roundToInt().coerceAtLeast(1)
+    val heightPx = size.height.roundToInt().coerceAtLeast(1)
+    val key = FolioChromeCacheKey(
+        widthPx = widthPx,
+        heightPx = heightPx,
+        densityBits = density.density.toBits(),
+        style = style,
+        themeKey = themeKey
+    )
+    synchronized(FolioStaticChromeCache) {
+        FolioStaticChromeCache.get(key)?.let { return it }
+    }
+
+    val isCrystal = style == FolioFolderStyle.CRYSTAL
+    val padPx = with(density) {
+        ceil((maxOf(geo.innerLipGlowWidthDp, baseOuterRimWidthDp) * 0.5f).dp.toPx()).toInt()
+    }.coerceAtLeast(1)
+    val bmpW = widthPx + padPx * 2
+    val bmpH = heightPx + padPx * 2
+    val bitmap = ImageBitmap(bmpW, bmpH, ImageBitmapConfig.Argb8888)
+    val canvas = Canvas(bitmap)
+    val drawScope = CanvasDrawScope()
+    val contentSize = Size(widthPx.toFloat(), heightPx.toFloat())
+    val backTabPath = cachedGeo.backTabPath
+    val frontFlapPath = cachedGeo.frontFlapPath
+    val lipPath = cachedGeo.lipPath
+
+    drawScope.draw(
+        density = density,
+        layoutDirection = layoutDirection,
+        canvas = canvas,
+        size = Size(bmpW.toFloat(), bmpH.toFloat())
+    ) {
+        translate(left = padPx.toFloat(), top = padPx.toFloat()) {
+            val mouthShadowStroke = Stroke(
+                width = geo.innerLipGlowWidthDp.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            val innerGlowStroke = Stroke(
+                width = if (isCrystal) 5.dp.toPx() else geo.innerLipGlowWidthDp.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            val specularLipStroke = Stroke(
+                width = geo.lipStrokeWidthDp.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            val outerRimStroke = Stroke(width = baseOuterRimWidthDp.dp.toPx())
+
+            if (isCrystal) {
+                drawPath(lipPath, color = themeSpec.mouthInnerShadowColor, style = mouthShadowStroke)
+                drawPath(frontFlapPath, brush = themeSpec.crystalBottomVignette)
+                drawPath(frontFlapPath, brush = themeSpec.crystalGlassWash)
+                val crystalSheenBrush = Brush.linearGradient(
+                    0.00f to Color.Transparent,
+                    0.42f to Color.Transparent,
+                    0.55f to themeSpec.crystalSheenColor,
+                    0.67f to Color.Transparent,
+                    1.00f to Color.Transparent,
+                    start = Offset(contentSize.width * 0.12f, 0f),
+                    end = Offset(contentSize.width * 1.05f, contentSize.height * 0.88f)
+                )
+                drawPath(frontFlapPath, brush = crystalSheenBrush)
+                drawPath(lipPath, color = themeSpec.crystalInnerLipGlowColor, style = innerGlowStroke)
+                drawPath(lipPath, brush = themeSpec.crystalLipSpecularBrush, style = specularLipStroke)
+            } else {
+                // Clip upper mouth shadow strictly outside frontFlapPath ONCE at bake time so it
+                // matches opaque backBaseColor occlusion below the S-curve pixel-for-pixel.
+                clipPath(frontFlapPath, clipOp = ClipOp.Difference) {
+                    drawPath(lipPath, color = themeSpec.mouthInnerShadowColor, style = mouthShadowStroke)
+                }
+                drawPath(frontFlapPath, brush = themeSpec.frostFrontScrim)
+                val bottomDepthPx = 14.dp.toPx()
+                val bottomDepthBrush = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    1f to themeSpec.bottomDepthColor,
+                    startY = contentSize.height - bottomDepthPx,
+                    endY = contentSize.height
+                )
+                drawPath(frontFlapPath, brush = bottomDepthBrush)
+                drawPath(lipPath, color = themeSpec.frostInnerLipGlowColor, style = innerGlowStroke)
+                drawPath(lipPath, brush = themeSpec.frostLipSpecularBrush, style = specularLipStroke)
+            }
+            drawPath(backTabPath, color = baseOuterRimColor, style = outerRimStroke)
+        }
+    }
+
+    return FolioChromeBitmapEntry(bitmap = bitmap, padPx = padPx).also { entry ->
+        synchronized(FolioStaticChromeCache) {
+            FolioStaticChromeCache.put(key, entry)
+        }
     }
 }
 
@@ -901,7 +1049,8 @@ internal fun OnyxFolioFolderCard(
     isPinned: Boolean,
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)?
+    onLongClick: (() -> Unit)?,
+    selectionProgressState: State<Float> = rememberFolderSelectionProgress(isSelected)
 ) {
     val isMini = style == FolioFolderStyle.MINI
     val isClassic = style == FolioFolderStyle.CLASSIC
@@ -920,13 +1069,24 @@ internal fun OnyxFolioFolderCard(
 
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
-    val themeSpec = remember(
+    val themeKey = remember(
         onyxTheme.isLightTheme,
         onyxTheme.baseThemeMode,
         onyxTheme.accentColor,
         onyxTheme.modalSurfaceColor,
-        onyxTheme.appThemePalette
+        onyxTheme.appThemePalette,
+        onyxTheme.primaryTextColor
     ) {
+        FolioThemeCacheKey(
+            isLightTheme = onyxTheme.isLightTheme,
+            baseThemeMode = onyxTheme.baseThemeMode,
+            accentColor = onyxTheme.accentColor,
+            modalSurfaceColor = onyxTheme.modalSurfaceColor,
+            appThemePalette = onyxTheme.appThemePalette,
+            primaryTextColor = onyxTheme.primaryTextColor
+        )
+    }
+    val themeSpec = remember(themeKey) {
         resolveFolioThemeSpec(onyxTheme)
     }
 
@@ -938,28 +1098,14 @@ internal fun OnyxFolioFolderCard(
     val secondVideo = data.secondVideo
     val thirdVideo = data.thirdVideo
 
-    val blurKey = remember(
-        frontVideo?.uriString,
-        frontVideo?.sizeBytes,
-        frontVideo?.dateModifiedSec
-    ) {
-        frontVideo?.let { FrostedBlurCache.blurKeyFor(it) }
-    }
-    var loadedFrontBitmap by remember(blurKey) { mutableStateOf<ImageBitmap?>(null) }
-    val onFrontBitmapReady = remember(blurKey) {
-        { bmp: ImageBitmap -> loadedFrontBitmap = bmp }
-    }
-    // Zero-duplicate-decode: reads 32x32 LruCache synchronously, or blurs in-memory front bitmap off main thread
-    val glowBitmap = if (isCrystal) {
-        null
-    } else {
-        rememberFrostedBlurredThumbnail(
-            video = frontVideo,
-            sourceBitmap = loadedFrontBitmap,
-            targetWidthPx = frontW,
-            targetHeightPx = frontH
-        )
-    }
+    // Deferred blur state: read strictly inside onDrawBehind so cold blur completion causes
+    // ZERO recompositions and ZERO drawWithCache invalidations on OnyxFolioFolderCard.
+    val (glowBitmapState, onFrontBitmapReady) = rememberDeferredFrostedBlur(
+        video = frontVideo,
+        targetWidthPx = frontW,
+        targetHeightPx = frontH,
+        enabled = !isCrystal
+    )
 
     val baseOuterRimColor = if (isCrystal) themeSpec.crystalOuterRimColor else themeSpec.backRimColor
     val baseOuterRimWidthDp = if (isCrystal) 0.85f else geo.outerRimWidthDp
@@ -971,14 +1117,9 @@ internal fun OnyxFolioFolderCard(
     }
 
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and onDrawBehind {}
-    val selectionProgressState = rememberFolderSelectionProgress(isSelected)
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
-    val latestIsSelected = rememberUpdatedState(isSelected)
     val latestShowCanvasBack3 = rememberUpdatedState(thirdVideo == null)
     val latestShowCanvasMid2 = rememberUpdatedState(isMini && secondVideo == null)
-    val isElevated by remember {
-        derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
-    }
     val shaderBrushHolder = remember { FolioShaderBrushHolder() }
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -1013,7 +1154,6 @@ internal fun OnyxFolioFolderCard(
             .drawWithCache {
                 val cachedGeo = getOrBuildFolioGeometry(size, this, style, geo)
                 val backTabPath = cachedGeo.backTabPath
-                val blurBrush = if (isCrystal) null else shaderBrushHolder.getOrCreate(glowBitmap, size)
                 val backStroke = Stroke(width = 1.dp.toPx())
                 val back3Path = cachedGeo.back3Path
                 val back3Pivot = cachedGeo.back3Pivot
@@ -1029,11 +1169,12 @@ internal fun OnyxFolioFolderCard(
                 val mid2ExtraAngle = -9f
 
                 onDrawBehind {
+                    val blurBrush = if (isCrystal) null else shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
                     drawPath(backTabPath, color = themeSpec.backBaseColor)
                     if (blurBrush != null) {
                         drawPath(backTabPath, brush = blurBrush)
+                        drawPath(backTabPath, brush = themeSpec.backWashOverlay)
                     }
-                    drawPath(backTabPath, brush = themeSpec.backWashOverlay)
 
                     val showCanvasBack3 = latestShowCanvasBack3.value
                     val showCanvasMid2 = latestShowCanvasMid2.value
@@ -1239,69 +1380,40 @@ internal fun OnyxFolioFolderCard(
                 .matchParentSize()
                 .drawWithCache {
                     val cachedGeo = getOrBuildFolioGeometry(size, this, style, geo)
-                    val backTabPath = cachedGeo.backTabPath
                     val frontFlapPath = cachedGeo.frontFlapPath
                     val lipPath = cachedGeo.lipPath
-                    val blurBrush = if (isCrystal) null else shaderBrushHolder.getOrCreate(glowBitmap, size)
-                    val mouthShadowStroke = Stroke(
-                        width = geo.innerLipGlowWidthDp.dp.toPx(),
-                        cap = StrokeCap.Round
+                    val chromeEntry = getOrBuildFolioFrontChromeBitmap(
+                        size = size,
+                        density = this,
+                        layoutDirection = layoutDirection,
+                        style = style,
+                        geo = geo,
+                        themeSpec = themeSpec,
+                        themeKey = themeKey,
+                        cachedGeo = cachedGeo,
+                        baseOuterRimColor = baseOuterRimColor,
+                        baseOuterRimWidthDp = baseOuterRimWidthDp
                     )
-                    val innerGlowStroke = Stroke(
-                        width = if (isCrystal) 5.dp.toPx() else geo.innerLipGlowWidthDp.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    val specularLipStroke = Stroke(
-                        width = geo.lipStrokeWidthDp.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    val outerRimStroke = Stroke(width = baseOuterRimWidthDp.dp.toPx())
                     val selectedLipStroke = Stroke(
                         width = 1.25.dp.toPx(),
                         cap = StrokeCap.Round
                     )
-                    val bottomDepthPx = 14.dp.toPx()
-                    val bottomDepthBrush = if (isCrystal) null else Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        1f to themeSpec.bottomDepthColor,
-                        startY = size.height - bottomDepthPx,
-                        endY = size.height
-                    )
-                    val crystalSheenBrush = if (!isCrystal) null else Brush.linearGradient(
-                        0.00f to Color.Transparent,
-                        0.42f to Color.Transparent,
-                        0.55f to themeSpec.crystalSheenColor,
-                        0.67f to Color.Transparent,
-                        1.00f to Color.Transparent,
-                        start = Offset(size.width * 0.12f, 0f),
-                        end = Offset(size.width * 1.05f, size.height * 0.88f)
-                    )
 
                     onDrawBehind {
-                        drawPath(lipPath, color = themeSpec.mouthInnerShadowColor, style = mouthShadowStroke)
-                        if (isCrystal) {
-                            drawPath(frontFlapPath, brush = themeSpec.crystalBottomVignette)
-                            drawPath(frontFlapPath, brush = themeSpec.crystalGlassWash)
-                            if (crystalSheenBrush != null) {
-                                drawPath(frontFlapPath, brush = crystalSheenBrush)
-                            }
-                            drawPath(lipPath, color = themeSpec.crystalInnerLipGlowColor, style = innerGlowStroke)
-                            drawPath(lipPath, brush = themeSpec.crystalLipSpecularBrush, style = specularLipStroke)
-                        } else {
+                        if (!isCrystal) {
+                            val blurBrush = shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
                             drawPath(frontFlapPath, color = themeSpec.backBaseColor)
                             if (blurBrush != null) {
                                 drawPath(frontFlapPath, brush = blurBrush)
                             } else {
                                 drawPath(frontFlapPath, brush = themeSpec.frostGlowFallback)
                             }
-                            drawPath(frontFlapPath, brush = themeSpec.frostFrontScrim)
-                            if (bottomDepthBrush != null) {
-                                drawPath(frontFlapPath, brush = bottomDepthBrush)
-                            }
-                            drawPath(lipPath, color = themeSpec.frostInnerLipGlowColor, style = innerGlowStroke)
-                            drawPath(lipPath, brush = themeSpec.frostLipSpecularBrush, style = specularLipStroke)
                         }
-                        drawPath(backTabPath, color = baseOuterRimColor, style = outerRimStroke)
+                        drawImage(
+                            image = chromeEntry.bitmap,
+                            dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
+                            dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
+                        )
                         // Subtle, refined highlight strictly along front S-curve lip (never on backTabPath)
                         val p = selectionProgressState.value
                         if (p > 0.001f) {
@@ -1463,13 +1575,11 @@ internal fun OnyxFolioFolderCard(
     if (isClassic) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(if (isElevated) 20f else 0f)
+            modifier = Modifier.fillMaxWidth()
         ) {
             cardContent(Modifier)
         }
     } else {
-        cardContent(Modifier.zIndex(if (isElevated) 20f else 0f))
+        cardContent(Modifier)
     }
 }

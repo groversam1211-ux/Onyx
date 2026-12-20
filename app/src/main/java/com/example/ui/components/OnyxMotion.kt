@@ -45,14 +45,20 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription as semanticsContentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -617,12 +623,13 @@ internal fun OnyxAnimatedBadgeCheckbox(
 }
 
 /**
- * Zero-relayout always-mounted high-contrast circular overlay checkbox badge for `Glass Pockets`
- * and `Folio` cards.
+ * Zero-relayout, zero-extra-RenderNode always-mounted circular overlay checkbox badge for
+ * `Glass Pockets` and `Folio` cards.
  *
- * Eliminates `AnimatedVisibility` tree insertion/removal spikes across 12–18 visible cards on
- * frame 1 when entering multi-select mode by driving scale, alpha, ring, fill, and outer halo
- * strictly inside `Modifier.graphicsLayer { ... }` and `Modifier.drawBehind { ... }`.
+ * Draws scrim, ring, filled circle, outer halo, and rounded vector checkmark directly inside a
+ * single `Box` + `drawWithCache` `onDrawBehind` pass with early exit when hidden, eliminating
+ * 2 RenderNodes per card (36 layers on `Mini`) while preserving exact visuals, contrast, pop,
+ * and zero Frame-1 multi-select hitch.
  */
 @Composable
 internal fun OnyxFolderOverlayCheckbox(
@@ -671,16 +678,13 @@ internal fun OnyxFolderOverlayCheckbox(
     val iconSize = if (compact) 13.5.dp else 15.dp
 
     Box(
-        contentAlignment = Alignment.Center,
         modifier = modifier
             .zIndex(12f)
             .size(badgeSize)
-            .graphicsLayer {
-                val v = visibilityProgress.value
-                alpha = v.coerceIn(0f, 1f)
-                val s = (0.72f + 0.28f * v) * bounceScale.value
-                scaleX = s
-                scaleY = s
+            .semantics {
+                if (visible) {
+                    semanticsContentDescription = contentDescription
+                }
             }
             .drawWithCache {
                 val ringStrokePx = 1.75.dp.toPx()
@@ -689,48 +693,62 @@ internal fun OnyxFolderOverlayCheckbox(
                 val haloStrokePx = 1.5.dp.toPx()
                 val haloStroke = Stroke(width = haloStrokePx)
                 val outerRadius = (size.minDimension - haloStrokePx) * 0.5f
+                val fullRadius = size.minDimension * 0.5f
+                val iconPx = iconSize.toPx()
+                val iconUnit = iconPx / 24f
+                val checkOriginX = (size.width - iconPx) * 0.5f
+                val checkOriginY = (size.height - iconPx) * 0.5f
+                val checkPath = Path().apply {
+                    moveTo(checkOriginX + 5.0f * iconUnit, checkOriginY + 12.2f * iconUnit)
+                    lineTo(checkOriginX + 9.4f * iconUnit, checkOriginY + 16.6f * iconUnit)
+                    lineTo(checkOriginX + 19.0f * iconUnit, checkOriginY + 7.0f * iconUnit)
+                }
+                val checkStroke = Stroke(
+                    width = 2.6f * iconUnit,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
                 onDrawBehind {
-                    if (visibilityProgress.value <= 0.001f) return@onDrawBehind
+                    val v = visibilityProgress.value
+                    if (v <= 0.001f) return@onDrawBehind
+                    val alphaV = v.coerceIn(0f, 1f)
+                    val s = (0.72f + 0.28f * v) * bounceScale.value
                     val p = selectedProgress.value.coerceIn(0f, 1f)
-                    if (p < 0.999f) {
-                        drawCircle(
-                            color = Color.Black.copy(alpha = 0.32f * (1f - p)),
-                            radius = size.minDimension * 0.5f
-                        )
-                        drawCircle(
-                            color = Color.White.copy(alpha = 1f - p),
-                            radius = ringRadius,
-                            style = ringStroke
-                        )
-                    }
-                    if (p > 0.001f) {
-                        val fillRadius = outerRadius * (0.86f + 0.14f * p)
-                        drawCircle(
-                            color = selectedFillColor.copy(alpha = p),
-                            radius = fillRadius
-                        )
-                        drawCircle(
-                            color = selectedOuterRimColor.copy(alpha = selectedOuterRimColor.alpha * p),
-                            radius = outerRadius,
-                            style = haloStroke
-                        )
+
+                    scale(scaleX = s, scaleY = s, pivot = center) {
+                        if (p < 0.999f) {
+                            drawCircle(
+                                color = Color.Black.copy(alpha = 0.32f * (1f - p) * alphaV),
+                                radius = fullRadius
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = (1f - p) * alphaV),
+                                radius = ringRadius,
+                                style = ringStroke
+                            )
+                        }
+                        if (p > 0.001f) {
+                            val fillRadius = outerRadius * (0.86f + 0.14f * p)
+                            drawCircle(
+                                color = selectedFillColor.copy(alpha = p * alphaV),
+                                radius = fillRadius
+                            )
+                            drawCircle(
+                                color = selectedOuterRimColor.copy(alpha = selectedOuterRimColor.alpha * p * alphaV),
+                                radius = outerRadius,
+                                style = haloStroke
+                            )
+                            val checkScale = 0.55f + 0.45f * p
+                            scale(scaleX = checkScale, scaleY = checkScale, pivot = center) {
+                                drawPath(
+                                    path = checkPath,
+                                    color = selectedCheckTint.copy(alpha = p * alphaV),
+                                    style = checkStroke
+                                )
+                            }
+                        }
                     }
                 }
             }
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Check,
-            contentDescription = if (visible) contentDescription else null,
-            tint = selectedCheckTint,
-            modifier = Modifier
-                .size(iconSize)
-                .graphicsLayer {
-                    val p = selectedProgress.value.coerceIn(0f, 1f)
-                    alpha = p
-                    val s = 0.55f + 0.45f * p
-                    scaleX = s
-                    scaleY = s
-                }
-        )
-    }
+    )
 }

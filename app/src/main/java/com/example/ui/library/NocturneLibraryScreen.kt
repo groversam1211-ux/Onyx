@@ -296,6 +296,7 @@ import com.example.ui.components.rememberOnyxAutoHideScrollController
 import com.example.ui.components.rememberOnyxLazyGridState
 import com.example.ui.components.rememberOnyxLazyListState
 import com.example.ui.components.rememberOnyxReducedMotion
+import com.example.ui.components.rememberFolderSelectionProgress
 import com.example.ui.components.rememberSelectionModeProgress
 import com.example.ui.components.rememberSelectionProgress
 import com.example.ui.components.rememberUnselectedDimAlpha
@@ -954,6 +955,68 @@ fun NocturneLibraryScreen(
                             }
                         }
                     }
+                    val stableCloseFolder: () -> Unit = remember(viewModel) {
+                        { viewModel.openFolder(null) }
+                    }
+                    val stableSortAndViewClick: () -> Unit = remember(sortSheetProgressController) {
+                        { sortSheetProgressController.open() }
+                    }
+                    val stableMoreClick: () -> Unit = remember(topOverflowMenuState) {
+                        { topOverflowMenuState.toggle() }
+                    }
+                    val stablePullToRefresh: () -> Unit = remember(viewModel) {
+                        { viewModel.refreshLibraryPullToRefresh() }
+                    }
+                    val stableOpenFolder: (VideoFolder) -> Unit = remember(viewModel) {
+                        { folder -> viewModel.openFolder(folder) }
+                    }
+                    val stablePlayFolder: (VideoFolder) -> Unit = remember(viewModel) {
+                        { folder ->
+                            val queue = folder.videos
+                            val startVideo = queue
+                                .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
+                                .maxByOrNull { it.lastPlayedTimestamp }
+                                ?: queue.firstOrNull()
+                            if (startVideo != null) {
+                                viewModel.openLibraryVideoSafely(startVideo, queue)
+                            }
+                        }
+                    }
+                    val stableHideFolder: (VideoFolder) -> Unit = remember(viewModel, showUndoSnackbar) {
+                        { folder ->
+                            viewModel.hideFolder(folder)
+                            showUndoSnackbar("Hidden \"${folder.name}\"") {
+                                viewModel.unhideFolder(folder)
+                            }
+                        }
+                    }
+                    val stableMarkFolderWatched: (VideoFolder) -> Unit = remember(viewModel, coroutineScope) {
+                        { folder ->
+                            val toUpdate = folder.videos.filter { it.watchStatus != WatchStatus.WATCHED }
+                            if (toUpdate.isEmpty()) {
+                                viewModel.playerEngine.showGlassToast("\"${folder.name}\" is already watched")
+                            } else {
+                                coroutineScope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        toUpdate.dropLast(1).forEach { v ->
+                                            viewModel.prefs.setExplicitWatched(v.uri, true)
+                                        }
+                                    }
+                                    viewModel.toggleVideoWatchedStatus(toUpdate.last())
+                                    val countText = if (toUpdate.size == 1) "1 video" else "${toUpdate.size} videos"
+                                    viewModel.playerEngine.showGlassToast(
+                                        "Marked $countText in \"${folder.name}\" as Watched"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val stableInspectFolder: (VideoFolder) -> Unit = remember {
+                        { folder -> inspectedFolder = folder }
+                    }
+                    val stableOpenNetworkStream: () -> Unit = remember(viewModel) {
+                        { viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB) }
+                    }
                     val renderTabBody: @Composable () -> Unit = {
                         when (displayTab) {
                             BottomTab.HOME -> {
@@ -969,9 +1032,9 @@ fun NocturneLibraryScreen(
                                     isFolderBackEnabled = isFolderBackEnabled,
                                     isHomeTabActive = isDisplayTabActive,
                                     isBlockedByOverlay = { topOverflowMenuState.expanded },
-                                    onCloseFolder = { viewModel.openFolder(null) },
-                                    onSortAndViewClick = { sortSheetProgressController.open() },
-                                    onMoreClick = { topOverflowMenuState.toggle() },
+                                    onCloseFolder = stableCloseFolder,
+                                    onSortAndViewClick = stableSortAndViewClick,
+                                    onMoreClick = stableMoreClick,
                                     resumeFabOverlay = renderResumeFabOverlay,
                                     hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
                                     hasStoragePermission = hasStoragePermission,
@@ -995,51 +1058,17 @@ fun NocturneLibraryScreen(
                                     pinnedVideoUris = pinnedVideoUris,
                                     isRefreshing = isRefreshing,
                                     scrollToTopTick = if (tabScrollToTopTick.first == BottomTab.HOME) tabScrollToTopTick.second else 0,
-                                    onPullToRefresh = { viewModel.refreshLibraryPullToRefresh() },
+                                    onPullToRefresh = stablePullToRefresh,
                                     onRequestPermission = requestVideoPermission,
                                     onManagePartialAccess = launchRuntimeVideoPermission,
                                     onOpenAppSettings = openAppPermissionSettings,
-                                    onOpenFolder = { folder -> viewModel.openFolder(folder) },
+                                    onOpenFolder = stableOpenFolder,
                                     onToggleSelectFolder = stableToggleSelectFolder,
                                     onFolderLongClick = stableFolderLongClick,
-                                    onPlayFolder = { folder ->
-                                        val queue = folder.videos
-                                        val startVideo = queue
-                                            .filter { it.lastPlayedTimestamp > 0L || it.lastPositionMs > 0L }
-                                            .maxByOrNull { it.lastPlayedTimestamp }
-                                            ?: queue.firstOrNull()
-                                        if (startVideo != null) {
-                                            viewModel.openLibraryVideoSafely(startVideo, queue)
-                                        }
-                                    },
-                                    onHideFolder = { folder ->
-                                        viewModel.hideFolder(folder)
-                                        showUndoSnackbar("Hidden \"${folder.name}\"") {
-                                            viewModel.unhideFolder(folder)
-                                        }
-                                    },
-                                    onMarkFolderWatched = { folder ->
-                                        val toUpdate = folder.videos.filter { it.watchStatus != WatchStatus.WATCHED }
-                                        if (toUpdate.isEmpty()) {
-                                            viewModel.playerEngine.showGlassToast("\"${folder.name}\" is already watched")
-                                        } else {
-                                            coroutineScope.launch {
-                                                withContext(Dispatchers.IO) {
-                                                    toUpdate.dropLast(1).forEach { v ->
-                                                        viewModel.prefs.setExplicitWatched(v.uri, true)
-                                                    }
-                                                }
-                                                viewModel.toggleVideoWatchedStatus(toUpdate.last())
-                                                val countText = if (toUpdate.size == 1) "1 video" else "${toUpdate.size} videos"
-                                                viewModel.playerEngine.showGlassToast(
-                                                    "Marked $countText in \"${folder.name}\" as Watched"
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onInspectFolder = { folder ->
-                                        inspectedFolder = folder
-                                    },
+                                    onPlayFolder = stablePlayFolder,
+                                    onHideFolder = stableHideFolder,
+                                    onMarkFolderWatched = stableMarkFolderWatched,
+                                    onInspectFolder = stableInspectFolder,
                                     onPlayVideo = { video, queue ->
                                         viewModel.openLibraryVideoSafely(video, queue)
                                     },
@@ -1052,15 +1081,13 @@ fun NocturneLibraryScreen(
                                     onRenameVideo = { videoToRename = it },
                                     onDeleteVideo = { videosToDelete = listOf(it) },
                                     onInspectVideo = { inspectedVideo = it },
-                                    onRefreshScan = { viewModel.refreshLibraryPullToRefresh() },
+                                    onRefreshScan = stablePullToRefresh,
                                     onPickExternalVideo = {
                                         videoPickerLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                                         )
                                     },
-                                    onOpenNetworkStream = {
-                                        viewModel.openSubScreen(LibrarySubScreen.NETWORK_STREAM_HUB)
-                                    }
+                                    onOpenNetworkStream = stableOpenNetworkStream
                                 )
                             }
 
@@ -4123,21 +4150,30 @@ internal fun OnyxHomeTabContent(
                                 if (lastFolderIdx >= 0 && lastFolderIdx + 1 < currentFolders.size) {
                                     val endIdx = (lastFolderIdx + 4).coerceAtMost(currentFolders.lastIndex)
                                     val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
-                                    val frontPrefetchW = 220
-                                    val frontPrefetchH = 140
-                                    val midPrefetchW = 128
-                                    val midPrefetchH = 82
+                                    val frontPrefetchW = 360
+                                    val frontPrefetchH = 240
+                                    val backPrefetchW = 240
+                                    val backPrefetchH = 160
                                     withContext(Dispatchers.IO) {
                                         upcoming.forEach { folder ->
                                             val previews = folder.previewVideos
-                                            previews.firstOrNull()?.let { front ->
+                                            previews.getOrNull(0)?.let { front ->
                                                 if (OnyxThumbnailLoader.getFromMemory(front, frontPrefetchW, frontPrefetchH, isVault = false) == null) {
                                                     OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontPrefetchW, frontPrefetchH, isVault = false)
                                                 }
                                             }
-                                            previews.getOrNull(1)?.let { mid ->
-                                                if (OnyxThumbnailLoader.getFromMemory(mid, midPrefetchW, midPrefetchH, isVault = false) == null) {
-                                                    OnyxThumbnailLoader.loadThumbnail(folderContext, mid, midPrefetchW, midPrefetchH, isVault = false)
+                                            if (folder.videoCount >= 2) {
+                                                previews.getOrNull(1)?.let { mid ->
+                                                    if (OnyxThumbnailLoader.getFromMemory(mid, backPrefetchW, backPrefetchH, isVault = false) == null) {
+                                                        OnyxThumbnailLoader.loadThumbnail(folderContext, mid, backPrefetchW, backPrefetchH, isVault = false)
+                                                    }
+                                                }
+                                            }
+                                            if (folder.videoCount >= 3) {
+                                                previews.getOrNull(2)?.let { back ->
+                                                    if (OnyxThumbnailLoader.getFromMemory(back, backPrefetchW, backPrefetchH, isVault = false) == null) {
+                                                        OnyxThumbnailLoader.loadThumbnail(folderContext, back, backPrefetchW, backPrefetchH, isVault = false)
+                                                    }
                                                 }
                                             }
                                         }
@@ -4293,13 +4329,30 @@ internal fun OnyxHomeTabContent(
                                         val prefetchCount = if (isMiniFolio) 6 else 4
                                         val endIdx = (lastFolderIdx + prefetchCount).coerceAtMost(currentFolders.lastIndex)
                                         val upcoming = currentFolders.subList(lastFolderIdx + 1, endIdx + 1).toList()
-                                        val w = if (isMiniFolio) 144 else 220
-                                        val h = if (isMiniFolio) 96 else 140
+                                        val frontW = if (isMiniFolio) 260 else 360
+                                        val frontH = if (isMiniFolio) 180 else 240
+                                        val backW = if (isMiniFolio) 180 else 240
+                                        val backH = if (isMiniFolio) 120 else 160
                                         withContext(Dispatchers.IO) {
                                             upcoming.forEach { folder ->
-                                                folder.previewVideos.firstOrNull()?.let { front ->
-                                                    if (OnyxThumbnailLoader.getFromMemory(front, w, h, isVault = false) == null) {
-                                                        OnyxThumbnailLoader.loadThumbnail(folderContext, front, w, h, isVault = false)
+                                                val previews = folder.previewVideos
+                                                previews.getOrNull(0)?.let { front ->
+                                                    if (OnyxThumbnailLoader.getFromMemory(front, frontW, frontH, isVault = false) == null) {
+                                                        OnyxThumbnailLoader.loadThumbnail(folderContext, front, frontW, frontH, isVault = false)
+                                                    }
+                                                }
+                                                if (folder.videoCount >= 2) {
+                                                    previews.getOrNull(1)?.let { mid ->
+                                                        if (OnyxThumbnailLoader.getFromMemory(mid, backW, backH, isVault = false) == null) {
+                                                            OnyxThumbnailLoader.loadThumbnail(folderContext, mid, backW, backH, isVault = false)
+                                                        }
+                                                    }
+                                                }
+                                                if (folder.videoCount >= 3) {
+                                                    previews.getOrNull(2)?.let { back ->
+                                                        if (OnyxThumbnailLoader.getFromMemory(back, backW, backH, isVault = false) == null) {
+                                                            OnyxThumbnailLoader.loadThumbnail(folderContext, back, backW, backH, isVault = false)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -4353,7 +4406,7 @@ internal fun OnyxHomeTabContent(
                                     .testTag("folders_folio_grid")
                             ) {
                             val itemContentType = "folder_folio_${folioStyle.name}"
-                            val renderFolioItem: @Composable (VideoFolder, Boolean, Boolean) -> Unit = { folder, isPinned, isFolderSelected ->
+                            val renderFolioItem: @Composable (VideoFolder, Boolean, Boolean, androidx.compose.runtime.State<Float>) -> Unit = { folder, isPinned, isFolderSelected, selectionProgressState ->
                                 val bucketId = folder.bucketId
                                 val latestIsFolderSelectMode = rememberUpdatedState(isFolderSelectMode)
                                 val latestOnOpenFolder = rememberUpdatedState(onOpenFolder)
@@ -4417,7 +4470,8 @@ internal fun OnyxHomeTabContent(
                                     isPinned = isPinned,
                                     isMultiSelectMode = isFolderSelectMode,
                                     onClick = onCardClick,
-                                    onLongClick = onCardLongClick
+                                    onLongClick = onCardLongClick,
+                                    selectionProgressState = selectionProgressState
                                 )
                             }
                             if (keyedPinnedFolders.isNotEmpty()) {
@@ -4435,16 +4489,21 @@ internal fun OnyxHomeTabContent(
                                 }
                                 items(keyedPinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
                                     val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
+                                    val selectionProgressState = rememberFolderSelectionProgress(isSelected)
+                                    val latestIsSelected = rememberUpdatedState(isSelected)
+                                    val isElevated by remember {
+                                        derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
+                                    }
                                     Box(
                                         modifier = Modifier
-                                            .zIndex(if (isSelected) 20f else 0f)
+                                            .zIndex(if (isElevated) 20f else 0f)
                                             .animateItem(
                                                 fadeInSpec = null,
                                                 fadeOutSpec = null,
                                                 placementSpec = itemPlacementSpec
                                             )
                                     ) {
-                                        renderFolioItem(folder, true, isSelected)
+                                        renderFolioItem(folder, true, isSelected, selectionProgressState)
                                     }
                                 }
                             }
@@ -4463,16 +4522,21 @@ internal fun OnyxHomeTabContent(
                                 }
                                 items(keyedUnpinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
                                     val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
+                                    val selectionProgressState = rememberFolderSelectionProgress(isSelected)
+                                    val latestIsSelected = rememberUpdatedState(isSelected)
+                                    val isElevated by remember {
+                                        derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
+                                    }
                                     Box(
                                         modifier = Modifier
-                                            .zIndex(if (isSelected) 20f else 0f)
+                                            .zIndex(if (isElevated) 20f else 0f)
                                             .animateItem(
                                                 fadeInSpec = null,
                                                 fadeOutSpec = null,
                                                 placementSpec = itemPlacementSpec
                                             )
                                     ) {
-                                        renderFolioItem(folder, false, isSelected)
+                                        renderFolioItem(folder, false, isSelected, selectionProgressState)
                                     }
                                 }
                             }
