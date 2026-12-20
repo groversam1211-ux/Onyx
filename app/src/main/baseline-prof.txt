@@ -1,0 +1,56 @@
+# Onyx Baseline Profile (ART HRF)
+# Targets cold-start, root theming, Home scrolling grids (Folio & Glass Pockets),
+# motion/nav dock synchronization, and thumbnail loading/blurring hot paths.
+
+# Cold-start activity
+Lcom/example/MainActivity;
+Lcom/example/MainActivity$*;
+HSPLcom/example/MainActivity;->**(**)**
+HSPLcom/example/MainActivity$*;->**(**)**
+
+# Root theme & palette resolution
+Lcom/example/ui/theme/ThemeKt;
+Lcom/example/ui/theme/ThemeKt$*;
+Lcom/example/ui/theme/OnyxThemeState;
+Lcom/example/ui/theme/AppThemePalette;
+HSPLcom/example/ui/theme/ThemeKt;->**(**)**
+HSPLcom/example/ui/theme/ThemeKt$*;->**(**)**
+
+# Home screen & scrolling grids
+Lcom/example/ui/library/NocturneLibraryScreenKt;
+Lcom/example/ui/library/NocturneLibraryScreenKt$*;
+HSPLcom/example/ui/library/NocturneLibraryScreenKt;->**(**)**
+HSPLcom/example/ui/library/NocturneLibraryScreenKt$*;->**(**)**
+
+# Folio folder styles, static chrome cache & shader brush holder
+Lcom/example/ui/library/FolioFolderStylesKt;
+Lcom/example/ui/library/FolioFolderStylesKt$*;
+Lcom/example/ui/library/FolioCardData;
+Lcom/example/ui/library/FolioShaderBrushHolder;
+Lcom/example/ui/library/FolioCachedGeometry;
+Lcom/example/ui/library/FolioChromeBitmapEntry;
+HPLcom/example/ui/library/FolioFolderStylesKt;->**(**)**
+HPLcom/example/ui/library/FolioFolderStylesKt$*;->**(**)**
+HPLcom/example/ui/library/FolioShaderBrushHolder;->**(**)**
+
+# Glass Pockets & frosted blur cache
+Lcom/example/ui/library/GlassPocketStylesKt;
+Lcom/example/ui/library/GlassPocketStylesKt$*;
+Lcom/example/ui/library/FrostedBlurCache;
+Lcom/example/ui/library/FrostedBlurCache$*;
+HPLcom/example/ui/library/GlassPocketStylesKt;->**(**)**
+HPLcom/example/ui/library/FrostedBlurCache;->**(**)**
+
+# Motion, overlay checkbox & navigation dock scroll controller
+Lcom/example/ui/components/OnyxMotionKt;
+Lcom/example/ui/components/OnyxMotionKt$*;
+Lcom/example/ui/components/OnyxNavDockControllerKt;
+Lcom/example/ui/components/OnyxAutoHideScrollController;
+HPLcom/example/ui/components/OnyxMotionKt;->**(**)**
+HPLcom/example/ui/components/OnyxAutoHideScrollController;->**(**)**
+
+# Thumbnail loader & memory/disk cache lookup
+Lcom/example/data/OnyxThumbnailLoader;
+Lcom/example/data/OnyxThumbnailLoader$*;
+HSPLcom/example/data/OnyxThumbnailLoader;->**(**)**
+HSPLcom/example/data/OnyxThumbnailLoader$*;->**(**)**
