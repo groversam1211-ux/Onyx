@@ -26,7 +26,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,7 +37,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -91,18 +89,21 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.Job
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -112,12 +113,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -267,6 +270,33 @@ internal fun createSortSheetScrollGuard(
     isScrolledFromTop: () -> Boolean = { false }
 ): SortSheetScrollGuard = SortSheetScrollGuard(isScrolledFromTop)
 
+/**
+ * Connects [OnyxSortAndViewBottomSheet]'s live `Animatable` open/drag progress directly to
+ * the underlying screen's `graphicsLayer` and `drawWithCache` blocks with zero `snapshotFlow`
+ * frame mirroring and zero root-screen recomposition.
+ */
+@Stable
+class OnyxSortSheetProgressController {
+    private var providerState by mutableStateOf<(() -> Float)?>(null)
+
+    fun attach(provider: () -> Float) {
+        providerState = provider
+    }
+
+    fun detach(provider: () -> Float) {
+        if (providerState === provider) {
+            providerState = null
+        }
+    }
+
+    fun readProgress(): Float = providerState?.invoke()?.coerceIn(0f, 1f) ?: 0f
+}
+
+private class SortSheetHeightHolder(var value: Float = 0f)
+
+private val SortSheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+private val SegmentedTrackOuterShape = RoundedCornerShape(14.dp)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnyxSortAndViewBottomSheet(
@@ -288,7 +318,8 @@ fun OnyxSortAndViewBottomSheet(
     onUpdateFolderLayoutStyles: ((FolderLayoutStyles) -> FolderLayoutStyles) -> Unit = {},
     onUpdateMetadataSettings: ((NocturneGlobalSettings) -> NocturneGlobalSettings) -> Unit,
     onToggleShowHiddenFolders: (Boolean) -> Unit = {},
-    sheetProgressState: MutableFloatState? = null,
+    progressController: OnyxSortSheetProgressController? = null,
+    externalScrim: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -297,14 +328,20 @@ fun OnyxSortAndViewBottomSheet(
     val contentScrollState = rememberScrollState()
     val openProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val dragOffsetPx = remember { Animatable(0f) }
-    var sheetHeightPx by remember { mutableFloatStateOf(0f) }
+    val liveDragOffsetPx = remember { mutableFloatStateOf(0f) }
+    val isUserDragging = remember { mutableStateOf(false) }
+    val settleJobHolder = remember { object { var job: Job? = null } }
+    val readDragOffsetPx: () -> Float = remember {
+        { if (isUserDragging.value) liveDragOffsetPx.floatValue else dragOffsetPx.value }
+    }
+    val sheetHeightHolder = remember { SortSheetHeightHolder() }
     var isDismissing by remember { mutableStateOf(false) }
 
     val computeLiveProgress: () -> Float = remember {
         {
             val open = openProgress.value.coerceIn(0f, 1.04f)
-            val h = sheetHeightPx.coerceAtLeast(1f)
-            val dragFrac = (dragOffsetPx.value / h).coerceIn(0f, 1f)
+            val h = sheetHeightHolder.value.coerceAtLeast(1f)
+            val dragFrac = (readDragOffsetPx() / h).coerceIn(0f, 1f)
             (open * (1f - dragFrac)).coerceIn(0f, 1f)
         }
     }
@@ -322,26 +359,25 @@ fun OnyxSortAndViewBottomSheet(
         }
     }
 
-    if (sheetProgressState != null) {
-        LaunchedEffect(sheetProgressState) {
-            snapshotFlow { computeLiveProgress() }.collect { p ->
-                sheetProgressState.floatValue = p
-            }
-        }
-        DisposableEffect(sheetProgressState) {
-            onDispose { sheetProgressState.floatValue = 0f }
+    if (progressController != null) {
+        DisposableEffect(progressController, computeLiveProgress) {
+            progressController.attach(computeLiveProgress)
+            onDispose { progressController.detach(computeLiveProgress) }
         }
     }
 
     val dismissSmoothly: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
-            coroutineScope.launch {
+            val current = computeLiveProgress()
+            settleJobHolder.job?.cancel()
+            settleJobHolder.job = coroutineScope.launch {
+                isUserDragging.value = false
+                liveDragOffsetPx.floatValue = 0f
                 if (reducedMotion) {
                     dragOffsetPx.snapTo(0f)
                     openProgress.snapTo(0f)
                 } else {
-                    val current = computeLiveProgress()
                     dragOffsetPx.snapTo(0f)
                     openProgress.snapTo(current)
                     openProgress.animateTo(
@@ -353,7 +389,7 @@ fun OnyxSortAndViewBottomSheet(
                         )
                     )
                 }
-                sheetProgressState?.floatValue = 0f
+                progressController?.detach(computeLiveProgress)
                 onDismiss()
             }
         }
@@ -361,10 +397,17 @@ fun OnyxSortAndViewBottomSheet(
 
     val snapBackOpen: () -> Unit = {
         if (!isDismissing) {
-            coroutineScope.launch {
+            val startDrag = readDragOffsetPx()
+            settleJobHolder.job?.cancel()
+            settleJobHolder.job = coroutineScope.launch {
                 if (reducedMotion) {
+                    isUserDragging.value = false
+                    liveDragOffsetPx.floatValue = 0f
                     dragOffsetPx.snapTo(0f)
                 } else {
+                    dragOffsetPx.snapTo(startDrag)
+                    isUserDragging.value = false
+                    liveDragOffsetPx.floatValue = 0f
                     dragOffsetPx.animateTo(
                         targetValue = 0f,
                         animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
@@ -376,8 +419,8 @@ fun OnyxSortAndViewBottomSheet(
 
     val handleSheetRelease: (Float) -> Unit = { velocityY ->
         if (!isDismissing) {
-            val h = sheetHeightPx.coerceAtLeast(1f)
-            if (velocityY > 900f || dragOffsetPx.value > h * 0.28f) {
+            val h = sheetHeightHolder.value.coerceAtLeast(1f)
+            if (velocityY > 900f || readDragOffsetPx() > h * 0.28f) {
                 dismissSmoothly()
             } else {
                 snapBackOpen()
@@ -385,16 +428,30 @@ fun OnyxSortAndViewBottomSheet(
         }
     }
 
+    val beginOrContinueManualDrag: () -> Unit = remember {
+        {
+            if (settleJobHolder.job != null) {
+                settleJobHolder.job?.cancel()
+                settleJobHolder.job = null
+            }
+            if (!isUserDragging.value) {
+                liveDragOffsetPx.floatValue = dragOffsetPx.value
+                isUserDragging.value = true
+            }
+        }
+    }
+
     val contentScrollGuard = remember(contentScrollState) {
         SortSheetScrollGuard(
             isScrolledFromTop = { contentScrollState.value > 0 },
-            isSheetDraggedDown = { dragOffsetPx.value > 0f },
+            isSheetDraggedDown = { readDragOffsetPx() > 0f },
             onSheetPreDrag = { deltaY ->
-                val cur = dragOffsetPx.value
+                val cur = readDragOffsetPx()
                 if (cur > 0f) {
+                    beginOrContinueManualDrag()
                     val next = (cur + deltaY).coerceAtLeast(0f)
                     val consumed = next - cur
-                    coroutineScope.launch { dragOffsetPx.snapTo(next) }
+                    liveDragOffsetPx.floatValue = next
                     consumed
                 } else {
                     0f
@@ -402,8 +459,8 @@ fun OnyxSortAndViewBottomSheet(
             },
             onSheetDragDelta = { deltaY ->
                 if (!isDismissing) {
-                    val next = (dragOffsetPx.value + deltaY).coerceAtLeast(0f)
-                    coroutineScope.launch { dragOffsetPx.snapTo(next) }
+                    beginOrContinueManualDrag()
+                    liveDragOffsetPx.floatValue = (liveDragOffsetPx.floatValue + deltaY).coerceAtLeast(0f)
                 }
             },
             onSheetDragRelease = handleSheetRelease
@@ -411,9 +468,9 @@ fun OnyxSortAndViewBottomSheet(
     }
 
     val headerDragState = rememberDraggableState { delta ->
-        if (!isDismissing && (delta > 0f || dragOffsetPx.value > 0f)) {
-            val next = (dragOffsetPx.value + delta).coerceAtLeast(0f)
-            coroutineScope.launch { dragOffsetPx.snapTo(next) }
+        if (!isDismissing && (delta > 0f || readDragOffsetPx() > 0f)) {
+            beginOrContinueManualDrag()
+            liveDragOffsetPx.floatValue = (liveDragOffsetPx.floatValue + delta).coerceAtLeast(0f)
         }
     }
 
@@ -449,20 +506,30 @@ fun OnyxSortAndViewBottomSheet(
     val segmentColorSpec = remember(reducedMotion) {
         if (reducedMotion) snap<Color>() else tween<Color>(durationMillis = 160, easing = FastOutSlowInEasing)
     }
-    val maxScrimAlpha = if (onyxTheme.isLightTheme) 0.42f else 0.56f
-    val sheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    val maxScrimAlpha = if (onyxTheme.isLightTheme) 0.24f else 0.48f
     val scrimInteraction = remember { MutableInteractionSource() }
     val sheetTapBlocker = remember { MutableInteractionSource() }
+    val density = LocalDensity.current
+    val minSheetHeightPx = remember(density) { with(density) { 320.dp.roundToPx() } }
+    val fallbackSheetHeightPx = remember(density) { with(density) { 560.dp.roundToPx() } }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dimmed full-screen scrim synced live to sheet progress & drag
+        // When externalScrim is true, the pushed-back screen draws its own rounded scrim
+        // so the theme-matched backdrop and status bar icons stay clean and unmuddied.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    alpha = maxScrimAlpha * computeLiveProgress()
-                }
-                .background(Color.Black)
+                .then(
+                    if (externalScrim) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .graphicsLayer {
+                                alpha = maxScrimAlpha * computeLiveProgress()
+                            }
+                            .background(Color.Black)
+                    }
+                )
                 .clickable(
                     interactionSource = scrimInteraction,
                     indication = null,
@@ -471,38 +538,46 @@ fun OnyxSortAndViewBottomSheet(
                 )
         )
 
-        BoxWithConstraints(
+        Box(
             contentAlignment = Alignment.BottomCenter,
             modifier = Modifier.fillMaxSize()
         ) {
-            val maxContentHeight = if (maxHeight.value.isFinite()) {
-                (maxHeight * 0.78f).coerceAtLeast(320.dp)
-            } else {
-                560.dp
-            }
             Box(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .heightIn(max = maxContentHeight)
-                    .onSizeChanged { if (it.height > 0) sheetHeightPx = it.height.toFloat() }
+                    .layout { measurable, constraints ->
+                        val maxAllowed = if (constraints.hasBoundedHeight) {
+                            (constraints.maxHeight * 0.78f)
+                                .roundToInt()
+                                .coerceAtLeast(minSheetHeightPx.coerceAtMost(constraints.maxHeight))
+                                .coerceAtLeast(constraints.minHeight)
+                        } else {
+                            fallbackSheetHeightPx.coerceAtLeast(constraints.minHeight)
+                        }
+                        val placeable = measurable.measure(constraints.copy(maxHeight = maxAllowed))
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
+                    .onSizeChanged { if (it.height > 0) sheetHeightHolder.value = it.height.toFloat() }
                     .graphicsLayer {
                         val open = openProgress.value.coerceIn(0f, 1.04f)
                         val h = size.height.coerceAtLeast(1f)
                         val closedOffset = (1f - open) * h
-                        translationY = (closedOffset + dragOffsetPx.value).coerceAtLeast(-24f)
+                        translationY = (closedOffset + readDragOffsetPx()).coerceAtLeast(-24f)
                         val p = computeLiveProgress()
                         val s = lerp(0.97f, 1.0f, p)
                         scaleX = s
                         scaleY = s
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
-                    .clip(sheetShape)
+                    .clip(SortSheetShape)
                     .background(onyxTheme.modalSurfaceColor)
                     .border(
                         width = 0.75.dp,
                         color = onyxTheme.glassBorderColor.copy(alpha = 0.55f),
-                        shape = sheetShape
+                        shape = SortSheetShape
                     )
                     .navigationBarsPadding()
                     .testTag("onyx_sort_view_sheet")
@@ -572,10 +647,12 @@ fun OnyxSortAndViewBottomSheet(
                             color = TextSecondary
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        val viewOptions = listOf(
-                            ViewMode.ALL_FOLDERS to "Folders",
-                            ViewMode.FILES to "All Videos"
-                        )
+                        val viewOptions = remember {
+                            listOf(
+                                ViewMode.ALL_FOLDERS to "Folders",
+                                ViewMode.FILES to "All Videos"
+                            )
+                        }
                         val selectedViewIndex = if (selectedViewMode == ViewMode.FILES) 1 else 0
                         GlidingSegmentedTrack(
                             segmentCount = viewOptions.size,
@@ -664,13 +741,6 @@ fun OnyxSortAndViewBottomSheet(
                         }
                         .nestedScroll(contentScrollGuard)
                         .verticalScroll(contentScrollState)
-                        .animateContentSize(
-                            animationSpec = if (reducedMotion) {
-                                snap()
-                            } else {
-                                spring(dampingRatio = 0.84f, stiffness = 420f)
-                            }
-                        )
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 24.dp)
                         .testTag("onyx_sort_view_sheet_body")
@@ -684,6 +754,13 @@ fun OnyxSortAndViewBottomSheet(
                                 fadeIn(tween(180)) togetherWith fadeOut(tween(120))
                             }
                         },
+                        modifier = Modifier.animateContentSize(
+                            animationSpec = if (reducedMotion) {
+                                snap()
+                            } else {
+                                spring(dampingRatio = 0.84f, stiffness = 420f)
+                            }
+                        ),
                         label = "sortViewSheetOptionsBody"
                     ) { bodyIsFoldersContext ->
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -698,16 +775,18 @@ fun OnyxSortAndViewBottomSheet(
             )
             Spacer(modifier = Modifier.height(8.dp))
             if (isFoldersContext) {
-                val folderLayoutRows = listOf(
+                val folderLayoutRows = remember {
                     listOf(
-                        FolderViewMode.CLEAN_LIST to Icons.AutoMirrored.Filled.FormatListBulleted,
-                        FolderViewMode.COMPACT_LIST to Icons.Default.ViewHeadline
-                    ),
-                    listOf(
-                        FolderViewMode.GLASS_POCKETS to Icons.Default.Layers,
-                        FolderViewMode.FOLIO to Icons.Default.FolderCopy
+                        listOf(
+                            FolderViewMode.CLEAN_LIST to Icons.AutoMirrored.Filled.FormatListBulleted,
+                            FolderViewMode.COMPACT_LIST to Icons.Default.ViewHeadline
+                        ),
+                        listOf(
+                            FolderViewMode.GLASS_POCKETS to Icons.Default.Layers,
+                            FolderViewMode.FOLIO to Icons.Default.FolderCopy
+                        )
                     )
-                )
+                }
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -974,21 +1053,23 @@ fun OnyxSortAndViewBottomSheet(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val contextSortFields: List<Pair<SortField, String>> = if (isFoldersContext) {
-                listOf(
-                    SortField.TITLE to "Name",
-                    SortField.DATE to "Date Modified",
-                    SortField.SIZE to "Total Size",
-                    SortField.VIDEO_COUNT to "Video Count"
-                )
-            } else {
-                listOf(
-                    SortField.TITLE to "Name",
-                    SortField.DATE to "Date Added",
-                    SortField.SIZE to "File Size",
-                    SortField.LENGTH to "Duration",
-                    SortField.PLAYED_TIME to "Last Played"
-                )
+            val contextSortFields: List<Pair<SortField, String>> = remember(isFoldersContext) {
+                if (isFoldersContext) {
+                    listOf(
+                        SortField.TITLE to "Name",
+                        SortField.DATE to "Date Modified",
+                        SortField.SIZE to "Total Size",
+                        SortField.VIDEO_COUNT to "Video Count"
+                    )
+                } else {
+                    listOf(
+                        SortField.TITLE to "Name",
+                        SortField.DATE to "Date Added",
+                        SortField.SIZE to "File Size",
+                        SortField.LENGTH to "Duration",
+                        SortField.PLAYED_TIME to "Last Played"
+                    )
+                }
             }
             FlowRow(
                 maxItemsInEachRow = if (isFoldersContext) 2 else 3,
@@ -1077,10 +1158,12 @@ fun OnyxSortAndViewBottomSheet(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val sortOrderOptions = listOf(
-                SortOrder.OLDEST_FIRST to ascendingLabel,
-                SortOrder.NEWEST_FIRST to descendingLabel
-            )
+            val sortOrderOptions = remember(ascendingLabel, descendingLabel) {
+                listOf(
+                    SortOrder.OLDEST_FIRST to ascendingLabel,
+                    SortOrder.NEWEST_FIRST to descendingLabel
+                )
+            }
             val selectedSortOrderIndex = if (selectedSortOrder == SortOrder.NEWEST_FIRST) 1 else 0
             GlidingSegmentedTrack(
                 segmentCount = sortOrderOptions.size,
@@ -2162,44 +2245,37 @@ private fun GlidingSegmentedTrack(
         label = "sortSheetGlidingPillIndex"
     )
     val density = LocalDensity.current
-    val outerShape = RoundedCornerShape(14.dp)
-    val pillShape = RoundedCornerShape(10.dp)
+    val spacingPx = remember(density, spacing) { with(density) { spacing.toPx() } }
+    val pillCornerPx = remember(density) { with(density) { 10.dp.toPx() } }
 
-    BoxWithConstraints(
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(spacing),
         modifier = modifier
             .fillMaxWidth()
-            .clip(outerShape)
+            .clip(SegmentedTrackOuterShape)
             .background(containerColor)
-            .border(borderWidth, borderColor, outerShape)
+            .border(borderWidth, borderColor, SegmentedTrackOuterShape)
             .padding(4.dp)
-    ) {
-        val totalSpacing = spacing * (safeCount - 1)
-        val slotWidth = ((maxWidth - totalSpacing) / safeCount).coerceAtLeast(0.dp)
-        val stepPx = with(density) { (slotWidth + spacing).toPx() }
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Box(modifier = Modifier.matchParentSize()) {
-                Box(
-                    modifier = Modifier
-                        .width(slotWidth)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            val current = indicatorIndex.value
-                            val travelFrac = abs(current - clampedIndex.toFloat()).coerceIn(0f, 1f)
-                            val stretch = (travelFrac * (1f - travelFrac) * 4f).coerceIn(0f, 1f)
-                            translationX = current * stepPx
-                            scaleX = 1f + (0.035f * stretch)
-                        }
-                        .clip(pillShape)
-                        .background(pillColor)
+            .drawBehind {
+                val totalSpacing = spacingPx * (safeCount - 1)
+                val slotWidth = ((size.width - totalSpacing) / safeCount).coerceAtLeast(0f)
+                if (slotWidth <= 0f || size.height <= 0f) return@drawBehind
+                val stepPx = slotWidth + spacingPx
+                val current = indicatorIndex.value
+                val travelFrac = abs(current - clampedIndex.toFloat()).coerceIn(0f, 1f)
+                val stretch = (travelFrac * (1f - travelFrac) * 4f).coerceIn(0f, 1f)
+                val scaledWidth = slotWidth * (1f + (0.035f * stretch))
+                val centerOffset = (scaledWidth - slotWidth) * 0.5f
+                val pillLeft = (current * stepPx) - centerOffset
+                drawRoundRect(
+                    color = pillColor,
+                    topLeft = Offset(pillLeft, 0f),
+                    size = Size(scaledWidth, size.height),
+                    cornerRadius = CornerRadius(pillCornerPx, pillCornerPx)
                 )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-                modifier = Modifier.fillMaxWidth(),
-                content = content
-            )
-        }
-    }
+            },
+        content = content
+    )
 }
 
 /**

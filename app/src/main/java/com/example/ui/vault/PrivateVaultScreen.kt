@@ -493,6 +493,10 @@ fun PrivateVaultScreen(
                                 }
                         }
                         OnyxAutoHideScrollStateSync(gridState = vaultGridState, enabled = isScrollSyncEnabled)
+                        val itemReducedMotion = rememberOnyxReducedMotion()
+                        val itemPlacementSpec = remember(itemReducedMotion) {
+                            OnyxMotion.itemPlacementSpec(itemReducedMotion)
+                        }
                         LazyVerticalGrid(
                             state = vaultGridState,
                             columns = GridCells.Fixed(2),
@@ -535,7 +539,6 @@ fun PrivateVaultScreen(
                                 val isLightTheme = onyxTheme.isLightTheme
                                 val cardInteractionSource = remember(itemKey) { MutableInteractionSource() }
 
-                                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -779,6 +782,10 @@ fun PrivateVaultScreen(
                         val compactThumbW = (onyxTheme.rowVideoThumbWidth * 0.85f).coerceAtLeast(72.dp)
                         val compactVerticalPad = (onyxTheme.rowVerticalPadding * 0.7f).coerceAtLeast(4.dp)
                         OnyxAutoHideScrollStateSync(listState = vaultListState, enabled = isScrollSyncEnabled)
+                        val itemReducedMotion = rememberOnyxReducedMotion()
+                        val itemPlacementSpec = remember(itemReducedMotion) {
+                            OnyxMotion.itemPlacementSpec(itemReducedMotion)
+                        }
                         LazyColumn(
                             state = vaultListState,
                             contentPadding = PaddingValues(bottom = listBottomPadding),
@@ -830,7 +837,6 @@ fun PrivateVaultScreen(
                             val rowVerticalPad = if (isCompactList) compactVerticalPad else onyxTheme.rowVerticalPadding
                             var showRowMenu by remember(itemKey) { mutableStateOf(false) }
 
-                            val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                             Column(
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = null,

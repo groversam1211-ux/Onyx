@@ -770,6 +770,10 @@ private fun OnyxLibraryFavoritesTab(
     val keyedFavorites = remember(visibleFavoriteVideos) {
         visibleFavoriteVideos.withUniqueLazyKeys { "fav_${it.stableItemKey}" }
     }
+    val itemReducedMotion = rememberOnyxReducedMotion()
+    val itemPlacementSpec = remember(itemReducedMotion) {
+        OnyxMotion.itemPlacementSpec(itemReducedMotion)
+    }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(bottom = bottomClearance),
@@ -826,7 +830,6 @@ private fun OnyxLibraryFavoritesTab(
                 )
             }
 
-            val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
             Column(
                 modifier = Modifier.animateItem(
                     fadeInSpec = null,
@@ -905,6 +908,10 @@ private fun OnyxLibraryPlaylistsTab(
     val keyedPlaylists = remember(playlists) {
         playlists.withUniqueLazyKeys { it.playlist.id }
     }
+    val itemReducedMotion = rememberOnyxReducedMotion()
+    val itemPlacementSpec = remember(itemReducedMotion) {
+        OnyxMotion.itemPlacementSpec(itemReducedMotion)
+    }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(
@@ -923,7 +930,6 @@ private fun OnyxLibraryPlaylistsTab(
             key = { it.second },
             contentType = { "playlist_card" }
         ) { (resolved, _) ->
-            val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
             OnyxPlaylistCard(
                 resolved = resolved,
                 onClick = { onOpenPlaylist(resolved) },
@@ -1336,6 +1342,10 @@ private fun OnyxPlaylistDetailOverlay(
             val keyedPlaylistVideos = remember(visiblePlaylistVideos, resolvedPlaylist.playlist.id) {
                 visiblePlaylistVideos.withUniqueLazyKeys { "pl_${resolvedPlaylist.playlist.id}_${it.stableItemKey}" }
             }
+            val itemReducedMotion = rememberOnyxReducedMotion()
+            val itemPlacementSpec = remember(itemReducedMotion) {
+                OnyxMotion.itemPlacementSpec(itemReducedMotion)
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = bottomClearance),
@@ -1363,7 +1373,6 @@ private fun OnyxPlaylistDetailOverlay(
                         )
                     }
 
-                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Column(
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,

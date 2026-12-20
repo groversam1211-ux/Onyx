@@ -337,6 +337,8 @@ import java.util.Calendar
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+private val SheetPushbackShape = RoundedCornerShape(22.dp)
+
 @Composable
 fun NocturneLibraryScreen(
     viewModel: NocturneViewModel
@@ -408,7 +410,7 @@ fun NocturneLibraryScreen(
     val topOverflowMenuState = remember { OnyxTopOverflowMenuState() }
 
     var showSortAndViewSheet by remember { mutableStateOf(false) }
-    val sortSheetProgressState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val sortSheetProgressController = remember { OnyxSortSheetProgressController() }
     var showAppThemeModal by remember { mutableStateOf(false) }
     var showUrlStreamModal by remember { mutableStateOf(false) }
     var showGesturesHubModal by remember { mutableStateOf(false) }
@@ -727,29 +729,75 @@ fun NocturneLibraryScreen(
         LocalOnyxDockBottomClearance provides dockBottomClearance,
         LocalOnyxAutoHideScrollController provides autoHideController
     ) {
+    val sheetPushbackBackdropColor = remember(
+        onyxTheme.isLightTheme,
+        onyxTheme.appThemePalette.canvasGradientTop,
+        onyxTheme.primaryTextColor
+    ) {
+        if (onyxTheme.isLightTheme) {
+            lerp(onyxTheme.appThemePalette.canvasGradientTop, onyxTheme.primaryTextColor, 0.08f)
+        } else {
+            lerp(onyxTheme.appThemePalette.canvasGradientTop, Color.Black, 0.35f)
+        }
+    }
+    val sheetPushbackScrimMaxAlpha = if (onyxTheme.isLightTheme) 0.24f else 0.48f
+    val sheetPushbackRimBaseColor = if (onyxTheme.isLightTheme) {
+        onyxTheme.primaryTextColor.copy(alpha = 0.10f)
+    } else {
+        Color.White.copy(alpha = 0.12f)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (onyxTheme.isLightTheme) Color(0xFF14151A) else Color.Black)
+            .background(sheetPushbackBackdropColor)
             .testTag("nocturne_library_root")
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val p = sortSheetProgressState.floatValue.coerceIn(0f, 1f)
-                    val s = androidx.compose.ui.util.lerp(1f, 0.955f, p)
-                    scaleX = s
-                    scaleY = s
-                    translationY = 8.dp.toPx() * p
+                    val p = sortSheetProgressController.readProgress()
                     if (p > 0.005f) {
-                        shape = RoundedCornerShape(
-                            topStart = (22f * p).dp,
-                            topEnd = (22f * p).dp
-                        )
+                        val s = androidx.compose.ui.util.lerp(1f, 0.955f, p)
+                        scaleX = s
+                        scaleY = s
+                        translationY = 8.dp.toPx() * p
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        shape = SheetPushbackShape
                         clip = true
                     } else {
+                        scaleX = 1f
+                        scaleY = 1f
+                        translationY = 0f
                         clip = false
+                    }
+                }
+                .drawWithCache {
+                    val radiusPx = 22.dp.toPx()
+                    val strokePx = 0.75.dp.toPx()
+                    val halfStroke = strokePx * 0.5f
+                    val innerRadiusPx = (radiusPx - halfStroke).coerceAtLeast(0f)
+                    val rimTopLeft = Offset(halfStroke, halfStroke)
+                    val rimSize = Size(
+                        (size.width - strokePx).coerceAtLeast(0f),
+                        (size.height - strokePx).coerceAtLeast(0f)
+                    )
+                    val cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx)
+                    val rimStroke = Stroke(width = strokePx)
+                    onDrawWithContent {
+                        drawContent()
+                        val p = sortSheetProgressController.readProgress()
+                        if (p > 0.005f) {
+                            drawRect(color = Color.Black.copy(alpha = sheetPushbackScrimMaxAlpha * p))
+                            drawRoundRect(
+                                color = sheetPushbackRimBaseColor.copy(alpha = sheetPushbackRimBaseColor.alpha * p),
+                                topLeft = rimTopLeft,
+                                size = rimSize,
+                                cornerRadius = cornerRadius,
+                                style = rimStroke
+                            )
+                        }
                     }
                 }
         ) {
@@ -2151,7 +2199,8 @@ fun NocturneLibraryScreen(
                 onToggleShowHiddenFolders = { enabled ->
                     viewModel.setShowHiddenFolders(enabled)
                 },
-                sheetProgressState = sortSheetProgressState,
+                progressController = sortSheetProgressController,
+                externalScrim = true,
                 onDismiss = { showSortAndViewSheet = false }
             )
         }
@@ -4096,6 +4145,10 @@ internal fun OnyxHomeTabContent(
                                 }
                             }
                     }
+                    val itemReducedMotion = rememberOnyxReducedMotion()
+                    val itemPlacementSpec = remember(itemReducedMotion) {
+                        OnyxMotion.itemPlacementSpec(itemReducedMotion)
+                    }
                     OnyxAutoHideScrollStateSync(
                         gridState = foldersGridState,
                         enabled = isHomeTabActive && selectedFolder == null
@@ -4158,7 +4211,6 @@ internal fun OnyxHomeTabContent(
                                 )
                             }
                             items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_glass_pocket_card" }) { (folder, _) ->
-                                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                                 val isSelected = folder.bucketId in selectedFolderBucketIds
                                 Box(
                                     modifier = Modifier
@@ -4187,7 +4239,6 @@ internal fun OnyxHomeTabContent(
                                 )
                             }
                             items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_glass_pocket_card" }) { (folder, _) ->
-                                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                                 val isSelected = folder.bucketId in selectedFolderBucketIds
                                 Box(
                                     modifier = Modifier
@@ -4261,6 +4312,10 @@ internal fun OnyxHomeTabContent(
                             enabled = isHomeTabActive && selectedFolder == null
                         )
                             val isClassicFolio = folioStyle == FolioFolderStyle.CLASSIC
+                            val itemReducedMotion = rememberOnyxReducedMotion()
+                            val itemPlacementSpec = remember(itemReducedMotion) {
+                                OnyxMotion.itemPlacementSpec(itemReducedMotion)
+                            }
                             LazyVerticalGrid(
                                 state = activeFolioGridState,
                                 columns = GridCells.Fixed(folioColumnCount),
@@ -4366,7 +4421,6 @@ internal fun OnyxHomeTabContent(
                                     )
                                 }
                                 items(keyedPinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
-                                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                                     val isSelected = folder.bucketId in selectedFolderBucketIds
                                     Box(
                                         modifier = Modifier
@@ -4395,7 +4449,6 @@ internal fun OnyxHomeTabContent(
                                     )
                                 }
                                 items(keyedUnpinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
-                                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                                     val isSelected = folder.bucketId in selectedFolderBucketIds
                                     Box(
                                         modifier = Modifier
@@ -4467,6 +4520,10 @@ internal fun OnyxHomeTabContent(
                                 }
                             }
                     }
+                    val itemReducedMotion = rememberOnyxReducedMotion()
+                    val itemPlacementSpec = remember(itemReducedMotion) {
+                        OnyxMotion.itemPlacementSpec(itemReducedMotion)
+                    }
                     OnyxAutoHideScrollStateSync(
                         listState = foldersListState,
                         enabled = isHomeTabActive && selectedFolder == null
@@ -4526,7 +4583,6 @@ internal fun OnyxHomeTabContent(
                             val onRowLongClick = remember(folder, onFolderLongClick) {
                                 { onFolderLongClick(folder) }
                             }
-                            val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                             if (isCinemaBannerClean) {
                                 Box(
                                     modifier = Modifier
@@ -5754,6 +5810,10 @@ private fun OnyxVideosCollectionContent(
                 )
             }
         }
+        val itemReducedMotion = rememberOnyxReducedMotion()
+        val itemPlacementSpec = remember(itemReducedMotion) {
+            OnyxMotion.itemPlacementSpec(itemReducedMotion)
+        }
         OnyxAutoHideScrollStateSync(
             gridState = gridState,
             enabled = isScrollSyncEnabled
@@ -5843,7 +5903,6 @@ private fun OnyxVideosCollectionContent(
                     )
                 }
                 items(keyedPinnedGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
-                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Box(
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,
@@ -5868,7 +5927,6 @@ private fun OnyxVideosCollectionContent(
                         )
                     }
                     items(keyedUnpinnedGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
-                        val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                         Box(
                             modifier = Modifier.animateItem(
                                 fadeInSpec = null,
@@ -5882,7 +5940,6 @@ private fun OnyxVideosCollectionContent(
                 }
             } else {
                 items(keyedAllGridVideos, key = { it.second }, contentType = { "video_grid_card" }) { (video, _) ->
-                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Box(
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,
@@ -5986,6 +6043,10 @@ private fun OnyxVideosCollectionContent(
                 )
             }
         }
+        val itemReducedMotion = rememberOnyxReducedMotion()
+        val itemPlacementSpec = remember(itemReducedMotion) {
+            OnyxMotion.itemPlacementSpec(itemReducedMotion)
+        }
         OnyxAutoHideScrollStateSync(
             listState = listState,
             enabled = isScrollSyncEnabled
@@ -6081,7 +6142,6 @@ private fun OnyxVideosCollectionContent(
                         }
                     }
                 }
-                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                 Column(
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
@@ -7307,6 +7367,10 @@ private fun OnyxHistoryTabContent(
         } else {
             historyNavBarInset + 24.dp
         }
+        val itemReducedMotion = rememberOnyxReducedMotion()
+        val itemPlacementSpec = remember(itemReducedMotion) {
+            OnyxMotion.itemPlacementSpec(itemReducedMotion)
+        }
         OnyxAutoHideScrollStateSync(
             listState = historyListState,
             enabled = isScrollSyncEnabled
@@ -7343,7 +7407,6 @@ private fun OnyxHistoryTabContent(
                             }
                         )
                     }
-                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Column(
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,
@@ -7399,7 +7462,6 @@ private fun OnyxHistoryTabContent(
                             }
                         )
                     }
-                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Column(
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,
@@ -7455,7 +7517,6 @@ private fun OnyxHistoryTabContent(
                             }
                         )
                     }
-                    val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                     Column(
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,
@@ -7894,6 +7955,10 @@ private fun OnyxSearchTabContent(
         } else {
             searchNavBarInset + 24.dp
         }
+        val itemReducedMotion = rememberOnyxReducedMotion()
+        val itemPlacementSpec = remember(itemReducedMotion) {
+            OnyxMotion.itemPlacementSpec(itemReducedMotion)
+        }
         OnyxAutoHideScrollStateSync(
             listState = searchListState,
             enabled = isScrollSyncEnabled
@@ -8014,7 +8079,6 @@ private fun OnyxSearchTabContent(
                         }
                     }
                 }
-                val itemPlacementSpec = OnyxMotion.itemPlacementSpec(rememberOnyxReducedMotion())
                 Column(
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,

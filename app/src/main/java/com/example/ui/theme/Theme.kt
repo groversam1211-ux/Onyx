@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -1173,24 +1174,104 @@ val LocalOnyxDockBottomClearance = compositionLocalOf { 0.dp }
 fun contrastContentColor(bg: Color): Color =
     if (bg.luminance() > 0.45f) Color(0xFF111318) else Color.White
 
-@Composable
-private fun animateThemeColor(
-    target: Color,
-    reducedMotion: Boolean,
-    label: String
-): Color {
-    val spec = remember(reducedMotion) {
-        if (reducedMotion) {
-            snap<Color>()
-        } else {
-            tween<Color>(durationMillis = 240, easing = FastOutSlowInEasing)
+@Immutable
+private data class ThemeTransitionKey(
+    val baseThemeMode: AppBaseThemeMode,
+    val appUiTheme: AppUiTheme,
+    val accentTheme: AccentThemeOption,
+    val hudGlassStyle: HudGlassStyle
+)
+
+private class ThemeTransitionHolder(
+    var lastKey: ThemeTransitionKey,
+    var fromState: OnyxThemeState,
+    var latestState: OnyxThemeState
+)
+
+private fun blendAppThemePalette(
+    from: AppThemePalette,
+    to: AppThemePalette,
+    fraction: Float
+): AppThemePalette {
+    if (fraction <= 0f) return from
+    if (fraction >= 1f) return to
+    val bgTop = lerp(from.canvasGradientTop, to.canvasGradientTop, fraction)
+    val bgMid = lerp(from.canvasGradientMid, to.canvasGradientMid, fraction)
+    val bgLower = lerp(from.canvasGradientLower, to.canvasGradientLower, fraction)
+    val bgBottom = lerp(from.canvasGradientBottom, to.canvasGradientBottom, fraction)
+    val stops = to.canvasStops
+    val blendedStops = when (stops.size) {
+        4 -> listOf(
+            stops[0].first to bgTop,
+            stops[1].first to bgMid,
+            stops[2].first to bgLower,
+            stops[3].first to bgBottom
+        )
+        2 -> listOf(
+            stops[0].first to bgTop,
+            stops[1].first to bgBottom
+        )
+        else -> stops.mapIndexed { idx, (pos, _) ->
+            val color = when {
+                idx == 0 -> bgTop
+                idx == stops.lastIndex -> bgBottom
+                idx == 1 -> bgMid
+                else -> bgLower
+            }
+            pos to color
         }
     }
-    return animateColorAsState(
-        targetValue = target,
-        animationSpec = spec,
-        label = label
-    ).value
+    return to.copy(
+        canvasGradientTop = bgTop,
+        canvasGradientMid = bgMid,
+        canvasGradientLower = bgLower,
+        canvasGradientBottom = bgBottom,
+        canvasStops = blendedStops,
+        surfaceCard = lerp(from.surfaceCard, to.surfaceCard, fraction),
+        surfaceElevated = lerp(from.surfaceElevated, to.surfaceElevated, fraction),
+        modalSurface = lerp(from.modalSurface, to.modalSurface, fraction),
+        surfaceBorder = lerp(from.surfaceBorder, to.surfaceBorder, fraction),
+        dockBorderColor = lerp(from.dockBorderColor, to.dockBorderColor, fraction),
+        badgeFill = lerp(from.badgeFill, to.badgeFill, fraction),
+        badgeBorder = lerp(from.badgeBorder, to.badgeBorder, fraction),
+        dockActivePill = lerp(from.dockActivePill, to.dockActivePill, fraction),
+        dockActivePillBorder = lerp(from.dockActivePillBorder, to.dockActivePillBorder, fraction),
+        primaryText = lerp(from.primaryText, to.primaryText, fraction),
+        secondaryText = lerp(from.secondaryText, to.secondaryText, fraction),
+        themeAmbientTint = lerp(from.themeAmbientTint, to.themeAmbientTint, fraction)
+    )
+}
+
+private fun blendOnyxThemeState(
+    from: OnyxThemeState,
+    to: OnyxThemeState,
+    fraction: Float
+): OnyxThemeState {
+    if (fraction <= 0f) return from
+    if (fraction >= 1f) return to
+    val blendedPalette = blendAppThemePalette(from.appThemePalette, to.appThemePalette, fraction)
+    val blendedBrush = Brush.verticalGradient(*blendedPalette.canvasStops.toTypedArray())
+    return to.copy(
+        appThemePalette = blendedPalette,
+        canvasBackgroundBrush = blendedBrush,
+        backgroundCanvasColor = lerp(from.backgroundCanvasColor, to.backgroundCanvasColor, fraction),
+        accentColor = lerp(from.accentColor, to.accentColor, fraction),
+        cinemaSafeAccent = lerp(from.cinemaSafeAccent, to.cinemaSafeAccent, fraction),
+        onAccentColor = lerp(from.onAccentColor, to.onAccentColor, fraction),
+        glassSurfaceColor = lerp(from.glassSurfaceColor, to.glassSurfaceColor, fraction),
+        glassElevatedColor = lerp(from.glassElevatedColor, to.glassElevatedColor, fraction),
+        modalSurfaceColor = lerp(from.modalSurfaceColor, to.modalSurfaceColor, fraction),
+        glassBorderColor = lerp(from.glassBorderColor, to.glassBorderColor, fraction),
+        dockBorderColor = lerp(from.dockBorderColor, to.dockBorderColor, fraction),
+        activeTabPillColor = lerp(from.activeTabPillColor, to.activeTabPillColor, fraction),
+        activeTabPillBorderColor = lerp(from.activeTabPillBorderColor, to.activeTabPillBorderColor, fraction),
+        badgeFillColor = lerp(from.badgeFillColor, to.badgeFillColor, fraction),
+        badgeBorderColor = lerp(from.badgeBorderColor, to.badgeBorderColor, fraction),
+        primaryTextColor = lerp(from.primaryTextColor, to.primaryTextColor, fraction),
+        secondaryTextColor = lerp(from.secondaryTextColor, to.secondaryTextColor, fraction),
+        mutedTextColor = lerp(from.mutedTextColor, to.mutedTextColor, fraction),
+        hairlineDividerColor = lerp(from.hairlineDividerColor, to.hairlineDividerColor, fraction)
+    )
 }
 
 @Composable
@@ -1203,9 +1284,15 @@ fun MyApplicationTheme(
 ) {
     val reducedMotion = rememberOnyxReducedMotion()
 
+    val targetDynamicTopColor = if (globalSettings.appUiTheme == AppUiTheme.DYNAMIC_CINEMA) {
+        Color(dynamicCinemaColorArgb)
+    } else {
+        Color(DEFAULT_DYNAMIC_CINEMA_COLOR_ARGB)
+    }
+
     // Smooth 450ms cross-fade when Dynamic Cinema dominant thumbnail color updates
     val animatedDynamicTopColor by animateColorAsState(
-        targetValue = Color(dynamicCinemaColorArgb),
+        targetValue = targetDynamicTopColor,
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 450),
         label = "dynamicCinemaTopColor"
     )
@@ -1236,132 +1323,65 @@ fun MyApplicationTheme(
         )
     }
 
-    // Root-level silky 240ms theme blend across core palette & surface tokens
-    // (avoids attaching animateColorAsState inside scrolling list/grid items)
-    val animBgTop = animateThemeColor(activePalette.canvasGradientTop, reducedMotion, "themeBgTop")
-    val animBgMid = animateThemeColor(activePalette.canvasGradientMid, reducedMotion, "themeBgMid")
-    val animBgLower = animateThemeColor(activePalette.canvasGradientLower, reducedMotion, "themeBgLower")
-    val animBgBottom = animateThemeColor(activePalette.canvasGradientBottom, reducedMotion, "themeBgBottom")
-    val animSurfaceCard = animateThemeColor(activePalette.surfaceCard, reducedMotion, "themeSurfaceCard")
-    val animSurfaceElevated = animateThemeColor(activePalette.surfaceElevated, reducedMotion, "themeSurfaceElevated")
-    val animPaletteModal = animateThemeColor(activePalette.modalSurface, reducedMotion, "themePaletteModal")
-    val animSurfaceBorder = animateThemeColor(activePalette.surfaceBorder, reducedMotion, "themeSurfaceBorder")
-    val animPrimaryText = animateThemeColor(targetThemeState.primaryTextColor, reducedMotion, "themePrimaryText")
-    val animSecondaryText = animateThemeColor(targetThemeState.secondaryTextColor, reducedMotion, "themeSecondaryText")
-    val animMutedText = animateThemeColor(targetThemeState.mutedTextColor, reducedMotion, "themeMutedText")
-    val animBackgroundCanvas = animateThemeColor(targetThemeState.backgroundCanvasColor, reducedMotion, "themeBackgroundCanvas")
-    val animAccent = animateThemeColor(targetThemeState.accentColor, reducedMotion, "themeAccent")
-    val animCinemaSafeAccent = animateThemeColor(targetThemeState.cinemaSafeAccent, reducedMotion, "themeCinemaSafeAccent")
-    val animOnAccent = animateThemeColor(targetThemeState.onAccentColor, reducedMotion, "themeOnAccent")
-    val animGlassSurface = animateThemeColor(targetThemeState.glassSurfaceColor, reducedMotion, "themeGlassSurface")
-    val animGlassElevated = animateThemeColor(targetThemeState.glassElevatedColor, reducedMotion, "themeGlassElevated")
-    val animModalSurface = animateThemeColor(targetThemeState.modalSurfaceColor, reducedMotion, "themeModalSurface")
-    val animGlassBorder = animateThemeColor(targetThemeState.glassBorderColor, reducedMotion, "themeGlassBorder")
-    val animDockBorder = animateThemeColor(targetThemeState.dockBorderColor, reducedMotion, "themeDockBorder")
-    val animActiveTabPill = animateThemeColor(targetThemeState.activeTabPillColor, reducedMotion, "themeActiveTabPill")
-    val animActiveTabPillBorder = animateThemeColor(targetThemeState.activeTabPillBorderColor, reducedMotion, "themeActiveTabPillBorder")
-    val animBadgeFill = animateThemeColor(targetThemeState.badgeFillColor, reducedMotion, "themeBadgeFill")
-    val animBadgeBorder = animateThemeColor(targetThemeState.badgeBorderColor, reducedMotion, "themeBadgeBorder")
-    val animDivider = animateThemeColor(targetThemeState.hairlineDividerColor, reducedMotion, "themeDivider")
-    val animAmbientTint = animateThemeColor(activePalette.themeAmbientTint, reducedMotion, "themeAmbientTint")
-
-    val blendedPalette = remember(
-        activePalette,
-        animBgTop, animBgMid, animBgLower, animBgBottom,
-        animSurfaceCard, animSurfaceElevated, animPaletteModal, animSurfaceBorder,
-        animPrimaryText, animSecondaryText, animDockBorder, animActiveTabPill,
-        animActiveTabPillBorder, animBadgeFill, animBadgeBorder, animAmbientTint
+    // Single root-level Animatable drives silky 240ms theme switches with zero idle allocations,
+    // zero coroutine overhead when settled, and no double-animation on Dynamic Cinema color shifts.
+    val transitionKey = remember(
+        globalSettings.baseThemeMode,
+        globalSettings.appUiTheme,
+        globalSettings.accentTheme,
+        globalSettings.hudGlassStyle
     ) {
-        val stops = activePalette.canvasStops
-        val blendedStops = when (stops.size) {
-            4 -> listOf(
-                stops[0].first to animBgTop,
-                stops[1].first to animBgMid,
-                stops[2].first to animBgLower,
-                stops[3].first to animBgBottom
+        ThemeTransitionKey(
+            baseThemeMode = globalSettings.baseThemeMode,
+            appUiTheme = globalSettings.appUiTheme,
+            accentTheme = globalSettings.accentTheme,
+            hudGlassStyle = globalSettings.hudGlassStyle
+        )
+    }
+    val transitionProgress = remember { Animatable(1f) }
+    val transitionHolder = remember {
+        ThemeTransitionHolder(
+            lastKey = transitionKey,
+            fromState = targetThemeState,
+            latestState = targetThemeState
+        )
+    }
+    val transitionSpec = remember {
+        tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
+    }
+
+    LaunchedEffect(transitionKey, reducedMotion) {
+        if (reducedMotion) {
+            transitionHolder.lastKey = transitionKey
+            transitionHolder.fromState = targetThemeState
+            transitionHolder.latestState = targetThemeState
+            transitionProgress.snapTo(1f)
+        } else if (transitionKey != transitionHolder.lastKey) {
+            transitionHolder.fromState = transitionHolder.latestState
+            transitionHolder.lastKey = transitionKey
+            transitionProgress.snapTo(0f)
+            transitionProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = transitionSpec
             )
-            2 -> listOf(
-                stops[0].first to animBgTop,
-                stops[1].first to animBgBottom
-            )
-            else -> stops.mapIndexed { idx, (pos, _) ->
-                val color = when {
-                    idx == 0 -> animBgTop
-                    idx == stops.lastIndex -> animBgBottom
-                    idx == 1 -> animBgMid
-                    else -> animBgLower
-                }
-                pos to color
+            transitionHolder.fromState = transitionHolder.latestState
+        }
+    }
+
+    val isPendingSwitch = !reducedMotion && transitionKey != transitionHolder.lastKey
+    val rawTransitionProgress = if (reducedMotion) 1f else transitionProgress.value
+    val onyxThemeState = when {
+        isPendingSwitch -> transitionHolder.latestState
+        rawTransitionProgress >= 0.999f -> targetThemeState
+        else -> {
+            val blendFraction = rawTransitionProgress.coerceIn(0f, 1f)
+            remember(transitionHolder.fromState, targetThemeState, blendFraction) {
+                blendOnyxThemeState(transitionHolder.fromState, targetThemeState, blendFraction)
             }
         }
-        activePalette.copy(
-            canvasGradientTop = animBgTop,
-            canvasGradientMid = animBgMid,
-            canvasGradientLower = animBgLower,
-            canvasGradientBottom = animBgBottom,
-            canvasStops = blendedStops,
-            surfaceCard = animSurfaceCard,
-            surfaceElevated = animSurfaceElevated,
-            modalSurface = animPaletteModal,
-            surfaceBorder = animSurfaceBorder,
-            dockBorderColor = animDockBorder,
-            badgeFill = animBadgeFill,
-            badgeBorder = animBadgeBorder,
-            dockActivePill = animActiveTabPill,
-            dockActivePillBorder = animActiveTabPillBorder,
-            primaryText = animPrimaryText,
-            secondaryText = animSecondaryText,
-            themeAmbientTint = animAmbientTint
-        )
     }
-
-    val memoizedCanvasBrush = remember(blendedPalette.canvasStops) {
-        Brush.verticalGradient(*blendedPalette.canvasStops.toTypedArray())
-    }
-
-    val onyxThemeState = remember(
-        targetThemeState,
-        blendedPalette,
-        memoizedCanvasBrush,
-        animBackgroundCanvas,
-        animAccent,
-        animCinemaSafeAccent,
-        animOnAccent,
-        animGlassSurface,
-        animGlassElevated,
-        animModalSurface,
-        animGlassBorder,
-        animDockBorder,
-        animActiveTabPill,
-        animActiveTabPillBorder,
-        animBadgeFill,
-        animBadgeBorder,
-        animPrimaryText,
-        animSecondaryText,
-        animMutedText,
-        animDivider
-    ) {
-        targetThemeState.copy(
-            appThemePalette = blendedPalette,
-            canvasBackgroundBrush = memoizedCanvasBrush,
-            backgroundCanvasColor = animBackgroundCanvas,
-            accentColor = animAccent,
-            cinemaSafeAccent = animCinemaSafeAccent,
-            onAccentColor = animOnAccent,
-            glassSurfaceColor = animGlassSurface,
-            glassElevatedColor = animGlassElevated,
-            modalSurfaceColor = animModalSurface,
-            glassBorderColor = animGlassBorder,
-            dockBorderColor = animDockBorder,
-            activeTabPillColor = animActiveTabPill,
-            activeTabPillBorderColor = animActiveTabPillBorder,
-            badgeFillColor = animBadgeFill,
-            badgeBorderColor = animBadgeBorder,
-            primaryTextColor = animPrimaryText,
-            secondaryTextColor = animSecondaryText,
-            mutedTextColor = animMutedText,
-            hairlineDividerColor = animDivider
-        )
+    SideEffect {
+        transitionHolder.latestState = onyxThemeState
     }
 
     val activeAccent = onyxThemeState.accentColor
@@ -1464,50 +1484,52 @@ fun MyApplicationTheme(
         }
     }
 
-    val colorScheme = if (onyxThemeState.isLightTheme) {
-        lightColorScheme(
-            primary = activeAccent,
-            onPrimary = onyxThemeState.onAccentColor,
-            primaryContainer = onyxThemeState.activeTabPillColor,
-            onPrimaryContainer = onyxThemeState.primaryTextColor,
-            secondary = onyxThemeState.activeTabPillColor,
-            onSecondary = onyxThemeState.primaryTextColor,
-            secondaryContainer = onyxThemeState.glassSurfaceColor,
-            onSecondaryContainer = onyxThemeState.primaryTextColor,
-            tertiary = onyxThemeState.secondaryTextColor,
-            onTertiary = Color.White,
-            background = onyxThemeState.backgroundCanvasColor,
-            onBackground = onyxThemeState.primaryTextColor,
-            surface = onyxThemeState.modalSurfaceColor,
-            onSurface = onyxThemeState.primaryTextColor,
-            surfaceVariant = onyxThemeState.glassSurfaceColor,
-            onSurfaceVariant = onyxThemeState.secondaryTextColor,
-            outline = onyxThemeState.glassBorderColor,
-            outlineVariant = onyxThemeState.hairlineDividerColor,
-            error = NocturneCoral
-        )
-    } else {
-        darkColorScheme(
-            primary = activeAccent,
-            onPrimary = onyxThemeState.onAccentColor,
-            primaryContainer = onyxThemeState.activeTabPillColor,
-            onPrimaryContainer = onyxThemeState.primaryTextColor,
-            secondary = onyxThemeState.activeTabPillColor,
-            onSecondary = onyxThemeState.primaryTextColor,
-            secondaryContainer = onyxThemeState.glassSurfaceColor,
-            onSecondaryContainer = onyxThemeState.primaryTextColor,
-            tertiary = onyxThemeState.secondaryTextColor,
-            onTertiary = OledBlack,
-            background = onyxThemeState.backgroundCanvasColor,
-            onBackground = onyxThemeState.primaryTextColor,
-            surface = onyxThemeState.modalSurfaceColor,
-            onSurface = onyxThemeState.primaryTextColor,
-            surfaceVariant = onyxThemeState.glassSurfaceColor,
-            onSurfaceVariant = onyxThemeState.secondaryTextColor,
-            outline = onyxThemeState.glassBorderColor,
-            outlineVariant = onyxThemeState.hairlineDividerColor,
-            error = NocturneCoral
-        )
+    val colorScheme = remember(onyxThemeState, activeAccent) {
+        if (onyxThemeState.isLightTheme) {
+            lightColorScheme(
+                primary = activeAccent,
+                onPrimary = onyxThemeState.onAccentColor,
+                primaryContainer = onyxThemeState.activeTabPillColor,
+                onPrimaryContainer = onyxThemeState.primaryTextColor,
+                secondary = onyxThemeState.activeTabPillColor,
+                onSecondary = onyxThemeState.primaryTextColor,
+                secondaryContainer = onyxThemeState.glassSurfaceColor,
+                onSecondaryContainer = onyxThemeState.primaryTextColor,
+                tertiary = onyxThemeState.secondaryTextColor,
+                onTertiary = Color.White,
+                background = onyxThemeState.backgroundCanvasColor,
+                onBackground = onyxThemeState.primaryTextColor,
+                surface = onyxThemeState.modalSurfaceColor,
+                onSurface = onyxThemeState.primaryTextColor,
+                surfaceVariant = onyxThemeState.glassSurfaceColor,
+                onSurfaceVariant = onyxThemeState.secondaryTextColor,
+                outline = onyxThemeState.glassBorderColor,
+                outlineVariant = onyxThemeState.hairlineDividerColor,
+                error = NocturneCoral
+            )
+        } else {
+            darkColorScheme(
+                primary = activeAccent,
+                onPrimary = onyxThemeState.onAccentColor,
+                primaryContainer = onyxThemeState.activeTabPillColor,
+                onPrimaryContainer = onyxThemeState.primaryTextColor,
+                secondary = onyxThemeState.activeTabPillColor,
+                onSecondary = onyxThemeState.primaryTextColor,
+                secondaryContainer = onyxThemeState.glassSurfaceColor,
+                onSecondaryContainer = onyxThemeState.primaryTextColor,
+                tertiary = onyxThemeState.secondaryTextColor,
+                onTertiary = OledBlack,
+                background = onyxThemeState.backgroundCanvasColor,
+                onBackground = onyxThemeState.primaryTextColor,
+                surface = onyxThemeState.modalSurfaceColor,
+                onSurface = onyxThemeState.primaryTextColor,
+                surfaceVariant = onyxThemeState.glassSurfaceColor,
+                onSurfaceVariant = onyxThemeState.secondaryTextColor,
+                outline = onyxThemeState.glassBorderColor,
+                outlineVariant = onyxThemeState.hairlineDividerColor,
+                error = NocturneCoral
+            )
+        }
     }
 
     CompositionLocalProvider(
