@@ -1,5 +1,6 @@
 package com.example.ui.library
 
+import android.util.LruCache
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -45,7 +45,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -597,6 +599,126 @@ private fun buildCanvasSheetPath(
     }
 }
 
+private data class FolioPathCacheKey(
+    val widthBits: Int,
+    val heightBits: Int,
+    val densityBits: Int,
+    val style: FolioFolderStyle
+)
+
+private class FolioCachedGeometry(
+    val backTabPath: Path,
+    val frontFlapPath: Path,
+    val lipPath: Path,
+    val back3Path: Path,
+    val back3Pivot: Offset,
+    val mid2Path: Path?,
+    val mid2Pivot: Offset?
+)
+
+private val FolioGeometryPathCache = LruCache<FolioPathCacheKey, FolioCachedGeometry>(16)
+
+private fun getOrBuildFolioGeometry(
+    size: Size,
+    density: Density,
+    style: FolioFolderStyle,
+    geo: FolioGeometrySpec
+): FolioCachedGeometry {
+    val key = FolioPathCacheKey(
+        widthBits = size.width.toBits(),
+        heightBits = size.height.toBits(),
+        densityBits = density.density.toBits(),
+        style = style
+    )
+    FolioGeometryPathCache.get(key)?.let { return it }
+
+    val isMini = style == FolioFolderStyle.MINI
+    val isCrystal = style == FolioFolderStyle.CRYSTAL
+    val backTabPath = Path().apply { buildFolioBackTabPath(size, density, geo) }
+    val frontFlapPath = Path().apply { buildFolioFrontFlapContour(size, density, geo, lipOnly = false) }
+    val lipPath = Path().apply { buildFolioFrontFlapContour(size, density, geo, lipOnly = true) }
+
+    val stackTopPx = with(density) { geo.stackTopPaddingDp.dp.toPx() }
+    val frontInsetPx = with(density) { geo.cardFrontHorizontalInsetDp.dp.toPx() }
+    val sheetTopCornerPx = with(density) { geo.cardCornerTopDp.dp.toPx() }
+    val sheetBotCornerPx = with(density) { if (isCrystal) 12.dp.toPx() else geo.cardCornerBottomDp.dp.toPx() }
+
+    val back3InsetPx = frontInsetPx + with(density) { geo.cardBackExtraInsetDp.dp.toPx() }
+    val back3W = (size.width - back3InsetPx * 2f).coerceAtLeast(0f)
+    val back3H = when {
+        isCrystal -> (size.height - stackTopPx - with(density) { 6.dp.toPx() }).coerceAtLeast(0f)
+        isMini -> size.height * 0.74f
+        else -> size.height * 0.72f
+    }
+    val back3Left = back3InsetPx + with(density) { geo.cardBackOffsetXDp.dp.toPx() }
+    val back3Path = buildCanvasSheetPath(
+        cardWidth = back3W,
+        cardHeight = back3H,
+        left = back3Left,
+        top = stackTopPx,
+        topCornerPx = sheetTopCornerPx,
+        bottomCornerPx = sheetBotCornerPx
+    )
+    val back3Pivot = Offset(back3Left + back3W * 0.5f, stackTopPx + back3H * 0.5f)
+
+    val mid2Path: Path?
+    val mid2Pivot: Offset?
+    if (isMini) {
+        val midInsetPx = frontInsetPx + with(density) { geo.cardMidExtraInsetDp.dp.toPx() }
+        val midTopPx = stackTopPx + with(density) { geo.cardMidTopStepDp.dp.toPx() }
+        val midW = (size.width - midInsetPx * 2f).coerceAtLeast(0f)
+        val midH = size.height * 0.70f
+        val midLeft = midInsetPx + with(density) { geo.cardMidOffsetXDp.dp.toPx() }
+        mid2Path = buildCanvasSheetPath(
+            cardWidth = midW,
+            cardHeight = midH,
+            left = midLeft,
+            top = midTopPx,
+            topCornerPx = sheetTopCornerPx,
+            bottomCornerPx = sheetBotCornerPx
+        )
+        mid2Pivot = Offset(midLeft + midW * 0.5f, midTopPx + midH * 0.5f)
+    } else {
+        mid2Path = null
+        mid2Pivot = null
+    }
+
+    return FolioCachedGeometry(
+        backTabPath = backTabPath,
+        frontFlapPath = frontFlapPath,
+        lipPath = lipPath,
+        back3Path = back3Path,
+        back3Pivot = back3Pivot,
+        mid2Path = mid2Path,
+        mid2Pivot = mid2Pivot
+    ).also {
+        FolioGeometryPathCache.put(key, it)
+    }
+}
+
+private class FolioShaderBrushHolder {
+    private var lastBitmap: ImageBitmap? = null
+    private var lastSize: Size = Size.Unspecified
+    private var cachedBrush: ShaderBrush? = null
+
+    fun getOrCreate(bitmap: ImageBitmap?, size: Size): ShaderBrush? {
+        if (bitmap == null) {
+            lastBitmap = null
+            lastSize = Size.Unspecified
+            cachedBrush = null
+            return null
+        }
+        if (bitmap === lastBitmap && size == lastSize) {
+            return cachedBrush
+        }
+        val next = createCroppedImageShaderBrush(bitmap, size)
+        lastBitmap = bitmap
+        lastSize = size
+        cachedBrush = next
+        return next
+    }
+}
+
 @Composable
 private fun FolioSheetCard(
     video: VideoItem?,
@@ -618,11 +740,23 @@ private fun FolioSheetCard(
     }
     val borderWidth = if (isSelected && accentColor != Color.Unspecified) 1.5.dp else 1.dp
     val dimOverlayColor = remember(dimAlpha) { Color.Black.copy(alpha = dimAlpha) }
+    val hasVideo = video != null
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(fallbackFill)
+            .drawWithCache {
+                val borderStroke = Stroke(width = borderWidth.toPx() * 2f)
+                val borderOutline = shape.createOutline(size, layoutDirection, this)
+                onDrawWithContent {
+                    drawContent()
+                    if (hasVideo && dimAlpha > 0f) {
+                        drawRect(dimOverlayColor)
+                    }
+                    drawOutline(borderOutline, color = borderColor, style = borderStroke)
+                }
+            }
     ) {
         if (video != null) {
             VideoAsyncThumbnail(
@@ -631,21 +765,9 @@ private fun FolioSheetCard(
                 targetHeightPx = targetHeightPx,
                 animateFadeIn = false,
                 onBitmapReady = onBitmapReady,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        drawContent()
-                        if (dimAlpha > 0f) {
-                            drawRect(dimOverlayColor)
-                        }
-                    }
+                modifier = Modifier.fillMaxSize()
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(borderWidth, borderColor, shape)
-        )
     }
 }
 
@@ -857,16 +979,12 @@ internal fun OnyxFolioFolderCard(
     val isElevated by remember {
         derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
     }
+    val shaderBrushHolder = remember { FolioShaderBrushHolder() }
     val interactionSource = remember { MutableInteractionSource() }
 
+    val cardContent: @Composable (Modifier) -> Unit = { rootModifier ->
     Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .zIndex(if (isElevated) 20f else 0f)
-    ) {
-    Box(
-        modifier = Modifier
+        modifier = rootModifier
             .fillMaxWidth(if (isClassic) 0.82f else 1f)
             .aspectRatio(geo.aspectRatio)
             .graphicsLayer {
@@ -893,59 +1011,14 @@ internal fun OnyxFolioFolderCard(
                 } else null
             )
             .drawWithCache {
-                val density = this
-                val backTabPath = Path().apply {
-                    buildFolioBackTabPath(size, density, geo)
-                }
-                val blurBrush = glowBitmap?.let { createCroppedImageShaderBrush(it, size) }
+                val cachedGeo = getOrBuildFolioGeometry(size, this, style, geo)
+                val backTabPath = cachedGeo.backTabPath
+                val blurBrush = if (isCrystal) null else shaderBrushHolder.getOrCreate(glowBitmap, size)
                 val backStroke = Stroke(width = 1.dp.toPx())
-
-                // Canvas-only placeholder Sheet 3 (far back): shown only when folder has <3 videos
-                val stackTopPx = geo.stackTopPaddingDp.dp.toPx()
-                val frontInsetPx = geo.cardFrontHorizontalInsetDp.dp.toPx()
-                val sheetTopCornerPx = geo.cardCornerTopDp.dp.toPx()
-                val sheetBotCornerPx = if (isCrystal) 12.dp.toPx() else geo.cardCornerBottomDp.dp.toPx()
-
-                val back3InsetPx = frontInsetPx + geo.cardBackExtraInsetDp.dp.toPx()
-                val back3W = (size.width - back3InsetPx * 2f).coerceAtLeast(0f)
-                val back3H = when {
-                    isCrystal -> (size.height - stackTopPx - 6.dp.toPx()).coerceAtLeast(0f)
-                    isMini -> size.height * 0.74f
-                    else -> size.height * 0.72f
-                }
-                val back3Left = back3InsetPx + geo.cardBackOffsetXDp.dp.toPx()
-                val back3Path = buildCanvasSheetPath(
-                    cardWidth = back3W,
-                    cardHeight = back3H,
-                    left = back3Left,
-                    top = stackTopPx,
-                    topCornerPx = sheetTopCornerPx,
-                    bottomCornerPx = sheetBotCornerPx
-                )
-                val back3Pivot = Offset(back3Left + back3W * 0.5f, stackTopPx + back3H * 0.5f)
-
-                // On Mini (3-col), Sheet 2 placeholder is drawn in Canvas only when folder has <2 videos
-                val mid2Path: Path?
-                val mid2Pivot: Offset?
-                if (isMini) {
-                    val midInsetPx = frontInsetPx + geo.cardMidExtraInsetDp.dp.toPx()
-                    val midTopPx = stackTopPx + geo.cardMidTopStepDp.dp.toPx()
-                    val midW = (size.width - midInsetPx * 2f).coerceAtLeast(0f)
-                    val midH = size.height * 0.70f
-                    val midLeft = midInsetPx + geo.cardMidOffsetXDp.dp.toPx()
-                    mid2Path = buildCanvasSheetPath(
-                        cardWidth = midW,
-                        cardHeight = midH,
-                        left = midLeft,
-                        top = midTopPx,
-                        topCornerPx = sheetTopCornerPx,
-                        bottomCornerPx = sheetBotCornerPx
-                    )
-                    mid2Pivot = Offset(midLeft + midW * 0.5f, midTopPx + midH * 0.5f)
-                } else {
-                    mid2Path = null
-                    mid2Pivot = null
-                }
+                val back3Path = cachedGeo.back3Path
+                val back3Pivot = cachedGeo.back3Pivot
+                val mid2Path = cachedGeo.mid2Path
+                val mid2Pivot = cachedGeo.mid2Pivot
 
                 val back3LiftPx = if (isMini) (-26f).dp.toPx() else (-36f).dp.toPx()
                 val back3SpreadPx = if (isMini) 7.5f.dp.toPx() else 11f.dp.toPx()
@@ -956,7 +1029,6 @@ internal fun OnyxFolioFolderCard(
                 val mid2ExtraAngle = -9f
 
                 onDrawBehind {
-                    val p = selectionProgressState.value
                     drawPath(backTabPath, color = themeSpec.backBaseColor)
                     if (blurBrush != null) {
                         drawPath(backTabPath, brush = blurBrush)
@@ -966,6 +1038,7 @@ internal fun OnyxFolioFolderCard(
                     val showCanvasBack3 = latestShowCanvasBack3.value
                     val showCanvasMid2 = latestShowCanvasMid2.value
                     if (showCanvasBack3 || (showCanvasMid2 && mid2Path != null)) {
+                        val p = selectionProgressState.value
                         // Bottom-only clipRect: infinite freedom up/left/right, anchored above bottom edge
                         clipRect(
                             left = -500f,
@@ -1002,7 +1075,6 @@ internal fun OnyxFolioFolderCard(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .graphicsLayer { clip = false }
                 .then(
                     if (isCrystal) {
                         Modifier
@@ -1166,17 +1238,11 @@ internal fun OnyxFolioFolderCard(
             modifier = Modifier
                 .matchParentSize()
                 .drawWithCache {
-                    val density = this
-                    val backTabPath = Path().apply {
-                        buildFolioBackTabPath(size, density, geo)
-                    }
-                    val frontFlapPath = Path().apply {
-                        buildFolioFrontFlapContour(size, density, geo, lipOnly = false)
-                    }
-                    val lipPath = Path().apply {
-                        buildFolioFrontFlapContour(size, density, geo, lipOnly = true)
-                    }
-                    val blurBrush = if (isCrystal) null else glowBitmap?.let { createCroppedImageShaderBrush(it, size) }
+                    val cachedGeo = getOrBuildFolioGeometry(size, this, style, geo)
+                    val backTabPath = cachedGeo.backTabPath
+                    val frontFlapPath = cachedGeo.frontFlapPath
+                    val lipPath = cachedGeo.lipPath
+                    val blurBrush = if (isCrystal) null else shaderBrushHolder.getOrCreate(glowBitmap, size)
                     val mouthShadowStroke = Stroke(
                         width = geo.innerLipGlowWidthDp.dp.toPx(),
                         cap = StrokeCap.Round
@@ -1393,5 +1459,17 @@ internal fun OnyxFolioFolderCard(
             )
         }
     }
+    }
+    if (isClassic) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(if (isElevated) 20f else 0f)
+        ) {
+            cardContent(Modifier)
+        }
+    } else {
+        cardContent(Modifier.zIndex(if (isElevated) 20f else 0f))
     }
 }

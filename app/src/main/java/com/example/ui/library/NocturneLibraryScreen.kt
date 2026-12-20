@@ -288,6 +288,7 @@ import com.example.ui.components.OnyxSwipeActionRow
 import com.example.ui.components.OnyxSwipeActionTone
 import com.example.ui.components.navIcon
 import com.example.ui.components.onyxDockClearanceAboveNavBarDp
+import com.example.ui.components.onyxDockPillHeightDp
 import com.example.ui.components.performSelectionToggleHaptic
 import com.example.ui.components.OnyxReducedMotionSync
 import com.example.ui.components.drawInsetRoundedSelectionBackdrop
@@ -4315,6 +4316,20 @@ internal fun OnyxHomeTabContent(
                             val itemPlacementSpec = remember(itemReducedMotion) {
                                 OnyxMotion.itemPlacementSpec(itemReducedMotion)
                             }
+                            val folioBottomPadding = if (
+                                isMiniFolio &&
+                                globalSettings.navBarMode == NavigationBarMode.AUTO_HIDE &&
+                                !isFolderSelectMode
+                            ) {
+                                val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                                val miniNavBarClearance = onyxDockPillHeightDp(
+                                    showLabels = globalSettings.navBarShowLabels,
+                                    heightPercent = globalSettings.navBarHeightPercent
+                                ) + 16.dp + navBarInset
+                                maxOf(folderBottomPadding, miniNavBarClearance)
+                            } else {
+                                folderBottomPadding
+                            }
                             LazyVerticalGrid(
                                 state = activeFolioGridState,
                                 columns = GridCells.Fixed(folioColumnCount),
@@ -4323,7 +4338,7 @@ internal fun OnyxHomeTabContent(
                                     start = 16.dp,
                                     end = 16.dp,
                                     top = 4.dp,
-                                    bottom = folderBottomPadding
+                                    bottom = folioBottomPadding
                                 ),
                                 horizontalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(
