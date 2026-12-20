@@ -407,7 +407,6 @@ fun NocturneLibraryScreen(
     // Isolated state holder so toggling the top-right 3-dot overflow menu NEVER recomposes lists or root layout
     val topOverflowMenuState = remember { OnyxTopOverflowMenuState() }
 
-    var showSortAndViewSheet by remember { mutableStateOf(false) }
     val sortSheetProgressController = remember { OnyxSortSheetProgressController() }
     var showAppThemeModal by remember { mutableStateOf(false) }
     var showUrlStreamModal by remember { mutableStateOf(false) }
@@ -925,7 +924,7 @@ fun NocturneLibraryScreen(
                                 }
                             },
                             showSortAndViewAction = false,
-                            onSortAndViewClick = { showSortAndViewSheet = true },
+                            onSortAndViewClick = { sortSheetProgressController.open() },
                             onMoreClick = { topOverflowMenuState.toggle() }
                         )
                     }
@@ -970,7 +969,7 @@ fun NocturneLibraryScreen(
                                     isHomeTabActive = isDisplayTabActive,
                                     isBlockedByOverlay = { topOverflowMenuState.expanded },
                                     onCloseFolder = { viewModel.openFolder(null) },
-                                    onSortAndViewClick = { showSortAndViewSheet = true },
+                                    onSortAndViewClick = { sortSheetProgressController.open() },
                                     onMoreClick = { topOverflowMenuState.toggle() },
                                     resumeFabOverlay = renderResumeFabOverlay,
                                     hasCheckedPermissions = hasCheckedPermissions && viewModel.hasCheckedPermissions,
@@ -1177,7 +1176,7 @@ fun NocturneLibraryScreen(
                                             },
                                             showSortAndViewAction = false,
                                             showSearchAction = false,
-                                            onSortAndViewClick = { showSortAndViewSheet = true },
+                                            onSortAndViewClick = { sortSheetProgressController.open() },
                                             onMoreClick = { topOverflowMenuState.toggle() }
                                         )
                                     },
@@ -1543,7 +1542,7 @@ fun NocturneLibraryScreen(
                                     title = "Playlists",
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
-                                    onSortAndViewClick = { showSortAndViewSheet = true },
+                                    onSortAndViewClick = { sortSheetProgressController.open() },
                                     onMoreClick = { topOverflowMenuState.toggle() }
                                 )
                                 VideoPlaylistsScreen(
@@ -1580,7 +1579,7 @@ fun NocturneLibraryScreen(
                                     title = "Media Manager",
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
-                                    onSortAndViewClick = { showSortAndViewSheet = true },
+                                    onSortAndViewClick = { sortSheetProgressController.open() },
                                     onMoreClick = { topOverflowMenuState.toggle() }
                                 )
                                 MediaManagerScreen(
@@ -1599,7 +1598,7 @@ fun NocturneLibraryScreen(
                                     title = "Network Stream",
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
-                                    onSortAndViewClick = { showSortAndViewSheet = true },
+                                    onSortAndViewClick = { sortSheetProgressController.open() },
                                     onMoreClick = { topOverflowMenuState.toggle() },
                                     showSortAndViewAction = false
                                 )
@@ -1629,7 +1628,7 @@ fun NocturneLibraryScreen(
                                     title = "Music Mode",
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
-                                    onSortAndViewClick = { showSortAndViewSheet = true },
+                                    onSortAndViewClick = { sortSheetProgressController.open() },
                                     onMoreClick = { topOverflowMenuState.toggle() }
                                 )
                                 BackgroundMusicModeScreen(
@@ -1671,7 +1670,7 @@ fun NocturneLibraryScreen(
                                     title = "Onyx",
                                     showBackArrow = true,
                                     onBackClick = { viewModel.openSubScreen(LibrarySubScreen.NONE) },
-                                    onSortAndViewClick = { showSortAndViewSheet = true },
+                                    onSortAndViewClick = { sortSheetProgressController.open() },
                                     onMoreClick = { topOverflowMenuState.toggle() }
                                 )
                                 OnyxSearchTabContent(
@@ -2115,59 +2114,10 @@ fun NocturneLibraryScreen(
         )
 
         // 5. SHEETS & DIALOGS
-        if (showSortAndViewSheet) {
-            val showHiddenFoldersInSheet by viewModel.showHiddenFolders.collectAsState()
-            val isInsideSelectedFolder = activeTab == BottomTab.HOME && selectedFolder != null
-            val activeContextSortField = if (!isInsideSelectedFolder && viewMode != ViewMode.FILES) {
-                folderSortField
-            } else {
-                videoSortField
-            }
-            val activeContextSortOrder = if (!isInsideSelectedFolder && viewMode != ViewMode.FILES) {
-                folderSortOrder
-            } else {
-                videoSortOrder
-            }
-            OnyxSortAndViewBottomSheet(
-                currentViewMode = viewMode,
-                currentLayoutMode = layoutMode,
-                currentFolderViewMode = folderViewMode,
-                currentFolderLayoutStyles = folderLayoutStyles,
-                currentSortField = activeContextSortField,
-                currentSortOrder = activeContextSortOrder,
-                currentFolderSortField = folderSortField,
-                currentFolderSortOrder = folderSortOrder,
-                currentVideoSortField = videoSortField,
-                currentVideoSortOrder = videoSortOrder,
-                globalSettings = globalSettings,
-                showHiddenFolders = showHiddenFoldersInSheet,
-                isInsideFolder = isInsideSelectedFolder,
-                onApplyViewSort = { vm, lm, sf, so ->
-                    viewModel.applyViewSortConfig(
-                        newViewMode = vm,
-                        newLayoutMode = lm,
-                        newSortField = sf,
-                        newSortOrder = so,
-                        sortFoldersContext = (!isInsideSelectedFolder && vm != ViewMode.FILES)
-                    )
-                },
-                onSelectFolderViewMode = { mode ->
-                    viewModel.setFolderViewMode(mode)
-                },
-                onUpdateFolderLayoutStyles = { transform ->
-                    viewModel.updateFolderLayoutStyles(transform)
-                },
-                onUpdateMetadataSettings = { transform ->
-                    viewModel.updateGlobalSettings(transform)
-                },
-                onToggleShowHiddenFolders = { enabled ->
-                    viewModel.setShowHiddenFolders(enabled)
-                },
-                progressController = sortSheetProgressController,
-                externalScrim = true,
-                onDismiss = { showSortAndViewSheet = false }
-            )
-        }
+        SortAndViewSheetHost(
+            viewModel = viewModel,
+            controller = sortSheetProgressController
+        )
 
         if (showAppThemeModal) {
             OnyxAppThemeDialog(
@@ -2699,6 +2649,91 @@ private class OnyxTopOverflowMenuState {
     fun toggle() {
         expanded = !expanded
     }
+}
+
+@Composable
+private fun SortAndViewSheetHost(
+    viewModel: NocturneViewModel,
+    controller: OnyxSortSheetProgressController
+) {
+    val isOpen = controller.isOpen
+    var isMounted by remember { mutableStateOf(isOpen) }
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            isMounted = true
+        }
+    }
+    if (!isMounted && !isOpen) return
+
+    val activeTab by viewModel.activeTab.collectAsState()
+    val selectedFolder by viewModel.selectedFolder.collectAsState()
+    val viewMode by viewModel.viewMode.collectAsState()
+    val layoutMode by viewModel.layoutMode.collectAsState()
+    val folderViewMode by viewModel.folderViewMode.collectAsState()
+    val folderLayoutStyles by viewModel.folderLayoutStyles.collectAsState()
+    val folderSortField by viewModel.folderSortField.collectAsState()
+    val folderSortOrder by viewModel.folderSortOrder.collectAsState()
+    val videoSortField by viewModel.videoSortField.collectAsState()
+    val videoSortOrder by viewModel.videoSortOrder.collectAsState()
+    val globalSettings by viewModel.globalSettings.collectAsState()
+    val showHiddenFoldersInSheet by viewModel.showHiddenFolders.collectAsState()
+    val isInsideSelectedFolder = activeTab == BottomTab.HOME && selectedFolder != null
+    val activeContextSortField = if (!isInsideSelectedFolder && viewMode != ViewMode.FILES) {
+        folderSortField
+    } else {
+        videoSortField
+    }
+    val activeContextSortOrder = if (!isInsideSelectedFolder && viewMode != ViewMode.FILES) {
+        folderSortOrder
+    } else {
+        videoSortOrder
+    }
+
+    OnyxSortAndViewBottomSheet(
+        currentViewMode = viewMode,
+        currentLayoutMode = layoutMode,
+        currentFolderViewMode = folderViewMode,
+        currentFolderLayoutStyles = folderLayoutStyles,
+        currentSortField = activeContextSortField,
+        currentSortOrder = activeContextSortOrder,
+        currentFolderSortField = folderSortField,
+        currentFolderSortOrder = folderSortOrder,
+        currentVideoSortField = videoSortField,
+        currentVideoSortOrder = videoSortOrder,
+        globalSettings = globalSettings,
+        showHiddenFolders = showHiddenFoldersInSheet,
+        isInsideFolder = isInsideSelectedFolder,
+        onApplyViewSort = { vm, lm, sf, so ->
+            viewModel.applyViewSortConfig(
+                newViewMode = vm,
+                newLayoutMode = lm,
+                newSortField = sf,
+                newSortOrder = so,
+                sortFoldersContext = (!isInsideSelectedFolder && vm != ViewMode.FILES)
+            )
+        },
+        onSelectFolderViewMode = { mode ->
+            viewModel.setFolderViewMode(mode)
+        },
+        onUpdateFolderLayoutStyles = { transform ->
+            viewModel.updateFolderLayoutStyles(transform)
+        },
+        onUpdateMetadataSettings = { transform ->
+            viewModel.updateGlobalSettings(transform)
+        },
+        onToggleShowHiddenFolders = { enabled ->
+            viewModel.setShowHiddenFolders(enabled)
+        },
+        progressController = controller,
+        externalScrim = true,
+        isOpen = isOpen,
+        onExitComplete = {
+            if (!controller.isOpen) {
+                isMounted = false
+            }
+        },
+        onDismiss = { controller.close() }
+    )
 }
 
 @Composable

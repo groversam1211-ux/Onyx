@@ -95,6 +95,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Job
 import androidx.compose.ui.Alignment
@@ -278,6 +279,16 @@ internal fun createSortSheetScrollGuard(
 @Stable
 class OnyxSortSheetProgressController {
     private var providerState by mutableStateOf<(() -> Float)?>(null)
+    var isOpen by mutableStateOf(false)
+        private set
+
+    fun open() {
+        isOpen = true
+    }
+
+    fun close() {
+        isOpen = false
+    }
 
     fun attach(provider: () -> Float) {
         providerState = provider
@@ -296,6 +307,49 @@ private class SortSheetHeightHolder(var value: Float = 0f)
 
 private val SortSheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
 private val SegmentedTrackOuterShape = RoundedCornerShape(14.dp)
+private val SortHandleShape = RoundedCornerShape(2.dp)
+private val SortSegmentShape = RoundedCornerShape(10.dp)
+private val SortChipShape = RoundedCornerShape(12.dp)
+private val SortVisibilityCardShape = RoundedCornerShape(14.dp)
+
+private val SortSheetOpenSpring = spring<Float>(
+    dampingRatio = 0.86f,
+    stiffness = 460f,
+    visibilityThreshold = 0.002f
+)
+private val SortSheetCloseSpring = spring<Float>(
+    dampingRatio = 0.96f,
+    stiffness = 560f,
+    visibilityThreshold = 0.002f
+)
+
+private val SortViewOptions = listOf(
+    ViewMode.ALL_FOLDERS to "Folders",
+    ViewMode.FILES to "All Videos"
+)
+private val FolderLayoutRows = listOf(
+    listOf(
+        FolderViewMode.CLEAN_LIST to Icons.AutoMirrored.Filled.FormatListBulleted,
+        FolderViewMode.COMPACT_LIST to Icons.Default.ViewHeadline
+    ),
+    listOf(
+        FolderViewMode.GLASS_POCKETS to Icons.Default.Layers,
+        FolderViewMode.FOLIO to Icons.Default.FolderCopy
+    )
+)
+private val FolderSortFields = listOf(
+    SortField.TITLE to "Name",
+    SortField.DATE to "Date Modified",
+    SortField.SIZE to "Total Size",
+    SortField.VIDEO_COUNT to "Video Count"
+)
+private val VideoSortFields = listOf(
+    SortField.TITLE to "Name",
+    SortField.DATE to "Date Added",
+    SortField.SIZE to "File Size",
+    SortField.LENGTH to "Duration",
+    SortField.PLAYED_TIME to "Last Played"
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -320,13 +374,15 @@ fun OnyxSortAndViewBottomSheet(
     onToggleShowHiddenFolders: (Boolean) -> Unit = {},
     progressController: OnyxSortSheetProgressController? = null,
     externalScrim: Boolean = false,
+    isOpen: Boolean = true,
+    onExitComplete: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val reducedMotion = rememberOnyxReducedMotion()
     val coroutineScope = rememberCoroutineScope()
     val contentScrollState = rememberScrollState()
-    val openProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val openProgress = remember { Animatable(if (reducedMotion && isOpen) 1f else 0f) }
     val dragOffsetPx = remember { Animatable(0f) }
     val liveDragOffsetPx = remember { mutableFloatStateOf(0f) }
     val isUserDragging = remember { mutableStateOf(false) }
@@ -336,6 +392,9 @@ fun OnyxSortAndViewBottomSheet(
     }
     val sheetHeightHolder = remember { SortSheetHeightHolder() }
     var isDismissing by remember { mutableStateOf(false) }
+    val isHostManaged = onExitComplete != null
+    val isInteractive = if (isHostManaged) isOpen && !isDismissing else !isDismissing
+    val isInteractiveState = rememberUpdatedState(isInteractive)
 
     val computeLiveProgress: () -> Float = remember {
         {
@@ -346,14 +405,47 @@ fun OnyxSortAndViewBottomSheet(
         }
     }
 
-    LaunchedEffect(reducedMotion) {
-        if (!isDismissing) {
+    LaunchedEffect(isOpen, reducedMotion) {
+        if (isHostManaged) {
+            settleJobHolder.job?.cancel()
+            settleJobHolder.job = null
+            if (isOpen) {
+                isDismissing = false
+                isUserDragging.value = false
+                liveDragOffsetPx.floatValue = 0f
+                dragOffsetPx.snapTo(0f)
+                if (reducedMotion) {
+                    openProgress.snapTo(1f)
+                } else {
+                    openProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = SortSheetOpenSpring
+                    )
+                }
+            } else {
+                val current = computeLiveProgress()
+                isUserDragging.value = false
+                liveDragOffsetPx.floatValue = 0f
+                dragOffsetPx.snapTo(0f)
+                openProgress.snapTo(current)
+                if (reducedMotion) {
+                    openProgress.snapTo(0f)
+                } else {
+                    openProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = SortSheetCloseSpring
+                    )
+                }
+                progressController?.detach(computeLiveProgress)
+                onExitComplete?.invoke()
+            }
+        } else if (!isDismissing) {
             if (reducedMotion) {
                 openProgress.snapTo(1f)
             } else {
                 openProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f)
+                    animationSpec = SortSheetOpenSpring
                 )
             }
         }
@@ -367,36 +459,39 @@ fun OnyxSortAndViewBottomSheet(
     }
 
     val dismissSmoothly: () -> Unit = {
-        if (!isDismissing) {
+        if (isInteractiveState.value) {
             isDismissing = true
-            val current = computeLiveProgress()
             settleJobHolder.job?.cancel()
-            settleJobHolder.job = coroutineScope.launch {
-                isUserDragging.value = false
-                liveDragOffsetPx.floatValue = 0f
-                if (reducedMotion) {
-                    dragOffsetPx.snapTo(0f)
-                    openProgress.snapTo(0f)
-                } else {
-                    dragOffsetPx.snapTo(0f)
-                    openProgress.snapTo(current)
-                    openProgress.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.92f,
-                            stiffness = 440f,
-                            visibilityThreshold = 0.005f
-                        )
-                    )
-                }
-                progressController?.detach(computeLiveProgress)
+            settleJobHolder.job = null
+            if (isHostManaged) {
+                // Immediately flip controller.isOpen = false so all pointer interception detaches
+                // on this exact frame while LaunchedEffect(isOpen) finishes the closing glide.
                 onDismiss()
+            } else {
+                val current = computeLiveProgress()
+                settleJobHolder.job = coroutineScope.launch {
+                    isUserDragging.value = false
+                    liveDragOffsetPx.floatValue = 0f
+                    if (reducedMotion) {
+                        dragOffsetPx.snapTo(0f)
+                        openProgress.snapTo(0f)
+                    } else {
+                        dragOffsetPx.snapTo(0f)
+                        openProgress.snapTo(current)
+                        openProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = SortSheetCloseSpring
+                        )
+                    }
+                    progressController?.detach(computeLiveProgress)
+                    onDismiss()
+                }
             }
         }
     }
 
     val snapBackOpen: () -> Unit = {
-        if (!isDismissing) {
+        if (isInteractiveState.value) {
             val startDrag = readDragOffsetPx()
             settleJobHolder.job?.cancel()
             settleJobHolder.job = coroutineScope.launch {
@@ -410,7 +505,7 @@ fun OnyxSortAndViewBottomSheet(
                     liveDragOffsetPx.floatValue = 0f
                     dragOffsetPx.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
+                        animationSpec = SortSheetOpenSpring
                     )
                 }
             }
@@ -418,7 +513,7 @@ fun OnyxSortAndViewBottomSheet(
     }
 
     val handleSheetRelease: (Float) -> Unit = { velocityY ->
-        if (!isDismissing) {
+        if (isInteractiveState.value) {
             val h = sheetHeightHolder.value.coerceAtLeast(1f)
             if (velocityY > 900f || readDragOffsetPx() > h * 0.28f) {
                 dismissSmoothly()
@@ -447,7 +542,7 @@ fun OnyxSortAndViewBottomSheet(
             isSheetDraggedDown = { readDragOffsetPx() > 0f },
             onSheetPreDrag = { deltaY ->
                 val cur = readDragOffsetPx()
-                if (cur > 0f) {
+                if (cur > 0f && isInteractiveState.value) {
                     beginOrContinueManualDrag()
                     val next = (cur + deltaY).coerceAtLeast(0f)
                     val consumed = next - cur
@@ -458,7 +553,7 @@ fun OnyxSortAndViewBottomSheet(
                 }
             },
             onSheetDragDelta = { deltaY ->
-                if (!isDismissing) {
+                if (isInteractiveState.value) {
                     beginOrContinueManualDrag()
                     liveDragOffsetPx.floatValue = (liveDragOffsetPx.floatValue + deltaY).coerceAtLeast(0f)
                 }
@@ -468,13 +563,13 @@ fun OnyxSortAndViewBottomSheet(
     }
 
     val headerDragState = rememberDraggableState { delta ->
-        if (!isDismissing && (delta > 0f || readDragOffsetPx() > 0f)) {
+        if (isInteractiveState.value && (delta > 0f || readDragOffsetPx() > 0f)) {
             beginOrContinueManualDrag()
             liveDragOffsetPx.floatValue = (liveDragOffsetPx.floatValue + delta).coerceAtLeast(0f)
         }
     }
 
-    BackHandler(enabled = !isDismissing) {
+    BackHandler(enabled = isInteractive) {
         dismissSmoothly()
     }
 
@@ -530,11 +625,16 @@ fun OnyxSortAndViewBottomSheet(
                             .background(Color.Black)
                     }
                 )
-                .clickable(
-                    interactionSource = scrimInteraction,
-                    indication = null,
-                    enabled = !isDismissing,
-                    onClick = dismissSmoothly
+                .then(
+                    if (isInteractive) {
+                        Modifier.clickable(
+                            interactionSource = scrimInteraction,
+                            indication = null,
+                            onClick = dismissSmoothly
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
         )
 
@@ -566,11 +666,6 @@ fun OnyxSortAndViewBottomSheet(
                         val h = size.height.coerceAtLeast(1f)
                         val closedOffset = (1f - open) * h
                         translationY = (closedOffset + readDragOffsetPx()).coerceAtLeast(-24f)
-                        val p = computeLiveProgress()
-                        val s = lerp(0.97f, 1.0f, p)
-                        scaleX = s
-                        scaleY = s
-                        transformOrigin = TransformOrigin(0.5f, 1f)
                     }
                     .clip(SortSheetShape)
                     .background(onyxTheme.modalSurfaceColor)
@@ -582,24 +677,32 @@ fun OnyxSortAndViewBottomSheet(
                     .navigationBarsPadding()
                     .testTag("onyx_sort_view_sheet")
             ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clickable(
-                            interactionSource = sheetTapBlocker,
-                            indication = null,
-                            onClick = {}
-                        )
-                )
+                if (isInteractive) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable(
+                                interactionSource = sheetTapBlocker,
+                                indication = null,
+                                onClick = {}
+                            )
+                    )
+                }
                 Column(modifier = Modifier.fillMaxWidth()) {
                 // Draggable grab handle + fixed header outside verticalScroll
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .draggable(
-                            state = headerDragState,
-                            orientation = Orientation.Vertical,
-                            onDragStopped = { velocity -> handleSheetRelease(velocity) }
+                        .then(
+                            if (isInteractive) {
+                                Modifier.draggable(
+                                    state = headerDragState,
+                                    orientation = Orientation.Vertical,
+                                    onDragStopped = { velocity -> handleSheetRelease(velocity) }
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
                         .padding(horizontal = 20.dp)
                 ) {
@@ -612,7 +715,7 @@ fun OnyxSortAndViewBottomSheet(
                         Box(
                             modifier = Modifier
                                 .size(width = 36.dp, height = 4.dp)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(SortHandleShape)
                                 .background(TextSecondary.copy(alpha = 0.35f))
                         )
                     }
@@ -632,7 +735,19 @@ fun OnyxSortAndViewBottomSheet(
                             fontSize = 19.sp,
                             color = TextPrimary
                         )
-                        IconButton(onClick = dismissSmoothly, modifier = Modifier.size(32.dp)) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .then(
+                                    if (isInteractive) {
+                                        Modifier.clickable(onClick = dismissSmoothly)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
                             Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary)
                         }
                     }
@@ -647,15 +762,9 @@ fun OnyxSortAndViewBottomSheet(
                             color = TextSecondary
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        val viewOptions = remember {
-                            listOf(
-                                ViewMode.ALL_FOLDERS to "Folders",
-                                ViewMode.FILES to "All Videos"
-                            )
-                        }
                         val selectedViewIndex = if (selectedViewMode == ViewMode.FILES) 1 else 0
                         GlidingSegmentedTrack(
-                            segmentCount = viewOptions.size,
+                            segmentCount = SortViewOptions.size,
                             selectedIndex = selectedViewIndex,
                             spacing = 8.dp,
                             reducedMotion = reducedMotion,
@@ -664,7 +773,7 @@ fun OnyxSortAndViewBottomSheet(
                             borderColor = onyxTheme.glassBorderColor,
                             pillColor = OnyxActivePill
                         ) {
-                            viewOptions.forEach { (mode, label) ->
+                            SortViewOptions.forEach { (mode, label) ->
                                 val active = (selectedViewMode == ViewMode.FILES && mode == ViewMode.FILES) ||
                                     (selectedViewMode != ViewMode.FILES && mode == ViewMode.ALL_FOLDERS)
                                 val contentColor by animateColorAsState(
@@ -678,27 +787,33 @@ fun OnyxSortAndViewBottomSheet(
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable(
-                                            interactionSource = optionInteraction,
-                                            indication = null
-                                        ) {
-                                            selectedViewMode = mode
-                                            val nextIsFoldersContext = !isInsideFolder && mode != ViewMode.FILES
-                                            val nextSortField = if (nextIsFoldersContext) {
-                                                currentFolderSortField
+                                        .clip(SortSegmentShape)
+                                        .then(
+                                            if (isInteractive) {
+                                                Modifier.clickable(
+                                                    interactionSource = optionInteraction,
+                                                    indication = null
+                                                ) {
+                                                    selectedViewMode = mode
+                                                    val nextIsFoldersContext = !isInsideFolder && mode != ViewMode.FILES
+                                                    val nextSortField = if (nextIsFoldersContext) {
+                                                        currentFolderSortField
+                                                    } else {
+                                                        currentVideoSortField
+                                                    }
+                                                    val nextSortOrder = if (nextIsFoldersContext) {
+                                                        currentFolderSortOrder
+                                                    } else {
+                                                        currentVideoSortOrder
+                                                    }
+                                                    selectedSortField = nextSortField
+                                                    selectedSortOrder = nextSortOrder
+                                                    onApplyViewSort(mode, selectedLayoutMode, nextSortField, nextSortOrder)
+                                                }
                                             } else {
-                                                currentVideoSortField
+                                                Modifier
                                             }
-                                            val nextSortOrder = if (nextIsFoldersContext) {
-                                                currentFolderSortOrder
-                                            } else {
-                                                currentVideoSortOrder
-                                            }
-                                            selectedSortField = nextSortField
-                                            selectedSortOrder = nextSortOrder
-                                            onApplyViewSort(mode, selectedLayoutMode, nextSortField, nextSortOrder)
-                                        }
+                                        )
                                         .padding(vertical = 10.dp)
                                         .testTag("view_mode_${mode.name.lowercase()}")
                                 ) {
@@ -728,19 +843,26 @@ fun OnyxSortAndViewBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .pointerInput(contentScrollState) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitFirstDown(
-                                        requireUnconsumed = false,
-                                        pass = PointerEventPass.Initial
-                                    )
-                                    contentScrollGuard.onPointerDown()
-                                }
+                        .then(
+                            if (isInteractive) {
+                                Modifier
+                                    .pointerInput(contentScrollState) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                awaitFirstDown(
+                                                    requireUnconsumed = false,
+                                                    pass = PointerEventPass.Initial
+                                                )
+                                                contentScrollGuard.onPointerDown()
+                                            }
+                                        }
+                                    }
+                                    .nestedScroll(contentScrollGuard)
+                            } else {
+                                Modifier
                             }
-                        }
-                        .nestedScroll(contentScrollGuard)
-                        .verticalScroll(contentScrollState)
+                        )
+                        .verticalScroll(contentScrollState, enabled = isInteractive)
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 24.dp)
                         .testTag("onyx_sort_view_sheet_body")
@@ -775,23 +897,11 @@ fun OnyxSortAndViewBottomSheet(
             )
             Spacer(modifier = Modifier.height(8.dp))
             if (isFoldersContext) {
-                val folderLayoutRows = remember {
-                    listOf(
-                        listOf(
-                            FolderViewMode.CLEAN_LIST to Icons.AutoMirrored.Filled.FormatListBulleted,
-                            FolderViewMode.COMPACT_LIST to Icons.Default.ViewHeadline
-                        ),
-                        listOf(
-                            FolderViewMode.GLASS_POCKETS to Icons.Default.Layers,
-                            FolderViewMode.FOLIO to Icons.Default.FolderCopy
-                        )
-                    )
-                }
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    folderLayoutRows.forEach { rowItems ->
+                    FolderLayoutRows.forEach { rowItems ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -828,17 +938,23 @@ fun OnyxSortAndViewBottomSheet(
                                             scaleX = s
                                             scaleY = s
                                         }
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(SortChipShape)
                                         .background(chipBgColor)
                                         .border(
                                             width = if (active) 1.1.dp else onyxTheme.glassBorderWidth,
                                             color = chipBorderColor,
-                                            shape = RoundedCornerShape(12.dp)
+                                            shape = SortChipShape
                                         )
-                                        .clickable {
-                                            selectedFolderViewMode = mode
-                                            onSelectFolderViewMode(mode)
-                                        }
+                                        .then(
+                                            if (isInteractive) {
+                                                Modifier.clickable {
+                                                    selectedFolderViewMode = mode
+                                                    onSelectFolderViewMode(mode)
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                         .padding(vertical = 10.dp, horizontal = 10.dp)
                                         .testTag("folder_layout_${mode.name.lowercase()}")
                                 ) {
@@ -929,11 +1045,17 @@ fun OnyxSortAndViewBottomSheet(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(
-                                    interactionSource = optionInteraction,
-                                    indication = null,
-                                    onClick = onSelect
+                                .clip(SortSegmentShape)
+                                .then(
+                                    if (isInteractive) {
+                                        Modifier.clickable(
+                                            interactionSource = optionInteraction,
+                                            indication = null,
+                                            onClick = onSelect
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                                 .padding(vertical = 9.dp, horizontal = 4.dp)
                                 .testTag("folder_layout_style_option_$idx")
@@ -1002,18 +1124,24 @@ fun OnyxSortAndViewBottomSheet(
                                     scaleX = s
                                     scaleY = s
                                 }
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(SortChipShape)
                                 .background(chipBgColor)
                                 .border(
                                     width = onyxTheme.glassBorderWidth,
                                     color = chipBorderColor,
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = SortChipShape
                                 )
-                                .clickable {
-                                    selectedLayoutMode = mode
-                                    val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
-                                    onApplyViewSort(vmToApply, mode, selectedSortField, selectedSortOrder)
-                                }
+                                .then(
+                                    if (isInteractive) {
+                                        Modifier.clickable {
+                                            selectedLayoutMode = mode
+                                            val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
+                                            onApplyViewSort(vmToApply, mode, selectedSortField, selectedSortOrder)
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .padding(vertical = 10.dp, horizontal = 4.dp)
                                 .testTag("layout_mode_${mode.name.lowercase()}")
                         ) {
@@ -1053,24 +1181,7 @@ fun OnyxSortAndViewBottomSheet(
                 color = TextSecondary
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val contextSortFields: List<Pair<SortField, String>> = remember(isFoldersContext) {
-                if (isFoldersContext) {
-                    listOf(
-                        SortField.TITLE to "Name",
-                        SortField.DATE to "Date Modified",
-                        SortField.SIZE to "Total Size",
-                        SortField.VIDEO_COUNT to "Video Count"
-                    )
-                } else {
-                    listOf(
-                        SortField.TITLE to "Name",
-                        SortField.DATE to "Date Added",
-                        SortField.SIZE to "File Size",
-                        SortField.LENGTH to "Duration",
-                        SortField.PLAYED_TIME to "Last Played"
-                    )
-                }
-            }
+            val contextSortFields = if (isFoldersContext) FolderSortFields else VideoSortFields
             FlowRow(
                 maxItemsInEachRow = if (isFoldersContext) 2 else 3,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1104,18 +1215,24 @@ fun OnyxSortAndViewBottomSheet(
                                 scaleX = s
                                 scaleY = s
                             }
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(SortChipShape)
                             .background(chipBgColor)
                             .border(
                                 width = onyxTheme.glassBorderWidth,
                                 color = chipBorderColor,
-                                shape = RoundedCornerShape(12.dp)
+                                shape = SortChipShape
                             )
-                            .clickable {
-                                selectedSortField = field
-                                val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
-                                onApplyViewSort(vmToApply, selectedLayoutMode, field, selectedSortOrder)
-                            }
+                            .then(
+                                if (isInteractive) {
+                                    Modifier.clickable {
+                                        selectedSortField = field
+                                        val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
+                                        onApplyViewSort(vmToApply, selectedLayoutMode, field, selectedSortOrder)
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(vertical = 10.dp, horizontal = 10.dp)
                             .testTag("sort_field_${field.name.lowercase()}")
                     ) {
@@ -1187,15 +1304,21 @@ fun OnyxSortAndViewBottomSheet(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(
-                                interactionSource = optionInteraction,
-                                indication = null
-                            ) {
-                                selectedSortOrder = order
-                                val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
-                                onApplyViewSort(vmToApply, selectedLayoutMode, selectedSortField, order)
-                            }
+                            .clip(SortSegmentShape)
+                            .then(
+                                if (isInteractive) {
+                                    Modifier.clickable(
+                                        interactionSource = optionInteraction,
+                                        indication = null
+                                    ) {
+                                        selectedSortOrder = order
+                                        val vmToApply = if (isInsideFolder) currentViewMode else selectedViewMode
+                                        onApplyViewSort(vmToApply, selectedLayoutMode, selectedSortField, order)
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(vertical = 10.dp)
                             .testTag("sort_order_${order.name.lowercase()}")
                     ) {
@@ -1235,16 +1358,21 @@ fun OnyxSortAndViewBottomSheet(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val visibilityCardShape = RoundedCornerShape(14.dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
-                        .clip(visibilityCardShape)
+                        .clip(SortVisibilityCardShape)
                         .background(onyxTheme.glassElevatedColor)
-                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, visibilityCardShape)
-                        .clickable { onToggleShowHiddenFolders(!showHiddenFolders) }
+                        .border(onyxTheme.glassBorderWidth, onyxTheme.glassBorderColor, SortVisibilityCardShape)
+                        .then(
+                            if (isInteractive) {
+                                Modifier.clickable { onToggleShowHiddenFolders(!showHiddenFolders) }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("sort_sheet_show_hidden_folders_row")
                 ) {
@@ -1278,7 +1406,8 @@ fun OnyxSortAndViewBottomSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     com.example.ui.components.OnyxSwitch(
                         checked = showHiddenFolders,
-                        onCheckedChange = onToggleShowHiddenFolders,
+                        onCheckedChange = { if (isInteractive) onToggleShowHiddenFolders(it) },
+                        interactive = isInteractive,
                         modifier = Modifier.testTag("sort_sheet_show_hidden_folders_switch")
                     )
                 }
@@ -1305,6 +1434,7 @@ fun OnyxSortAndViewBottomSheet(
                     MetadataCheckboxRow(
                         label = "Video Count",
                         checked = globalSettings.showFolderVideoCount,
+                        interactive = isInteractive,
                         onCheckedChange = { checked ->
                             onUpdateMetadataSettings { it.copy(showFolderVideoCount = checked) }
                         }
@@ -1312,6 +1442,7 @@ fun OnyxSortAndViewBottomSheet(
                     MetadataCheckboxRow(
                         label = "Folder Size",
                         checked = globalSettings.showFolderTotalSize,
+                        interactive = isInteractive,
                         onCheckedChange = { checked ->
                             onUpdateMetadataSettings { it.copy(showFolderTotalSize = checked) }
                         }
@@ -1319,6 +1450,7 @@ fun OnyxSortAndViewBottomSheet(
                     MetadataCheckboxRow(
                         label = "NEW Tag on Recent Folders",
                         checked = globalSettings.showFolderNewTag,
+                        interactive = isInteractive,
                         onCheckedChange = { checked ->
                             onUpdateMetadataSettings { it.copy(showFolderNewTag = checked) }
                         }
@@ -1327,6 +1459,7 @@ fun OnyxSortAndViewBottomSheet(
                     MetadataCheckboxRow(
                         label = "Resolution Badge (4K / 1080p)",
                         checked = globalSettings.showResolutionBadge,
+                        interactive = isInteractive,
                         onCheckedChange = { checked ->
                             onUpdateMetadataSettings { it.copy(showResolutionBadge = checked) }
                         }
@@ -1334,6 +1467,7 @@ fun OnyxSortAndViewBottomSheet(
                     MetadataCheckboxRow(
                         label = "File Size (MB / GB)",
                         checked = globalSettings.showFileSize,
+                        interactive = isInteractive,
                         onCheckedChange = { checked ->
                             onUpdateMetadataSettings { it.copy(showFileSize = checked) }
                         }
@@ -1341,6 +1475,7 @@ fun OnyxSortAndViewBottomSheet(
                     MetadataCheckboxRow(
                         label = "File Extension (MKV / MP4)",
                         checked = globalSettings.showFileExtension,
+                        interactive = isInteractive,
                         onCheckedChange = { checked ->
                             onUpdateMetadataSettings { it.copy(showFileExtension = checked) }
                         }
@@ -1348,6 +1483,7 @@ fun OnyxSortAndViewBottomSheet(
                     MetadataCheckboxRow(
                         label = "NEW Tag on Recent Videos",
                         checked = globalSettings.showNewTag,
+                        interactive = isInteractive,
                         onCheckedChange = { checked ->
                             onUpdateMetadataSettings { it.copy(showNewTag = checked) }
                         }
@@ -1367,6 +1503,7 @@ fun OnyxSortAndViewBottomSheet(
 private fun MetadataCheckboxRow(
     label: String,
     checked: Boolean,
+    interactive: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val onyxTheme = LocalOnyxThemeState.current
@@ -1375,7 +1512,13 @@ private fun MetadataCheckboxRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .then(
+                if (interactive) {
+                    Modifier.clickable { onCheckedChange(!checked) }
+                } else {
+                    Modifier
+                }
+            )
             .padding(vertical = 4.dp)
     ) {
         Text(
@@ -1386,7 +1529,8 @@ private fun MetadataCheckboxRow(
         )
         com.example.ui.components.OnyxSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = { if (interactive) onCheckedChange(it) },
+            interactive = interactive
         )
     }
 }

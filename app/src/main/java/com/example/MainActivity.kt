@@ -257,24 +257,25 @@ class MainActivity : ComponentActivity() {
         }
         viewModel.updateDeviceRefreshRateHz(selection.detectedRefreshRateHz)
 
-        // On Android 11+ (API 30+), SurfaceFlinger's RefreshRateSelector, ARR, and OEM DFPS
-        // controllers (such as Xiaomi vayu 30/50/60/90/120Hz) natively run UI windows at the
-        // system refresh rate when no forced modeId/refreshRate override is set. Pinning a 120Hz
-        // modeId or preferredRefreshRate while the system is capped at 90Hz causes SurfaceFlinger/DFPS
-        // to reject the vote and drop Home/Folders to 30Hz (120/4). Keep 0/0f on API 30+ and
-        // whenever the Video Player is open.
-        val shouldYieldToSystemPolicy = isPlayerOpen || Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        // Request the safe native-resolution mode selected by selectAdaptivePeakDisplayMode,
+        // which strictly respects battery saver (returns 0/0f) and system refresh-rate caps
+        // (peak_refresh_rate / user_refresh_rate / miui_refresh_rate) so capped devices (e.g.
+        // 90Hz-capped 120Hz panels) are never forced above their system cap. Yield to OS policy
+        // only while the Video Player is open so video frame-rate matching stays untouched.
+        val shouldYieldToSystemPolicy = isPlayerOpen
         val targetModeId = if (shouldYieldToSystemPolicy) 0 else selection.preferredDisplayModeId
         val targetRefreshRate = if (shouldYieldToSystemPolicy) 0f else selection.preferredRefreshRate
 
-        val attrs = window.attributes
-        if (
-            attrs.preferredDisplayModeId != targetModeId ||
-            attrs.preferredRefreshRate != targetRefreshRate
-        ) {
-            attrs.preferredDisplayModeId = targetModeId
-            attrs.preferredRefreshRate = targetRefreshRate
-            window.attributes = attrs
+        runCatching {
+            val attrs = window.attributes
+            if (
+                attrs.preferredDisplayModeId != targetModeId ||
+                attrs.preferredRefreshRate != targetRefreshRate
+            ) {
+                attrs.preferredDisplayModeId = targetModeId
+                attrs.preferredRefreshRate = targetRefreshRate
+                window.attributes = attrs
+            }
         }
     }
 

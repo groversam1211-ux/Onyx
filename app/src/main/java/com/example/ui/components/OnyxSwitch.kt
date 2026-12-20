@@ -44,7 +44,8 @@ fun OnyxSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    interactive: Boolean = true
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val isLight = onyxTheme.isLightTheme
@@ -122,7 +123,7 @@ fun OnyxSwitch(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                enabled = enabled,
+                enabled = enabled && interactive,
                 role = Role.Switch,
                 onClick = { onCheckedChange(!checked) }
             )
