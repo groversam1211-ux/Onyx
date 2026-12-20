@@ -408,6 +408,7 @@ fun NocturneLibraryScreen(
     val topOverflowMenuState = remember { OnyxTopOverflowMenuState() }
 
     var showSortAndViewSheet by remember { mutableStateOf(false) }
+    val sortSheetProgressState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var showAppThemeModal by remember { mutableStateOf(false) }
     var showUrlStreamModal by remember { mutableStateOf(false) }
     var showGesturesHubModal by remember { mutableStateOf(false) }
@@ -729,9 +730,29 @@ fun NocturneLibraryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(onyxTheme.canvasBackgroundBrush)
+            .background(if (onyxTheme.isLightTheme) Color(0xFF14151A) else Color.Black)
             .testTag("nocturne_library_root")
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = sortSheetProgressState.floatValue.coerceIn(0f, 1f)
+                    val s = androidx.compose.ui.util.lerp(1f, 0.955f, p)
+                    scaleX = s
+                    scaleY = s
+                    translationY = 8.dp.toPx() * p
+                    if (p > 0.005f) {
+                        shape = RoundedCornerShape(
+                            topStart = (22f * p).dp,
+                            topEnd = (22f * p).dp
+                        )
+                        clip = true
+                    } else {
+                        clip = false
+                    }
+                }
+        ) {
         // Scrollable content + canvas background layer (sole Haze source when floating glass bottom bar is active)
         Box(
             modifier = Modifier
@@ -2079,6 +2100,7 @@ fun NocturneLibraryScreen(
                 .align(Alignment.TopCenter)
                 .padding(top = 72.dp)
         )
+        }
 
         // 5. SHEETS & DIALOGS
         if (showSortAndViewSheet) {
@@ -2129,6 +2151,7 @@ fun NocturneLibraryScreen(
                 onToggleShowHiddenFolders = { enabled ->
                     viewModel.setShowHiddenFolders(enabled)
                 },
+                sheetProgressState = sortSheetProgressState,
                 onDismiss = { showSortAndViewSheet = false }
             )
         }
@@ -4186,11 +4209,6 @@ internal fun OnyxHomeTabContent(
                     val folioStyle = folderLayoutStyles.folio
                     val isMiniFolio = folioStyle == FolioFolderStyle.MINI
                     val folioColumnCount = if (isMiniFolio) 3 else 2
-                    val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val folioBottomPadding = maxOf(
-                        folderBottomPadding,
-                        (if (isFolderSelectMode) 216.dp else 136.dp) + navBarBottomInset
-                    )
                     key(folioColumnCount) {
                         val activeFolioGridState = if (isMiniFolio) {
                             rememberOnyxLazyGridState(prefetchLineCount = 2)
@@ -4251,7 +4269,7 @@ internal fun OnyxHomeTabContent(
                                     start = 16.dp,
                                     end = 16.dp,
                                     top = 4.dp,
-                                    bottom = folioBottomPadding
+                                    bottom = folderBottomPadding
                                 ),
                                 horizontalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(
