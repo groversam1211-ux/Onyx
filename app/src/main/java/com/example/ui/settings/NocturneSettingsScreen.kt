@@ -3929,7 +3929,11 @@ private fun SubtitleSettingsSubScreen(
                 )
                 Spacer(modifier = Modifier.height(7.dp))
                 Text(
-                    text = "Applies to SRT & VTT subtitles • ASS/SSA keeps embedded styling",
+                    text = if (subtitleCustomization.nativeAssStylingEnabled) {
+                        "Applies to SRT & VTT • Disable Native ASS below to style ASS/SSA"
+                    } else {
+                        "Applies to SRT, VTT & ASS/SSA • Image-based PGS/VobSub cannot be restyled"
+                    },
                     fontFamily = InterFontFamily,
                     fontSize = 11.5.sp,
                     color = TextSecondary,
@@ -3987,7 +3991,22 @@ private fun SubtitleSettingsSubScreen(
                             style = style,
                             subtitleCustomization = subtitleCustomization,
                             selected = subtitleCustomization.style == style,
-                            onClick = { onUpdateSub { it.copy(style = style) } },
+                            onClick = {
+                                onUpdateSub { current ->
+                                    val nextOpacity = if (
+                                        style != OnyxSubtitleStyle.PURE_FLOATING &&
+                                        current.backgroundOpacity <= 0.01f
+                                    ) {
+                                        0.55f
+                                    } else {
+                                        current.backgroundOpacity
+                                    }
+                                    current.copy(
+                                        style = style,
+                                        backgroundOpacity = nextOpacity
+                                    )
+                                }
+                            },
                             modifier = Modifier
                                 .width(128.dp)
                                 .testTag("subtitle_style_${style.name.lowercase()}")
@@ -4177,9 +4196,9 @@ private fun SubtitleSettingsSubScreen(
                     )
                 }
                 Slider(
-                    value = subtitleCustomization.backgroundOpacity,
-                    onValueChange = { op -> onUpdateSub { it.copy(backgroundOpacity = op) } },
-                    valueRange = 0f..0.90f,
+                    value = subtitleCustomization.backgroundOpacity.coerceIn(0f, 1.0f),
+                    onValueChange = { op -> onUpdateSub { it.copy(backgroundOpacity = op.coerceIn(0f, 1.0f)) } },
+                    valueRange = 0f..1.0f,
                     colors = sliderColors,
                     modifier = Modifier.testTag("subtitle_bg_opacity_slider")
                 )

@@ -968,6 +968,7 @@ class PlayerEngineManager(
     private var isSpeedHoldActive: Boolean = false
     private var parsedExternalSubtitles: List<SubtitleCue> = emptyList()
     private var exoNativeCueText: String? = null
+    private var exoNativeCueMarkup: String? = null
 
     private val _currentVideo = MutableStateFlow<VideoItem?>(null)
     val currentVideo: StateFlow<VideoItem?> = _currentVideo.asStateFlow()
@@ -1101,6 +1102,9 @@ class PlayerEngineManager(
 
     private val _activeSubtitleText = MutableStateFlow<String?>(null)
     val activeSubtitleText: StateFlow<String?> = _activeSubtitleText.asStateFlow()
+
+    private val _activeSubtitleMarkup = MutableStateFlow<String?>(null)
+    val activeSubtitleMarkup: StateFlow<String?> = _activeSubtitleMarkup.asStateFlow()
 
     private val _activeBitmapCues = MutableStateFlow<List<Cue>>(emptyList())
     val activeBitmapCues: StateFlow<List<Cue>> = _activeBitmapCues.asStateFlow()
@@ -1753,13 +1757,16 @@ class PlayerEngineManager(
             if (_isActiveAssTrackRenderedByLibass.value && parsedExternalSubtitles.isEmpty()) {
                 clearBitmapCueState()
                 exoNativeCueText = null
+                exoNativeCueMarkup = null
                 _activeSubtitleText.value = null
+                _activeSubtitleMarkup.value = null
                 return
             }
             cachedRawExoCues = cueGroup.cues
             latestBitmapCustomization = prefs.subtitleCustomization
             recomputeActiveBitmapCuesFromCache()
             exoNativeCueText = OnyxAssSupport.formatSanitizedFallbackCuesText(cueGroup.cues)
+            exoNativeCueMarkup = OnyxAssSupport.formatSanitizedFallbackCuesMarkup(cueGroup.cues)
             updateActiveSubtitleCue(_currentPositionMs.value)
         }
 
@@ -2806,10 +2813,12 @@ class PlayerEngineManager(
         extractionRetryStage = initialExtractionRetryStageFor(video, streamQuality)
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        exoNativeCueMarkup = null
         clearBitmapCueState()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
+        _activeSubtitleMarkup.value = null
         _pendingResumePromptPositionMs.value = null
         activeHttpRequestHeaders = (streamQuality?.httpHeaders?.takeIf { it.isNotEmpty() } ?: streamQuality?.requestHeaders)
             .orEmpty()
@@ -2902,6 +2911,7 @@ class PlayerEngineManager(
         extractionRetryStage = initialExtractionRetryStageFor(video, streamQuality)
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        exoNativeCueMarkup = null
         totalDroppedVideoFrames = 0L
         clearAbRepeat(showToast = false)
         _chapters.value = emptyList()
@@ -2909,6 +2919,7 @@ class PlayerEngineManager(
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
+        _activeSubtitleMarkup.value = null
         _pendingResumePromptPositionMs.value = null
         _hasRenderedFirstFrame.value = false
         _hasVideoTrack.value = false
@@ -3004,6 +3015,7 @@ class PlayerEngineManager(
         extractionRetryStage = initialExtractionRetryStageFor(video, streamQuality)
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        exoNativeCueMarkup = null
         totalDroppedVideoFrames = 0L
         _liveTelemetry.value = _liveTelemetry.value.copy(
             droppedFrames = 0,
@@ -3018,6 +3030,7 @@ class PlayerEngineManager(
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
+        _activeSubtitleMarkup.value = null
         _pendingResumePromptPositionMs.value = null
         pendingRemoteProbeJob?.cancel()
         pendingRemoteProbeJob = null
@@ -3199,9 +3212,11 @@ class PlayerEngineManager(
             savedSubPref != null && (!savedSubPref.enabled || savedSubPref.mode == SavedSubtitleMode.OFF) -> {
                 _subtitlesEnabled.value = false
                 exoNativeCueText = null
+                exoNativeCueMarkup = null
                 parsedExternalSubtitles = emptyList()
                 _externalSubtitleName.value = null
                 _activeSubtitleText.value = null
+                _activeSubtitleMarkup.value = null
                 player.trackSelectionParameters = player.trackSelectionParameters
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -3246,9 +3261,11 @@ class PlayerEngineManager(
             prefSubCode == OnyxMediaLanguages.CODE_OFF -> {
                 _subtitlesEnabled.value = false
                 exoNativeCueText = null
+                exoNativeCueMarkup = null
                 parsedExternalSubtitles = emptyList()
                 _externalSubtitleName.value = null
                 _activeSubtitleText.value = null
+                _activeSubtitleMarkup.value = null
                 player.trackSelectionParameters = player.trackSelectionParameters
                     .buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -3573,10 +3590,12 @@ class PlayerEngineManager(
         totalDroppedVideoFrames = 0L
         parsedExternalSubtitles = emptyList()
         exoNativeCueText = null
+        exoNativeCueMarkup = null
         clearBitmapCueState()
         _externalSubtitleName.value = null
         _externalAudioName.value = null
         _activeSubtitleText.value = null
+        _activeSubtitleMarkup.value = null
         _pendingResumePromptPositionMs.value = null
         clearPlaybackError()
         _hasRenderedFirstFrame.value = false
@@ -5576,11 +5595,18 @@ class PlayerEngineManager(
                         val m = timeRegex.find(lines[timeIdx]) ?: continue
                         val startMs = parseTimestampMs(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
                         val endMs = parseTimestampMs(m.groupValues[5], m.groupValues[6], m.groupValues[7], m.groupValues[8])
-                        val cueText = lines.drop(timeIdx + 1).joinToString("\n")
-                            .replace(Regex("<[^>]*>"), "")
-                            .trim()
-                        if (cueText.isNotEmpty() && endMs > startMs) {
-                            cues.add(SubtitleCue(startTimeMs = startMs, endTimeMs = endMs, text = cueText))
+                        val rawBody = lines.drop(timeIdx + 1).joinToString("\n")
+                        val markup = OnyxAssSupport.sanitizeFallbackCueMarkup(rawBody)
+                        val plain = OnyxAssSupport.stripSubtitleMarkupTags(markup)
+                        if (!plain.isNullOrEmpty() && !markup.isNullOrEmpty() && endMs > startMs) {
+                            cues.add(
+                                SubtitleCue(
+                                    startTimeMs = startMs,
+                                    endTimeMs = endMs,
+                                    text = plain,
+                                    markupText = markup
+                                )
+                            )
                         }
                     }
                 }
@@ -5600,6 +5626,7 @@ class PlayerEngineManager(
     private fun updateActiveSubtitleCue(positionMs: Long) {
         if (!_subtitlesEnabled.value) {
             _activeSubtitleText.value = null
+            _activeSubtitleMarkup.value = null
             _activeBitmapCues.value = emptyList()
             return
         }
@@ -5610,11 +5637,14 @@ class PlayerEngineManager(
                 effectiveMs in it.startTimeMs..it.endTimeMs
             }
             _activeSubtitleText.value = match?.text
+            _activeSubtitleMarkup.value = match?.markupText
         } else if (_isActiveAssTrackRenderedByLibass.value) {
             _activeBitmapCues.value = emptyList()
             _activeSubtitleText.value = null
+            _activeSubtitleMarkup.value = null
         } else {
             _activeSubtitleText.value = exoNativeCueText
+            _activeSubtitleMarkup.value = exoNativeCueMarkup
         }
     }
 
@@ -5658,12 +5688,22 @@ class PlayerEngineManager(
             _subtitlesEnabled.value = true
             parsedExternalSubtitles = emptyList()
             exoNativeCueText = null
+            exoNativeCueMarkup = null
             _activeSubtitleText.value = null
+            _activeSubtitleMarkup.value = null
             clearBitmapCueState()
             _externalSubtitleName.value = null
             currentExternalSubtitleUriString = null
             hasRestoredSubtitlesForCurrentVideo = true
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            val selectedFormat = group.getTrackFormat(track.trackIndex)
+            if (activeAssHandler == null ||
+                !nativeAssStylingEnabled ||
+                !OnyxAssSupport.isAssSubtitleFormat(selectedFormat)
+            ) {
+                _isActiveAssTrackRenderedByLibass.value = false
+                OnyxAssSupport.pushImmediateAssVideoTime(activeAssHandler, -1L)
+            }
 
             val videoKey = _currentVideo.value?.uri?.toString()
             if (!videoKey.isNullOrBlank()) {
@@ -6729,7 +6769,8 @@ class PlayerEngineManager(
                             else -> "Subtitle $subIndexNumber"
                         }
                         val lang = langName ?: (format.language?.trim()?.takeIf { it.isNotEmpty() } ?: "und")
-                        val codec = formatSubtitleCodecLabel(format.sampleMimeType)
+                        val effectiveMime = OnyxAssSupport.resolveEffectiveSubtitleMimeType(format)
+                        val codec = OnyxAssSupport.formatSubtitleFormatLabel(effectiveMime)
                         val textSeqIndex = subList.size
                         subList.add(
                             TrackItem(
@@ -6743,7 +6784,8 @@ class PlayerEngineManager(
                                 formatId = format.id,
                                 rawLanguage = format.language,
                                 rawLabel = format.label,
-                                textTrackIndex = textSeqIndex
+                                textTrackIndex = textSeqIndex,
+                                mimeType = effectiveMime
                             )
                         )
                     }
@@ -7084,20 +7126,7 @@ class PlayerEngineManager(
     }
 
     private fun formatSubtitleCodecLabel(sampleMimeType: String?): String {
-        val normalized = sampleMimeType?.trim()?.lowercase(Locale.ROOT) ?: return "SRT"
-        return when (normalized) {
-            MimeTypes.TEXT_SSA -> "ASS/SSA"
-            MimeTypes.APPLICATION_PGS -> "PGS"
-            MimeTypes.APPLICATION_VOBSUB -> "VobSub"
-            MimeTypes.APPLICATION_DVBSUBS -> "DVB"
-            MimeTypes.APPLICATION_SUBRIP -> "SRT"
-            MimeTypes.TEXT_VTT -> "WebVTT"
-            MimeTypes.APPLICATION_TTML -> "TTML"
-            MimeTypes.APPLICATION_TX3G -> "TX3G"
-            MimeTypes.APPLICATION_CEA608 -> "CEA-608"
-            MimeTypes.APPLICATION_CEA708 -> "CEA-708"
-            else -> normalized.substringAfter('/').removePrefix("x-").uppercase(Locale.ROOT)
-        }
+        return OnyxAssSupport.formatSubtitleFormatLabel(mimeType = sampleMimeType)
     }
 
     private fun verifyAndRecoverMissingAudioTrack(player: ExoPlayer) {

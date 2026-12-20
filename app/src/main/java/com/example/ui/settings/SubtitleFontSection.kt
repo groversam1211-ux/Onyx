@@ -576,25 +576,8 @@ internal fun OnyxMiniCinemaSubtitlePreview(
     val duskHorizon = lerp(Color(0xFF7B5B53), accentColor, if (onyxTheme.isLightTheme) 0.10f else 0.06f)
     val lowerShadow = Color(0xFF171B24)
 
-    // Guarantee each container style stays visibly recognizable in the hero preview
-    // even when Background Opacity is dialed to 0%, without altering real playback.
-    val previewCustomization = remember(subtitleCustomization) {
-        val styleFloor = when (subtitleCustomization.style) {
-            OnyxSubtitleStyle.ONYX_PILL -> 0.30f
-            OnyxSubtitleStyle.OBSIDIAN_GLASS -> 0.34f
-            OnyxSubtitleStyle.MINIMALIST_BAR -> 0.32f
-            OnyxSubtitleStyle.CINEMA_BRACKETS -> 0.28f
-            OnyxSubtitleStyle.SOFT_CINEMA_RIBBON -> 0.34f
-            OnyxSubtitleStyle.CHAMFERED_PLATE -> 0.72f
-            OnyxSubtitleStyle.PURE_FLOATING -> 0f
-        }
-        val effectiveOpacity = if (subtitleCustomization.style == OnyxSubtitleStyle.PURE_FLOATING) {
-            subtitleCustomization.backgroundOpacity
-        } else {
-            subtitleCustomization.backgroundOpacity.coerceAtLeast(styleFloor)
-        }
-        subtitleCustomization.copy(backgroundOpacity = effectiveOpacity)
-    }
+    // Keep the preview strictly faithful to actual playback (no hidden opacity floor mismatch).
+    val previewCustomization = subtitleCustomization
 
     Box(
         modifier = modifier

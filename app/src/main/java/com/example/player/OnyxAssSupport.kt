@@ -1,5 +1,9 @@
 package com.example.player
 
+import android.graphics.Typeface
+import android.text.Spanned
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -63,26 +67,131 @@ internal object OnyxAssSupport {
         return numberCount >= 2 || (allowContinuationCommands && tokens.size == 1 && firstCmd == "c")
     }
 
+    private val NON_STYLE_HTML_TAG_REGEX = Regex("<(?!/?(?:i|b|u)\\b)[^>]+>", RegexOption.IGNORE_CASE)
+    private val SAFE_STYLE_TAG_REGEX = Regex("<(/?)(i|b|u)>", RegexOption.IGNORE_CASE)
+    private val ASS_LINE_BREAK_REGEX = Regex("\\\\[Nn]")
+    private val ASS_HARD_SPACE_REGEX = Regex("\\\\h")
+    private val ASS_SUBTITLE_MIMES = setOf(
+        MimeTypes.TEXT_SSA.lowercase(),
+        "text/x-ass",
+        "application/x-ssa"
+    )
+    private val BITMAP_SUBTITLE_MIMES = setOf(
+        MimeTypes.APPLICATION_PGS.lowercase(),
+        MimeTypes.APPLICATION_VOBSUB.lowercase(),
+        MimeTypes.APPLICATION_DVBSUBS.lowercase()
+    )
+
     fun sanitizeFallbackCueText(rawText: String?): String? {
         if (rawText.isNullOrBlank()) return null
         val cleaned = rawText
             .replace(ASS_OVERRIDE_TAG_REGEX, "")
+            .replace(ASS_LINE_BREAK_REGEX, "\n")
+            .replace(ASS_HARD_SPACE_REGEX, " ")
             .replace(HTML_STYLE_TAG_REGEX, "")
             .replace("\r\n", "\n")
             .replace('\r', '\n')
+        return filterVectorDrawingLines(cleaned)
+    }
+
+    /**
+     * Sanitizes SRT/VTT/ASS cue text for Onyx's custom Compose renderer while preserving
+     * ONLY safe inline emphasis tags (<i>, <b>, <u>) and Media3 Spanned italic/bold/underline
+     * spans. Inline color/font/size tags (<font>, <c>, ASS override blocks) and vector drawing
+     * lines are strictly stripped so Onyx's custom color, font size, font family, and pill
+     * background always take precedence.
+     */
+    fun sanitizeFallbackCueMarkup(rawText: CharSequence?): String? {
+        if (rawText.isNullOrBlank()) return null
+        val withInlineTags = if (rawText is Spanned) {
+            convertSpansToSafeMarkup(rawText)
+        } else {
+            rawText.toString()
+        }
+        val cleaned = withInlineTags
+            .replace(ASS_OVERRIDE_TAG_REGEX, "")
+            .replace(ASS_LINE_BREAK_REGEX, "\n")
+            .replace(ASS_HARD_SPACE_REGEX, " ")
+            .replace(NON_STYLE_HTML_TAG_REGEX, "")
+            .replace(SAFE_STYLE_TAG_REGEX) { match ->
+                "<${match.groupValues[1]}${match.groupValues[2].lowercase()}>"
+            }
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+        return filterVectorDrawingLines(cleaned, stripTagsWhenCheckingVectors = true)
+    }
+
+    fun stripSubtitleMarkupTags(markup: String?): String? {
+        if (markup.isNullOrBlank()) return null
+        val stripped = markup.replace(HTML_STYLE_TAG_REGEX, "").trim()
+        return stripped.ifEmpty { null }
+    }
+
+    private fun convertSpansToSafeMarkup(spanned: Spanned): String {
+        val len = spanned.length
+        if (len == 0) return ""
+        val opensAt = arrayOfNulls<ArrayList<String>>(len + 1)
+        val closesAt = arrayOfNulls<ArrayList<String>>(len + 1)
+
+        fun addRange(tag: String, start: Int, end: Int) {
+            val s = start.coerceIn(0, len)
+            val e = end.coerceIn(0, len)
+            if (e <= s) return
+            (opensAt[s] ?: ArrayList<String>(2).also { opensAt[s] = it }).add("<$tag>")
+            (closesAt[e] ?: ArrayList<String>(2).also { closesAt[e] = it }).add(0, "</$tag>")
+        }
+
+        val styleSpans = spanned.getSpans(0, len, StyleSpan::class.java)
+        for (span in styleSpans) {
+            val start = spanned.getSpanStart(span)
+            val end = spanned.getSpanEnd(span)
+            when (span.style) {
+                Typeface.ITALIC -> addRange("i", start, end)
+                Typeface.BOLD -> addRange("b", start, end)
+                Typeface.BOLD_ITALIC -> {
+                    addRange("b", start, end)
+                    addRange("i", start, end)
+                }
+            }
+        }
+        val underlineSpans = spanned.getSpans(0, len, UnderlineSpan::class.java)
+        for (span in underlineSpans) {
+            addRange("u", spanned.getSpanStart(span), spanned.getSpanEnd(span))
+        }
+
+        val sb = StringBuilder(len + 16)
+        for (i in 0..len) {
+            closesAt[i]?.forEach { sb.append(it) }
+            opensAt[i]?.forEach { sb.append(it) }
+            if (i < len) {
+                sb.append(spanned[i])
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun filterVectorDrawingLines(
+        cleaned: String,
+        stripTagsWhenCheckingVectors: Boolean = false
+    ): String? {
         val lines = cleaned.split('\n')
         val keptLines = ArrayList<String>(lines.size)
         var inVectorDrawingBlock = false
         for (rawLine in lines) {
             val trimmed = rawLine.trim()
+            val plainCheck = if (stripTagsWhenCheckingVectors) {
+                trimmed.replace(HTML_STYLE_TAG_REGEX, "").trim()
+            } else {
+                trimmed
+            }
             when {
-                trimmed.isEmpty() -> {
+                plainCheck.isEmpty() -> {
                     inVectorDrawingBlock = false
                     if (keptLines.isNotEmpty()) {
                         keptLines.add("")
                     }
                 }
-                isAssVectorDrawingLine(trimmed, allowContinuationCommands = inVectorDrawingBlock) -> {
+                isAssVectorDrawingLine(plainCheck, allowContinuationCommands = inVectorDrawingBlock) -> {
                     inVectorDrawingBlock = true
                 }
                 else -> {
@@ -133,10 +242,189 @@ internal object OnyxAssSupport {
         return seenTexts.joinToString("\n")
     }
 
+    fun formatSanitizedFallbackCuesMarkup(cues: List<Cue>): String? {
+        if (cues.isEmpty()) return null
+        val seenPlain = LinkedHashSet<String>(cues.size)
+        val markupLines = ArrayList<String>(cues.size)
+        for (cue in cues) {
+            val cleanMarkup = sanitizeFallbackCueMarkup(cue.text) ?: continue
+            val plainKey = stripSubtitleMarkupTags(cleanMarkup) ?: continue
+            if (!seenPlain.add(plainKey)) continue
+            markupLines.add(cleanMarkup)
+        }
+        if (markupLines.isEmpty()) return null
+        return markupLines.joinToString("\n")
+    }
+
+    private val SUBRIP_TOKEN_REGEX = Regex("""\b(?:subrip|srt)\b""")
+    private val ASS_TOKEN_REGEX = Regex("""\b(?:ssa|ass)\b""")
+    private val VTT_TOKEN_REGEX = Regex("""\b(?:webvtt|vtt)\b""")
+    private val TTML_TOKEN_REGEX = Regex("""\b(?:ttml|dfxp)\b""")
+    private val TX3G_TOKEN_REGEX = Regex("""\b(?:tx3g|mov_text)\b""")
+    private val PGS_TOKEN_REGEX = Regex("""\b(?:pgs|hdmv_pgs_subtitle)\b""")
+    private val VOBSUB_TOKEN_REGEX = Regex("""\b(?:vobsub|dvd_subtitle)\b""")
+    private val DVBSUB_TOKEN_REGEX = Regex("""\b(?:dvbsubs|dvb_subtitle|dvb)\b""")
+    private val CEA608_TOKEN_REGEX = Regex("""\b(?:cea[-_]?608|eia[-_]?608)\b""")
+    private val CEA708_TOKEN_REGEX = Regex("""\b(?:cea[-_]?708|eia[-_]?708)\b""")
+
+    private fun normalizeKnownSubtitleMime(raw: String?): String? {
+        val lower = raw?.trim()?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            ?: return null
+        if (lower == MimeTypes.APPLICATION_MEDIA3_CUES.lowercase(java.util.Locale.ROOT)) {
+            return null
+        }
+        return when {
+            lower == MimeTypes.APPLICATION_SUBRIP.lowercase(java.util.Locale.ROOT) ||
+                lower == "text/srt" -> MimeTypes.APPLICATION_SUBRIP
+            lower in ASS_SUBTITLE_MIMES || lower == "application/x-ass" -> MimeTypes.TEXT_SSA
+            lower == MimeTypes.TEXT_VTT.lowercase(java.util.Locale.ROOT) -> MimeTypes.TEXT_VTT
+            lower == MimeTypes.APPLICATION_TTML.lowercase(java.util.Locale.ROOT) ||
+                lower == "text/ttml" -> MimeTypes.APPLICATION_TTML
+            lower == MimeTypes.APPLICATION_TX3G.lowercase(java.util.Locale.ROOT) -> MimeTypes.APPLICATION_TX3G
+            lower == MimeTypes.APPLICATION_PGS.lowercase(java.util.Locale.ROOT) -> MimeTypes.APPLICATION_PGS
+            lower == MimeTypes.APPLICATION_VOBSUB.lowercase(java.util.Locale.ROOT) -> MimeTypes.APPLICATION_VOBSUB
+            lower == MimeTypes.APPLICATION_DVBSUBS.lowercase(java.util.Locale.ROOT) -> MimeTypes.APPLICATION_DVBSUBS
+            lower == MimeTypes.APPLICATION_CEA608.lowercase(java.util.Locale.ROOT) ||
+                lower == "application/x-cea-608" -> MimeTypes.APPLICATION_CEA608
+            lower == MimeTypes.APPLICATION_CEA708.lowercase(java.util.Locale.ROOT) ||
+                lower == "application/x-cea-708" -> MimeTypes.APPLICATION_CEA708
+            SUBRIP_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.APPLICATION_SUBRIP
+            ASS_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.TEXT_SSA
+            VTT_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.TEXT_VTT
+            TTML_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.APPLICATION_TTML
+            TX3G_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.APPLICATION_TX3G
+            PGS_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.APPLICATION_PGS
+            VOBSUB_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.APPLICATION_VOBSUB
+            DVBSUB_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.APPLICATION_DVBSUBS
+            CEA608_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.APPLICATION_CEA608
+            CEA708_TOKEN_REGEX.containsMatchIn(lower) -> MimeTypes.APPLICATION_CEA708
+            else -> null
+        }
+    }
+
+    /**
+     * Resolves the true subtitle MIME type from a Media3 [Format], unwrapping
+     * [MimeTypes.APPLICATION_MEDIA3_CUES] via [Format.codecs] (and [Format.containerMimeType]
+     * if needed) so UI labels, format badges, and ASS/bitmap routing remain accurate when
+     * Media3 subtitle transcoding is enabled.
+     */
+    fun resolveEffectiveSubtitleMimeType(format: Format?): String? {
+        if (format == null) return null
+        return resolveEffectiveSubtitleMimeType(
+            sampleMimeType = format.sampleMimeType,
+            codecs = format.codecs,
+            containerMimeType = format.containerMimeType
+        )
+    }
+
+    fun resolveEffectiveSubtitleMimeType(
+        sampleMimeType: String?,
+        codecs: String? = null,
+        containerMimeType: String? = null
+    ): String? {
+        val sampleLower = sampleMimeType?.trim()?.lowercase(java.util.Locale.ROOT)
+            ?.takeIf { it.isNotEmpty() }
+        val isMedia3Cues = sampleLower == MimeTypes.APPLICATION_MEDIA3_CUES.lowercase(java.util.Locale.ROOT)
+        if (sampleLower != null && !isMedia3Cues) {
+            return normalizeKnownSubtitleMime(sampleLower) ?: sampleLower
+        }
+        return normalizeKnownSubtitleMime(codecs)
+            ?: normalizeKnownSubtitleMime(containerMimeType)
+    }
+
+    fun resolveSubtitleMimeFromFileName(fileName: String?): String? {
+        val ext = fileName?.substringAfterLast('.', "")
+            ?.trim()
+            ?.lowercase(java.util.Locale.ROOT)
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return when (ext) {
+            "srt" -> MimeTypes.APPLICATION_SUBRIP
+            "ass", "ssa" -> MimeTypes.TEXT_SSA
+            "vtt" -> MimeTypes.TEXT_VTT
+            "ttml", "dfxp" -> MimeTypes.APPLICATION_TTML
+            "sup" -> MimeTypes.APPLICATION_PGS
+            "sub", "idx" -> MimeTypes.APPLICATION_VOBSUB
+            else -> null
+        }
+    }
+
+    fun isAssSubtitleMime(mime: String?): Boolean {
+        val normalized = normalizeKnownSubtitleMime(mime) ?: mime?.trim()?.lowercase(java.util.Locale.ROOT) ?: return false
+        return normalized in ASS_SUBTITLE_MIMES
+    }
+
+    fun isBitmapSubtitleMime(mime: String?): Boolean {
+        val normalized = normalizeKnownSubtitleMime(mime) ?: mime?.trim()?.lowercase(java.util.Locale.ROOT) ?: return false
+        return normalized in BITMAP_SUBTITLE_MIMES
+    }
+
     fun isAssSubtitleFormat(format: Format?): Boolean {
         if (format == null) return false
-        return format.sampleMimeType == MimeTypes.TEXT_SSA ||
-            format.codecs == MimeTypes.TEXT_SSA
+        val effectiveMime = resolveEffectiveSubtitleMimeType(format) ?: return false
+        if (effectiveMime == MimeTypes.APPLICATION_SUBRIP ||
+            effectiveMime == MimeTypes.TEXT_VTT ||
+            isBitmapSubtitleMime(effectiveMime)
+        ) {
+            return false
+        }
+        return isAssSubtitleMime(effectiveMime)
+    }
+
+    fun isBitmapSubtitleFormat(format: Format?): Boolean {
+        if (format == null) return false
+        return isBitmapSubtitleMime(resolveEffectiveSubtitleMimeType(format))
+    }
+
+    /**
+     * Formats a clean, human-readable subtitle subheading for the player drawer.
+     * Never exposes raw `MEDIA3-CUES` or raw MIME type strings.
+     */
+    fun formatSubtitleFormatLabel(
+        mimeType: String?,
+        fallbackCodecInfo: String? = null,
+        isExternal: Boolean = false,
+        fileName: String? = null
+    ): String {
+        val resolvedMime = resolveEffectiveSubtitleMimeType(mimeType)
+            ?: resolveSubtitleMimeFromFileName(fileName)
+            ?: normalizeKnownSubtitleMime(fallbackCodecInfo)
+        val baseLabel = when (resolvedMime) {
+            MimeTypes.APPLICATION_SUBRIP -> "SRT"
+            MimeTypes.TEXT_SSA -> "ASS / SSA"
+            MimeTypes.TEXT_VTT -> "WebVTT"
+            MimeTypes.APPLICATION_TTML -> "TTML"
+            MimeTypes.APPLICATION_TX3G -> "TX3G"
+            MimeTypes.APPLICATION_PGS -> "PGS · Image"
+            MimeTypes.APPLICATION_VOBSUB -> "VobSub · Image"
+            MimeTypes.APPLICATION_DVBSUBS -> "DVB · Image"
+            MimeTypes.APPLICATION_CEA608,
+            MimeTypes.APPLICATION_CEA708 -> "CC"
+            else -> null
+        }
+        return if (isExternal) {
+            if (baseLabel != null) "External · $baseLabel" else "External Subtitle"
+        } else {
+            baseLabel ?: "Embedded"
+        }
+    }
+
+    fun formatSubtitleBadge(mimeType: String?, fallbackCodecInfo: String = ""): String {
+        val resolvedMime = resolveEffectiveSubtitleMimeType(mimeType)
+            ?: normalizeKnownSubtitleMime(fallbackCodecInfo)
+        return when (resolvedMime) {
+            MimeTypes.TEXT_SSA -> "ASS"
+            MimeTypes.APPLICATION_SUBRIP -> "SRT"
+            MimeTypes.TEXT_VTT -> "VTT"
+            MimeTypes.APPLICATION_PGS -> "PGS"
+            MimeTypes.APPLICATION_VOBSUB -> "VOBSUB"
+            MimeTypes.APPLICATION_DVBSUBS -> "DVB"
+            MimeTypes.APPLICATION_TTML -> "TTML"
+            MimeTypes.APPLICATION_TX3G -> "TX3G"
+            MimeTypes.APPLICATION_CEA608,
+            MimeTypes.APPLICATION_CEA708 -> "CC"
+            else -> "TEXT"
+        }
     }
 
     fun hasSelectedAssSubtitleTrack(tracks: Tracks?): Boolean {

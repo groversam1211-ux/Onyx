@@ -372,6 +372,86 @@ class ExampleUnitTest {
   }
 
   @Test
+  fun subtitleFormatLabelUnwrapsMedia3CuesAndNeverShowsRawMimeOrMedia3Cues() {
+    val cuesMime = androidx.media3.common.MimeTypes.APPLICATION_MEDIA3_CUES
+    assertEquals(
+      androidx.media3.common.MimeTypes.APPLICATION_SUBRIP,
+      OnyxAssSupport.resolveEffectiveSubtitleMimeType(cuesMime, codecs = "application/x-subrip")
+    )
+    assertEquals(
+      androidx.media3.common.MimeTypes.TEXT_SSA,
+      OnyxAssSupport.resolveEffectiveSubtitleMimeType(cuesMime, codecs = "text/x-ssa")
+    )
+    assertEquals(
+      androidx.media3.common.MimeTypes.TEXT_VTT,
+      OnyxAssSupport.resolveEffectiveSubtitleMimeType(cuesMime, codecs = "webvtt")
+    )
+    assertEquals(
+      androidx.media3.common.MimeTypes.APPLICATION_PGS,
+      OnyxAssSupport.resolveEffectiveSubtitleMimeType(cuesMime, codecs = "hdmv_pgs_subtitle")
+    )
+    assertEquals(
+      androidx.media3.common.MimeTypes.APPLICATION_VOBSUB,
+      OnyxAssSupport.resolveEffectiveSubtitleMimeType(cuesMime, codecs = "dvd_subtitle")
+    )
+    assertEquals(
+      null,
+      OnyxAssSupport.resolveEffectiveSubtitleMimeType(cuesMime, codecs = null)
+    )
+
+    // Labels are clean and human-readable — never MEDIA3-CUES or raw MIME strings
+    assertEquals("SRT", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.APPLICATION_SUBRIP))
+    assertEquals("ASS / SSA", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.TEXT_SSA))
+    assertEquals("WebVTT", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.TEXT_VTT))
+    assertEquals("TTML", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.APPLICATION_TTML))
+    assertEquals("TX3G", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.APPLICATION_TX3G))
+    assertEquals("PGS · Image", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.APPLICATION_PGS))
+    assertEquals("VobSub · Image", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.APPLICATION_VOBSUB))
+    assertEquals("DVB · Image", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.APPLICATION_DVBSUBS))
+    assertEquals("CC", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.APPLICATION_CEA608))
+    assertEquals("CC", OnyxAssSupport.formatSubtitleFormatLabel(androidx.media3.common.MimeTypes.APPLICATION_CEA708))
+    assertEquals("Embedded", OnyxAssSupport.formatSubtitleFormatLabel(cuesMime, fallbackCodecInfo = "MEDIA3-CUES"))
+    assertEquals("TEXT", OnyxAssSupport.formatSubtitleBadge(cuesMime, fallbackCodecInfo = "MEDIA3-CUES"))
+
+    // External sideloaded files prefix cleanly
+    assertEquals(
+      "External · SRT",
+      OnyxAssSupport.formatSubtitleFormatLabel(null, isExternal = true, fileName = "movie.srt")
+    )
+    assertEquals(
+      "External · ASS / SSA",
+      OnyxAssSupport.formatSubtitleFormatLabel(null, isExternal = true, fileName = "anime.ass")
+    )
+    assertEquals(
+      "External · WebVTT",
+      OnyxAssSupport.formatSubtitleFormatLabel(null, isExternal = true, fileName = "captions.vtt")
+    )
+    assertEquals(
+      "External Subtitle",
+      OnyxAssSupport.formatSubtitleFormatLabel(null, isExternal = true, fileName = "captions.unknown")
+    )
+
+    // Media3 transcoded Format routing checks
+    val assTranscoded = androidx.media3.common.Format.Builder()
+      .setSampleMimeType(cuesMime)
+      .setCodecs("text/x-ass")
+      .build()
+    val srtTranscoded = androidx.media3.common.Format.Builder()
+      .setSampleMimeType(cuesMime)
+      .setCodecs("application/x-subrip")
+      .build()
+    val pgsTranscoded = androidx.media3.common.Format.Builder()
+      .setSampleMimeType(cuesMime)
+      .setCodecs("application/pgs")
+      .build()
+    assertTrue(OnyxAssSupport.isAssSubtitleFormat(assTranscoded))
+    assertFalse(OnyxAssSupport.isAssSubtitleFormat(srtTranscoded))
+    assertFalse(OnyxAssSupport.isAssSubtitleFormat(pgsTranscoded))
+    assertTrue(OnyxAssSupport.isBitmapSubtitleFormat(pgsTranscoded))
+    assertFalse(OnyxAssSupport.isBitmapSubtitleFormat(srtTranscoded))
+  }
+
+  @Test
   fun supplementDirectoryBlocklistAndNomediaRulesRespectHiddenPreference() {
     val systemBlockedDirs = listOf(
       "Android",

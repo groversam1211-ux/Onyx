@@ -337,8 +337,6 @@ import java.util.Calendar
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private val SheetPushbackShape = RoundedCornerShape(22.dp)
-
 @Composable
 fun NocturneLibraryScreen(
     viewModel: NocturneViewModel
@@ -729,28 +727,12 @@ fun NocturneLibraryScreen(
         LocalOnyxDockBottomClearance provides dockBottomClearance,
         LocalOnyxAutoHideScrollController provides autoHideController
     ) {
-    val sheetPushbackBackdropColor = remember(
-        onyxTheme.isLightTheme,
-        onyxTheme.appThemePalette.canvasGradientTop,
-        onyxTheme.primaryTextColor
-    ) {
-        if (onyxTheme.isLightTheme) {
-            lerp(onyxTheme.appThemePalette.canvasGradientTop, onyxTheme.primaryTextColor, 0.08f)
-        } else {
-            lerp(onyxTheme.appThemePalette.canvasGradientTop, Color.Black, 0.35f)
-        }
-    }
-    val sheetPushbackScrimMaxAlpha = if (onyxTheme.isLightTheme) 0.24f else 0.48f
-    val sheetPushbackRimBaseColor = if (onyxTheme.isLightTheme) {
-        onyxTheme.primaryTextColor.copy(alpha = 0.10f)
-    } else {
-        Color.White.copy(alpha = 0.12f)
-    }
+    val sheetPushbackScrimMaxAlpha = if (onyxTheme.isLightTheme) 0.22f else 0.48f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(sheetPushbackBackdropColor)
+            .background(onyxTheme.canvasBackgroundBrush)
             .testTag("nocturne_library_root")
     ) {
         Box(
@@ -759,53 +741,23 @@ fun NocturneLibraryScreen(
                 .graphicsLayer {
                     val p = sortSheetProgressController.readProgress()
                     if (p > 0.005f) {
-                        val s = androidx.compose.ui.util.lerp(1f, 0.955f, p)
+                        val s = androidx.compose.ui.util.lerp(1f, 0.96f, p)
                         scaleX = s
                         scaleY = s
-                        translationY = 8.dp.toPx() * p
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        shape = SheetPushbackShape
-                        clip = true
                     } else {
                         scaleX = 1f
                         scaleY = 1f
-                        translationY = 0f
-                        clip = false
                     }
-                }
-                .drawWithCache {
-                    val radiusPx = 22.dp.toPx()
-                    val strokePx = 0.75.dp.toPx()
-                    val halfStroke = strokePx * 0.5f
-                    val innerRadiusPx = (radiusPx - halfStroke).coerceAtLeast(0f)
-                    val rimTopLeft = Offset(halfStroke, halfStroke)
-                    val rimSize = Size(
-                        (size.width - strokePx).coerceAtLeast(0f),
-                        (size.height - strokePx).coerceAtLeast(0f)
-                    )
-                    val cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx)
-                    val rimStroke = Stroke(width = strokePx)
-                    onDrawWithContent {
-                        drawContent()
-                        val p = sortSheetProgressController.readProgress()
-                        if (p > 0.005f) {
-                            drawRect(color = Color.Black.copy(alpha = sheetPushbackScrimMaxAlpha * p))
-                            drawRoundRect(
-                                color = sheetPushbackRimBaseColor.copy(alpha = sheetPushbackRimBaseColor.alpha * p),
-                                topLeft = rimTopLeft,
-                                size = rimSize,
-                                cornerRadius = cornerRadius,
-                                style = rimStroke
-                            )
-                        }
-                    }
+                    translationY = 0f
+                    clip = false
                 }
         ) {
-        // Scrollable content + canvas background layer (sole Haze source when floating glass bottom bar is active)
+        // Scrollable content layer (sole Haze source when floating glass bottom bar is active;
+        // exact theme canvasBackgroundBrush lives unscaled on the root Box so recession has zero seam)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(onyxTheme.canvasBackgroundBrush)
                 .then(
                     if (hasFloatingGlassBottomBar) Modifier.hazeSource(state = hazeState) else Modifier
                 )
@@ -2149,6 +2101,18 @@ fun NocturneLibraryScreen(
                 .padding(top = 72.dp)
         )
         }
+
+        // Full-bleed edge-to-edge dim scrim across status bar, outer edges, and recessed content (below Sort & View sheet)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val p = sortSheetProgressController.readProgress()
+                    if (p > 0.005f) {
+                        drawRect(color = Color.Black.copy(alpha = sheetPushbackScrimMaxAlpha * p))
+                    }
+                }
+        )
 
         // 5. SHEETS & DIALOGS
         if (showSortAndViewSheet) {

@@ -4870,6 +4870,7 @@ fun NocturnePlayerScreen(
                         subtitleSyncOffsetMs = subtitleSyncOffsetMs,
                         subtitleSpeedMultiplier = subtitleSpeedMultiplier,
                         customization = subtitleCustomization,
+                        isAssTrackRenderedByLibass = isAssTrackRenderedByLibass,
                         onToggleSubtitles = { playerEngine.toggleSubtitlesEnabled(it) },
                         onSelectTrack = { playerEngine.selectTrack(it) },
                         onOpenExternalSubtitle = { externalSubtitleLauncher.launch(arrayOf("*/*")) },
@@ -5710,14 +5711,16 @@ private fun LiveSubtitleOverlayLeaf(
     modifier: Modifier = Modifier
 ) {
     val activeSubtitleText by playerEngine.activeSubtitleText.collectAsState()
+    val activeSubtitleMarkup by playerEngine.activeSubtitleMarkup.collectAsState()
+    val displayText = activeSubtitleMarkup?.takeIf { it.isNotBlank() } ?: activeSubtitleText.orEmpty()
     AnimatedVisibility(
-        visible = !activeSubtitleText.isNullOrBlank(),
+        visible = displayText.isNotBlank(),
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier
     ) {
         LiveSubtitleOverlayCueBox(
-            text = activeSubtitleText ?: "",
+            text = displayText,
             customization = customization
         )
     }

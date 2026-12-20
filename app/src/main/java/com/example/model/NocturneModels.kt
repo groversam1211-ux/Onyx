@@ -399,7 +399,8 @@ enum class OnyxSubtitleStyle(
 data class SubtitleCue(
     val startTimeMs: Long,
     val endTimeMs: Long,
-    val text: String
+    val text: String,
+    val markupText: String = text
 )
 
 enum class SavedSubtitleMode {
@@ -1605,7 +1606,8 @@ data class TrackItem(
     val formatId: String? = null,
     val rawLanguage: String? = null,
     val rawLabel: String? = null,
-    val textTrackIndex: Int = -1
+    val textTrackIndex: Int = -1,
+    val mimeType: String? = null
 )
 
 @Immutable

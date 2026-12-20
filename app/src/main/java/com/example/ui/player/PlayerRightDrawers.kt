@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.heightIn
+import com.example.player.OnyxAssSupport
 import com.example.player.resolveLanguageName
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
@@ -659,6 +660,7 @@ fun SubtitleRightDrawer(
     subtitleSyncOffsetMs: Long,
     subtitleSpeedMultiplier: Float,
     customization: SubtitleCustomization,
+    isAssTrackRenderedByLibass: Boolean = false,
     onToggleSubtitles: (Boolean) -> Unit,
     onSelectTrack: (TrackItem) -> Unit,
     onOpenExternalSubtitle: () -> Unit,
@@ -712,6 +714,48 @@ fun SubtitleRightDrawer(
         val keyedSubtitleTracks = remember(subtitleTracks) {
             subtitleTracks.withUniqueLazyKeys { "sub_track_${it.id}" }
         }
+        val externalSubtitleMime = remember(externalSubtitleName) {
+            OnyxAssSupport.resolveSubtitleMimeFromFileName(externalSubtitleName)
+        }
+        val externalFormatBadge = remember(externalSubtitleMime) {
+            OnyxAssSupport.formatSubtitleBadge(externalSubtitleMime)
+        }
+        val externalFormatLabel = remember(externalSubtitleName, externalSubtitleMime) {
+            if (externalSubtitleName != null) {
+                OnyxAssSupport.formatSubtitleFormatLabel(
+                    mimeType = externalSubtitleMime,
+                    isExternal = true,
+                    fileName = externalSubtitleName
+                )
+            } else {
+                "External"
+            }
+        }
+        val activeEmbeddedTrack = remember(subtitleTracks, subtitlesEnabled, externalSubtitleName) {
+            if (externalSubtitleName == null && subtitlesEnabled) {
+                subtitleTracks.firstOrNull { it.isSelected }
+            } else {
+                null
+            }
+        }
+        val activeStyleBypassNote = remember(
+            subtitlesEnabled,
+            externalSubtitleName,
+            isAssTrackRenderedByLibass,
+            customization.nativeAssStylingEnabled,
+            activeEmbeddedTrack
+        ) {
+            when {
+                !subtitlesEnabled -> null
+                externalSubtitleName == null && isAssTrackRenderedByLibass && customization.nativeAssStylingEnabled ->
+                    "Embedded ASS styling active — disable Native ASS/SSA Styling in Subtitle Settings to override."
+                activeEmbeddedTrack != null && OnyxAssSupport.isBitmapSubtitleMime(activeEmbeddedTrack.mimeType) -> {
+                    val badge = OnyxAssSupport.formatSubtitleBadge(activeEmbeddedTrack.mimeType, activeEmbeddedTrack.codecInfo)
+                    "Image-based $badge track — text font, size, color & pill styling aren't supported."
+                }
+                else -> null
+            }
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -728,16 +772,28 @@ fun SubtitleRightDrawer(
                             .clickable { onToggleSubtitles(true) }
                             .padding(vertical = 10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = externalSubtitleName ?: "English",
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 15.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                SubtitleFormatBadge(
+                                    label = externalFormatBadge,
+                                    isActive = subtitlesEnabled
+                                )
+                            }
                             Text(
-                                text = externalSubtitleName ?: "English",
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = if (subtitlesEnabled) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 15.sp,
-                                color = Color.White
-                            )
-                            Text(
-                                text = if (externalSubtitleName != null) "External Subtitle File" else "SRT",
+                                text = externalFormatLabel,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
                                 color = Color.White.copy(alpha = 0.55f)
@@ -753,6 +809,11 @@ fun SubtitleRightDrawer(
                 key = { it.second }
             ) { (track, _) ->
                 val isTrackActive = track.isSelected && subtitlesEnabled
+                val formatBadge = OnyxAssSupport.formatSubtitleBadge(track.mimeType, track.codecInfo)
+                val formatLabel = OnyxAssSupport.formatSubtitleFormatLabel(
+                    mimeType = track.mimeType,
+                    fallbackCodecInfo = track.codecInfo
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -765,22 +826,49 @@ fun SubtitleRightDrawer(
                         }
                         .padding(vertical = 10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = track.label,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = if (isTrackActive) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 15.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            SubtitleFormatBadge(
+                                label = formatBadge,
+                                isActive = isTrackActive
+                            )
+                        }
                         Text(
-                            text = track.label,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = if (isTrackActive) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 15.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = track.codecInfo,
+                            text = formatLabel,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 11.sp,
                             color = Color.White.copy(alpha = 0.55f)
                         )
                     }
                     MinimalRadioIndicator(selected = isTrackActive)
+                }
+            }
+
+            if (activeStyleBypassNote != null) {
+                item(key = "subtitle_style_bypass_note") {
+                    Text(
+                        text = activeStyleBypassNote,
+                        fontSize = 11.sp,
+                        lineHeight = 14.5.sp,
+                        color = Color.White.copy(alpha = 0.62f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 6.dp)
+                            .testTag("subtitle_style_bypass_note")
+                    )
                 }
             }
 
@@ -1141,7 +1229,11 @@ fun SubtitleRightDrawer(
                 }
                 Spacer(modifier = Modifier.height(5.dp))
                 Text(
-                    text = "Applies to SRT, VTT & plain-text subtitles. Styled ASS/SSA tracks keep embedded fonts.",
+                    text = if (customization.nativeAssStylingEnabled) {
+                        "Applies to SRT, VTT & plain-text subtitles. ASS/SSA uses embedded styling while Native ASS/SSA Styling is on."
+                    } else {
+                        "Applies to SRT, VTT & ASS/SSA subtitles (Native ASS/SSA Styling is off)."
+                    },
                     fontSize = 10.5.sp,
                     lineHeight = 14.sp,
                     color = Color.White.copy(alpha = 0.52f)
@@ -1310,5 +1402,32 @@ fun SubtitleRightDrawer(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SubtitleFormatBadge(
+    label: String,
+    isActive: Boolean
+) {
+    val bgColor = if (isActive) NocturneCyan.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.10f)
+    val borderColor = if (isActive) NocturneCyan.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f)
+    val textColor = if (isActive) NocturneCyan else Color.White.copy(alpha = 0.72f)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .background(bgColor, RoundedCornerShape(4.dp))
+            .border(0.5.dp, borderColor, RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+    ) {
+        Text(
+            text = label,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 9.sp,
+            color = textColor,
+            maxLines = 1,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+        )
     }
 }

@@ -60,10 +60,16 @@ object OnyxThumbnailLoader {
     const val DEFAULT_WIDTH_PX: Int = 320
     const val DEFAULT_HEIGHT_PX: Int = 240
 
+    private const val BUCKET_MINI_BACK_W: Int = 180
+    private const val BUCKET_MINI_BACK_H: Int = 120
     private const val BUCKET_SMALL_W: Int = 240
     private const val BUCKET_SMALL_H: Int = 160
+    private const val BUCKET_MINI_FRONT_W: Int = 260
+    private const val BUCKET_MINI_FRONT_H: Int = 180
     private const val BUCKET_MEDIUM_W: Int = 320
     private const val BUCKET_MEDIUM_H: Int = 240
+    private const val BUCKET_FOLIO_FRONT_W: Int = 360
+    private const val BUCKET_FOLIO_FRONT_H: Int = 240
     private const val BUCKET_LARGE_W: Int = 480
     private const val BUCKET_LARGE_H: Int = 270
 
@@ -165,8 +171,11 @@ object OnyxThumbnailLoader {
     private fun normalizeBucketWidth(widthPx: Int): Int {
         val clamped = widthPx.coerceIn(64, 1440)
         return when {
-            clamped <= 260 -> BUCKET_SMALL_W
-            clamped <= 360 -> BUCKET_MEDIUM_W
+            clamped <= 180 -> BUCKET_MINI_BACK_W
+            clamped <= 240 -> BUCKET_SMALL_W
+            clamped <= 260 -> BUCKET_MINI_FRONT_W
+            clamped <= 320 -> BUCKET_MEDIUM_W
+            clamped <= 360 -> BUCKET_FOLIO_FRONT_W
             else -> BUCKET_LARGE_W
         }
     }
@@ -175,8 +184,11 @@ object OnyxThumbnailLoader {
         val clampedW = widthPx.coerceIn(64, 1440)
         val clampedH = heightPx.coerceIn(64, 1440)
         return when {
-            clampedW <= 260 && clampedH <= 180 -> BUCKET_SMALL_H
-            clampedW <= 360 && clampedH <= 260 -> BUCKET_MEDIUM_H
+            clampedW <= 180 && clampedH <= 120 -> BUCKET_MINI_BACK_H
+            clampedW <= 240 && clampedH <= 160 -> BUCKET_SMALL_H
+            clampedW <= 260 && clampedH <= 180 -> BUCKET_MINI_FRONT_H
+            clampedW <= 320 && clampedH <= 240 -> BUCKET_MEDIUM_H
+            clampedW <= 360 && clampedH <= 240 -> BUCKET_FOLIO_FRONT_H
             else -> BUCKET_LARGE_H
         }
     }
@@ -478,11 +490,11 @@ object OnyxThumbnailLoader {
 
         val decodeWidthPx = normalizeBucketWidth(widthPx)
         val decodeHeightPx = normalizeBucketHeight(widthPx, heightPx)
-        // Allow enough vertical room for tall portrait videos before center-cropping to crisp 4:3,
-        // without over-decoding 480x1080 frames for small 240x160 / 320x240 thumbnails.
-        val decodePortraitHeightPx = (decodeWidthPx * 2).coerceAtLeast(decodeHeightPx)
-        val minValidWidthPx = (decodeWidthPx * 0.72f).toInt().coerceAtLeast(160)
-        val minValidHeightPx = (decodeHeightPx * 0.65f).toInt().coerceAtLeast(110)
+        // Allow enough vertical room for tall portrait videos (up to 9:22.5) so Scale.FILL
+        // never crushes portrait screen recordings below the target card pixel width before cropping.
+        val decodePortraitHeightPx = (decodeWidthPx * 2.5f).toInt().coerceAtLeast(decodeHeightPx)
+        val minValidWidthPx = (decodeWidthPx * 0.72f).toInt().coerceAtLeast(120)
+        val minValidHeightPx = (decodeHeightPx * 0.65f).toInt().coerceAtLeast(72)
         var extracted: Bitmap? = null
 
         // Step 1: API 29+ ContentResolver.loadThumbnail (local content:// URIs only, never Vault).
@@ -534,7 +546,7 @@ object OnyxThumbnailLoader {
             )?.let { acceptNonBlank(ensureRgb565SoftwareBitmap(it)) }
         }
 
-        return extracted?.let { finalizeDecodedBitmap(it, decodeWidthPx, decodePortraitHeightPx) }
+        return extracted?.let { finalizeDecodedBitmap(it, decodeWidthPx, decodeHeightPx) }
     }
 
     /**
@@ -909,33 +921,81 @@ object OnyxThumbnailLoader {
         }
     }
 
-    private fun finalizeDecodedBitmap(source: Bitmap, maxWidthPx: Int, maxHeightPx: Int): Bitmap? {
-        var bmp = downscaleIfNeeded(source, maxWidthPx, maxHeightPx)
+    private fun finalizeDecodedBitmap(source: Bitmap, targetWidthPx: Int, targetHeightPx: Int): Bitmap? {
+        var bmp = ensureRgb565SoftwareBitmap(source)
+        bmp = fillScaleAndCenterCropIfNeeded(bmp, targetWidthPx, targetHeightPx)
         bmp = ensureRgb565SoftwareBitmap(bmp)
+        return acceptNonBlank(bmp)
+    }
 
-        // Smart center-crop tall portrait frames (e.g. 9:20 Reels / screen recordings) to a crisp 4:3
-        // landscape crop so grids and list rows stay 1:1 sharp with minimal RAM per thumbnail.
-        if (!bmp.isRecycled && bmp.width > 0 && bmp.height > bmp.width * 0.9f) {
-            val w = bmp.width
-            val h = bmp.height
-            val targetH = (w * 0.75f).toInt().coerceIn(1, h)
-            if (targetH < h) {
-                val cropTop = ((h - targetH) / 2).coerceAtLeast(0)
-                bmp = try {
-                    val cropped = Bitmap.createBitmap(bmp, 0, cropTop, w, targetH)
-                    if (cropped !== bmp && !bmp.isRecycled) {
-                        try {
-                            bmp.recycle()
-                        } catch (_: Throwable) {
-                        }
+    /**
+     * Scales with `maxOf(targetW / w, targetH / h)` (Scale.FILL semantics) and center-crops to
+     * exact target bounds so portrait screen recordings and wide 16:9 movies stay 1:1 sharp
+     * without ever being crushed below the card's pixel width or height before cropping.
+     */
+    private fun fillScaleAndCenterCropIfNeeded(
+        source: Bitmap,
+        targetWidthPx: Int,
+        targetHeightPx: Int
+    ): Bitmap {
+        if (source.isRecycled) return source
+        val srcW = source.width
+        val srcH = source.height
+        if (srcW <= 0 || srcH <= 0 || targetWidthPx <= 0 || targetHeightPx <= 0) return source
+        if (srcW == targetWidthPx && srcH == targetHeightPx) return source
+
+        val srcRatio = srcW.toFloat() / srcH.toFloat()
+        val dstRatio = targetWidthPx.toFloat() / targetHeightPx.toFloat()
+
+        // First center-crop the source to the exact target aspect ratio, avoiding excess decode
+        // pixels and preventing any portrait/ultrawide axis from shrinking below target bounds.
+        val cropW: Int
+        val cropH: Int
+        val cropLeft: Int
+        val cropTop: Int
+        if (srcRatio > dstRatio) {
+            cropH = srcH
+            cropW = (srcH * dstRatio).toInt().coerceIn(1, srcW)
+            cropLeft = ((srcW - cropW) / 2).coerceAtLeast(0)
+            cropTop = 0
+        } else {
+            cropW = srcW
+            cropH = (srcW / dstRatio).toInt().coerceIn(1, srcH)
+            cropLeft = 0
+            cropTop = ((srcH - cropH) / 2).coerceAtLeast(0)
+        }
+
+        val cropped = if (cropW != srcW || cropH != srcH) {
+            try {
+                val c = Bitmap.createBitmap(source, cropLeft, cropTop, cropW, cropH)
+                if (c !== source && !source.isRecycled) {
+                    try {
+                        source.recycle()
+                    } catch (_: Throwable) {
                     }
-                    ensureRgb565SoftwareBitmap(cropped)
+                }
+                c
+            } catch (_: Throwable) {
+                source
+            }
+        } else {
+            source
+        }
+
+        // Only downscale if cropped source exceeds target bounds (never upscale small frames).
+        if (cropped.width <= targetWidthPx && cropped.height <= targetHeightPx) return cropped
+        return try {
+            val scaled = Bitmap.createScaledBitmap(cropped, targetWidthPx, targetHeightPx, true)
+            if (scaled !== cropped && !cropped.isRecycled) {
+                try {
+                    cropped.recycle()
                 } catch (_: Throwable) {
-                    bmp
                 }
             }
+            scaled
+        } catch (_: Throwable) {
+            cropped
         }
-        return acceptNonBlank(bmp)
     }
 
     private fun downscaleIfNeeded(source: Bitmap, maxWidthPx: Int, maxHeightPx: Int): Bitmap {

@@ -1796,7 +1796,7 @@ private fun SleevePeekThumbnailCard(
 
 /**
  * 2-Column Horizontal Frosted Vinyl / Blu-ray Slipcase (`Sleeve` style under Glass Pockets).
- * Renders at most 2 real RGB_565 thumbnails (`220×140`) backed by a Canvas-drawn 3rd sheet,
+ * Renders at most 2 real RGB_565 thumbnails (`360×240` front / `240×160` back) backed by a Canvas-drawn 3rd sheet,
  * with a direct GPU `drawPath` + `ShaderBrush(ImageShader)` frosted left slipcase
  * (zero `BoxWithConstraints`, zero custom-path subtree clip, zero `Modifier.shadow`,
  * zero `Offscreen`/`DstIn`, zero press-state recomposition coroutine).
@@ -1891,8 +1891,8 @@ private fun SleevePocketFolderCardContent(
     val glowBitmap = rememberFrostedBlurredThumbnail(
         video = frontVideo,
         sourceBitmap = loadedFrontBitmap,
-        targetWidthPx = 220,
-        targetHeightPx = 140
+        targetWidthPx = 360,
+        targetHeightPx = 240
     )
 
     val accentColor = onyxTheme.accentColor
@@ -1974,15 +1974,15 @@ private fun SleevePocketFolderCardContent(
             }
             .testTag("folder_glass_pocket_$bucketId")
     ) {
-        // 3rd deepest card (real RGB_565 thumbnail #3 capped at 128×82 when folder has 3+ videos)
+        // 3rd deepest card (real RGB_565 thumbnail #3 capped at 240×160 when folder has 3+ videos)
         if (thirdVideo != null) {
             SleevePeekThumbnailCard(
                 video = thirdVideo,
                 fallbackFill = sleeveSpec.placeholderFillFar,
                 edgeStrokeColor = sleeveSpec.cardBackEdgeStrokeColor,
                 dimAlpha = 0.19f,
-                targetWidthPx = 128,
-                targetHeightPx = 82,
+                targetWidthPx = 240,
+                targetHeightPx = 160,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 3.dp)
@@ -1998,14 +1998,14 @@ private fun SleevePocketFolderCardContent(
             )
         }
 
-        // 2nd card counter-tilted ~2.2° behind front card (real RGB_565 thumbnail #2 capped at 128×82)
+        // 2nd card counter-tilted ~2.2° behind front card (real RGB_565 thumbnail #2 capped at 240×160)
         SleevePeekThumbnailCard(
             video = secondVideo,
             fallbackFill = sleeveSpec.placeholderFillMid,
             edgeStrokeColor = sleeveSpec.cardBackEdgeStrokeColor,
             dimAlpha = 0.12f,
-            targetWidthPx = 128,
-            targetHeightPx = 82,
+            targetWidthPx = 240,
+            targetHeightPx = 160,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 3.dp)
@@ -2020,14 +2020,14 @@ private fun SleevePocketFolderCardContent(
                 }
         )
 
-        // Front card extending furthest right (~24% exposed past frosted sleeve lip; real thumbnail #1 at 220×140)
+        // Front card extending furthest right (~24% exposed past frosted sleeve lip; real thumbnail #1 at 360×240)
         SleevePeekThumbnailCard(
             video = frontVideo,
             fallbackFill = sleeveSpec.placeholderFillMid,
             edgeStrokeColor = sleeveSpec.cardEdgeStrokeColor,
             dimAlpha = 0f,
-            targetWidthPx = 220,
-            targetHeightPx = 140,
+            targetWidthPx = 360,
+            targetHeightPx = 240,
             isSelected = isSelected,
             accentColor = accentColor,
             onBitmapReady = onFrontBitmapReady,

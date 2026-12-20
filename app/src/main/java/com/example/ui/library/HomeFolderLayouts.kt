@@ -941,8 +941,9 @@ internal fun PocketPrimaryFrontCard(
         if (video != null) {
             VideoAsyncThumbnail(
                 video = video,
-                targetWidthPx = 220,
-                targetHeightPx = 140,
+                targetWidthPx = 360,
+                targetHeightPx = 240,
+                animateFadeIn = false,
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
@@ -975,8 +976,9 @@ internal fun PocketDeckSlotCard(
         ) {
             VideoAsyncThumbnail(
                 video = video,
-                targetWidthPx = 128,
-                targetHeightPx = 82,
+                targetWidthPx = 240,
+                targetHeightPx = 160,
+                animateFadeIn = false,
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {

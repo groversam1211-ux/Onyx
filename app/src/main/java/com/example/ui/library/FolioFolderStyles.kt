@@ -808,10 +808,10 @@ internal fun OnyxFolioFolderCard(
         resolveFolioThemeSpec(onyxTheme)
     }
 
-    val frontW = if (isMini) 144 else 220
-    val frontH = if (isMini) 96 else 140
-    val backThumbW = if (isMini) 96 else 128
-    val backThumbH = if (isMini) 64 else 82
+    val frontW = if (isMini) 260 else 360
+    val frontH = if (isMini) 180 else 240
+    val backThumbW = if (isMini) 180 else 240
+    val backThumbH = if (isMini) 120 else 160
     val frontVideo = data.frontVideo
     val secondVideo = data.secondVideo
     val thirdVideo = data.thirdVideo

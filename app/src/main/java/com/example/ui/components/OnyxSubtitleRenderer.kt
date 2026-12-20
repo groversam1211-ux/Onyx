@@ -32,11 +32,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -608,6 +613,77 @@ fun OnyxStyledSubtitleCue(
     }
 }
 
+private val SUBTITLE_TAG_REGEX = Regex("<(/?)([a-zA-Z0-9]+)(?:\\s[^>]*)?>")
+
+/**
+ * Parses safe inline subtitle emphasis tags (<i>, <b>, <u>) into an [AnnotatedString]
+ * while ignoring all other tags (color/font/size) so Onyx's custom styling always wins.
+ */
+fun parseSubtitleMarkupToAnnotatedString(markup: String): AnnotatedString {
+    if (!markup.contains('<')) return AnnotatedString(markup)
+    return buildAnnotatedString {
+        var cursor = 0
+        val italicStack = ArrayDeque<Int>()
+        val boldStack = ArrayDeque<Int>()
+        val underlineStack = ArrayDeque<Int>()
+        for (match in SUBTITLE_TAG_REGEX.findAll(markup)) {
+            if (match.range.first > cursor) {
+                append(markup.substring(cursor, match.range.first))
+            }
+            val isClose = match.groupValues[1] == "/"
+            when (match.groupValues[2].lowercase()) {
+                "i" -> {
+                    if (!isClose) {
+                        italicStack.addLast(length)
+                    } else {
+                        val start = italicStack.removeLastOrNull()
+                        if (start != null && length > start) {
+                            addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, length)
+                        }
+                    }
+                }
+                "b" -> {
+                    if (!isClose) {
+                        boldStack.addLast(length)
+                    } else {
+                        val start = boldStack.removeLastOrNull()
+                        if (start != null && length > start) {
+                            addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, length)
+                        }
+                    }
+                }
+                "u" -> {
+                    if (!isClose) {
+                        underlineStack.addLast(length)
+                    } else {
+                        val start = underlineStack.removeLastOrNull()
+                        if (start != null && length > start) {
+                            addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, length)
+                        }
+                    }
+                }
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < markup.length) {
+            append(markup.substring(cursor))
+        }
+        // Gracefully close any unclosed emphasis tags
+        while (italicStack.isNotEmpty()) {
+            val start = italicStack.removeLast()
+            if (length > start) addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, length)
+        }
+        while (boldStack.isNotEmpty()) {
+            val start = boldStack.removeLast()
+            if (length > start) addStyle(SpanStyle(fontWeight = FontWeight.Bold), start, length)
+        }
+        while (underlineStack.isNotEmpty()) {
+            val start = underlineStack.removeLast()
+            if (length > start) addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, length)
+        }
+    }
+}
+
 @Composable
 private fun StyledSubtitleTextContent(
     text: String,
@@ -622,6 +698,7 @@ private fun StyledSubtitleTextContent(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val annotatedText = remember(text) { parseSubtitleMarkupToAnnotatedString(text) }
     val fontSizeSp = baseTextStyle.fontSize.value.coerceAtLeast(9.5f)
     val fontSizePx = with(density) { baseTextStyle.fontSize.toPx() }
     val normalizedStyle = baseTextStyle.copy(
@@ -668,7 +745,7 @@ private fun StyledSubtitleTextContent(
             ) {
                 // 1) Bottom Edge Layer (scaled stroke + subtle diffused shadow)
                 Text(
-                    text = text,
+                    text = annotatedText,
                     maxLines = maxLines,
                     overflow = overflow,
                     style = normalizedStyle.copy(
@@ -683,7 +760,7 @@ private fun StyledSubtitleTextContent(
                 )
                 // 2) Top Fill Layer (crisp foreground text, zero extra shadow)
                 Text(
-                    text = text,
+                    text = annotatedText,
                     maxLines = maxLines,
                     overflow = overflow,
                     style = normalizedStyle.copy(
@@ -705,7 +782,7 @@ private fun StyledSubtitleTextContent(
                 modifier = modifier
             ) {
                 Text(
-                    text = text,
+                    text = annotatedText,
                     maxLines = maxLines,
                     overflow = overflow,
                     style = normalizedStyle.copy(
@@ -719,7 +796,7 @@ private fun StyledSubtitleTextContent(
                     )
                 )
                 Text(
-                    text = text,
+                    text = annotatedText,
                     maxLines = maxLines,
                     overflow = overflow,
                     style = normalizedStyle.copy(
@@ -738,7 +815,7 @@ private fun StyledSubtitleTextContent(
         else -> {
             // Glass Pill Box (clean container padding/corners handled above) or explicit None (bare text)
             Text(
-                text = text,
+                text = annotatedText,
                 maxLines = maxLines,
                 overflow = overflow,
                 style = normalizedStyle.copy(
