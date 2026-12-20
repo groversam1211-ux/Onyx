@@ -372,6 +372,7 @@ fun CrossScreenGestureLayer(
                     var totalDy = 0f
                     var scrubPositionFloat = currentPosProviderState().toFloat()
                     var lastPreviewSeekRealtimeMs = 0L
+                    var lastHardwareSeekTargetMs = 0L
                     var localVirtualVol = virtualVolState
                     var localVirtualBright = virtualBrightState
                     var preDragBrightness = virtualBrightState
@@ -575,6 +576,7 @@ fun CrossScreenGestureLayer(
                                         scrubPositionFloat = initialPos.toFloat()
                                         seekDeltaMs = 0L
                                         lastPreviewSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                                        lastHardwareSeekTargetMs = initialPos
                                         onScrubStartState(initialPos, screenW)
                                         totalDx = 0f
                                     } else if (abs(totalDy) > abs(totalDx) * 1.2f && isInsideVerticalSwipeSafeZone) {
@@ -630,7 +632,15 @@ fun CrossScreenGestureLayer(
                                     val resolvedTarget = resolveSeekTargetMsState(clampedTarget)
                                     seekTargetPosMs = resolvedTarget
                                     seekDeltaMs = resolvedTarget - seekStartPosMs
-                                    onScrubMoveState(resolvedTarget, true)
+                                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                                    val shouldHardwareSeek =
+                                        (nowMs - lastPreviewSeekRealtimeMs) >= 120L &&
+                                            kotlin.math.abs(resolvedTarget - lastHardwareSeekTargetMs) >= 250L
+                                    if (shouldHardwareSeek) {
+                                        lastPreviewSeekRealtimeMs = nowMs
+                                        lastHardwareSeekTargetMs = resolvedTarget
+                                    }
+                                    onScrubMoveState(resolvedTarget, shouldHardwareSeek)
                                 }
 
                                 GestureState.VERTICAL_VOLUME -> {

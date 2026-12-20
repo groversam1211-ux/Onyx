@@ -560,6 +560,51 @@ private fun forceRelayoutPlayerViewHierarchy(
     }
 }
 
+private class PlayerViewLayoutSignatureRef {
+    var hasValue: Boolean = false
+    var launchToken: Long = 0L
+    var activeUri: android.net.Uri? = null
+    var configToken: Triple<Int, Int, Int>? = null
+    var viewportTokenW: Int = 0
+    var viewportTokenH: Int = 0
+    var activeAspectMode: AspectRatioMode? = null
+    var activeVideoAspect: Float? = null
+    var player: ExoPlayer? = null
+
+    fun updateAndCheckChanged(
+        launchToken: Long,
+        activeUri: android.net.Uri?,
+        configToken: Triple<Int, Int, Int>,
+        viewportTokenW: Int,
+        viewportTokenH: Int,
+        activeAspectMode: AspectRatioMode,
+        activeVideoAspect: Float?,
+        player: ExoPlayer?
+    ): Boolean {
+        val changed = !hasValue ||
+            this.launchToken != launchToken ||
+            this.activeUri != activeUri ||
+            this.configToken != configToken ||
+            this.viewportTokenW != viewportTokenW ||
+            this.viewportTokenH != viewportTokenH ||
+            this.activeAspectMode != activeAspectMode ||
+            this.activeVideoAspect != activeVideoAspect ||
+            this.player !== player
+        if (changed) {
+            this.hasValue = true
+            this.launchToken = launchToken
+            this.activeUri = activeUri
+            this.configToken = configToken
+            this.viewportTokenW = viewportTokenW
+            this.viewportTokenH = viewportTokenH
+            this.activeAspectMode = activeAspectMode
+            this.activeVideoAspect = activeVideoAspect
+            this.player = player
+        }
+        return changed
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NocturnePlayerScreen(
@@ -1045,7 +1090,7 @@ fun NocturnePlayerScreen(
             playerEngine.stopScrubbing(
                 positionMs = resolvedFinal,
                 canceled = canceled,
-                exactFinalSeek = true
+                exactFinalSeek = !globalSettings.fastKeyframeScrubbing
             )
         } else if (engineScrubbing) {
             playerEngine.disableScrubbingMode()
@@ -2534,6 +2579,7 @@ fun NocturnePlayerScreen(
                             }
                         }
                     }
+                            val lastLayoutSignature = remember { PlayerViewLayoutSignatureRef() }
                             val activeAssHandler = assHandler
                             val showAssOverlayNow = subtitlesEnabled &&
                                 !isSystemPipMode &&
@@ -2570,17 +2616,11 @@ fun NocturnePlayerScreen(
                                     }
                                 },
                                 update = { pv ->
-                                    @Suppress("UNUSED_VARIABLE")
                                     val launchToken = activeLaunchId
-                                    @Suppress("UNUSED_VARIABLE")
                                     val activeUri = currentVideo?.uri
-                                    @Suppress("UNUSED_VARIABLE")
                                     val configToken = orientationTransitionKey
-                                    @Suppress("UNUSED_VARIABLE")
                                     val viewportTokenW = videoViewportW
-                                    @Suppress("UNUSED_VARIABLE")
                                     val viewportTokenH = videoViewportH
-                                    @Suppress("UNUSED_VARIABLE")
                                     val activeAspectMode = aspectRatioMode
                                     @Suppress("UNUSED_VARIABLE")
                                     val assRebindToken = assOverlayRebindGeneration
@@ -2593,19 +2633,8 @@ fun NocturnePlayerScreen(
                                     if (pv.subtitleView?.visibility != View.GONE) {
                                         pv.subtitleView?.visibility = View.GONE
                                     }
-                                    pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
-                                        clipChildren = false
-                                        clipToPadding = false
-                                    }
-                                    (pv.videoSurfaceView?.parent as? ViewGroup)?.apply {
-                                        clipChildren = false
-                                        clipToPadding = false
-                                    }
-                                    (pv.parent as? ViewGroup)?.apply {
-                                        clipChildren = false
-                                        clipToPadding = false
-                                    }
-                                    if (pv.player !== currentPlayer) {
+                                    val playerReattached = pv.player !== currentPlayer
+                                    if (playerReattached) {
                                         if (sv != null) {
                                             runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
                                         } else if (tv != null) {
@@ -2615,7 +2644,31 @@ fun NocturnePlayerScreen(
                                         pv.player = currentPlayer
                                         pv.onResume()
                                     }
-                                    forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectForLayout)
+                                    val layoutChanged = lastLayoutSignature.updateAndCheckChanged(
+                                        launchToken = launchToken,
+                                        activeUri = activeUri,
+                                        configToken = configToken,
+                                        viewportTokenW = viewportTokenW,
+                                        viewportTokenH = viewportTokenH,
+                                        activeAspectMode = activeAspectMode,
+                                        activeVideoAspect = activeVideoAspectForLayout,
+                                        player = currentPlayer
+                                    )
+                                    if (layoutChanged || playerReattached) {
+                                        pv.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
+                                            clipChildren = false
+                                            clipToPadding = false
+                                        }
+                                        (pv.videoSurfaceView?.parent as? ViewGroup)?.apply {
+                                            clipChildren = false
+                                            clipToPadding = false
+                                        }
+                                        (pv.parent as? ViewGroup)?.apply {
+                                            clipChildren = false
+                                            clipToPadding = false
+                                        }
+                                        forceRelayoutPlayerViewHierarchy(pv, activeVideoAspectForLayout)
+                                    }
                                     activeVideoSurfaceView = sv
                                     playerEngine.registerBoundSurfaceView(sv)
                                     playerViewRef = pv
