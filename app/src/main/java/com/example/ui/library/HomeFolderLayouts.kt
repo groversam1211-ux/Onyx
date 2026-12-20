@@ -967,7 +967,9 @@ internal fun PocketDeckSlotCard(
 ) {
     if (video != null) {
         val borderColor = if (isFarBack) spec.backFarBorderColor else spec.backMidBorderColor
-        val dimColor = if (dimAlpha > 0f) Color.Black.copy(alpha = dimAlpha) else Color.Unspecified
+        val dimColor = remember(dimAlpha) {
+            if (dimAlpha > 0f) Color.Black.copy(alpha = dimAlpha) else Color.Unspecified
+        }
         Box(
             modifier = modifier
                 .clip(shape)

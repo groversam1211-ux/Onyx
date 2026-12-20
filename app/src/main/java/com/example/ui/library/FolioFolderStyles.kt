@@ -864,10 +864,6 @@ internal fun OnyxFolioFolderCard(
         modifier = Modifier
             .fillMaxWidth()
             .zIndex(if (isElevated) 20f else 0f)
-            .graphicsLayer {
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-                clip = false
-            }
     ) {
     Box(
         modifier = Modifier

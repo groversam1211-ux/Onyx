@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -109,6 +111,8 @@ internal object OnyxMotion {
     const val SelectedFolderLiftScale: Float = 1.03f
     const val SelectedThumbZoomScale: Float = 1.045f
 
+    private val ItemPlacementSnap: FiniteAnimationSpec<IntOffset> = snap()
+
     fun selectionFloatSpec(reducedMotion: Boolean): FiniteAnimationSpec<Float> =
         if (reducedMotion) snap() else SelectionSpring
 
@@ -122,7 +126,7 @@ internal object OnyxMotion {
         if (reducedMotion) snap() else BarSlideSpring
 
     fun itemPlacementSpec(reducedMotion: Boolean): FiniteAnimationSpec<IntOffset> =
-        if (reducedMotion) snap() else ItemPlacementSpring
+        if (reducedMotion) ItemPlacementSnap else ItemPlacementSpring
 
     fun selectionBarEnter(reducedMotion: Boolean): EnterTransition =
         if (reducedMotion) {
@@ -267,15 +271,19 @@ internal fun rememberUnselectedDimAlpha(
     )
 }
 
+private val IdleScaleState: State<Float> = mutableFloatStateOf(1f)
+
 /**
  * Returns an [Animatable] bounce scale (`1.0f -> 1.12f -> 1.0f`) read strictly inside
  * `graphicsLayer { ... }` whenever [isSelected] toggles after initial composition.
+ * Skips allocating an [Animatable] and [LaunchedEffect] completely while idle (`!isVisible && !isSelected`).
  */
 @Composable
 internal fun rememberCheckboxToggleBounce(
     isSelected: Boolean,
     isVisible: Boolean = true
 ): State<Float> {
+    if (!isVisible && !isSelected) return IdleScaleState
     val reducedMotion = rememberOnyxReducedMotion()
     val bounce = remember { Animatable(1f) }
     var hasMounted by remember { mutableStateOf(false) }
@@ -382,6 +390,7 @@ private fun rememberCircularCheckPopScale(
     isSelected: Boolean,
     isVisible: Boolean
 ): State<Float> {
+    if (!isVisible && !isSelected) return IdleScaleState
     val reducedMotion = rememberOnyxReducedMotion()
     val pop = remember { Animatable(1f) }
     var hasMounted by remember { mutableStateOf(false) }
@@ -474,22 +483,26 @@ internal fun OnyxAnimatedInlineCheckbox(
                     scaleX = s
                     scaleY = s
                 }
-                .drawBehind {
-                    val p = selectedProgress.value.coerceIn(0f, 1f)
+                .drawWithCache {
                     val strokePx = 1.5.dp.toPx()
+                    val ringStroke = Stroke(width = strokePx)
                     val ringRadius = (size.minDimension - strokePx) * 0.5f
-                    if (p < 0.999f) {
-                        drawCircle(
-                            color = uncheckedTint.copy(alpha = 0.45f * (1f - p)),
-                            radius = ringRadius,
-                            style = Stroke(width = strokePx)
-                        )
-                    }
-                    if (p > 0.001f) {
-                        drawCircle(
-                            color = checkedTint.copy(alpha = p),
-                            radius = size.minDimension * 0.5f * (0.85f + 0.15f * p)
-                        )
+                    onDrawBehind {
+                        if (visibilityProgress.value <= 0.001f) return@onDrawBehind
+                        val p = selectedProgress.value.coerceIn(0f, 1f)
+                        if (p < 0.999f) {
+                            drawCircle(
+                                color = uncheckedTint.copy(alpha = 0.45f * (1f - p)),
+                                radius = ringRadius,
+                                style = ringStroke
+                            )
+                        }
+                        if (p > 0.001f) {
+                            drawCircle(
+                                color = checkedTint.copy(alpha = p),
+                                radius = size.minDimension * 0.5f * (0.85f + 0.15f * p)
+                            )
+                        }
                     }
                 }
         ) {
@@ -557,28 +570,32 @@ internal fun OnyxAnimatedBadgeCheckbox(
                 scaleX = s
                 scaleY = s
             }
-            .drawBehind {
-                val p = selectedProgress.value.coerceIn(0f, 1f)
+            .drawWithCache {
                 val strokePx = 1.5.dp.toPx()
+                val ringStroke = Stroke(width = strokePx)
                 val ringRadius = (size.minDimension - strokePx) * 0.5f
-                if (p < 0.999f) {
-                    if (showDarkPill) {
+                onDrawBehind {
+                    if (visibilityProgress.value <= 0.001f) return@onDrawBehind
+                    val p = selectedProgress.value.coerceIn(0f, 1f)
+                    if (p < 0.999f) {
+                        if (showDarkPill) {
+                            drawCircle(
+                                color = Color(0x5A0A0D12).copy(alpha = 0.36f * (1f - p)),
+                                radius = size.minDimension * 0.5f
+                            )
+                        }
                         drawCircle(
-                            color = Color(0x5A0A0D12).copy(alpha = 0.36f * (1f - p)),
-                            radius = size.minDimension * 0.5f
+                            color = Color.White.copy(alpha = 0.72f * (1f - p)),
+                            radius = ringRadius,
+                            style = ringStroke
                         )
                     }
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.72f * (1f - p)),
-                        radius = ringRadius,
-                        style = Stroke(width = strokePx)
-                    )
-                }
-                if (p > 0.001f) {
-                    drawCircle(
-                        color = accentColor.copy(alpha = p),
-                        radius = size.minDimension * 0.5f * (0.85f + 0.15f * p)
-                    )
+                    if (p > 0.001f) {
+                        drawCircle(
+                            color = accentColor.copy(alpha = p),
+                            radius = size.minDimension * 0.5f * (0.85f + 0.15f * p)
+                        )
+                    }
                 }
             }
     ) {
@@ -665,34 +682,39 @@ internal fun OnyxFolderOverlayCheckbox(
                 scaleX = s
                 scaleY = s
             }
-            .drawBehind {
-                val p = selectedProgress.value.coerceIn(0f, 1f)
-                if (p < 0.999f) {
-                    val ringStrokePx = 1.75.dp.toPx()
-                    val ringRadius = (size.minDimension - ringStrokePx) * 0.5f
-                    drawCircle(
-                        color = Color.Black.copy(alpha = 0.32f * (1f - p)),
-                        radius = size.minDimension * 0.5f
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 1f - p),
-                        radius = ringRadius,
-                        style = Stroke(width = ringStrokePx)
-                    )
-                }
-                if (p > 0.001f) {
-                    val haloStrokePx = 1.5.dp.toPx()
-                    val outerRadius = (size.minDimension - haloStrokePx) * 0.5f
-                    val fillRadius = (size.minDimension - haloStrokePx) * 0.5f * (0.86f + 0.14f * p)
-                    drawCircle(
-                        color = selectedFillColor.copy(alpha = p),
-                        radius = fillRadius
-                    )
-                    drawCircle(
-                        color = selectedOuterRimColor.copy(alpha = selectedOuterRimColor.alpha * p),
-                        radius = outerRadius,
-                        style = Stroke(width = haloStrokePx)
-                    )
+            .drawWithCache {
+                val ringStrokePx = 1.75.dp.toPx()
+                val ringStroke = Stroke(width = ringStrokePx)
+                val ringRadius = (size.minDimension - ringStrokePx) * 0.5f
+                val haloStrokePx = 1.5.dp.toPx()
+                val haloStroke = Stroke(width = haloStrokePx)
+                val outerRadius = (size.minDimension - haloStrokePx) * 0.5f
+                onDrawBehind {
+                    if (visibilityProgress.value <= 0.001f) return@onDrawBehind
+                    val p = selectedProgress.value.coerceIn(0f, 1f)
+                    if (p < 0.999f) {
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.32f * (1f - p)),
+                            radius = size.minDimension * 0.5f
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 1f - p),
+                            radius = ringRadius,
+                            style = ringStroke
+                        )
+                    }
+                    if (p > 0.001f) {
+                        val fillRadius = outerRadius * (0.86f + 0.14f * p)
+                        drawCircle(
+                            color = selectedFillColor.copy(alpha = p),
+                            radius = fillRadius
+                        )
+                        drawCircle(
+                            color = selectedOuterRimColor.copy(alpha = selectedOuterRimColor.alpha * p),
+                            radius = outerRadius,
+                            style = haloStroke
+                        )
+                    }
                 }
             }
     ) {

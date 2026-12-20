@@ -947,6 +947,8 @@ private fun OnyxLibraryPlaylistsTab(
     }
 }
 
+private val PlaylistCardShape = RoundedCornerShape(18.dp)
+
 @Composable
 private fun OnyxPlaylistCard(
     resolved: ResolvedLibraryPlaylist,
@@ -959,14 +961,18 @@ private fun OnyxPlaylistCard(
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     var showMenu by remember { mutableStateOf(false) }
-    val cardShape = RoundedCornerShape(18.dp)
-    val thumbShape = RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    val cardShape = PlaylistCardShape
+    val thumbShape = remember(onyxTheme.thumbnailCornerRadius) {
+        RoundedCornerShape(onyxTheme.thumbnailCornerRadius)
+    }
     val coverVideo = resolved.videos.firstOrNull()
-    val videoCountLabel = if (resolved.videos.size == 1) "1 video" else "${resolved.videos.size} videos"
-    val subtitleText = if (resolved.totalDurationMs > 0L) {
-        "$videoCountLabel • ${formatDuration(resolved.totalDurationMs)}"
-    } else {
-        videoCountLabel
+    val subtitleText = remember(resolved.videos.size, resolved.totalDurationMs) {
+        val videoCountLabel = if (resolved.videos.size == 1) "1 video" else "${resolved.videos.size} videos"
+        if (resolved.totalDurationMs > 0L) {
+            "$videoCountLabel • ${formatDuration(resolved.totalDurationMs)}"
+        } else {
+            videoCountLabel
+        }
     }
 
     Row(

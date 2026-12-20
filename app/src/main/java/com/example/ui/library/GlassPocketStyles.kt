@@ -14,9 +14,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -407,35 +404,40 @@ private fun PocketAmbientColorBleedLayer(
     ) {
         video?.let { OnyxThumbnailLoader.thumbKeyFor(it, 320, 180) }
     }
-    var bleedBitmap by remember(thumbKey) {
-        mutableStateOf(thumbKey?.let { PocketColorBleedCache.get(it) })
+    val syncBleed = remember(thumbKey) {
+        thumbKey?.let { PocketColorBleedCache.get(it) }
     }
-
-    if (video != null && thumbKey != null && bleedBitmap == null) {
-        LaunchedEffect(thumbKey) {
-            val cachedBleed = PocketColorBleedCache.get(thumbKey)
-            if (cachedBleed != null) {
-                bleedBitmap = cachedBleed
-                return@LaunchedEffect
-            }
-            val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
-                ?: OnyxThumbnailLoader.loadThumbnail(
-                    context = context,
-                    video = video,
-                    widthPx = 320,
-                    heightPx = 180,
-                    isVault = false
-                )
-            if (src != null) {
-                val tiny = withContext(Dispatchers.Default) {
-                    PocketColorBleedCache.downsample(src)
+    val bleedBitmap: ImageBitmap? = if (syncBleed != null) {
+        syncBleed
+    } else {
+        var loadedBleed by remember(thumbKey) { mutableStateOf<ImageBitmap?>(null) }
+        if (video != null && thumbKey != null && loadedBleed == null) {
+            LaunchedEffect(thumbKey) {
+                val cachedBleed = PocketColorBleedCache.get(thumbKey)
+                if (cachedBleed != null) {
+                    loadedBleed = cachedBleed
+                    return@LaunchedEffect
                 }
-                if (tiny != null) {
-                    PocketColorBleedCache.put(thumbKey, tiny)
-                    bleedBitmap = tiny
+                val src = OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false)
+                    ?: OnyxThumbnailLoader.loadThumbnail(
+                        context = context,
+                        video = video,
+                        widthPx = 320,
+                        heightPx = 180,
+                        isVault = false
+                    )
+                if (src != null) {
+                    val tiny = withContext(Dispatchers.Default) {
+                        PocketColorBleedCache.downsample(src)
+                    }
+                    if (tiny != null) {
+                        PocketColorBleedCache.put(thumbKey, tiny)
+                        loadedBleed = tiny
+                    }
                 }
             }
         }
+        loadedBleed
     }
 
     Box(modifier = modifier.background(spec.ambientFallbackBrush)) {
@@ -497,12 +499,19 @@ internal fun FrostedPocketFolderCard(
     val secondVideo = if (folder.videoCount >= 2) previewVideos.getOrNull(1) else null
     val thirdVideo = if (folder.videoCount >= 3) previewVideos.getOrNull(2) else null
 
-    val subtitleText = formatFolderMetaSubtitle(
-        folder = folder,
-        showVideoCount = globalSettings.showFolderVideoCount,
-        showTotalSize = globalSettings.showFolderTotalSize,
-        compactUnits = false
-    )
+    val subtitleText = remember(
+        folder.videoCount,
+        folder.totalSizeBytes,
+        globalSettings.showFolderVideoCount,
+        globalSettings.showFolderTotalSize
+    ) {
+        formatFolderMetaSubtitle(
+            folder = folder,
+            showVideoCount = globalSettings.showFolderVideoCount,
+            showTotalSize = globalSettings.showFolderTotalSize,
+            compactUnits = false
+        )
+    }
 
     // Zero-recomposition GPU states read strictly inside graphicsLayer {} and drawWithContent {}
     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
@@ -756,7 +765,9 @@ internal object FrostedBlurCache {
     fun blurKeyFor(video: VideoItem): String =
         "${video.uriString}|${video.sizeBytes}|${video.dateModifiedSec}"
 
-    fun get(key: String): ImageBitmap? = synchronized(cache) { cache.get(key) }
+    fun getFromMemorySync(key: String): ImageBitmap? = synchronized(cache) { cache.get(key) }
+
+    fun get(key: String): ImageBitmap? = getFromMemorySync(key)
 
     fun put(key: String, bitmap: ImageBitmap) {
         synchronized(cache) { cache.put(key, bitmap) }
@@ -1187,9 +1198,14 @@ internal fun rememberFrostedBlurredThumbnail(
     ) {
         video?.let { FrostedBlurCache.blurKeyFor(it) }
     }
-    var glowBitmap by remember(blurKey) {
-        mutableStateOf(blurKey?.let { FrostedBlurCache.get(it) })
+    val syncCached = remember(blurKey) {
+        blurKey?.let { FrostedBlurCache.getFromMemorySync(it) }
     }
+    if (syncCached != null) {
+        return syncCached
+    }
+
+    var glowBitmap by remember(blurKey) { mutableStateOf<ImageBitmap?>(null) }
 
     if (video != null && blurKey != null && glowBitmap == null) {
         val thumbKey = remember(blurKey, targetWidthPx, targetHeightPx) {
@@ -1199,7 +1215,7 @@ internal fun rememberFrostedBlurredThumbnail(
             ?: remember(thumbKey) { OnyxThumbnailLoader.getFromRamCache(thumbKey, isVault = false) }
         if (inMemorySource != null) {
             LaunchedEffect(blurKey, inMemorySource) {
-                val cached = FrostedBlurCache.get(blurKey)
+                val cached = FrostedBlurCache.getFromMemorySync(blurKey)
                 if (cached != null) {
                     if (glowBitmap !== cached) glowBitmap = cached
                     return@LaunchedEffect
@@ -1230,17 +1246,6 @@ private fun TabbedStackedSheetCard(
     accentColor: Color = Color.Unspecified,
     modifier: Modifier = Modifier
 ) {
-    val baseModifier = if (shadowElevationDp > 0f) {
-        modifier.shadow(
-            elevation = shadowElevationDp.dp,
-            shape = TabbedTuckedCardShape,
-            clip = false,
-            ambientColor = shadowColor,
-            spotColor = shadowColor
-        )
-    } else {
-        modifier
-    }
     val borderColor = if (isSelected && accentColor != Color.Unspecified) {
         accentColor
     } else {
@@ -1249,7 +1254,7 @@ private fun TabbedStackedSheetCard(
     val borderWidth = if (isSelected && accentColor != Color.Unspecified) 1.5.dp else 1.dp
 
     Box(
-        modifier = baseModifier
+        modifier = modifier
             .clip(TabbedTuckedCardShape)
             .background(
                 if (video != null) {
@@ -1320,8 +1325,6 @@ internal fun TabbedPocketFolderCard(
     }
     val backTabShape = rememberTabbedBackTabShape()
     val frontFlapShape = rememberTabbedFrontFlapShape()
-    val lipStrokePath = remember { Path() }
-    val flapCutPath = remember { Path() }
 
     val previewVideos = folder.previewVideos
     val frontVideo = previewVideos.firstOrNull()
@@ -1370,22 +1373,13 @@ internal fun TabbedPocketFolderCard(
             )
             .testTag("folder_glass_pocket_${folder.bucketId}")
     ) {
-        // Unified interlocking folder sleeve with soft floating drop shadow
-        BoxWithConstraints(
+        // Unified interlocking folder sleeve
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .shadow(
-                    elevation = 5.dp,
-                    shape = backTabShape,
-                    clip = false,
-                    ambientColor = tabSpec.folderDropShadowColor,
-                    spotColor = tabSpec.folderDropShadowColor
-                )
                 .clip(backTabShape)
                 .background(tabSpec.backBaseColor)
         ) {
-            val cardSheetHeight = maxHeight * 0.44f
-
             // Rich diffused frosted-ambient back wall reusing cached pre-blurred 48x48 bitmap
             if (glowBitmap != null) {
                 Image(
@@ -1407,11 +1401,14 @@ internal fun TabbedPocketFolderCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawWithContent {
-                        flapCutPath.reset()
-                        flapCutPath.buildTabbedFrontFlapContour(size, density, lipOnly = false)
-                        clipPath(path = flapCutPath, clipOp = ClipOp.Difference) {
-                            this@drawWithContent.drawContent()
+                    .drawWithCache {
+                        val cachedFlapCutPath = Path().apply {
+                            buildTabbedFrontFlapContour(size, density, lipOnly = false)
+                        }
+                        onDrawWithContent {
+                            clipPath(path = cachedFlapCutPath, clipOp = ClipOp.Difference) {
+                                this@onDrawWithContent.drawContent()
+                            }
                         }
                     }
             ) {
@@ -1433,7 +1430,7 @@ internal fun TabbedPocketFolderCard(
                         modifier = Modifier
                             .padding(start = 4.dp, end = 4.dp)
                             .fillMaxWidth()
-                            .height(cardSheetHeight)
+                            .fillMaxHeight(0.44f)
                     )
                     // Middle card: 2.dp narrower per side than front, 4.dp vertical step
                     TabbedStackedSheetCard(
@@ -1445,37 +1442,43 @@ internal fun TabbedPocketFolderCard(
                         modifier = Modifier
                             .padding(top = 4.dp, start = 2.dp, end = 2.dp)
                             .fillMaxWidth()
-                            .height(cardSheetHeight)
+                            .fillMaxHeight(0.44f)
                     )
-                    // Front card: 6.dp folder horizontal inset, subtle 2.dp shadow separating from cards behind
+                    // Front card: 6.dp folder horizontal inset
                     TabbedStackedSheetCard(
                         video = frontVideo,
                         deckSpec = deckSpec,
                         edgeStrokeColor = tabSpec.cardEdgeStrokeColor,
                         isFarBack = false,
                         dimAlpha = 0f,
-                        shadowElevationDp = 2f,
-                        shadowColor = tabSpec.cardShadowColor,
                         isSelected = isSelected,
                         accentColor = onyxTheme.accentColor,
                         modifier = Modifier
                             .padding(top = 8.dp)
                             .fillMaxWidth()
-                            .height(cardSheetHeight)
+                            .fillMaxHeight(0.44f)
                     )
                 }
             }
 
             // Faint inner shadow hugging strictly behind the sculpted S-curve mouth lip onto tucked cards
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                lipStrokePath.reset()
-                lipStrokePath.buildTabbedFrontFlapContour(size, density, lipOnly = true)
-                drawPath(
-                    path = lipStrokePath,
-                    color = tabSpec.mouthInnerShadowColor,
-                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val cachedLipPath = Path().apply {
+                            buildTabbedFrontFlapContour(size, density, lipOnly = true)
+                        }
+                        val lipShadowStroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                        onDrawBehind {
+                            drawPath(
+                                path = cachedLipPath,
+                                color = tabSpec.mouthInnerShadowColor,
+                                style = lipShadowStroke
+                            )
+                        }
+                    }
+            )
 
             // Silky translucent S-curve frosted glass front wall (pre-blurred 48x48 + higher-transparency scrim)
             Box(
@@ -1506,15 +1509,23 @@ internal fun TabbedPocketFolderCard(
                 )
 
                 // Soft 3.dp inner frost glow just beneath the S-curve lip (upper half clipped away cleanly)
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    lipStrokePath.reset()
-                    lipStrokePath.buildTabbedFrontFlapContour(size, density, lipOnly = true)
-                    drawPath(
-                        path = lipStrokePath,
-                        color = tabSpec.innerLipFrostGlowColor,
-                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val cachedLipPath = Path().apply {
+                                buildTabbedFrontFlapContour(size, density, lipOnly = true)
+                            }
+                            val innerGlowStroke = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                            onDrawBehind {
+                                drawPath(
+                                    path = cachedLipPath,
+                                    color = tabSpec.innerLipFrostGlowColor,
+                                    style = innerGlowStroke
+                                )
+                            }
+                        }
+                )
 
                 // Compact bottom-left title & metadata anchored cleanly in lower-left corner
                 Column(
@@ -1561,15 +1572,23 @@ internal fun TabbedPocketFolderCard(
             }
 
             // Refined 1.25.dp luminous specular highlight tracing strictly along the S-curve top lip
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                lipStrokePath.reset()
-                lipStrokePath.buildTabbedFrontFlapContour(size, density, lipOnly = true)
-                drawPath(
-                    path = lipStrokePath,
-                    brush = tabSpec.lipSpecularBrush,
-                    style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val cachedLipPath = Path().apply {
+                            buildTabbedFrontFlapContour(size, density, lipOnly = true)
+                        }
+                        val specularStroke = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
+                        onDrawBehind {
+                            drawPath(
+                                path = cachedLipPath,
+                                brush = tabSpec.lipSpecularBrush,
+                                style = specularStroke
+                            )
+                        }
+                    }
+            )
         }
 
         // Delicate 0.75.dp contrasting outer rim (or 1.8.dp accent when selected) so tab & edges never vanish

@@ -4167,9 +4167,9 @@ internal fun OnyxHomeTabContent(
                             .fillMaxSize()
                             .testTag("folders_glass_pockets_grid")
                     ) {
-                        val renderGlassPocketItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
+                        val pocketItemContentType = "folder_glass_pocket_${pocketStyle.name}"
+                        val renderGlassPocketItem: @Composable (VideoFolder, Boolean, Boolean) -> Unit = { folder, isPinned, isFolderSelected ->
                             val bucketId = folder.bucketId
-                            val isFolderSelected = bucketId in selectedFolderBucketIds
                             val latestIsFolderSelectMode = rememberUpdatedState(isFolderSelectMode)
                             val latestOnOpenFolder = rememberUpdatedState(onOpenFolder)
                             val latestFolder = rememberUpdatedState(folder)
@@ -4209,8 +4209,8 @@ internal fun OnyxHomeTabContent(
                                     bottomPadding = 2.dp
                                 )
                             }
-                            items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_glass_pocket_card" }) { (folder, _) ->
-                                val isSelected = folder.bucketId in selectedFolderBucketIds
+                            items(keyedPinnedFolders, key = { it.second }, contentType = { pocketItemContentType }) { (folder, _) ->
+                                val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
                                 Box(
                                     modifier = Modifier
                                         .zIndex(if (isSelected) 20f else 0f)
@@ -4220,7 +4220,7 @@ internal fun OnyxHomeTabContent(
                                             placementSpec = itemPlacementSpec
                                         )
                                 ) {
-                                    renderGlassPocketItem(folder, true)
+                                    renderGlassPocketItem(folder, true, isSelected)
                                 }
                             }
                         }
@@ -4237,8 +4237,8 @@ internal fun OnyxHomeTabContent(
                                     bottomPadding = 2.dp
                                 )
                             }
-                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_glass_pocket_card" }) { (folder, _) ->
-                                val isSelected = folder.bucketId in selectedFolderBucketIds
+                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { pocketItemContentType }) { (folder, _) ->
+                                val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
                                 Box(
                                     modifier = Modifier
                                         .zIndex(if (isSelected) 20f else 0f)
@@ -4248,7 +4248,7 @@ internal fun OnyxHomeTabContent(
                                             placementSpec = itemPlacementSpec
                                         )
                                 ) {
-                                    renderGlassPocketItem(folder, false)
+                                    renderGlassPocketItem(folder, false, isSelected)
                                 }
                             }
                         }
@@ -4338,9 +4338,8 @@ internal fun OnyxHomeTabContent(
                                     .testTag("folders_folio_grid")
                             ) {
                             val itemContentType = "folder_folio_${folioStyle.name}"
-                            val renderFolioItem: @Composable (VideoFolder, Boolean) -> Unit = { folder, isPinned ->
+                            val renderFolioItem: @Composable (VideoFolder, Boolean, Boolean) -> Unit = { folder, isPinned, isFolderSelected ->
                                 val bucketId = folder.bucketId
-                                val isFolderSelected = bucketId in selectedFolderBucketIds
                                 val latestIsFolderSelectMode = rememberUpdatedState(isFolderSelectMode)
                                 val latestOnOpenFolder = rememberUpdatedState(onOpenFolder)
                                 val latestFolder = rememberUpdatedState(folder)
@@ -4373,7 +4372,7 @@ internal fun OnyxHomeTabContent(
                                     val previews = folder.previewVideos
                                     val subtitleText = if (isMiniFolio) {
                                         if (globalSettings.showFolderVideoCount) {
-                                            "${folder.videoCount} ${if (folder.videoCount == 1) "video" else "videos"}"
+                                            folder.videoCountLabel
                                         } else {
                                             ""
                                         }
@@ -4420,7 +4419,7 @@ internal fun OnyxHomeTabContent(
                                     )
                                 }
                                 items(keyedPinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
-                                    val isSelected = folder.bucketId in selectedFolderBucketIds
+                                    val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
                                     Box(
                                         modifier = Modifier
                                             .zIndex(if (isSelected) 20f else 0f)
@@ -4430,7 +4429,7 @@ internal fun OnyxHomeTabContent(
                                                 placementSpec = itemPlacementSpec
                                             )
                                     ) {
-                                        renderFolioItem(folder, true)
+                                        renderFolioItem(folder, true, isSelected)
                                     }
                                 }
                             }
@@ -4448,7 +4447,7 @@ internal fun OnyxHomeTabContent(
                                     )
                                 }
                                 items(keyedUnpinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
-                                    val isSelected = folder.bucketId in selectedFolderBucketIds
+                                    val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
                                     Box(
                                         modifier = Modifier
                                             .zIndex(if (isSelected) 20f else 0f)
@@ -4458,7 +4457,7 @@ internal fun OnyxHomeTabContent(
                                                 placementSpec = itemPlacementSpec
                                             )
                                     ) {
-                                        renderFolioItem(folder, false)
+                                        renderFolioItem(folder, false, isSelected)
                                     }
                                 }
                             }
@@ -4656,11 +4655,16 @@ internal fun OnyxHomeTabContent(
                                 }
                             }
                         }
+                        val listItemContentType = when {
+                            isCinemaBannerClean -> "folder_cinema_banner"
+                            compactFolder -> "folder_compact_${compactStyle.name}"
+                            else -> "folder_clean_${cleanStyle.name}"
+                        }
                         if (keyedPinnedFolders.isNotEmpty()) {
                             item(key = "folders_header_pinned_list", contentType = "section_header") {
                                 OnyxSectionOverlineHeader(title = "PINNED")
                             }
-                            items(keyedPinnedFolders, key = { it.second }, contentType = { "folder_list_row" }) { (folder, _) ->
+                            items(keyedPinnedFolders, key = { it.second }, contentType = { listItemContentType }) { (folder, _) ->
                                 renderListFolderItem(folder, true)
                             }
                         }
@@ -4668,7 +4672,7 @@ internal fun OnyxHomeTabContent(
                             item(key = "folders_header_list", contentType = "section_header") {
                                 OnyxSectionOverlineHeader(title = "DEVICE FOLDERS")
                             }
-                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { "folder_list_row" }) { (folder, _) ->
+                            items(keyedUnpinnedFolders, key = { it.second }, contentType = { listItemContentType }) { (folder, _) ->
                                 renderListFolderItem(folder, false)
                             }
                         }
@@ -4979,10 +4983,8 @@ private fun OnyxBorderlessFolderRow(
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
     val latestVideo = folder.latestVideo
-    val previewVideos = remember(folder.bucketId, folder.videoCount, folder.newestModifiedSec) {
-        folder.previewVideos
-    }
-    val previewUris = remember(previewVideos) { previewVideos.map { it.uri } }
+    val previewVideos = folder.previewVideos
+    val previewUris = folder.previewUris
 
     val subtitleText = remember(
         folder.videoCountLabel,
@@ -5946,7 +5948,10 @@ private fun OnyxVideosCollectionContent(
                             placementSpec = itemPlacementSpec
                         )
                     ) {
-                        renderVideoGridCard(video, video.uriString in pinnedVideoUris)
+                        renderVideoGridCard(
+                            video,
+                            if (pinnedVideoUris.isEmpty()) false else video.uriString in pinnedVideoUris
+                        )
                     }
                 }
             }
@@ -6186,18 +6191,19 @@ private fun OnyxVideosCollectionContent(
                     }
                 }
             }
+            val videoListContentType = if (compact) "video_compact_row" else "video_clean_row"
             if (keyedPinnedListVideos.isNotEmpty()) {
                 item(key = "videos_pinned_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = "PINNED")
                 }
-                items(keyedPinnedListVideos, key = { it.second }, contentType = { "video_list_row" }) { (video, _) ->
+                items(keyedPinnedListVideos, key = { it.second }, contentType = { videoListContentType }) { (video, _) ->
                     renderVideoListRow(video, true)
                 }
                 if (keyedUnpinnedListVideos.isNotEmpty()) {
                     item(key = "videos_section_header", contentType = "section_header") {
                         OnyxSectionOverlineHeader(title = sectionHeaderTitle)
                     }
-                    items(keyedUnpinnedListVideos, key = { it.second }, contentType = { "video_list_row" }) { (video, _) ->
+                    items(keyedUnpinnedListVideos, key = { it.second }, contentType = { videoListContentType }) { (video, _) ->
                         renderVideoListRow(video, false)
                     }
                 }
@@ -6205,8 +6211,11 @@ private fun OnyxVideosCollectionContent(
                 item(key = "videos_section_header", contentType = "section_header") {
                     OnyxSectionOverlineHeader(title = sectionHeaderTitle)
                 }
-                items(keyedVisibleListVideos, key = { it.second }, contentType = { "video_list_row" }) { (video, _) ->
-                    renderVideoListRow(video, video.uriString in pinnedVideoUris)
+                items(keyedVisibleListVideos, key = { it.second }, contentType = { videoListContentType }) { (video, _) ->
+                    renderVideoListRow(
+                        video,
+                        if (pinnedVideoUris.isEmpty()) false else video.uriString in pinnedVideoUris
+                    )
                 }
             }
         }

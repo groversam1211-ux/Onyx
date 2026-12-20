@@ -2006,10 +2006,10 @@ private fun SelectVideosForVaultDialog(
                     key = { it.second },
                     contentType = { "vault_picker_video_row" }
                 ) { (video, _) ->
-                    val uriStr = remember(video.uri) { video.uri.toString() }
+                    val uriStr = video.uriString
                     val checked = uriStr in selectedUris
-                    val subtitle = remember(video.bucketName, video.durationMs) {
-                        "${video.bucketName} • ${formatDuration(video.durationMs)}"
+                    val subtitle = remember(video.bucketName, video.formattedDuration) {
+                        "${video.bucketName} • ${video.formattedDuration}"
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
