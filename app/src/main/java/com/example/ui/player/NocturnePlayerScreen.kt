@@ -148,6 +148,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -1284,6 +1285,9 @@ fun NocturnePlayerScreen(
         globalSettings.playerControlsTheme,
         displaySettings.showQuickShortcutsRibbon
     ) { mutableFloatStateOf(0f) }
+    var portraitTopControlsHeightPx by remember { mutableFloatStateOf(0f) }
+    var landscapeTopControlsHeightPx by remember { mutableFloatStateOf(0f) }
+    var cachedTopControlsHeightPx by remember { mutableFloatStateOf(0f) }
     var bottomHudColumnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var portraitSliderTrackCenterFromBottomPx by remember { mutableFloatStateOf(0f) }
     var landscapeSliderTrackCenterFromBottomPx by remember { mutableFloatStateOf(0f) }
@@ -3605,15 +3609,15 @@ fun NocturnePlayerScreen(
         }
 
         // 6. TOP GRADIENT GLASS BAR + INDEPENDENT FLOATING QUICK-ACTION RIBBON (SECTIONS 7 & 8)
-        AnimatedVisibility(
-            visible = showFullHud,
-            enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .zIndex(5f)
-        ) {
+        val isTopControlsVisibleOrAnimating by remember(showFullHud) {
+            derivedStateOf { showFullHud || subtitleLiftProgressState.value > 0.001f }
+        }
+        if (isTopControlsVisibleOrAnimating) {
+            LaunchedEffect(showFullHud, hudTransition.currentState, hudTransition.targetState) {
+                if (showFullHud && hudTransition.currentState && hudTransition.targetState) {
+                    updateCachedRibbonDiscBottom()
+                }
+            }
             val hudAlpha = globalSettings.hudGlassStyle.alpha
             val topCutoutInsets = WindowInsets.displayCutout
             val topStatusInsets = WindowInsets.statusBars
@@ -3631,6 +3635,19 @@ fun NocturnePlayerScreen(
             val topStatusIgnoringVisDp = with(layoutDensity) { topStatusIgnoringVisInsets.getTop(layoutDensity).toDp() }
             val topCutoutInsetDp = with(layoutDensity) { topCutoutInsets.getTop(layoutDensity).toDp() }
             val topHudSafeTopDp = maxOf(topStatusInsetDp, topStatusIgnoringVisDp, topCutoutInsetDp)
+            val fallbackTopControlsHeightPx = with(layoutDensity) {
+                (topHudSafeTopDp + if (displaySettings.showQuickShortcutsRibbon) 112.dp else 56.dp).toPx()
+            }
+            val cachedOrientationTopHeightPx = if (isLandscape) {
+                landscapeTopControlsHeightPx
+            } else {
+                portraitTopControlsHeightPx
+            }
+            val effectiveTopControlsHeightPx = when {
+                cachedOrientationTopHeightPx > 0f -> cachedOrientationTopHeightPx
+                cachedTopControlsHeightPx > 0f -> cachedTopControlsHeightPx
+                else -> fallbackTopControlsHeightPx
+            }
             val topScrimBrush = remember(hudAlpha) {
                 Brush.verticalGradient(
                     0.0f to OledBlack.copy(alpha = hudAlpha),
@@ -3640,16 +3657,17 @@ fun NocturnePlayerScreen(
             }
             Box(
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .graphicsLayer { alpha = scrubHudFadeAlpha }
+                    .zIndex(5f)
                     .then(
-                        if (isAnyScrubbing) {
-                            Modifier.pointerInput(Unit) {
+                        if (!showFullHud || isAnyScrubbing) {
+                            Modifier.pointerInput(showFullHud, isAnyScrubbing) {
                                 awaitPointerEventScope {
                                     while (true) {
                                         val event = awaitPointerEvent(PointerEventPass.Initial)
                                         event.changes.forEach { change ->
-                                            if (change.pressed && !change.previousPressed) {
+                                            if (!showFullHud || (change.pressed && !change.previousPressed)) {
                                                 change.consume()
                                             }
                                         }
@@ -3660,11 +3678,35 @@ fun NocturnePlayerScreen(
                             Modifier
                         }
                     )
+                    .onSizeChanged { size ->
+                        if (size.height > 0) {
+                            val measuredHeightPx = size.height.toFloat()
+                            if (kotlin.math.abs(measuredHeightPx - cachedTopControlsHeightPx) > 0.5f) {
+                                cachedTopControlsHeightPx = measuredHeightPx
+                            }
+                            if (isLandscape) {
+                                if (kotlin.math.abs(measuredHeightPx - landscapeTopControlsHeightPx) > 0.5f) {
+                                    landscapeTopControlsHeightPx = measuredHeightPx
+                                }
+                            } else {
+                                if (kotlin.math.abs(measuredHeightPx - portraitTopControlsHeightPx) > 0.5f) {
+                                    portraitTopControlsHeightPx = measuredHeightPx
+                                }
+                            }
+                        }
+                    }
                     .onGloballyPositioned { colCoords ->
                         topHudColumnCoords = colCoords
-                        updateCachedRibbonDiscBottom()
+                        if (showFullHud && subtitleLiftProgressState.value >= 0.999f) {
+                            updateCachedRibbonDiscBottom()
+                        }
                     }
-                    .background(topScrimBrush)
+                    .drawBehind {
+                        val scrimAlpha = (subtitleLiftProgressState.value * scrubHudFadeAlpha).coerceIn(0f, 1f)
+                        if (scrimAlpha > 0.005f) {
+                            drawRect(brush = topScrimBrush, alpha = scrimAlpha)
+                        }
+                    }
                     .padding(
                         start = topHudHorizontalPadDp,
                         end = topHudHorizontalPadDp,
@@ -3675,16 +3717,11 @@ fun NocturnePlayerScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateEnterExit(
-                            enter = slideInVertically(
-                                initialOffsetY = { -it / 3 },
-                                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
-                            ),
-                            exit = slideOutVertically(
-                                targetOffsetY = { -it / 3 },
-                                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
-                            )
-                        )
+                        .graphicsLayer {
+                            val p = subtitleLiftProgressState.value.coerceIn(0f, 1f)
+                            translationY = -effectiveTopControlsHeightPx * (1f - p)
+                            alpha = p * scrubHudFadeAlpha
+                        }
                 ) {
                 // Top Row: Locked Back Button (←) + Video Title + 3 Swappable Top HUD Slots + Locked Three Dots (⋮)
                 Row(
@@ -3695,7 +3732,9 @@ fun NocturnePlayerScreen(
                             if (!displaySettings.showQuickShortcutsRibbon) {
                                 Modifier.onGloballyPositioned { rowCoords ->
                                     ribbonDiscRowCoords = rowCoords
-                                    updateCachedRibbonDiscBottom()
+                                    if (showFullHud && subtitleLiftProgressState.value >= 0.999f) {
+                                        updateCachedRibbonDiscBottom()
+                                    }
                                 }
                             } else {
                                 Modifier
@@ -4073,7 +4112,9 @@ fun NocturnePlayerScreen(
                                     onDiscPositioned = if (ribbonIdx == reverseIndexedRibbonTools.lastIndex) {
                                         { discCoords ->
                                             ribbonDiscRowCoords = discCoords
-                                            updateCachedRibbonDiscBottom()
+                                            if (showFullHud && subtitleLiftProgressState.value >= 0.999f) {
+                                                updateCachedRibbonDiscBottom()
+                                            }
                                         }
                                     } else {
                                         null
