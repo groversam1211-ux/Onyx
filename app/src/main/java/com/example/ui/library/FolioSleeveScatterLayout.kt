@@ -53,13 +53,53 @@ internal fun rotationOverhangYDp(widthDp: Float, heightDp: Float, rotDeg: Float)
 }
 
 /**
- * Deterministic pure-Kotlin row solver for full-width organic `Folio Sleeve` scatter rows.
- * - NEVER alternates by `rowIndex % 2` — composition, overlap side, z-order, stagger, and
- *   center-lane intrusion are seeded strictly from the row's folder paths / bucket IDs.
+ * Pure deterministic helper ensuring `Glass Pockets -> Unbound` never produces 3 consecutive
+ * overlapping rows while keeping row ordering genuinely non-alternating.
+ */
+internal fun computeUnboundRowOverlapAllowList(
+    rowKeys: List<Pair<String, String>>,
+    domainSalt: Long = GLASS_UNBOUND_SALT
+): List<Boolean> {
+    if (rowKeys.isEmpty()) return emptyList()
+    var consecutiveOverlaps = 0
+    return rowKeys.map { (leftKey, rightKey) ->
+        if (rightKey.isEmpty()) {
+            consecutiveOverlaps = 0
+            false
+        } else {
+            val seed = hashFolioSleeveSeed(
+                folderPath = leftKey,
+                bucketId = rightKey,
+                domainSalt = domainSalt
+            )
+            val roll = SplitMix64Random(seed).nextUnitFloat()
+            val threshold = if (domainSalt == GLASS_UNBOUND_SALT) 0.33f else 0.40f
+            val wantsOverlap = roll < threshold
+            val allowed = wantsOverlap && consecutiveOverlaps < 2
+            if (allowed) {
+                consecutiveOverlaps++
+            } else {
+                consecutiveOverlaps = 0
+            }
+            allowed
+        }
+    }
+}
+
+/**
+ * Deterministic pure-Kotlin row solver for full-width organic `Unbound` scatter rows.
+ * - NEVER alternates by `rowIndex % 2` — composition, stagger, and center-lane intrusion are
+ *   seeded strictly from the row's folder paths / bucket IDs + [domainSalt].
  * - Enforces >= 6.dp outer horizontal margin accounting for whole-folder rotation corners.
- * - On overlapping rows (`4..11.dp`), enforces `24..34.dp` vertical stagger and places the lower
- *   card on top (`zIndex = 1f`) so neither sleeve ever obscures the neighbor's title, subtitle,
- *   top-left selection checkmark, or top-right `NEW` / `LAST` badges.
+ * - On ALL overlapping pairs (`4..8.dp` max overlap): places the **right folder on top**
+ *   (`zR = 1f`, `zL = 0f`) and lower (`yR = topPad + staggerDp`) so left-aligned titles on the
+ *   right card AND top-right badges on the left card are NEVER clipped, and locks `zIndex` in
+ *   [FolioSleeveScatterRow] across rest, press, and multiselect.
+ * - On `Glass Pockets -> Unbound` ([GLASS_UNBOUND_SALT]) ONLY: enforces ~30–33% overlap frequency
+ *   (no 3 in a row when driven by [allowOverlap]), guaranteed positive rotated-corner horizontal
+ *   gaps (`8..20.dp`) on all non-overlap rows, and ~20–25% tighter vertical row rhythm.
+ * - On `Folio -> Unbound` ([FOLIO_UNBOUND_SALT]): keeps its existing 40% overlap frequency and
+ *   vertical rhythm intact.
  */
 internal fun computeFolioSleeveRowLayout(
     rowWidthDp: Float,
@@ -70,8 +110,11 @@ internal fun computeFolioSleeveRowLayout(
     rightFolderKey: String? = null,
     rightBucketId: String? = null,
     rightPose: WholeFolderPose? = null,
-    domainSalt: Long = GLASS_UNBOUND_SALT
+    domainSalt: Long = GLASS_UNBOUND_SALT,
+    allowOverlap: Boolean = true
 ): FolioSleeveRowLayoutSpec {
+    val isGlassUnbound = domainSalt == GLASS_UNBOUND_SALT
+    val rowPadExtraDp = if (isGlassUnbound) 0f else 3f
     val safeRowW = rowWidthDp.coerceAtLeast(280f)
     val safeDensity = density.coerceAtLeast(0.5f)
     val refW = (safeRowW - 32f).coerceAtLeast(240f)
@@ -100,8 +143,8 @@ internal fun computeFolioSleeveRowLayout(
             else -> rowRng.nextRange(0.75f, 0.95f)
         }
         val xDp = minX + slack * xFrac
-        val yDp = overY + 3f
-        val rowHeightDp = yDp + h + overY + 3f
+        val yDp = overY + rowPadExtraDp
+        val rowHeightDp = yDp + h + overY + rowPadExtraDp
         val edgeInset = minOf(xDp - overX, safeRowW - (xDp + w + overX))
         return FolioSleeveRowLayoutSpec(
             kind = FolioSleeveRowKind.SINGLE,
@@ -149,6 +192,10 @@ internal fun computeFolioSleeveRowLayout(
     }
 
     val compositionRoll = rowRng.nextUnitFloat()
+    val overlapThreshold = if (isGlassUnbound) 0.33f else 0.40f
+    val tightThreshold = if (isGlassUnbound) 0.73f else 0.75f
+    val useOverlap = allowOverlap && compositionRoll < overlapThreshold
+
     val kind: FolioSleeveRowKind
     val xL: Float
     val xR: Float
@@ -161,15 +208,20 @@ internal fun computeFolioSleeveRowLayout(
     val topPad: Float
 
     when {
-        // ~40% Center-Intrusion + Gentle Safe Overlap (4..11.dp overlap, 20..30.dp stagger)
-        compositionRoll < 0.40f -> {
+        // Overlapping pair: strict 4..8.dp cap, right card ALWAYS on top & lower so neither
+        // left-aligned right titles nor top-right left badges are ever clipped.
+        useOverlap -> {
             kind = FolioSleeveRowKind.OVERLAP
-            val overlapDp = rowRng.nextRange(4.0f, 11.0f)
-            val staggerDp = rowRng.nextRange(20.0f, 30.0f)
+            val overlapDp = rowRng.nextRange(4.0f, 8.0f)
+            val staggerDp = if (isGlassUnbound) {
+                rowRng.nextRange(20.0f, 28.0f)
+            } else {
+                rowRng.nextRange(20.0f, 30.0f)
+            }
             shrinkPairToFit(availableSpan + overlapDp)
             overYL = rotationOverhangYDp(wL, hL, leftPose.rotationDeg)
             overYR = rotationOverhangYDp(wR, hR, rightPose.rotationDeg)
-            topPad = max(overYL, overYR) + 3f
+            topPad = max(overYL, overYR) + rowPadExtraDp
 
             val pairW = wL + wR - overlapDp
             val seamShiftSign = if (rowRng.nextUnitFloat() >= 0.5f) 1f else -1f
@@ -180,33 +232,35 @@ internal fun computeFolioSleeveRowLayout(
             xL = desiredXL.coerceIn(minXL, maxXL)
             xR = xL + wL - overlapDp
 
-            // Lower sleeve sits visually on top (`zIndex = 1f`) so neither sleeve covers the
-            // other's title (`>= 12.5.dp` inset > `11.dp` max overlap), checkmark, or `NEW`/`LAST`.
-            val leftIsLower = rowRng.nextUnitFloat() >= 0.5f
-            if (leftIsLower) {
-                yR = topPad
-                yL = topPad + staggerDp
-                zL = 1f
-                zR = 0f
-            } else {
-                yL = topPad
-                yR = topPad + staggerDp
-                zR = 1f
-                zL = 0f
-            }
+            // Right card always lower & on top (`zR = 1f, zL = 0f`) -> zero title/badge clipping
+            yL = topPad
+            yR = topPad + staggerDp
+            zL = 0f
+            zR = 1f
         }
 
-        // ~35% Off-Center Tight Cluster (4..10.dp asymmetric gap, 11..25.dp stagger)
-        compositionRoll < 0.75f -> {
+        // Off-Center Tight Cluster (rotation-safe positive gap on Glass Unbound!)
+        compositionRoll < tightThreshold -> {
             kind = FolioSleeveRowKind.TIGHT_CLUSTER
-            val gapDp = rowRng.nextRange(4.0f, 10.0f)
-            val staggerDp = rowRng.nextRange(11.0f, 25.0f)
-            shrinkPairToFit(availableSpan - gapDp)
+            val visualGapDp = if (isGlassUnbound) {
+                rowRng.nextRange(8.0f, 12.0f)
+            } else {
+                rowRng.nextRange(4.0f, 10.0f)
+            }
+            val staggerDp = if (isGlassUnbound) {
+                rowRng.nextRange(8.0f, 18.0f)
+            } else {
+                rowRng.nextRange(11.0f, 25.0f)
+            }
+            // Account for rotated inner corners on Glass Pockets Unbound so pairs never accidentally collide
+            val targetBoxGap = if (isGlassUnbound) visualGapDp + overXL + overXR else visualGapDp
+            shrinkPairToFit(availableSpan - targetBoxGap)
+            val finalBoxGap = if (isGlassUnbound) visualGapDp + overXL + overXR else visualGapDp
             overYL = rotationOverhangYDp(wL, hL, leftPose.rotationDeg)
             overYR = rotationOverhangYDp(wR, hR, rightPose.rotationDeg)
-            topPad = max(overYL, overYR) + 3f
+            topPad = max(overYL, overYR) + rowPadExtraDp
 
-            val pairW = wL + wR + gapDp
+            val pairW = wL + wR + finalBoxGap
             val maxXL = (maxRightEdge - pairW).coerceAtLeast(minXL)
             val slack = (maxXL - minXL).coerceAtLeast(0f)
             val pushRight = rowRng.nextUnitFloat() >= 0.5f
@@ -215,7 +269,7 @@ internal fun computeFolioSleeveRowLayout(
             } else {
                 minXL + slack * rowRng.nextRange(0.0f, 0.28f)
             }
-            xR = xL + wL + gapDp
+            xR = xL + wL + finalBoxGap
 
             val leftIsLower = rowRng.nextUnitFloat() >= 0.5f
             if (leftIsLower) {
@@ -230,21 +284,31 @@ internal fun computeFolioSleeveRowLayout(
             zR = if (leftOnTop) 0f else 1f
         }
 
-        // ~25% Loose Asymmetric Breathing Room (12..18.dp uneven gap, 7..22.dp stagger)
+        // Loose Asymmetric Breathing Room (rotation-safe positive gap on Glass Unbound!)
         else -> {
             kind = FolioSleeveRowKind.LOOSE
-            val gapDp = rowRng.nextRange(12.0f, 18.0f)
-            val staggerDp = rowRng.nextRange(7.0f, 22.0f)
-            shrinkPairToFit(availableSpan - gapDp)
+            val visualGapDp = if (isGlassUnbound) {
+                rowRng.nextRange(12.0f, 20.0f)
+            } else {
+                rowRng.nextRange(12.0f, 18.0f)
+            }
+            val staggerDp = if (isGlassUnbound) {
+                rowRng.nextRange(5.0f, 16.0f)
+            } else {
+                rowRng.nextRange(7.0f, 22.0f)
+            }
+            val targetBoxGap = if (isGlassUnbound) visualGapDp + overXL + overXR else visualGapDp
+            shrinkPairToFit(availableSpan - targetBoxGap)
+            val finalBoxGap = if (isGlassUnbound) visualGapDp + overXL + overXR else visualGapDp
             overYL = rotationOverhangYDp(wL, hL, leftPose.rotationDeg)
             overYR = rotationOverhangYDp(wR, hR, rightPose.rotationDeg)
-            topPad = max(overYL, overYR) + 3f
+            topPad = max(overYL, overYR) + rowPadExtraDp
 
-            val pairW = wL + wR + gapDp
+            val pairW = wL + wR + finalBoxGap
             val maxXL = (maxRightEdge - pairW).coerceAtLeast(minXL)
             val slack = (maxXL - minXL).coerceAtLeast(0f)
             xL = minXL + slack * rowRng.nextRange(0.08f, 0.92f)
-            xR = xL + wL + gapDp
+            xR = xL + wL + finalBoxGap
 
             val leftIsLower = rowRng.nextUnitFloat() >= 0.5f
             if (leftIsLower) {
@@ -260,7 +324,7 @@ internal fun computeFolioSleeveRowLayout(
         }
     }
 
-    val rowHeightDp = max(yL + hL + overYL, yR + hR + overYR) + 3f
+    val rowHeightDp = max(yL + hL + overYL, yR + hR + overYR) + rowPadExtraDp
     val actualOverlapDp = ((xL + wL) - xR)
     val actualStaggerDp = abs(yL - yR)
     val minInsetDp = minOf(xL - overXL, safeRowW - (xR + wR + overXR))
@@ -294,12 +358,13 @@ internal fun computeFolioSleeveRowLayout(
  * Full-width organic scatter-row `Layout` hosting 1 or 2 `Unbound` cards using real
  * measured `(x, y, width, height, zIndex)` placement via `placeRelativeWithLayer`.
  * Shared between **`Glass Pockets -> Unbound`** ([GLASS_UNBOUND_SALT]) and **`Folio -> Unbound`**
- * ([FOLIO_UNBOUND_SALT]) so both have 100% accurate hit-testing on overlapped corners while
- * generating completely distinct unorganized layouts.
+ * ([FOLIO_UNBOUND_SALT]). On overlapping pairs, `zIndex` stays 100% locked across rest, press,
+ * and multiselect so touching borders NEVER pop, flip, or Z-fight.
  */
 @Composable
 internal fun FolioSleeveScatterRow(
     domainSalt: Long = GLASS_UNBOUND_SALT,
+    allowOverlap: Boolean = true,
     leftData: FolioCardData,
     leftIsSelected: Boolean,
     leftIsPressed: Boolean,
@@ -322,6 +387,7 @@ internal fun FolioSleeveScatterRow(
     // Pre-resolve row z-order identically with a reference width so shadow boost matches visual overlap
     val baseZOrder = remember(
         domainSalt,
+        allowOverlap,
         leftData.folderPath,
         leftData.bucketId,
         leftPoses.whole,
@@ -341,7 +407,8 @@ internal fun FolioSleeveScatterRow(
                 rightFolderKey = rightData.folderPath,
                 rightBucketId = rightData.bucketId,
                 rightPose = rightPoses.whole,
-                domainSalt = domainSalt
+                domainSalt = domainSalt,
+                allowOverlap = allowOverlap
             )
             (ref.items.getOrNull(0)?.zIndex ?: 0f) to (ref.items.getOrNull(1)?.zIndex ?: 0f)
         }
@@ -367,8 +434,10 @@ internal fun FolioSleeveScatterRow(
             rightFolderKey = rightData?.folderPath,
             rightBucketId = rightData?.bucketId,
             rightPose = rightPoses?.whole,
-            domainSalt = domainSalt
+            domainSalt = domainSalt,
+            allowOverlap = allowOverlap
         )
+        val isOverlapRow = spec.kind == FolioSleeveRowKind.OVERLAP
         val placeables = measurables.mapIndexed { index, measurable ->
             val p = spec.items.getOrElse(index) { spec.items.last() }
             measurable.measure(Constraints.fixed(p.widthPx.coerceAtLeast(1), p.heightPx.coerceAtLeast(1)))
@@ -377,16 +446,14 @@ internal fun FolioSleeveScatterRow(
             placeables.forEachIndexed { index, placeable ->
                 val p = spec.items.getOrElse(index) { spec.items.last() }
                 val isPressed = if (index == 0) leftIsPressed else rightIsPressed
-                val isSelected = if (index == 0) leftIsSelected else rightIsSelected
-                val selProgress = if (index == 0) {
-                    leftSelectionProgress.value
+                // LOCK zIndex 100% on overlapping pairs so touching borders NEVER pop/flip/z-fight
+                // across rest, press, single-select, or multi-select.
+                val dynamicZ = if (isOverlapRow) {
+                    p.zIndex
+                } else if (isPressed) {
+                    10f + p.zIndex
                 } else {
-                    rightSelectionProgress?.value ?: 0f
-                }
-                val dynamicZ = when {
-                    isPressed -> 10f + p.zIndex
-                    isSelected || selProgress > 0.005f -> 4f + p.zIndex
-                    else -> p.zIndex
+                    p.zIndex
                 }
                 placeable.placeRelativeWithLayer(
                     x = p.xPx,

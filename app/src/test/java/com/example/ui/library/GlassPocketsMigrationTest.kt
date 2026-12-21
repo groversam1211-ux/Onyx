@@ -238,14 +238,19 @@ class GlassPocketsMigrationTest {
                 assertTrue("widthFraction out of range: ${pose.widthFraction}", pose.widthFraction in 0.84f..0.94f)
                 assertTrue("topPeekDp unsafe: ${pose.topPeekDp}", pose.topPeekDp in 3f..25f)
                 assertTrue("pressLiftDp should lift upward: ${pose.pressLiftDp}", pose.pressLiftDp < 0f)
-                assertTrue("openScaleDelta out of range: ${pose.openScaleDelta}", pose.openScaleDelta in 0.02f..0.04f)
-                assertTrue("openDriftXDp magnitude out of range: ${pose.openDriftXDp}", kotlin.math.abs(pose.openDriftXDp) in 3.0f..6.0f)
-                assertTrue("openTiltDeltaDeg magnitude out of range: ${pose.openTiltDeltaDeg}", kotlin.math.abs(pose.openTiltDeltaDeg) in 1.8f..3.2f)
-                assertTrue("singleOpenLiftDp out of range: ${pose.singleOpenLiftDp}", pose.singleOpenLiftDp in -14f..-10f)
+                assertTrue("openScaleDelta out of range: ${pose.openScaleDelta}", pose.openScaleDelta in 0.03f..0.04f)
+                assertTrue("singleOpenLiftDp out of range: ${pose.singleOpenLiftDp}", pose.singleOpenLiftDp in -18f..-14f)
             }
-            assertTrue("back openLiftDp out of range: ${poses.back.openLiftDp}", poses.back.openLiftDp in -23f..-18f)
-            assertTrue("middle openLiftDp out of range: ${poses.middle.openLiftDp}", poses.middle.openLiftDp in -17f..-13f)
-            assertTrue("front openLiftDp out of range: ${poses.front.openLiftDp}", poses.front.openLiftDp in -11f..-8f)
+            assertTrue("back openLiftDp out of -34..-28dp: ${poses.back.openLiftDp}", poses.back.openLiftDp in -34f..-28f)
+            assertTrue("middle openLiftDp out of -27..-21dp: ${poses.middle.openLiftDp}", poses.middle.openLiftDp in -27f..-21f)
+            assertTrue("front openLiftDp out of -18..-14dp: ${poses.front.openLiftDp}", poses.front.openLiftDp in -18f..-14f)
+            assertTrue("back openTiltDeltaDeg out of 5.5..9.5deg: ${poses.back.openTiltDeltaDeg}", kotlin.math.abs(poses.back.openTiltDeltaDeg) in 5.5f..9.5f)
+            assertTrue("middle openTiltDeltaDeg out of 5.5..9.5deg: ${poses.middle.openTiltDeltaDeg}", kotlin.math.abs(poses.middle.openTiltDeltaDeg) in 5.5f..9.5f)
+            assertTrue("front openTiltDeltaDeg out of 1.8..3.8deg: ${poses.front.openTiltDeltaDeg}", kotlin.math.abs(poses.front.openTiltDeltaDeg) in 1.8f..3.8f)
+            assertTrue("back & middle should splay asymmetrically to opposite sides", poses.back.openTiltDeltaDeg * poses.middle.openTiltDeltaDeg < 0f)
+            assertTrue("back openDriftXDp out of 8.5..13dp: ${poses.back.openDriftXDp}", kotlin.math.abs(poses.back.openDriftXDp) in 8.5f..13.0f)
+            assertTrue("middle openDriftXDp out of 6.5..11.5dp: ${poses.middle.openDriftXDp}", kotlin.math.abs(poses.middle.openDriftXDp) in 6.5f..11.5f)
+            assertTrue("front openDriftXDp out of 1.5..4.5dp: ${poses.front.openDriftXDp}", kotlin.math.abs(poses.front.openDriftXDp) in 1.5f..4.5f)
             if ((poses.back.rotationDeg >= 0f) == (poses.middle.rotationDeg >= 0f)) {
                 sameLeanBackMidCount++
             }
@@ -265,69 +270,121 @@ class GlassPocketsMigrationTest {
 
     @Test
     fun folioSleeveScatterRowsRespectCompositionOverlapAndSafetyBounds() {
-        var overlapCount = 0
-        var tightCount = 0
-        var looseCount = 0
-        var leftOnTopOverlap = 0
-        var rightOnTopOverlap = 0
+        val rowCount = 120
+        val density = 2.75f
+        val glassRowKeys = (0 until rowCount).map { i ->
+            "/storage/emulated/0/Movies/Row_${i}_A|/storage/emulated/0/Movies/Row_${i}_B" to "b_${i}_a|b_${i}_b"
+        }
+        val allowOverlaps = computeUnboundRowOverlapAllowList(glassRowKeys, GLASS_UNBOUND_SALT)
+        var consecutiveOverlaps = 0
+        var maxConsecutiveOverlaps = 0
+        var glassOverlapCount = 0
+        var glassTightCount = 0
+        var glassLooseCount = 0
+        var glassRowHeightSum = 0L
 
-        for (i in 0 until 120) {
+        for (i in 0 until rowCount) {
             val leftPath = "/storage/emulated/0/Movies/Row_${i}_A"
             val rightPath = "/storage/emulated/0/Movies/Row_${i}_B"
-            val leftPose = computeFolioSleevePoses(leftPath, "b_${i}_a").whole
-            val rightPose = computeFolioSleevePoses(rightPath, "b_${i}_b").whole
+            val leftPose = computeFolioSleevePoses(leftPath, "b_${i}_a", GLASS_UNBOUND_SALT).whole
+            val rightPose = computeFolioSleevePoses(rightPath, "b_${i}_b", GLASS_UNBOUND_SALT).whole
             val spec = computeFolioSleeveRowLayout(
                 rowWidthDp = 360f,
-                density = 2.75f,
+                density = density,
                 leftFolderKey = leftPath,
                 leftBucketId = "b_${i}_a",
                 leftPose = leftPose,
                 rightFolderKey = rightPath,
                 rightBucketId = "b_${i}_b",
-                rightPose = rightPose
+                rightPose = rightPose,
+                domainSalt = GLASS_UNBOUND_SALT,
+                allowOverlap = allowOverlaps[i]
             )
             assertEquals(2, spec.items.size)
             assertTrue("minEdgeInsetDp < 6.dp: ${spec.minEdgeInsetDp}", spec.minEdgeInsetDp >= 6.0f)
+            glassRowHeightSum += spec.rowHeightPx
+
+            val l = spec.items[0]
+            val r = spec.items[1]
+            val wLDp = l.widthPx / density
+            val hLDp = l.heightPx / density
+            val wRDp = r.widthPx / density
+            val hRDp = r.heightPx / density
+            val overXL = rotationOverhangXDp(wLDp, hLDp, leftPose.rotationDeg)
+            val overXR = rotationOverhangXDp(wRDp, hRDp, rightPose.rotationDeg)
+            val rotatedVisualGapDp = ((r.xPx / density) - overXR) - ((l.xPx / density) + wLDp + overXL)
+
             when (spec.kind) {
                 FolioSleeveRowKind.OVERLAP -> {
-                    overlapCount++
-                    assertTrue("overlap out of 4..11dp: ${spec.horizontalOverlapDp}", spec.horizontalOverlapDp in 3.9f..11.1f)
-                    assertTrue("stagger on overlap must be 20..30dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 20.0f..30.0f)
-                    val l = spec.items[0]
-                    val r = spec.items[1]
-                    if (l.zIndex > r.zIndex) {
-                        leftOnTopOverlap++
-                        assertTrue("Lower sleeve should sit in front on overlap", l.yPx > r.yPx)
-                    } else {
-                        rightOnTopOverlap++
-                        assertTrue("Lower sleeve should sit in front on overlap", r.yPx > l.yPx)
-                    }
+                    glassOverlapCount++
+                    consecutiveOverlaps++
+                    if (consecutiveOverlaps > maxConsecutiveOverlaps) maxConsecutiveOverlaps = consecutiveOverlaps
+                    assertTrue("overlap out of 4..8dp: ${spec.horizontalOverlapDp}", spec.horizontalOverlapDp in 3.9f..8.1f)
+                    assertTrue("stagger on Glass overlap must be 20..28dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 19.9f..28.1f)
+                    assertTrue("Right card must sit on top on overlapping rows", r.zIndex > l.zIndex)
+                    assertTrue("Right card must sit lower on overlapping rows so left badge stays clear", r.yPx > l.yPx)
                 }
                 FolioSleeveRowKind.TIGHT_CLUSTER -> {
-                    tightCount++
-                    val gapDp = -spec.horizontalOverlapDp
-                    assertTrue("tight gap out of 4..10dp: $gapDp", gapDp in 3.9f..10.1f)
-                    assertTrue("tight stagger out of 11..25dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 10.9f..25.1f)
+                    glassTightCount++
+                    consecutiveOverlaps = 0
+                    assertTrue("Glass tight rotated gap must be >= 7.5dp: $rotatedVisualGapDp", rotatedVisualGapDp >= 7.5f)
+                    assertTrue("Glass tight stagger out of 8..18dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 7.9f..18.1f)
                 }
                 FolioSleeveRowKind.LOOSE -> {
-                    looseCount++
-                    val gapDp = -spec.horizontalOverlapDp
-                    assertTrue("loose gap out of 12..18dp: $gapDp", gapDp in 11.9f..18.1f)
-                    assertTrue("loose stagger out of 7..22dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 6.9f..22.1f)
+                    glassLooseCount++
+                    consecutiveOverlaps = 0
+                    assertTrue("Glass loose rotated gap must be >= 11.5dp: $rotatedVisualGapDp", rotatedVisualGapDp >= 11.5f)
+                    assertTrue("Glass loose stagger out of 5..16dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 4.9f..16.1f)
                 }
                 FolioSleeveRowKind.SINGLE -> error("Expected pair row")
             }
         }
-        assertTrue("Expected mix of OVERLAP ($overlapCount), TIGHT ($tightCount), LOOSE ($looseCount)",
-            overlapCount in 25..70 && tightCount in 20..65 && looseCount in 12..55)
-        assertTrue("Expected non-patterned z-order on overlap rows ($leftOnTopOverlap vs $rightOnTopOverlap)",
-            leftOnTopOverlap > 5 && rightOnTopOverlap > 5)
+        assertTrue("Glass Unbound overlap count should be ~30-35% (24..46 of 120), got $glassOverlapCount",
+            glassOverlapCount in 24..46)
+        assertTrue("Glass Unbound must never have 3 consecutive overlapping rows, got $maxConsecutiveOverlaps",
+            maxConsecutiveOverlaps <= 2)
+        assertTrue("Expected mix of TIGHT ($glassTightCount) and LOOSE ($glassLooseCount)",
+            glassTightCount in 30..65 && glassLooseCount in 20..50)
+
+        // Verify Folio Unbound preserves its 40% overlap frequency, 4..8dp cap, right-on-top lock & taller vertical rhythm
+        var folioOverlapCount = 0
+        var folioRowHeightSum = 0L
+        for (i in 0 until rowCount) {
+            val leftPath = "/storage/emulated/0/Movies/Row_${i}_A"
+            val rightPath = "/storage/emulated/0/Movies/Row_${i}_B"
+            val leftPose = computeFolioSleevePoses(leftPath, "b_${i}_a", FOLIO_UNBOUND_SALT).whole
+            val rightPose = computeFolioSleevePoses(rightPath, "b_${i}_b", FOLIO_UNBOUND_SALT).whole
+            val spec = computeFolioSleeveRowLayout(
+                rowWidthDp = 360f,
+                density = density,
+                leftFolderKey = leftPath,
+                leftBucketId = "b_${i}_a",
+                leftPose = leftPose,
+                rightFolderKey = rightPath,
+                rightBucketId = "b_${i}_b",
+                rightPose = rightPose,
+                domainSalt = FOLIO_UNBOUND_SALT
+            )
+            assertTrue("minEdgeInsetDp < 6.dp: ${spec.minEdgeInsetDp}", spec.minEdgeInsetDp >= 6.0f)
+            folioRowHeightSum += spec.rowHeightPx
+            if (spec.kind == FolioSleeveRowKind.OVERLAP) {
+                folioOverlapCount++
+                assertTrue("Folio overlap out of 4..8dp: ${spec.horizontalOverlapDp}", spec.horizontalOverlapDp in 3.9f..8.1f)
+                assertTrue("Folio stagger on overlap must be 20..30dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 19.9f..30.1f)
+                assertTrue("Right card must sit on top on Folio overlapping rows", spec.items[1].zIndex > spec.items[0].zIndex)
+                assertTrue("Right card must sit lower on Folio overlapping rows", spec.items[1].yPx > spec.items[0].yPx)
+            }
+        }
+        assertTrue("Folio Unbound overlap count should remain ~40% (32..64 of 120), got $folioOverlapCount",
+            folioOverlapCount in 32..64)
+        assertTrue("Glass Unbound average row height should be tighter than Folio Unbound ($glassRowHeightSum vs $folioRowHeightSum)",
+            glassRowHeightSum < folioRowHeightSum)
 
         // Odd last folder stays organically inside safe margins
         val singlePose = computeFolioSleevePoses("/storage/emulated/0/Movies/LastOdd", "odd1").whole
         val singleSpec = computeFolioSleeveRowLayout(
             rowWidthDp = 360f,
-            density = 2.75f,
+            density = density,
             leftFolderKey = "/storage/emulated/0/Movies/LastOdd",
             leftBucketId = "odd1",
             leftPose = singlePose

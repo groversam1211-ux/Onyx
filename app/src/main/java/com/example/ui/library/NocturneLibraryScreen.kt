@@ -4198,11 +4198,11 @@ internal fun OnyxHomeTabContent(
                         contentPadding = PaddingValues(
                             start = if (isUnboundPocket) 0.dp else 16.dp,
                             end = if (isUnboundPocket) 0.dp else 16.dp,
-                            top = if (isUnboundPocket) 8.dp else 4.dp,
-                            bottom = if (isUnboundPocket) folderBottomPadding + 24.dp else folderBottomPadding
+                            top = if (isUnboundPocket) 6.dp else 4.dp,
+                            bottom = if (isUnboundPocket) folderBottomPadding + 20.dp else folderBottomPadding
                         ),
                         horizontalArrangement = Arrangement.spacedBy(if (isUnboundPocket) 0.dp else 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (isUnboundPocket) 18.dp else 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isUnboundPocket) 6.dp else 14.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("folders_glass_pockets_grid")
@@ -4306,12 +4306,23 @@ internal fun OnyxHomeTabContent(
                         }
                         val renderGlassUnboundSection: (List<Pair<VideoFolder, String>>, Boolean, String) -> Unit = { sectionFolders, isPinnedSection, keyPrefix ->
                             val pairedRows = sectionFolders.chunked(2)
+                            val allowOverlaps = computeUnboundRowOverlapAllowList(
+                                rowKeys = pairedRows.map { row ->
+                                    val l = row[0].first
+                                    val r = row.getOrNull(1)?.first
+                                    val lk = "${l.normalizedPath.ifBlank { l.path }}|${r?.let { it.normalizedPath.ifBlank { it.path } } ?: "SINGLE"}"
+                                    val rk = if (r != null) "${l.bucketId}|${r.bucketId}" else ""
+                                    lk to rk
+                                },
+                                domainSalt = GLASS_UNBOUND_SALT
+                            )
+                            val indexedRows = pairedRows.mapIndexed { idx, row -> row to allowOverlaps[idx] }
                             items(
-                                items = pairedRows,
-                                key = { row -> "${keyPrefix}_${row.joinToString("_") { it.second }}" },
+                                items = indexedRows,
+                                key = { (row, _) -> "${keyPrefix}_${row.joinToString("_") { it.second }}" },
                                 span = { GridItemSpan(maxLineSpan) },
                                 contentType = { "folder_glass_pocket_UNBOUND_ROW" }
-                            ) { row ->
+                            ) { (row, allowOverlap) ->
                                 val leftFolder = row[0].first
                                 val rightFolder = row.getOrNull(1)?.first
                                 val leftCardData = rememberGlassUnboundCardData(leftFolder)
@@ -4345,6 +4356,7 @@ internal fun OnyxHomeTabContent(
 
                                 FolioSleeveScatterRow(
                                     domainSalt = GLASS_UNBOUND_SALT,
+                                    allowOverlap = allowOverlap,
                                     leftData = leftCardData,
                                     leftIsSelected = leftSelected,
                                     leftIsPressed = leftPressed,

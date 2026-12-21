@@ -208,13 +208,21 @@ internal fun computeFolioSleevePoses(
         heightFactor = rng.nextRange(0.93f, 1.07f)
     )
 
+    // Seeded asymmetric splay side so middle & back cards fan visibly apart without alternating by index
+    val baseSplaySide = if (rng.nextUnitFloat() >= 0.5f) 1f else -1f
+
     fun sampleCard(
         minPeekDp: Float,
         maxPeekDp: Float,
         minOpenLiftDp: Float,
         maxOpenLiftDp: Float,
         minPressLiftDp: Float,
-        maxPressLiftDp: Float
+        maxPressLiftDp: Float,
+        openSplayDir: Float,
+        minOpenTiltDeg: Float,
+        maxOpenTiltDeg: Float,
+        minOpenDriftDp: Float,
+        maxOpenDriftDp: Float
     ): FolioSleeveCardPose {
         // Harmonized relative tilt inside the sleeve's own tilted coordinate space
         val rotationDeg = rng.nextRange(-3.5f, 3.5f)
@@ -228,20 +236,15 @@ internal fun computeFolioSleevePoses(
             rng.nextUnitFloat() >= 0.5f -> 1f
             else -> -1f
         }
-        val rawDriftSign = when {
-            offsetXDp > 0.6f -> 1f
-            offsetXDp < -0.6f -> -1f
-            else -> rawLeanSign
-        }
         val pressDriftXDp = (rotationDeg * 0.45f + rng.nextRange(-2.4f, 2.4f)).coerceIn(-5.0f, 5.0f)
         val pressTiltDeltaDeg = rawLeanSign * rng.nextRange(0.6f, 2.0f)
-        // Confident natural-direction bloom on multiselect/press (never stiff symmetry)
+        // Confident asymmetric bloom on multiselect so all 3 tucked cards clearly reveal themselves
         val openLiftDp = rng.nextRange(minOpenLiftDp, maxOpenLiftDp)
-        val openDriftXDp = rawDriftSign * rng.nextRange(3.0f, 6.0f)
-        val openTiltDeltaDeg = rawLeanSign * rng.nextRange(1.8f, 3.2f)
-        val openScaleDelta = rng.nextRange(0.02f, 0.04f)
-        val singleOpenLiftDp = rng.nextRange(-14f, -10f)
-        val singleOpenTiltDeltaDeg = rawLeanSign * rng.nextRange(1.2f, 1.8f)
+        val openDriftXDp = openSplayDir * rng.nextRange(minOpenDriftDp, maxOpenDriftDp)
+        val openTiltDeltaDeg = openSplayDir * rng.nextRange(minOpenTiltDeg, maxOpenTiltDeg)
+        val openScaleDelta = rng.nextRange(0.03f, 0.04f)
+        val singleOpenLiftDp = rng.nextRange(-18f, -14f)
+        val singleOpenTiltDeltaDeg = openSplayDir * rng.nextRange(1.8f, 3.5f)
         return FolioSleeveCardPose(
             rotationDeg = rotationDeg,
             offsetXDp = offsetXDp,
@@ -260,32 +263,48 @@ internal fun computeFolioSleevePoses(
     }
 
     // Sample all three slots independently (no forced alternating sign or rigid staircase).
-    // Resting top peeks are lifted ~4–5.dp higher than before so stacks look confident even at rest.
+    // Back and middle splay asymmetrically to opposite sides on selection (+14..+34.dp lift).
+    val frontSplayDir = if (rng.nextUnitFloat() >= 0.5f) 1f else -1f
     return FolioSleevePoseSet(
         whole = wholePose,
         back = sampleCard(
             minPeekDp = 3f,
             maxPeekDp = 17f,
-            minOpenLiftDp = -23f,
-            maxOpenLiftDp = -18f,
-            minPressLiftDp = -18f,
-            maxPressLiftDp = -13f
+            minOpenLiftDp = -34f,
+            maxOpenLiftDp = -28f,
+            minPressLiftDp = -20f,
+            maxPressLiftDp = -15f,
+            openSplayDir = baseSplaySide,
+            minOpenTiltDeg = 5.5f,
+            maxOpenTiltDeg = 9.5f,
+            minOpenDriftDp = 8.5f,
+            maxOpenDriftDp = 13.0f
         ),
         middle = sampleCard(
             minPeekDp = 6f,
             maxPeekDp = 21f,
-            minOpenLiftDp = -17f,
-            maxOpenLiftDp = -13f,
-            minPressLiftDp = -14f,
-            maxPressLiftDp = -10f
+            minOpenLiftDp = -27f,
+            maxOpenLiftDp = -21f,
+            minPressLiftDp = -16f,
+            maxPressLiftDp = -12f,
+            openSplayDir = -baseSplaySide,
+            minOpenTiltDeg = 5.5f,
+            maxOpenTiltDeg = 9.5f,
+            minOpenDriftDp = 6.5f,
+            maxOpenDriftDp = 11.5f
         ),
         front = sampleCard(
             minPeekDp = 10f,
             maxPeekDp = 25f,
-            minOpenLiftDp = -11f,
-            maxOpenLiftDp = -8f,
-            minPressLiftDp = -10f,
-            maxPressLiftDp = -7f
+            minOpenLiftDp = -18f,
+            maxOpenLiftDp = -14f,
+            minPressLiftDp = -12f,
+            maxPressLiftDp = -8f,
+            openSplayDir = frontSplayDir,
+            minOpenTiltDeg = 1.8f,
+            maxOpenTiltDeg = 3.8f,
+            minOpenDriftDp = 1.5f,
+            maxOpenDriftDp = 4.5f
         )
     )
 }
@@ -1722,7 +1741,13 @@ internal fun OnyxGlassPocketUnboundCard(
         )
     }
     val columnStaggerDp = 0f
-    val isSingleVideoFolder = data.secondVideo == null && data.thirdVideo == null
+    val deckSpec = remember(
+        onyxTheme.isLightTheme,
+        onyxTheme.baseThemeMode,
+        onyxTheme.accentColor
+    ) {
+        resolveFolderDeckVisualSpec(onyxTheme)
+    }
     val isCompactSleeve = poses.whole.widthFraction < 0.47f
     val zShadowBoostDp = if (baseZIndex > 0.5f) (if (isLight) 3.5f else 4.5f) else 0f
 
@@ -1793,13 +1818,28 @@ internal fun OnyxGlassPocketUnboundCard(
             )
         }
     }
+    val frontPocketOpaqueColor = remember(isLight, isWireframe, isAmoled, palette, onyxTheme.modalSurfaceColor) {
+        if (isLight) {
+            if (isWireframe) {
+                Color(0xFFF7F8FB)
+            } else {
+                lerp(onyxTheme.modalSurfaceColor.copy(alpha = 1f), Color.White, 0.28f).copy(alpha = 1f)
+            }
+        } else {
+            when {
+                isWireframe -> Color(0xFF101319)
+                isAmoled -> Color(0xFF0E1117)
+                else -> lerp(palette.surfaceCard.copy(alpha = 1f), Color(0xFF090B10), 0.20f).copy(alpha = 1f)
+            }
+        }
+    }
     val frontSleeveBrush = remember(isLight, isWireframe, isAmoled, palette, onyxTheme.modalSurfaceColor) {
         if (isLight) {
             val top = if (isWireframe) Color(0xFFFFFFFF) else lerp(onyxTheme.modalSurfaceColor.copy(alpha = 1f), Color.White, 0.55f)
             val bot = if (isWireframe) Color(0xFFF3F5F8) else lerp(onyxTheme.modalSurfaceColor.copy(alpha = 1f), onyxTheme.primaryTextColor, 0.03f)
             Brush.verticalGradient(
-                0f to top.copy(alpha = 0.96f),
-                1f to bot.copy(alpha = 0.98f)
+                0f to top.copy(alpha = 1f),
+                1f to bot.copy(alpha = 1f)
             )
         } else {
             val base = when {
@@ -1808,9 +1848,9 @@ internal fun OnyxGlassPocketUnboundCard(
                 else -> lerp(palette.surfaceCard.copy(alpha = 1f), Color(0xFF090B10), 0.20f)
             }
             Brush.verticalGradient(
-                0f to lerp(base, Color.White, 0.06f).copy(alpha = 0.95f),
-                0.55f to base.copy(alpha = 0.97f),
-                1f to lerp(base, Color.Black, 0.14f).copy(alpha = 0.99f)
+                0f to lerp(base, Color.White, 0.06f).copy(alpha = 1f),
+                0.55f to base.copy(alpha = 1f),
+                1f to lerp(base, Color.Black, 0.14f).copy(alpha = 1f)
             )
         }
     }
@@ -1951,51 +1991,51 @@ internal fun OnyxGlassPocketUnboundCard(
                     }
                 }
         ) {
-            // Back card (only rendered when folder genuinely has >= 3 videos)
-            if (data.thirdVideo != null) {
-                FolioSleeveTuckedCard(
-                    video = data.thirdVideo,
-                    pose = poses.back,
-                    isSingleVideoFolder = false,
-                    fallbackFill = placeholderBg,
-                    edgeStrokeColor = cardEdgeColor,
-                    dimAlpha = 0.22f,
-                    shadowElevationDp = 3.5f,
-                    targetWidthPx = 240,
-                    targetHeightPx = 160,
-                    pressAnim = pressAnim,
-                    selectionProgressState = selectionProgressState,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = poses.back.topPeekDp.dp)
-                )
-            }
+            // Back card (always rendered; uses Fanned's frosted ghost placeholder when folder has < 3 videos)
+            FolioSleeveTuckedCard(
+                video = data.thirdVideo,
+                pose = poses.back,
+                isSingleVideoFolder = false,
+                fallbackFill = deckSpec.ghostFarFillColor.copy(alpha = 1f),
+                edgeStrokeColor = if (data.thirdVideo != null) cardEdgeColor else deckSpec.ghostFarBorderColor,
+                dimAlpha = 0.22f,
+                shadowElevationDp = 3.5f,
+                targetWidthPx = 240,
+                targetHeightPx = 160,
+                pressAnim = pressAnim,
+                selectionProgressState = selectionProgressState,
+                ghostSpec = if (data.thirdVideo == null) deckSpec else null,
+                isFarBackGhost = true,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = poses.back.topPeekDp.dp)
+            )
 
-            // Middle card (only rendered when folder genuinely has >= 2 videos)
-            if (data.secondVideo != null) {
-                FolioSleeveTuckedCard(
-                    video = data.secondVideo,
-                    pose = poses.middle,
-                    isSingleVideoFolder = false,
-                    fallbackFill = placeholderBg,
-                    edgeStrokeColor = cardEdgeColor,
-                    dimAlpha = 0.11f,
-                    shadowElevationDp = 5f,
-                    targetWidthPx = 240,
-                    targetHeightPx = 160,
-                    pressAnim = pressAnim,
-                    selectionProgressState = selectionProgressState,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = poses.middle.topPeekDp.dp)
-                )
-            }
+            // Middle card (always rendered; uses Fanned's frosted ghost placeholder when folder has < 2 videos)
+            FolioSleeveTuckedCard(
+                video = data.secondVideo,
+                pose = poses.middle,
+                isSingleVideoFolder = false,
+                fallbackFill = deckSpec.ghostMidFillColor.copy(alpha = 1f),
+                edgeStrokeColor = if (data.secondVideo != null) cardEdgeColor else deckSpec.ghostMidBorderColor,
+                dimAlpha = 0.11f,
+                shadowElevationDp = 5f,
+                targetWidthPx = 240,
+                targetHeightPx = 160,
+                pressAnim = pressAnim,
+                selectionProgressState = selectionProgressState,
+                ghostSpec = if (data.secondVideo == null) deckSpec else null,
+                isFarBackGhost = false,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = poses.middle.topPeekDp.dp)
+            )
 
-            // Front card (primary video thumbnail — rendered even for 1-video folders with zero duplicates)
+            // Front card (primary video thumbnail — always blooms cleanly with the 3-card stack)
             FolioSleeveTuckedCard(
                 video = data.frontVideo,
                 pose = poses.front,
-                isSingleVideoFolder = isSingleVideoFolder,
+                isSingleVideoFolder = false,
                 fallbackFill = placeholderBg,
                 edgeStrokeColor = frontEdgeColor,
                 dimAlpha = 0f,
@@ -2046,6 +2086,7 @@ internal fun OnyxGlassPocketUnboundCard(
                     ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.17f else 0.50f)
                     spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.24f else 0.65f)
                 }
+                .background(frontPocketOpaqueColor)
                 .background(frontSleeveBrush)
                 .drawWithCache {
                     val outerOutline = FolioSleeveFrontShape.createOutline(size, layoutDirection, this)
@@ -2056,7 +2097,14 @@ internal fun OnyxGlassPocketUnboundCard(
                     val lipStrokePx = 1.15.dp.toPx()
                     onDrawWithContent {
                         drawContent()
-                        drawOutline(outerOutline, color = sleevePerimeterColor, style = rimStroke)
+                        val sel = selectionProgressState.value.coerceIn(0f, 1f)
+                        if (sel < 0.999f) {
+                            drawOutline(
+                                outline = outerOutline,
+                                color = sleevePerimeterColor.copy(alpha = sleevePerimeterColor.alpha * (1f - sel)),
+                                style = rimStroke
+                            )
+                        }
                         // Tactile specular top lip highlight
                         drawLine(
                             brush = lipSpecularBrush,
@@ -2065,11 +2113,10 @@ internal fun OnyxGlassPocketUnboundCard(
                             strokeWidth = lipStrokePx,
                             cap = StrokeCap.Round
                         )
-                        val sel = selectionProgressState.value
                         if (sel > 0.001f) {
                             drawOutline(
                                 outline = outerOutline,
-                                color = selectedLipColor.copy(alpha = (if (isLight) 0.72f else 0.85f) * sel),
+                                color = selectedLipColor.copy(alpha = (if (isLight) 0.78f else 0.90f) * sel),
                                 style = selStroke
                             )
                         }
@@ -2162,48 +2209,85 @@ private fun FolioSleeveTuckedCard(
     targetHeightPx: Int,
     pressAnim: Animatable<Float, *>,
     selectionProgressState: State<Float>,
+    ghostSpec: FolderDeckVisualSpec? = null,
+    isFarBackGhost: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    FolioSheetCard(
-        video = video,
-        shape = FolioSleeveCardShape,
-        fallbackFill = fallbackFill,
-        edgeStrokeColor = edgeStrokeColor,
-        dimAlpha = dimAlpha,
-        targetWidthPx = targetWidthPx,
-        targetHeightPx = targetHeightPx,
-        modifier = modifier
-            .fillMaxWidth(pose.widthFraction)
-            .fillMaxHeight(0.68f)
-            .graphicsLayer {
-                clip = false
-                shape = FolioSleeveCardShape
-                shadowElevation = shadowElevationDp.dp.toPx()
-                val press = pressAnim.value.coerceIn(0f, 1.15f)
-                val sel = selectionProgressState.value.coerceIn(0f, 1.15f)
-                // Continuous 120–144Hz openProgress: 0f rest -> 1f selected -> 1.15f selected+pressed
-                // (unselected press opens expressively to 0.78f for tactile feedback)
-                val pressBoost = 0.78f + (0.15f - 0.78f) * sel.coerceIn(0f, 1f)
-                val openProgress = (sel + pressBoost * press).coerceIn(0f, 1.22f)
+    val cardModifier = modifier
+        .fillMaxWidth(pose.widthFraction)
+        .fillMaxHeight(0.68f)
+        .graphicsLayer {
+            clip = false
+            shape = FolioSleeveCardShape
+            shadowElevation = shadowElevationDp.dp.toPx()
+            val press = pressAnim.value.coerceIn(0f, 1.15f)
+            val sel = selectionProgressState.value.coerceIn(0f, 1.15f)
+            // Continuous 120–144Hz openProgress: 0f rest -> 1f selected -> 1.10f selected+pressed
+            // (unselected press gives tactile response to 0.55f while selection opens fully to 1.0f)
+            val pressBoost = 0.55f + (0.10f - 0.55f) * sel.coerceIn(0f, 1f)
+            val openProgress = (sel + pressBoost * press).coerceIn(0f, 1.18f)
 
-                val scaleDelta = if (isSingleVideoFolder) 0.03f else pose.openScaleDelta
-                val scaleBoost = 1f + scaleDelta * openProgress
-                scaleX = scaleBoost
-                scaleY = scaleBoost
+            val scaleDelta = if (isSingleVideoFolder) 0.035f else pose.openScaleDelta
+            val scaleBoost = 1f + scaleDelta * openProgress
+            scaleX = scaleBoost
+            scaleY = scaleBoost
 
-                // Natural-direction splay & drift (zero symmetrical snapping)
-                val liftDp = if (isSingleVideoFolder) pose.singleOpenLiftDp else pose.openLiftDp
-                val tiltDeltaDeg = if (isSingleVideoFolder) pose.singleOpenTiltDeltaDeg else pose.openTiltDeltaDeg
+            // Bolder asymmetric splay & drift across all 3 cards (real + empty placeholders)
+            val liftDp = if (isSingleVideoFolder) pose.singleOpenLiftDp else pose.openLiftDp
+            val tiltDeltaDeg = if (isSingleVideoFolder) pose.singleOpenTiltDeltaDeg else pose.openTiltDeltaDeg
 
-                val parentWidthPx = size.width / pose.widthFraction.coerceAtLeast(0.5f)
-                val maxShiftPx = (((parentWidthPx - size.width) * 0.5f) + 12.dp.toPx()).coerceAtLeast(0f)
-                val desiredShiftPx = (pose.offsetXDp + pose.openDriftXDp * openProgress).dp.toPx()
-                translationX = desiredShiftPx.coerceIn(-maxShiftPx, maxShiftPx)
+            val parentWidthPx = size.width / pose.widthFraction.coerceAtLeast(0.5f)
+            val maxShiftPx = (((parentWidthPx - size.width) * 0.5f) + 24.dp.toPx()).coerceAtLeast(0f)
+            val desiredShiftPx = (pose.offsetXDp + pose.openDriftXDp * openProgress).dp.toPx()
+            translationX = desiredShiftPx.coerceIn(-maxShiftPx, maxShiftPx)
 
-                translationY = (liftDp * openProgress).dp.toPx()
-                rotationZ = pose.rotationDeg + tiltDeltaDeg * openProgress
-            }
-    )
+            translationY = (liftDp * openProgress).dp.toPx()
+            rotationZ = pose.rotationDeg + tiltDeltaDeg * openProgress
+        }
+
+    if (video == null && ghostSpec != null) {
+        val verticalSheenBrush = remember(ghostSpec.ghostSpecularColor, isFarBackGhost) {
+            val topSheenAlpha = if (isFarBackGhost) 0.45f else 0.75f
+            Brush.verticalGradient(
+                0.0f to ghostSpec.ghostSpecularColor.copy(alpha = ghostSpec.ghostSpecularColor.alpha * topSheenAlpha),
+                0.48f to Color.Transparent,
+                1.0f to Color.Black.copy(alpha = if (isFarBackGhost) 0.12f else 0.06f)
+            )
+        }
+        val topRimBrush = remember(ghostSpec.ghostSpecularColor) {
+            Brush.horizontalGradient(
+                0.0f to Color.Transparent,
+                0.18f to ghostSpec.ghostSpecularColor,
+                0.82f to ghostSpec.ghostSpecularColor,
+                1.0f to Color.Transparent
+            )
+        }
+        Box(
+            modifier = cardModifier
+                .clip(FolioSleeveCardShape)
+                .background(fallbackFill)
+                .background(verticalSheenBrush)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = topRimBrush,
+                        size = Size(size.width, 0.9.dp.toPx())
+                    )
+                }
+                .border(0.95.dp, edgeStrokeColor, FolioSleeveCardShape)
+        )
+    } else {
+        FolioSheetCard(
+            video = video,
+            shape = FolioSleeveCardShape,
+            fallbackFill = fallbackFill,
+            edgeStrokeColor = edgeStrokeColor,
+            dimAlpha = dimAlpha,
+            targetWidthPx = targetWidthPx,
+            targetHeightPx = targetHeightPx,
+            modifier = cardModifier
+        )
+    }
 }
 
 /**
@@ -2258,7 +2342,6 @@ private fun OnyxFolioUnboundCard(
             domainSalt = FOLIO_UNBOUND_SALT
         )
     }
-    val isSingleVideoFolder = data.secondVideo == null && data.thirdVideo == null
     val isCompactFolder = poses.whole.widthFraction < 0.47f
 
     val (glowBitmapState, onFrontBitmapReady) = rememberDeferredFrostedBlur(
@@ -2379,7 +2462,7 @@ private fun OnyxFolioUnboundCard(
                     translate(left = 0f, top = shadowShiftY + (3.dp.toPx() * (press + sel * 0.6f))) {
                         drawPath(backTabPath, color = shadowColor)
                     }
-                    drawPath(backTabPath, color = themeSpec.backBaseColor)
+                    drawPath(backTabPath, color = themeSpec.backBaseColor.copy(alpha = 1f))
                     if (blurBrush != null) {
                         drawPath(backTabPath, brush = blurBrush)
                         drawPath(backTabPath, brush = themeSpec.backWashOverlay)
@@ -2404,55 +2487,54 @@ private fun OnyxFolioUnboundCard(
                     }
                 }
         ) {
-            // Back card (only rendered when folder genuinely has >= 3 videos)
-            if (data.thirdVideo != null) {
-                FolioUnboundTuckedCard(
-                    video = data.thirdVideo,
-                    pose = poses.back,
-                    shape = sheetShape,
-                    isSingleVideoFolder = false,
-                    fallbackFill = themeSpec.placeholderFarColor,
-                    edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
-                    dimAlpha = 0.19f,
-                    targetWidthPx = 240,
-                    targetHeightPx = 160,
-                    pressAnim = pressAnim,
-                    selectionProgressState = selectionProgressState,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = (poses.back.topPeekDp + 4f).dp)
-                )
-            }
+            // Back card (always rendered; uses Folio Classic placeholder card when folder has < 3 videos)
+            FolioUnboundTuckedCard(
+                video = data.thirdVideo,
+                pose = poses.back,
+                shape = sheetShape,
+                isSingleVideoFolder = false,
+                fallbackFill = themeSpec.placeholderFarColor.copy(alpha = 1f),
+                edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
+                dimAlpha = 0.19f,
+                shadowElevationDp = 3f,
+                targetWidthPx = 240,
+                targetHeightPx = 160,
+                pressAnim = pressAnim,
+                selectionProgressState = selectionProgressState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = (poses.back.topPeekDp + 4f).dp)
+            )
 
-            // Middle card (only rendered when folder genuinely has >= 2 videos)
-            if (data.secondVideo != null) {
-                FolioUnboundTuckedCard(
-                    video = data.secondVideo,
-                    pose = poses.middle,
-                    shape = sheetShape,
-                    isSingleVideoFolder = false,
-                    fallbackFill = themeSpec.placeholderMidColor,
-                    edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
-                    dimAlpha = 0.12f,
-                    targetWidthPx = 240,
-                    targetHeightPx = 160,
-                    pressAnim = pressAnim,
-                    selectionProgressState = selectionProgressState,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = (poses.middle.topPeekDp + 4f).dp)
-                )
-            }
+            // Middle card (always rendered; uses Folio Classic placeholder card when folder has < 2 videos)
+            FolioUnboundTuckedCard(
+                video = data.secondVideo,
+                pose = poses.middle,
+                shape = sheetShape,
+                isSingleVideoFolder = false,
+                fallbackFill = themeSpec.placeholderMidColor.copy(alpha = 1f),
+                edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
+                dimAlpha = 0.12f,
+                shadowElevationDp = 4.5f,
+                targetWidthPx = 240,
+                targetHeightPx = 160,
+                pressAnim = pressAnim,
+                selectionProgressState = selectionProgressState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = (poses.middle.topPeekDp + 4f).dp)
+            )
 
-            // Front card (primary video thumbnail — rendered even for 1-video folders with zero duplicates)
+            // Front card (primary video thumbnail — always blooms cleanly with the 3-card stack)
             FolioUnboundTuckedCard(
                 video = data.frontVideo,
                 pose = poses.front,
                 shape = sheetShape,
-                isSingleVideoFolder = isSingleVideoFolder,
-                fallbackFill = themeSpec.placeholderMidColor,
+                isSingleVideoFolder = false,
+                fallbackFill = themeSpec.placeholderMidColor.copy(alpha = 1f),
                 edgeStrokeColor = themeSpec.cardEdgeStrokeColor,
                 dimAlpha = 0f,
+                shadowElevationDp = 6f,
                 targetWidthPx = 360,
                 targetHeightPx = 240,
                 pressAnim = pressAnim,
@@ -2492,7 +2574,9 @@ private fun OnyxFolioUnboundCard(
 
                     onDrawBehind {
                         val blurBrush = shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
-                        drawPath(frontFlapPath, color = themeSpec.backBaseColor)
+                        // Guarantee 100% opaque theme-matched base backing underneath frosted sheen so
+                        // overlapping cards never ghost or bleed through the front flap.
+                        drawPath(frontFlapPath, color = themeSpec.backBaseColor.copy(alpha = 1f))
                         if (blurBrush != null) {
                             drawPath(frontFlapPath, brush = blurBrush)
                         } else {
@@ -2597,6 +2681,7 @@ private fun FolioUnboundTuckedCard(
     fallbackFill: Color,
     edgeStrokeColor: Color,
     dimAlpha: Float,
+    shadowElevationDp: Float = 4f,
     targetWidthPx: Int,
     targetHeightPx: Int,
     pressAnim: Animatable<Float, *>,
@@ -2618,12 +2703,14 @@ private fun FolioUnboundTuckedCard(
             .fillMaxHeight(0.64f)
             .graphicsLayer {
                 clip = false
+                this.shape = shape
+                shadowElevation = shadowElevationDp.dp.toPx()
                 val press = pressAnim.value.coerceIn(0f, 1.15f)
                 val sel = selectionProgressState.value.coerceIn(0f, 1.15f)
-                val pressBoost = 0.78f + (0.15f - 0.78f) * sel.coerceIn(0f, 1f)
-                val openProgress = (sel + pressBoost * press).coerceIn(0f, 1.22f)
+                val pressBoost = 0.55f + (0.10f - 0.55f) * sel.coerceIn(0f, 1f)
+                val openProgress = (sel + pressBoost * press).coerceIn(0f, 1.18f)
 
-                val scaleDelta = if (isSingleVideoFolder) 0.03f else pose.openScaleDelta
+                val scaleDelta = if (isSingleVideoFolder) 0.035f else pose.openScaleDelta
                 val scaleBoost = 1f + scaleDelta * openProgress
                 scaleX = scaleBoost
                 scaleY = scaleBoost
@@ -2632,7 +2719,7 @@ private fun FolioUnboundTuckedCard(
                 val tiltDeltaDeg = if (isSingleVideoFolder) pose.singleOpenTiltDeltaDeg else pose.openTiltDeltaDeg
 
                 val parentWidthPx = size.width / pose.widthFraction.coerceAtLeast(0.5f)
-                val maxShiftPx = (((parentWidthPx - size.width) * 0.5f) + 12.dp.toPx()).coerceAtLeast(0f)
+                val maxShiftPx = (((parentWidthPx - size.width) * 0.5f) + 24.dp.toPx()).coerceAtLeast(0f)
                 val desiredShiftPx = (pose.offsetXDp + pose.openDriftXDp * openProgress).dp.toPx()
                 translationX = desiredShiftPx.coerceIn(-maxShiftPx, maxShiftPx)
 
