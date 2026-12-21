@@ -3285,6 +3285,13 @@ class NocturneViewModel @JvmOverloads constructor(
             }
             playerEngine.showGlassToast("Playing in Background Music Mode: ${video.title}")
         } else {
+            com.example.player.resolvePreferredPlayerOrientation(
+                defaultOrientation = _globalSettings.value.defaultOrientation,
+                width = video.width,
+                height = video.height
+            )?.let { targetOrientation ->
+                onRequestPreOrientation?.invoke(targetOrientation)
+            }
             if (!resumedWarm && wasPlayerClosed) {
                 // Stage playback metadata and flip _isPlayerFullScreenOpen immediately so Frame 0
                 // of the enter transition starts at 120Hz/144Hz before ExoPlayer.prepare() runs.
@@ -3313,13 +3320,6 @@ class NocturneViewModel @JvmOverloads constructor(
                     title = video.title,
                     positionMs = initialPos
                 )
-            }
-            com.example.player.resolvePreferredPlayerOrientation(
-                defaultOrientation = _globalSettings.value.defaultOrientation,
-                width = video.width,
-                height = video.height
-            )?.let { targetOrientation ->
-                onRequestPreOrientation?.invoke(targetOrientation)
             }
             _isPlayerFullScreenOpen.value = true
         }

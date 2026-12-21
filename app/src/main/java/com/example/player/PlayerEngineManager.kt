@@ -1344,13 +1344,14 @@ class PlayerEngineManager(
         if (firstFrameSurfaceWatchdogJob?.isActive == true) return
         val expectedUri = _currentVideo.value?.uri
         firstFrameSurfaceWatchdogJob = scope.launch {
-            delay(220L)
+            delay(1_600L)
             val livePlayer = _exoPlayerFlow.value
             if (livePlayer !== expectedPlayer ||
                 _currentVideo.value?.uri != expectedUri ||
                 _hasRenderedFirstFrame.value ||
                 !_hasVideoTrack.value ||
                 livePlayer.playbackState != Player.STATE_READY ||
+                !livePlayer.playWhenReady ||
                 isUserScrubbing
             ) {
                 return@launch
@@ -1375,6 +1376,10 @@ class PlayerEngineManager(
     }
 
     fun registerBoundSurfaceView(surfaceView: SurfaceView?) {
+        val prev = boundSurfaceViewRef?.get()
+        if (surfaceView !== prev) {
+            cancelFirstFrameSurfaceWatchdog()
+        }
         boundSurfaceViewRef = surfaceView?.let { WeakReference(it) }
     }
 

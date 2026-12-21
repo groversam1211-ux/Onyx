@@ -909,8 +909,14 @@ fun NocturnePlayerScreen(
     // Point 1A & 1B: Dedicated @Stable TimelineClockState — NEVER read timelineClock.positionMs inside NocturnePlayerScreen!
     val uiScope = rememberCoroutineScope()
     val timelineClock = remember {
+        val initialKnownPosMs = (
+            exoPlayer?.currentPosition?.takeIf { it > 0L }
+                ?: playerEngine.currentPositionMs.value.takeIf { it > 0L }
+                ?: currentVideo?.lastPositionMs?.takeIf { it > 0L }
+                ?: 0L
+            ).coerceAtLeast(0L)
         TimelineClockState(
-            initialPositionMs = (exoPlayer?.currentPosition ?: 0L).coerceAtLeast(0L),
+            initialPositionMs = initialKnownPosMs,
             initialDurationMs = durationMs.coerceAtLeast(1L)
         )
     }
@@ -1067,11 +1073,12 @@ fun NocturnePlayerScreen(
         swipePacingRef.lastHwSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
         swipePacingRef.lastHwTargetMs = resolvedInitialPos
         val safeDurationMs = maxOf(durationMs, timelineClock.durationMs, 0L)
-        val horizontalSwipeToleranceFraction: Double? = if (globalSettings.fastKeyframeScrubbing && safeDurationMs > 0L) {
-            (2_500.0 / safeDurationMs.toDouble()).coerceIn(0.001, 0.02)
-        } else {
-            null
-        }
+        val horizontalSwipeToleranceFraction: Double? =
+            if (globalSettings.fastKeyframeScrubbing && safeDurationMs > 0L) {
+                (1_500.0 / safeDurationMs.toDouble()).coerceIn(0.0001, 0.01)
+            } else {
+                null
+            }
         playerEngine.startScrubbing(
             positionMs = resolvedInitialPos,
             fractionalTolerance = horizontalSwipeToleranceFraction
@@ -1083,13 +1090,10 @@ fun NocturnePlayerScreen(
             isHorizontalSwipeSeeking = true
         }
         scrubPreviewPositionMsState.longValue = resolvedTargetPos
-        val safeDurationMs = maxOf(durationMs, timelineClock.durationMs, 1L)
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        val elapsedMs = nowMs - swipePacingRef.lastHwSeekRealtimeMs
-        val isDecoderBusy = playerEngine.exoPlayerFlow.value?.playbackState == androidx.media3.common.Player.STATE_BUFFERING
-        val minIntervalMs = if (isDecoderBusy) 180L else 85L
-        val minDeltaMs = (safeDurationMs / 400L).coerceIn(250L, 1_200L)
-        if (elapsedMs >= minIntervalMs && kotlin.math.abs(resolvedTargetPos - swipePacingRef.lastHwTargetMs) >= minDeltaMs) {
+        if ((nowMs - swipePacingRef.lastHwSeekRealtimeMs) >= 32L &&
+            kotlin.math.abs(resolvedTargetPos - swipePacingRef.lastHwTargetMs) >= 120L
+        ) {
             swipePacingRef.lastHwSeekRealtimeMs = nowMs
             swipePacingRef.lastHwTargetMs = resolvedTargetPos
             playerEngine.updateScrubbing(resolvedTargetPos)
@@ -1284,14 +1288,17 @@ fun NocturnePlayerScreen(
         val pv = playerViewRef
         val player = exoPlayer
         if (pv != null && player != null && pv.player !== player) {
+            val oldPlayer = pv.player as? ExoPlayer
             val sv = pv.videoSurfaceView as? SurfaceView
             val tv = pv.videoSurfaceView as? TextureView
-            if (sv != null) {
-                runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
-            } else if (tv != null) {
-                runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
+            if (oldPlayer != null) {
+                if (sv != null) {
+                    runCatching { oldPlayer.clearVideoSurfaceView(sv) }
+                } else if (tv != null) {
+                    runCatching { oldPlayer.clearVideoTextureView(tv) }
+                }
+                pv.player = null
             }
-            pv.player = null
             pv.player = player
             if (sv != null) {
                 playerEngine.registerBoundSurfaceView(sv)
@@ -2657,12 +2664,15 @@ fun NocturnePlayerScreen(
                                     }
                                     val playerReattached = pv.player !== currentPlayer
                                     if (playerReattached) {
-                                        if (sv != null) {
-                                            runCatching { (pv.player as? ExoPlayer)?.clearVideoSurfaceView(sv) }
-                                        } else if (tv != null) {
-                                            runCatching { (pv.player as? ExoPlayer)?.clearVideoTextureView(tv) }
+                                        val oldPlayer = pv.player as? ExoPlayer
+                                        if (oldPlayer != null) {
+                                            if (sv != null) {
+                                                runCatching { oldPlayer.clearVideoSurfaceView(sv) }
+                                            } else if (tv != null) {
+                                                runCatching { oldPlayer.clearVideoTextureView(tv) }
+                                            }
+                                            pv.player = null
                                         }
-                                        pv.player = null
                                         pv.player = currentPlayer
                                         pv.onResume()
                                     }

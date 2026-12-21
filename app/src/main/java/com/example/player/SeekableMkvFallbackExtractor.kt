@@ -152,7 +152,9 @@ internal class SeekableMkvFallbackExtractor(
 
             override fun seekMap(seekMap: SeekMap) {
                 if (seekMap.isSeekable) {
-                    clearActivePartialSeekMap(notifyListener = true)
+                    if (activePartialSeekMap != null) {
+                        clearActivePartialSeekMap(notifyListener = true)
+                    }
                     output.seekMap(seekMap)
                     return
                 }
