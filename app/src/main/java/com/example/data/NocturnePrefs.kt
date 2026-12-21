@@ -162,22 +162,22 @@ class NocturnePrefs(context: Context) {
         var glassHandled = false
         var folioHandled = false
 
-        // Legacy Cinema Cards tab (Strip / Cinema / Poster) -> Clean List + Cinema banner
+        // Legacy Cinema Cards tab (Strip / Cinema / Poster) -> Clean List + Balanced
         if (rawViewMode == "CINEMA_CARDS") {
             ensureEditor()
                 .putString(KEY_FOLDER_VIEW_MODE, FolderViewMode.CLEAN_LIST.name)
-                .putString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.CINEMA.name)
+                .putString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.BALANCED.name)
             viewModeHandled = true
             cleanHandled = true
         }
 
-        // Legacy Clean List Showcase -> Clean List Cinema
-        if (!cleanHandled && rawCleanStyle == "SHOWCASE") {
-            ensureEditor().putString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.CINEMA.name)
+        // Removed Clean List Cinema / legacy Showcase -> Clean List Balanced
+        if (!cleanHandled && (rawCleanStyle == "SHOWCASE" || rawCleanStyle == "CINEMA")) {
+            ensureEditor().putString(KEY_CLEAN_LIST_FOLDER_STYLE, CleanListFolderStyle.BALANCED.name)
             cleanHandled = true
         }
 
-        // Legacy Glass Pockets styles (Tabbed / 3-Column / Stacked)
+        // Legacy Glass Pockets styles (Tabbed / 3-Column / Stacked / Sleeve)
         when (rawGlassStyle) {
             "TABBED" -> {
                 if (rawViewMode == "GLASS_POCKETS") {
@@ -213,11 +213,16 @@ class NocturnePrefs(context: Context) {
                 ensureEditor().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.FROSTED.name)
                 glassHandled = true
             }
+
+            "SLEEVE" -> {
+                ensureEditor().putString(KEY_GLASS_POCKETS_FOLDER_STYLE, GlassPocketsFolderStyle.UNBOUND.name)
+                glassHandled = true
+            }
         }
 
-        // Legacy Folio Crystal -> Folio Sleeve
-        if (!folioHandled && rawFolioStyle == "CRYSTAL") {
-            ensureEditor().putString(KEY_FOLIO_FOLDER_STYLE, FolioFolderStyle.SLEEVE.name)
+        // Legacy Folio Crystal / Sleeve -> Folio Unbound
+        if (!folioHandled && (rawFolioStyle == "CRYSTAL" || rawFolioStyle == "SLEEVE")) {
+            ensureEditor().putString(KEY_FOLIO_FOLDER_STYLE, FolioFolderStyle.UNBOUND.name)
             folioHandled = true
         }
 
@@ -252,7 +257,7 @@ class NocturnePrefs(context: Context) {
         get() {
             migrateLegacyFolderLayoutPrefs()
             val raw = safeGetString(KEY_CLEAN_LIST_FOLDER_STYLE)
-            return CleanListFolderStyle.entries.find { it.name == raw } ?: CleanListFolderStyle.BALANCED
+            return CleanListFolderStyle.fromPersistedName(raw)
         }
         set(value) {
             prefs.edit().putString(KEY_CLEAN_LIST_FOLDER_STYLE, value.name).apply()

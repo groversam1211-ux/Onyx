@@ -32,7 +32,7 @@ class GlassPocketsMigrationTest {
             listOf(
                 CleanListFolderStyle.SNUG to "Snug",
                 CleanListFolderStyle.BALANCED to "Balanced",
-                CleanListFolderStyle.CINEMA to "Cinema"
+                CleanListFolderStyle.SLEEVE to "Sleeve"
             ),
             CleanListFolderStyle.entries.map { it to it.label }
         )
@@ -40,7 +40,7 @@ class GlassPocketsMigrationTest {
             listOf(
                 GlassPocketsFolderStyle.FANNED to "Fanned",
                 GlassPocketsFolderStyle.FROSTED to "Frosted",
-                GlassPocketsFolderStyle.SLEEVE to "Sleeve"
+                GlassPocketsFolderStyle.UNBOUND to "Unbound"
             ),
             GlassPocketsFolderStyle.entries.map { it to it.label }
         )
@@ -48,7 +48,7 @@ class GlassPocketsMigrationTest {
             listOf(
                 FolioFolderStyle.CLASSIC to "Classic",
                 FolioFolderStyle.MINI to "Mini",
-                FolioFolderStyle.SLEEVE to "Sleeve"
+                FolioFolderStyle.UNBOUND to "Unbound"
             ),
             FolioFolderStyle.entries.map { it to it.label }
         )
@@ -56,10 +56,19 @@ class GlassPocketsMigrationTest {
 
     @Test
     fun fromPersistedNameMigratesLegacyStylesSafely() {
+        assertEquals(CleanListFolderStyle.SNUG, CleanListFolderStyle.fromPersistedName("SNUG"))
+        assertEquals(CleanListFolderStyle.BALANCED, CleanListFolderStyle.fromPersistedName("BALANCED"))
+        assertEquals(CleanListFolderStyle.SLEEVE, CleanListFolderStyle.fromPersistedName("SLEEVE"))
+        assertEquals(CleanListFolderStyle.BALANCED, CleanListFolderStyle.fromPersistedName("CINEMA"))
+        assertEquals(CleanListFolderStyle.BALANCED, CleanListFolderStyle.fromPersistedName("SHOWCASE"))
+        assertEquals(CleanListFolderStyle.BALANCED, CleanListFolderStyle.fromPersistedName("UNKNOWN"))
+        assertEquals(CleanListFolderStyle.BALANCED, CleanListFolderStyle.fromPersistedName(null))
+
         assertEquals(GlassPocketsFolderStyle.FANNED, GlassPocketsFolderStyle.fromPersistedName("FANNED"))
         assertEquals(GlassPocketsFolderStyle.FROSTED, GlassPocketsFolderStyle.fromPersistedName("STACKED"))
         assertEquals(GlassPocketsFolderStyle.FROSTED, GlassPocketsFolderStyle.fromPersistedName("FROSTED"))
-        assertEquals(GlassPocketsFolderStyle.SLEEVE, GlassPocketsFolderStyle.fromPersistedName("SLEEVE"))
+        assertEquals(GlassPocketsFolderStyle.UNBOUND, GlassPocketsFolderStyle.fromPersistedName("UNBOUND"))
+        assertEquals(GlassPocketsFolderStyle.UNBOUND, GlassPocketsFolderStyle.fromPersistedName("SLEEVE"))
         assertEquals(GlassPocketsFolderStyle.FANNED, GlassPocketsFolderStyle.fromPersistedName("TABBED"))
         assertEquals(GlassPocketsFolderStyle.FANNED, GlassPocketsFolderStyle.fromPersistedName("UNKNOWN_STYLE"))
         assertEquals(GlassPocketsFolderStyle.FANNED, GlassPocketsFolderStyle.fromPersistedName(null))
@@ -67,8 +76,9 @@ class GlassPocketsMigrationTest {
         assertEquals(FolioFolderStyle.CLASSIC, FolioFolderStyle.fromPersistedName("CLASSIC"))
         assertEquals(FolioFolderStyle.MINI, FolioFolderStyle.fromPersistedName("MINI"))
         assertEquals(FolioFolderStyle.MINI, FolioFolderStyle.fromPersistedName("THREE_COLUMN"))
-        assertEquals(FolioFolderStyle.SLEEVE, FolioFolderStyle.fromPersistedName("SLEEVE"))
-        assertEquals(FolioFolderStyle.SLEEVE, FolioFolderStyle.fromPersistedName("CRYSTAL"))
+        assertEquals(FolioFolderStyle.UNBOUND, FolioFolderStyle.fromPersistedName("UNBOUND"))
+        assertEquals(FolioFolderStyle.UNBOUND, FolioFolderStyle.fromPersistedName("SLEEVE"))
+        assertEquals(FolioFolderStyle.UNBOUND, FolioFolderStyle.fromPersistedName("CRYSTAL"))
         assertEquals(FolioFolderStyle.CLASSIC, FolioFolderStyle.fromPersistedName("UNKNOWN"))
         assertEquals(FolioFolderStyle.CLASSIC, FolioFolderStyle.fromPersistedName(null))
     }
@@ -79,26 +89,35 @@ class GlassPocketsMigrationTest {
         val rawPrefs = context.getSharedPreferences("nocturne_prefs", Context.MODE_PRIVATE)
         val prefs = NocturnePrefs(context)
 
-        // Saved Cinema Cards -> Clean List + Cinema
+        // Saved Cinema Cards -> Clean List + Balanced
         rawPrefs.edit()
             .clear()
             .putString("folder_view_mode", "CINEMA_CARDS")
             .putString("folder_style_cinema_cards", "POSTER")
             .commit()
         assertEquals(FolderViewMode.CLEAN_LIST, prefs.folderViewMode)
-        assertEquals(CleanListFolderStyle.CINEMA, prefs.cleanListFolderStyle)
+        assertEquals(CleanListFolderStyle.BALANCED, prefs.cleanListFolderStyle)
         assertEquals("CLEAN_LIST", rawPrefs.getString("folder_view_mode", null))
-        assertEquals("CINEMA", rawPrefs.getString("folder_style_clean_list", null))
+        assertEquals("BALANCED", rawPrefs.getString("folder_style_clean_list", null))
 
-        // Saved Clean List + Showcase -> Clean List + Cinema
+        // Saved Clean List + Showcase / Cinema -> Clean List + Balanced
         rawPrefs.edit()
             .clear()
             .putString("folder_view_mode", "CLEAN_LIST")
             .putString("folder_style_clean_list", "SHOWCASE")
             .commit()
         assertEquals(FolderViewMode.CLEAN_LIST, prefs.folderViewMode)
-        assertEquals(CleanListFolderStyle.CINEMA, prefs.cleanListFolderStyle)
-        assertEquals("CINEMA", rawPrefs.getString("folder_style_clean_list", null))
+        assertEquals(CleanListFolderStyle.BALANCED, prefs.cleanListFolderStyle)
+        assertEquals("BALANCED", rawPrefs.getString("folder_style_clean_list", null))
+
+        rawPrefs.edit()
+            .clear()
+            .putString("folder_view_mode", "CLEAN_LIST")
+            .putString("folder_style_clean_list", "CINEMA")
+            .commit()
+        assertEquals(FolderViewMode.CLEAN_LIST, prefs.folderViewMode)
+        assertEquals(CleanListFolderStyle.BALANCED, prefs.cleanListFolderStyle)
+        assertEquals("BALANCED", rawPrefs.getString("folder_style_clean_list", null))
 
         // Saved Glass Pockets + Tabbed -> Folio + Classic (and resets glass pockets safely)
         rawPrefs.edit()
@@ -123,6 +142,16 @@ class GlassPocketsMigrationTest {
         assertEquals(GlassPocketsFolderStyle.FROSTED, prefs.glassPocketsFolderStyle)
         assertEquals("FROSTED", rawPrefs.getString("folder_style_glass_pockets", null))
 
+        // Legacy Glass Pockets + Sleeve -> Glass Pockets + Unbound
+        rawPrefs.edit()
+            .clear()
+            .putString("folder_view_mode", "GLASS_POCKETS")
+            .putString("folder_style_glass_pockets", "SLEEVE")
+            .commit()
+        assertEquals(FolderViewMode.GLASS_POCKETS, prefs.folderViewMode)
+        assertEquals(GlassPocketsFolderStyle.UNBOUND, prefs.glassPocketsFolderStyle)
+        assertEquals("UNBOUND", rawPrefs.getString("folder_style_glass_pockets", null))
+
         // Legacy Glass Pockets + 3-Column -> Folio + Mini
         rawPrefs.edit()
             .clear()
@@ -133,15 +162,24 @@ class GlassPocketsMigrationTest {
         assertEquals(FolioFolderStyle.MINI, prefs.folioFolderStyle)
         assertEquals(GlassPocketsFolderStyle.FANNED, prefs.glassPocketsFolderStyle)
 
-        // Legacy Folio Crystal -> Folio Sleeve
+        // Legacy Folio Crystal / Sleeve -> Folio Unbound
         rawPrefs.edit()
             .clear()
             .putString("folder_view_mode", "FOLIO")
             .putString("folder_style_folio", "CRYSTAL")
             .commit()
         assertEquals(FolderViewMode.FOLIO, prefs.folderViewMode)
-        assertEquals(FolioFolderStyle.SLEEVE, prefs.folioFolderStyle)
-        assertEquals("SLEEVE", rawPrefs.getString("folder_style_folio", null))
+        assertEquals(FolioFolderStyle.UNBOUND, prefs.folioFolderStyle)
+        assertEquals("UNBOUND", rawPrefs.getString("folder_style_folio", null))
+
+        rawPrefs.edit()
+            .clear()
+            .putString("folder_view_mode", "FOLIO")
+            .putString("folder_style_folio", "SLEEVE")
+            .commit()
+        assertEquals(FolderViewMode.FOLIO, prefs.folderViewMode)
+        assertEquals(FolioFolderStyle.UNBOUND, prefs.folioFolderStyle)
+        assertEquals("UNBOUND", rawPrefs.getString("folder_style_folio", null))
 
         // Unknown values fall back cleanly without crashing
         rawPrefs.edit()
@@ -254,7 +292,7 @@ class GlassPocketsMigrationTest {
                 FolioSleeveRowKind.OVERLAP -> {
                     overlapCount++
                     assertTrue("overlap out of 4..11dp: ${spec.horizontalOverlapDp}", spec.horizontalOverlapDp in 3.9f..11.1f)
-                    assertTrue("stagger on overlap must be 20..34dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 24.0f..34.0f)
+                    assertTrue("stagger on overlap must be 20..30dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 20.0f..30.0f)
                     val l = spec.items[0]
                     val r = spec.items[1]
                     if (l.zIndex > r.zIndex) {
@@ -269,13 +307,13 @@ class GlassPocketsMigrationTest {
                     tightCount++
                     val gapDp = -spec.horizontalOverlapDp
                     assertTrue("tight gap out of 4..10dp: $gapDp", gapDp in 3.9f..10.1f)
-                    assertTrue("tight stagger out of 12..28dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 11.9f..28.1f)
+                    assertTrue("tight stagger out of 11..25dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 10.9f..25.1f)
                 }
                 FolioSleeveRowKind.LOOSE -> {
                     looseCount++
                     val gapDp = -spec.horizontalOverlapDp
                     assertTrue("loose gap out of 12..18dp: $gapDp", gapDp in 11.9f..18.1f)
-                    assertTrue("loose stagger out of 8..24dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 7.9f..24.1f)
+                    assertTrue("loose stagger out of 7..22dp: ${spec.verticalStaggerDp}", spec.verticalStaggerDp in 6.9f..22.1f)
                 }
                 FolioSleeveRowKind.SINGLE -> error("Expected pair row")
             }
@@ -297,5 +335,54 @@ class GlassPocketsMigrationTest {
         assertEquals(FolioSleeveRowKind.SINGLE, singleSpec.kind)
         assertEquals(1, singleSpec.items.size)
         assertTrue("single minEdgeInsetDp < 6.dp: ${singleSpec.minEdgeInsetDp}", singleSpec.minEdgeInsetDp >= 6.0f)
+    }
+
+    @Test
+    fun glassAndFolioUnboundDomainsProduceDistinctLayouts() {
+        assertNotEquals(GLASS_UNBOUND_SALT, FOLIO_UNBOUND_SALT)
+        var diffPoseCount = 0
+        var diffRowKindCount = 0
+        var diffZOrderCount = 0
+
+        for (i in 0 until 40) {
+            val leftPath = "/storage/emulated/0/Movies/Unbound_${i}_A"
+            val rightPath = "/storage/emulated/0/Movies/Unbound_${i}_B"
+            val leftGlass = computeFolioSleevePoses(leftPath, "b_${i}_a", GLASS_UNBOUND_SALT)
+            val leftFolio = computeFolioSleevePoses(leftPath, "b_${i}_a", FOLIO_UNBOUND_SALT)
+            val rightGlass = computeFolioSleevePoses(rightPath, "b_${i}_b", GLASS_UNBOUND_SALT)
+            val rightFolio = computeFolioSleevePoses(rightPath, "b_${i}_b", FOLIO_UNBOUND_SALT)
+
+            if (leftGlass != leftFolio) diffPoseCount++
+
+            val glassRow = computeFolioSleeveRowLayout(
+                rowWidthDp = 360f,
+                density = 2.75f,
+                leftFolderKey = leftPath,
+                leftBucketId = "b_${i}_a",
+                leftPose = leftGlass.whole,
+                rightFolderKey = rightPath,
+                rightBucketId = "b_${i}_b",
+                rightPose = rightGlass.whole,
+                domainSalt = GLASS_UNBOUND_SALT
+            )
+            val folioRow = computeFolioSleeveRowLayout(
+                rowWidthDp = 360f,
+                density = 2.75f,
+                leftFolderKey = leftPath,
+                leftBucketId = "b_${i}_a",
+                leftPose = leftFolio.whole,
+                rightFolderKey = rightPath,
+                rightBucketId = "b_${i}_b",
+                rightPose = rightFolio.whole,
+                domainSalt = FOLIO_UNBOUND_SALT
+            )
+            assertNotEquals(glassRow, folioRow)
+            if (glassRow.kind != folioRow.kind) diffRowKindCount++
+            if (glassRow.items[0].zIndex != folioRow.items[0].zIndex) diffZOrderCount++
+        }
+
+        assertEquals(40, diffPoseCount)
+        assertTrue("Expected distinct row kinds across domains, got $diffRowKindCount", diffRowKindCount >= 10)
+        assertTrue("Expected distinct z-orders across domains, got $diffZOrderCount", diffZOrderCount >= 8)
     }
 }

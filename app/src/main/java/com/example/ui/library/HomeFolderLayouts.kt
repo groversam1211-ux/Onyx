@@ -112,18 +112,6 @@ private val PocketContactDarkBrush = Brush.verticalGradient(
     1.0f to Color.Black.copy(alpha = 0.42f)
 )
 
-private val CinemaBannerVerticalScrimBrush = Brush.verticalGradient(
-    0.0f to Color(0x22000000),
-    0.38f to Color(0x3A000000),
-    1.0f to Color(0xE805070B)
-)
-
-private val CinemaBannerHorizontalScrimBrush = Brush.horizontalGradient(
-    0.0f to Color(0xA805070B),
-    0.58f to Color(0x2E05070B),
-    1.0f to Color.Transparent
-)
-
 private val PocketLipLightBrush = Brush.horizontalGradient(
     0.0f to Color.Transparent,
     0.16f to Color.White.copy(alpha = 0.78f),
@@ -612,15 +600,36 @@ fun OnyxGlassPocketFolderCard(
             )
             return
         }
-        GlassPocketsFolderStyle.SLEEVE -> {
-            SleevePocketFolderCard(
-                folder = folder,
-                globalSettings = globalSettings,
+        GlassPocketsFolderStyle.UNBOUND -> {
+            // Unbound is hosted inside full-width FolioSleeveScatterRow in NocturneLibraryScreen.
+            val previews = folder.previewVideos
+            val cardData = FolioCardData(
+                bucketId = folder.bucketId,
+                folderPath = folder.normalizedPath.ifBlank { folder.path },
+                name = folder.name,
+                subtitleText = formatFolderMetaSubtitle(
+                    folder = folder,
+                    showVideoCount = globalSettings.showFolderVideoCount,
+                    showTotalSize = globalSettings.showFolderTotalSize,
+                    compactUnits = false
+                ),
+                frontVideo = previews.firstOrNull(),
+                secondVideo = if (folder.videoCount >= 2) previews.getOrNull(1) else null,
+                thirdVideo = if (folder.videoCount >= 3) previews.getOrNull(2) else null,
+                showNew = globalSettings.showFolderNewTag && folder.newVideoCount > 0,
+                showLast = globalSettings.highlightLastMediaInFolder && folder.containsLastPlayed
+            )
+            OnyxGlassPocketUnboundCard(
+                data = cardData,
                 isSelected = isSelected,
                 isPinned = isPinned,
                 isMultiSelectMode = isMultiSelectMode,
                 onClick = onClick,
-                onLongClick = onLongClick
+                onLongClick = onLongClick,
+                selectionProgressState = rememberFolderSelectionProgress(isSelected),
+                onPressChange = null,
+                usesScatterRow = false,
+                baseZIndex = 0f
             )
             return
         }
@@ -1002,308 +1011,4 @@ internal fun PocketDeckSlotCard(
     }
 }
 
-// ============================================================================
-// CLEAN LIST BANNER: CINEMA
-// ============================================================================
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun OnyxCinemaBannerFolderCard(
-    folder: VideoFolder,
-    globalSettings: NocturneGlobalSettings,
-    isSelected: Boolean = false,
-    isPinned: Boolean = false,
-    isMultiSelectMode: Boolean = false,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
-) {
-    val onyxTheme = LocalOnyxThemeState.current
-    val haptic = LocalHapticFeedback.current
-    val spec = remember(onyxTheme.isLightTheme, onyxTheme.baseThemeMode, onyxTheme.accentColor) {
-        resolveFolderDeckVisualSpec(onyxTheme)
-    }
-    val previewVideos = folder.previewVideos
-    val subtitleText = formatFolderMetaSubtitle(
-        folder = folder,
-        showVideoCount = globalSettings.showFolderVideoCount,
-        showTotalSize = globalSettings.showFolderTotalSize
-    )
-
-    val rimStep = 6.dp
-    val frontShape = remember { RoundedCornerShape(16.dp) }
-    val rimCornerRadius = 14.dp
-    val sizingModifier = Modifier
-        .fillMaxWidth()
-        .aspectRatio(16f / 7f)
-    val badgePadding = 11.dp
-    val titleFontSize = 17.5.sp
-    val subtitleFontSize = 11.5.sp
-
-    val accentColor = onyxTheme.accentColor
-    val isLightTheme = onyxTheme.isLightTheme
-    val selectionProgressState = rememberSelectionProgress(isSelected)
-    val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
-    val interactionSource = remember { MutableInteractionSource() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .zIndex(if (isSelected) 1f else 0f)
-            .drawBehind {
-                drawInsetRoundedSelectionBackdrop(
-                    progress = selectionProgressState.value,
-                    isLightTheme = isLightTheme,
-                    horizontalInset = 0.dp,
-                    verticalInset = 0.dp,
-                    cornerRadius = 18.dp
-                )
-            }
-            .graphicsLayer {
-                alpha = dimAlphaState.value
-                val p = selectionProgressState.value
-                val s = 1f + (OnyxMotion.SelectedCardInsetScale - 1f) * p
-                scaleX = s
-                scaleY = s
-            }
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
-                    onClick()
-                },
-                onLongClick = if (onLongClick != null) {
-                    {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongClick()
-                    }
-                } else null
-            )
-            .testTag("folder_cinema_banner_${folder.bucketId}")
-    ) {
-        // Consistent 3-layer stepped top-edge rims above every banner (real frames or frosted empty ghosts)
-        StackedTopBannerRims(
-            previewVideos = previewVideos,
-            videoCount = folder.videoCount,
-            rimStep = rimStep,
-            spec = spec,
-            cornerRadius = rimCornerRadius
-        )
-
-        Box(
-            modifier = Modifier
-                .padding(top = rimStep * 2)
-                .then(sizingModifier)
-                .clip(frontShape)
-                .background(spec.cardFallbackBg)
-                .border(
-                    width = spec.frontBorderWidth,
-                    color = spec.frontBorderColor,
-                    shape = frontShape
-                )
-        ) {
-            val primaryVideo = previewVideos.firstOrNull()
-            if (primaryVideo != null) {
-                VideoAsyncThumbnail(
-                    video = primaryVideo,
-                    targetWidthPx = 480,
-                    targetHeightPx = 270,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val s = 1f + (OnyxMotion.SelectedThumbZoomScale - 1f) * selectionProgressState.value
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .drawWithContent {
-                            drawContent()
-                            // Smooth Apple TV-style readability scrim drawn in one pass (zero extra child Boxes)
-                            drawRect(CinemaBannerVerticalScrimBrush)
-                            drawRect(CinemaBannerHorizontalScrimBrush)
-                        }
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithContent {
-                            drawRect(CinemaBannerVerticalScrimBrush)
-                            drawRect(CinemaBannerHorizontalScrimBrush)
-                        }
-                )
-            }
-
-            OnyxAnimatedBadgeCheckbox(
-                visible = isMultiSelectMode,
-                isSelected = isSelected,
-                contentDescription = "Select Folder",
-                accentColor = accentColor,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(badgePadding)
-            )
-
-            // Top-right corner: Sleek compact frosted NEW / LAST badges
-            FolderOverlayStatusBadges(
-                folder = folder,
-                globalSettings = globalSettings,
-                onDarkMedia = true,
-                compact = true,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(badgePadding)
-            )
-
-            // Bottom-left: Pure, uncluttered Apple TV-style folder title + "X videos • Y GB"
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = 15.dp,
-                        vertical = 12.dp
-                    )
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = folder.name,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = titleFontSize,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (isPinned) {
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Icon(
-                            imageVector = OnyxPinTopIcon,
-                            contentDescription = "Pinned",
-                            tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-
-                if (subtitleText.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = subtitleText,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = subtitleFontSize,
-                        color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StackedTopBannerRims(
-    previewVideos: List<VideoItem>,
-    videoCount: Int,
-    rimStep: Dp,
-    spec: FolderDeckVisualSpec,
-    cornerRadius: Dp
-) {
-    val secondVideo = if (videoCount >= 2) previewVideos.getOrNull(1) else null
-    val thirdVideo = if (videoCount >= 3) previewVideos.getOrNull(2) else null
-    val farShape = remember(cornerRadius) {
-        RoundedCornerShape(
-            topStart = (cornerRadius - 1.dp).coerceAtLeast(10.dp),
-            topEnd = (cornerRadius - 1.dp).coerceAtLeast(10.dp)
-        )
-    }
-    val midShape = remember(cornerRadius) {
-        RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
-    }
-
-    Box(
-        contentAlignment = Alignment.TopCenter,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        // Back rim (slot 2): ~85% width, stepped top peek
-        if (thirdVideo != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.85f)
-                    .height(rimStep + 18.dp)
-                    .clip(farShape)
-                    .background(spec.cardFallbackBg)
-                    .border(0.95.dp, spec.backFarBorderColor, farShape)
-            ) {
-                VideoAsyncThumbnail(
-                    video = thirdVideo,
-                    targetWidthPx = 240,
-                    targetHeightPx = 160,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(Color(0x5C000000))
-                        }
-                )
-            }
-        } else {
-            FolderGhostCardSurface(
-                shape = farShape,
-                spec = spec,
-                isFarBack = true,
-                borderWidth = 0.95.dp,
-                modifier = Modifier
-                    .fillMaxWidth(0.85f)
-                    .height(rimStep + 18.dp)
-            )
-        }
-
-        // Middle rim (slot 1): ~93% width, stepped top peek
-        if (secondVideo != null) {
-            Box(
-                modifier = Modifier
-                    .padding(top = rimStep)
-                    .fillMaxWidth(0.93f)
-                    .height(rimStep + 18.dp)
-                    .clip(midShape)
-                    .background(spec.cardFallbackBg)
-                    .border(0.95.dp, spec.backMidBorderColor, midShape)
-            ) {
-                VideoAsyncThumbnail(
-                    video = secondVideo,
-                    targetWidthPx = 240,
-                    targetHeightPx = 160,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(Color(0x38000000))
-                        }
-                )
-            }
-        } else {
-            FolderGhostCardSurface(
-                shape = midShape,
-                spec = spec,
-                isFarBack = false,
-                borderWidth = 0.95.dp,
-                modifier = Modifier
-                    .padding(top = rimStep)
-                    .fillMaxWidth(0.93f)
-                    .height(rimStep + 18.dp)
-            )
-        }
-    }
-}

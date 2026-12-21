@@ -57,7 +57,16 @@ enum class FolderViewMode(val label: String) {
 enum class CleanListFolderStyle(val label: String) {
     SNUG("Snug"),
     BALANCED("Balanced"),
-    CINEMA("Cinema")
+    SLEEVE("Sleeve");
+
+    companion object {
+        fun fromPersistedName(raw: String?): CleanListFolderStyle = when (raw) {
+            SNUG.name -> SNUG
+            BALANCED.name, "CINEMA", "SHOWCASE" -> BALANCED
+            SLEEVE.name -> SLEEVE
+            else -> BALANCED
+        }
+    }
 }
 
 enum class CompactListFolderStyle(val label: String) {
@@ -69,13 +78,13 @@ enum class CompactListFolderStyle(val label: String) {
 enum class GlassPocketsFolderStyle(val label: String) {
     FANNED("Fanned"),
     FROSTED("Frosted"),
-    SLEEVE("Sleeve");
+    UNBOUND("Unbound");
 
     companion object {
         fun fromPersistedName(raw: String?): GlassPocketsFolderStyle = when (raw) {
             FANNED.name -> FANNED
             FROSTED.name, "STACKED" -> FROSTED
-            SLEEVE.name -> SLEEVE
+            UNBOUND.name, "SLEEVE" -> UNBOUND
             else -> FANNED
         }
     }
@@ -84,13 +93,13 @@ enum class GlassPocketsFolderStyle(val label: String) {
 enum class FolioFolderStyle(val label: String) {
     CLASSIC("Classic"),
     MINI("Mini"),
-    SLEEVE("Sleeve");
+    UNBOUND("Unbound");
 
     companion object {
         fun fromPersistedName(raw: String?): FolioFolderStyle = when (raw) {
             CLASSIC.name -> CLASSIC
             MINI.name, "THREE_COLUMN" -> MINI
-            SLEEVE.name, "CRYSTAL" -> SLEEVE
+            UNBOUND.name, "SLEEVE", "CRYSTAL" -> UNBOUND
             else -> CLASSIC
         }
     }

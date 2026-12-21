@@ -118,6 +118,8 @@ internal data class FolioCardData(
 // ============================================================================
 
 internal const val FOLIO_SLEEVE_RIGHT_COLUMN_STAGGER_DP = 10f
+internal const val GLASS_UNBOUND_SALT: Long = 0x51A7_9D3E_C204_8B1FL
+internal const val FOLIO_UNBOUND_SALT: Long = -0x56C3_B18E_80D7_29BBL // 0xA93C_4E71_7F28_D645UL
 
 @Immutable
 internal data class WholeFolderPose(
@@ -161,14 +163,18 @@ internal fun splitMix64(value: Long): Long {
     return z xor (z ushr 31)
 }
 
-internal fun hashFolioSleeveSeed(folderPath: String, bucketId: String): Long {
+internal fun hashFolioSleeveSeed(
+    folderPath: String,
+    bucketId: String,
+    domainSalt: Long = GLASS_UNBOUND_SALT
+): Long {
     val key = folderPath.ifBlank { bucketId }
-    var h = -0x340d631b7bdddcdbL // FNV-1a 64-bit offset basis
+    var h = -0x340d631b7bdddcdbL xor domainSalt // FNV-1a 64-bit offset basis mixed with domain salt
     for (i in key.indices) {
         h = h xor key[i].code.toLong()
         h *= 0x100000001b3L // FNV-1a 64-bit prime
     }
-    return splitMix64(h xor key.length.toLong())
+    return splitMix64(h xor key.length.toLong() xor splitMix64(domainSalt))
 }
 
 internal class SplitMix64Random(seed: Long) {
@@ -185,9 +191,10 @@ internal class SplitMix64Random(seed: Long) {
 
 internal fun computeFolioSleevePoses(
     folderPath: String,
-    bucketId: String
+    bucketId: String,
+    domainSalt: Long = GLASS_UNBOUND_SALT
 ): FolioSleevePoseSet {
-    val rng = SplitMix64Random(hashFolioSleeveSeed(folderPath, bucketId))
+    val rng = SplitMix64Random(hashFolioSleeveSeed(folderPath, bucketId, domainSalt))
 
     // Whole-folder resting pose sampled independently via SplitMix64 (zero alternating pattern).
     // Rotation excludes -0.7..+0.7 deg so every sleeve looks intentionally resting on a desk.
@@ -1187,7 +1194,7 @@ internal fun FolioCompactStatusPills(
  * Entry point rendering Onyx's three signature `Folio` Home folder styles:
  * - [FolioFolderStyle.CLASSIC]: 2-column silky frosted acrylic (2 real RGB_565 thumbs + Canvas Sheet 3)
  * - [FolioFolderStyle.MINI]: 3-column compact frosted folio (1 real RGB_565 thumb + Canvas Sheets 2 & 3)
- * - [FolioFolderStyle.SLEEVE]: 2-column minimalist tabless sleeve with anti-pattern organic tucked frames
+ * - [FolioFolderStyle.UNBOUND]: 2-column tabbed Folio Classic visual identity in an organic scatter row (`FOLIO_UNBOUND_SALT`)
  *
  * Deep GPU/recomposition optimizations (60–144Hz):
  * - ZERO `BoxWithConstraints` subcomposition
@@ -1214,8 +1221,8 @@ internal fun OnyxFolioFolderCard(
     sleeveUsesScatterRow: Boolean = false,
     sleeveBaseZIndex: Float = 0f
 ) {
-    if (style == FolioFolderStyle.SLEEVE) {
-        OnyxFolioSleeveCard(
+    if (style == FolioFolderStyle.UNBOUND) {
+        OnyxFolioUnboundCard(
             data = data,
             isSelected = isSelected,
             isPinned = isPinned,
@@ -1223,7 +1230,6 @@ internal fun OnyxFolioFolderCard(
             onClick = onClick,
             onLongClick = onLongClick,
             selectionProgressState = selectionProgressState,
-            columnIndex = sleeveColumnIndex,
             onPressChange = onSleevePressChange,
             usesScatterRow = sleeveUsesScatterRow,
             baseZIndex = sleeveBaseZIndex
@@ -1682,17 +1688,13 @@ internal fun OnyxFolioFolderCard(
 }
 
 /**
- * Minimalist tabless `Folio Sleeve` card (replaces `Folio Crystal`).
- * - Sleek flat-top rounded pocket sleeve with high-contrast opaque/frosted surface in both
- *   OLED Dark and Light themes (no protruding manila-folder tab).
- * - Up to 3 tucked real video frames posed with genuine anti-pattern randomness seeded per
- *   folder path/bucketId via SplitMix64 (independent lean directions, horizontal drift,
- *   vertical peek height, and width/scale).
- * - 120Hz–144Hz GPU-only spring press & selection feedback read strictly inside `graphicsLayer`.
+ * Tabless frosted organic scatter card used for **`Glass Pockets -> Unbound`** (moved from
+ * `Folio`'s old 3rd tab). Uses [GLASS_UNBOUND_SALT] so its tilts, overlap pairs, sizes, and
+ * z-order are completely independent from `Folio -> Unbound`.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OnyxFolioSleeveCard(
+internal fun OnyxGlassPocketUnboundCard(
     data: FolioCardData,
     isSelected: Boolean,
     isPinned: Boolean,
@@ -1700,7 +1702,6 @@ private fun OnyxFolioSleeveCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     selectionProgressState: State<Float>,
-    columnIndex: Int,
     onPressChange: ((Boolean) -> Unit)?,
     usesScatterRow: Boolean,
     baseZIndex: Float
@@ -1716,10 +1717,11 @@ private fun OnyxFolioSleeveCard(
     val poses = remember(data.folderPath, data.bucketId) {
         computeFolioSleevePoses(
             folderPath = data.folderPath,
-            bucketId = data.bucketId
+            bucketId = data.bucketId,
+            domainSalt = GLASS_UNBOUND_SALT
         )
     }
-    val columnStaggerDp = if (!usesScatterRow && columnIndex == 1) FOLIO_SLEEVE_RIGHT_COLUMN_STAGGER_DP else 0f
+    val columnStaggerDp = 0f
     val isSingleVideoFolder = data.secondVideo == null && data.thirdVideo == null
     val isCompactSleeve = poses.whole.widthFraction < 0.47f
     val zShadowBoostDp = if (baseZIndex > 0.5f) (if (isLight) 3.5f else 4.5f) else 0f
@@ -2190,6 +2192,442 @@ private fun FolioSleeveTuckedCard(
                 scaleY = scaleBoost
 
                 // Natural-direction splay & drift (zero symmetrical snapping)
+                val liftDp = if (isSingleVideoFolder) pose.singleOpenLiftDp else pose.openLiftDp
+                val tiltDeltaDeg = if (isSingleVideoFolder) pose.singleOpenTiltDeltaDeg else pose.openTiltDeltaDeg
+
+                val parentWidthPx = size.width / pose.widthFraction.coerceAtLeast(0.5f)
+                val maxShiftPx = (((parentWidthPx - size.width) * 0.5f) + 12.dp.toPx()).coerceAtLeast(0f)
+                val desiredShiftPx = (pose.offsetXDp + pose.openDriftXDp * openProgress).dp.toPx()
+                translationX = desiredShiftPx.coerceIn(-maxShiftPx, maxShiftPx)
+
+                translationY = (liftDp * openProgress).dp.toPx()
+                rotationZ = pose.rotationDeg + tiltDeltaDeg * openProgress
+            }
+    )
+}
+
+/**
+ * **`Folio -> Unbound`** card: unmistakable **`Folio Classic`** tabbed, color-tinted visual DNA
+ * (`FolioClassicGeometry`, `backTabPath`, dynamic thumbnail-derived blurred gradient tinting on
+ * back shell and curved/dipped front flap, specular `lipPath` highlight, and `Folio Classic`
+ * typography) combined with `FOLIO_UNBOUND_SALT` organic scatter-row placement, uneven inner
+ * card poses, unclipped upper headroom, and confident 120Hz–144Hz spring multiselect/press bloom.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun OnyxFolioUnboundCard(
+    data: FolioCardData,
+    isSelected: Boolean,
+    isPinned: Boolean,
+    isMultiSelectMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    selectionProgressState: State<Float>,
+    onPressChange: ((Boolean) -> Unit)?,
+    usesScatterRow: Boolean,
+    baseZIndex: Float
+) {
+    val onyxTheme = LocalOnyxThemeState.current
+    val haptic = LocalHapticFeedback.current
+    val geo = FolioClassicGeometry
+    val sheetShape = FolioClassicSheetShape
+    val themeKey = remember(
+        onyxTheme.isLightTheme,
+        onyxTheme.baseThemeMode,
+        onyxTheme.accentColor,
+        onyxTheme.modalSurfaceColor,
+        onyxTheme.appThemePalette,
+        onyxTheme.primaryTextColor
+    ) {
+        FolioThemeCacheKey(
+            isLightTheme = onyxTheme.isLightTheme,
+            baseThemeMode = onyxTheme.baseThemeMode,
+            accentColor = onyxTheme.accentColor,
+            modalSurfaceColor = onyxTheme.modalSurfaceColor,
+            appThemePalette = onyxTheme.appThemePalette,
+            primaryTextColor = onyxTheme.primaryTextColor
+        )
+    }
+    val themeSpec = remember(themeKey) {
+        resolveFolioThemeSpec(onyxTheme)
+    }
+    val poses = remember(data.folderPath, data.bucketId) {
+        computeFolioSleevePoses(
+            folderPath = data.folderPath,
+            bucketId = data.bucketId,
+            domainSalt = FOLIO_UNBOUND_SALT
+        )
+    }
+    val isSingleVideoFolder = data.secondVideo == null && data.thirdVideo == null
+    val isCompactFolder = poses.whole.widthFraction < 0.47f
+
+    val (glowBitmapState, onFrontBitmapReady) = rememberDeferredFrostedBlur(
+        video = data.frontVideo,
+        targetWidthPx = 360,
+        targetHeightPx = 240,
+        enabled = true
+    )
+    val shaderBrushHolder = remember { FolioShaderBrushHolder() }
+    val accentColor = onyxTheme.accentColor
+    val lipHighlightAccent = if (onyxTheme.isLightTheme) {
+        themeSpec.indicatorAccentColor
+    } else {
+        lerp(themeSpec.indicatorAccentColor, Color.White, 0.22f)
+    }
+
+    val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressAnim = remember { Animatable(0f) }
+    val latestOnPressChange = rememberUpdatedState(onPressChange)
+
+    DisposableEffect(Unit) {
+        onDispose { latestOnPressChange.value?.invoke(false) }
+    }
+
+    LaunchedEffect(interactionSource) {
+        var pressJob: kotlinx.coroutines.Job? = null
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    latestOnPressChange.value?.invoke(true)
+                    pressJob?.cancel()
+                    pressJob = launch {
+                        pressAnim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.66f,
+                                stiffness = 620f
+                            )
+                        )
+                    }
+                }
+                is PressInteraction.Release,
+                is PressInteraction.Cancel -> {
+                    latestOnPressChange.value?.invoke(false)
+                    pressJob?.cancel()
+                    pressJob = launch {
+                        pressAnim.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.60f,
+                                stiffness = 340f
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .then(
+                if (usesScatterRow) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(geo.aspectRatio)
+                }
+            )
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                clip = false
+                val press = pressAnim.value
+                val sel = selectionProgressState.value
+                val liftYDp = -4f * press - 2.5f * sel
+                translationX = if (usesScatterRow) 0f else poses.whole.offsetXDp.dp.toPx()
+                translationY = ((if (usesScatterRow) 0f else poses.whole.offsetYDp) + liftYDp).dp.toPx()
+                val baseScale = if (usesScatterRow) 1f else poses.whole.scale
+                val pressScale = baseScale + (1.03f - baseScale) * press
+                val s = pressScale * (1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * sel)
+                scaleX = s
+                scaleY = s
+                val straightenFactor = (0.65f * press + 0.25f * sel).coerceIn(0f, 0.85f)
+                rotationZ = poses.whole.rotationDeg * (1f - straightenFactor)
+                alpha = dimAlphaState.value
+            }
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    if (isMultiSelectMode) haptic.performSelectionToggleHaptic()
+                    onClick()
+                },
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+            )
+            .drawWithCache {
+                val cachedGeo = getOrBuildFolioGeometry(size, this, FolioFolderStyle.CLASSIC, geo)
+                val backTabPath = cachedGeo.backTabPath
+                val isLight = onyxTheme.isLightTheme
+                val shadowAlpha = when {
+                    baseZIndex > 0.5f -> if (isLight) 0.16f else 0.44f
+                    else -> if (isLight) 0.08f else 0.28f
+                }
+                val shadowColor = Color.Black.copy(alpha = shadowAlpha)
+                val shadowShiftY = (if (baseZIndex > 0.5f) 4.5.dp else 2.5.dp).toPx()
+                onDrawBehind {
+                    val blurBrush = shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
+                    val sel = selectionProgressState.value
+                    val press = pressAnim.value
+                    // Subtle soft contour drop shadow behind tabbed shell for physical overlap depth
+                    translate(left = 0f, top = shadowShiftY + (3.dp.toPx() * (press + sel * 0.6f))) {
+                        drawPath(backTabPath, color = shadowColor)
+                    }
+                    drawPath(backTabPath, color = themeSpec.backBaseColor)
+                    if (blurBrush != null) {
+                        drawPath(backTabPath, brush = blurBrush)
+                        drawPath(backTabPath, brush = themeSpec.backWashOverlay)
+                    }
+                }
+            }
+            .testTag("folder_folio_${data.bucketId}")
+    ) {
+        // Unclipped upper & side headroom so rising cards bloom freely out of the tabbed folder mouth
+        Box(
+            modifier = Modifier
+                .zIndex(2f)
+                .matchParentSize()
+                .drawWithContent {
+                    clipRect(
+                        left = -500f,
+                        top = -500f,
+                        right = size.width + 500f,
+                        bottom = size.height
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+        ) {
+            // Back card (only rendered when folder genuinely has >= 3 videos)
+            if (data.thirdVideo != null) {
+                FolioUnboundTuckedCard(
+                    video = data.thirdVideo,
+                    pose = poses.back,
+                    shape = sheetShape,
+                    isSingleVideoFolder = false,
+                    fallbackFill = themeSpec.placeholderFarColor,
+                    edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
+                    dimAlpha = 0.19f,
+                    targetWidthPx = 240,
+                    targetHeightPx = 160,
+                    pressAnim = pressAnim,
+                    selectionProgressState = selectionProgressState,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = (poses.back.topPeekDp + 4f).dp)
+                )
+            }
+
+            // Middle card (only rendered when folder genuinely has >= 2 videos)
+            if (data.secondVideo != null) {
+                FolioUnboundTuckedCard(
+                    video = data.secondVideo,
+                    pose = poses.middle,
+                    shape = sheetShape,
+                    isSingleVideoFolder = false,
+                    fallbackFill = themeSpec.placeholderMidColor,
+                    edgeStrokeColor = themeSpec.cardBackEdgeStrokeColor,
+                    dimAlpha = 0.12f,
+                    targetWidthPx = 240,
+                    targetHeightPx = 160,
+                    pressAnim = pressAnim,
+                    selectionProgressState = selectionProgressState,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = (poses.middle.topPeekDp + 4f).dp)
+                )
+            }
+
+            // Front card (primary video thumbnail — rendered even for 1-video folders with zero duplicates)
+            FolioUnboundTuckedCard(
+                video = data.frontVideo,
+                pose = poses.front,
+                shape = sheetShape,
+                isSingleVideoFolder = isSingleVideoFolder,
+                fallbackFill = themeSpec.placeholderMidColor,
+                edgeStrokeColor = themeSpec.cardEdgeStrokeColor,
+                dimAlpha = 0f,
+                targetWidthPx = 360,
+                targetHeightPx = 240,
+                pressAnim = pressAnim,
+                selectionProgressState = selectionProgressState,
+                onBitmapReady = onFrontBitmapReady,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = (poses.front.topPeekDp + 4f).dp)
+            )
+        }
+
+        // Authentic Folio Classic curved/dipped front glass flap with thumbnail-derived metallic tint & specular lip
+        Box(
+            modifier = Modifier
+                .zIndex(5f)
+                .matchParentSize()
+                .drawWithCache {
+                    val cachedGeo = getOrBuildFolioGeometry(size, this, FolioFolderStyle.CLASSIC, geo)
+                    val frontFlapPath = cachedGeo.frontFlapPath
+                    val lipPath = cachedGeo.lipPath
+                    val chromeEntry = getOrBuildFolioFrontChromeBitmap(
+                        size = size,
+                        density = this,
+                        layoutDirection = layoutDirection,
+                        style = FolioFolderStyle.CLASSIC,
+                        geo = geo,
+                        themeSpec = themeSpec,
+                        themeKey = themeKey,
+                        cachedGeo = cachedGeo,
+                        baseOuterRimColor = themeSpec.backRimColor,
+                        baseOuterRimWidthDp = geo.outerRimWidthDp
+                    )
+                    val selectedLipStroke = Stroke(
+                        width = 1.25.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+
+                    onDrawBehind {
+                        val blurBrush = shaderBrushHolder.getOrCreate(glowBitmapState.value, size)
+                        drawPath(frontFlapPath, color = themeSpec.backBaseColor)
+                        if (blurBrush != null) {
+                            drawPath(frontFlapPath, brush = blurBrush)
+                        } else {
+                            drawPath(frontFlapPath, brush = themeSpec.frostGlowFallback)
+                        }
+                        drawImage(
+                            image = chromeEntry.bitmap,
+                            dstOffset = IntOffset(-chromeEntry.padPx, -chromeEntry.padPx),
+                            dstSize = IntSize(chromeEntry.bitmap.width, chromeEntry.bitmap.height)
+                        )
+                        val p = selectionProgressState.value
+                        if (p > 0.001f) {
+                            val lipAlpha = if (onyxTheme.isLightTheme) 0.56f * p else 0.72f * p
+                            drawPath(
+                                path = lipPath,
+                                color = lipHighlightAccent.copy(alpha = lipAlpha),
+                                style = selectedLipStroke
+                            )
+                        }
+                    }
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    // Keep >= 12.5.dp horizontal inset so <= 11.dp side overlap never touches title text
+                    .padding(start = 13.dp, end = 13.dp, bottom = if (isCompactFolder) 9.dp else 10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = data.name,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isCompactFolder) 12.8.sp else 13.5.sp,
+                        color = themeSpec.titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isPinned) {
+                        Spacer(modifier = Modifier.width(3.5.dp))
+                        Icon(
+                            imageVector = OnyxPinTopIcon,
+                            contentDescription = "Pinned",
+                            tint = themeSpec.subtitleColor.copy(alpha = 0.85f),
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
+                if (data.subtitleText.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(1.5.dp))
+                    Text(
+                        text = data.subtitleText,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = if (isCompactFolder) 9.8.sp else 10.2.sp,
+                        color = themeSpec.subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // Open top-right notch badges layered cleanly above rising cards inside rotated coordinate space
+        if (data.showNew || data.showLast) {
+            FolioCompactStatusPills(
+                showNew = data.showNew,
+                showLast = data.showLast,
+                compact = isCompactFolder,
+                modifier = Modifier
+                    .zIndex(10f)
+                    .align(Alignment.TopEnd)
+                    .padding(top = 0.dp, end = 2.dp)
+            )
+        }
+
+        OnyxFolderOverlayCheckbox(
+            visible = isMultiSelectMode,
+            isSelected = isSelected,
+            contentDescription = "Select Folder",
+            accentColor = accentColor,
+            compact = isCompactFolder,
+            modifier = Modifier
+                .zIndex(12f)
+                .align(Alignment.TopStart)
+                .padding(top = 2.dp, start = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun FolioUnboundTuckedCard(
+    video: VideoItem?,
+    pose: FolioSleeveCardPose,
+    shape: RoundedCornerShape,
+    isSingleVideoFolder: Boolean,
+    fallbackFill: Color,
+    edgeStrokeColor: Color,
+    dimAlpha: Float,
+    targetWidthPx: Int,
+    targetHeightPx: Int,
+    pressAnim: Animatable<Float, *>,
+    selectionProgressState: State<Float>,
+    onBitmapReady: ((ImageBitmap) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    FolioSheetCard(
+        video = video,
+        shape = shape,
+        fallbackFill = fallbackFill,
+        edgeStrokeColor = edgeStrokeColor,
+        dimAlpha = dimAlpha,
+        targetWidthPx = targetWidthPx,
+        targetHeightPx = targetHeightPx,
+        onBitmapReady = onBitmapReady,
+        modifier = modifier
+            .fillMaxWidth(pose.widthFraction)
+            .fillMaxHeight(0.64f)
+            .graphicsLayer {
+                clip = false
+                val press = pressAnim.value.coerceIn(0f, 1.15f)
+                val sel = selectionProgressState.value.coerceIn(0f, 1.15f)
+                val pressBoost = 0.78f + (0.15f - 0.78f) * sel.coerceIn(0f, 1f)
+                val openProgress = (sel + pressBoost * press).coerceIn(0f, 1.22f)
+
+                val scaleDelta = if (isSingleVideoFolder) 0.03f else pose.openScaleDelta
+                val scaleBoost = 1f + scaleDelta * openProgress
+                scaleX = scaleBoost
+                scaleY = scaleBoost
+
                 val liftDp = if (isSingleVideoFolder) pose.singleOpenLiftDp else pose.openLiftDp
                 val tiltDeltaDeg = if (isSingleVideoFolder) pose.singleOpenTiltDeltaDeg else pose.openTiltDeltaDeg
 
