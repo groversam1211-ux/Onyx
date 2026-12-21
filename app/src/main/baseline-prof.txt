@@ -54,3 +54,27 @@ Lcom/example/data/OnyxThumbnailLoader;
 Lcom/example/data/OnyxThumbnailLoader$*;
 HSPLcom/example/data/OnyxThumbnailLoader;->**(**)**
 HSPLcom/example/data/OnyxThumbnailLoader$*;->**(**)**
+
+# MKV extraction, EBML Cues parsing & buffered local I/O hot paths
+Landroidx/media3/extractor/mkv/MatroskaExtractor;
+Landroidx/media3/extractor/mkv/MatroskaExtractor$*;
+Landroidx/media3/extractor/mkv/DefaultEbmlReader;
+Landroidx/media3/extractor/mkv/DefaultEbmlReader$*;
+Landroidx/media3/extractor/mkv/VarintReader;
+Landroidx/media3/extractor/DefaultExtractorInput;
+Lio/github/peerless2012/ass/media/extractor/AssMatroskaExtractor;
+Lio/github/peerless2012/ass/media/extractor/AssMatroskaExtractor$*;
+Lcom/example/player/SeekableMkvFallbackExtractor;
+Lcom/example/player/FastBufferedExtractorInput;
+Lcom/example/player/BufferedLocalDataSource;
+HSPLandroidx/media3/extractor/mkv/MatroskaExtractor;->**(**)**
+HSPLandroidx/media3/extractor/mkv/MatroskaExtractor$*;->**(**)**
+HSPLandroidx/media3/extractor/mkv/DefaultEbmlReader;->**(**)**
+HSPLandroidx/media3/extractor/mkv/DefaultEbmlReader$*;->**(**)**
+HSPLandroidx/media3/extractor/mkv/VarintReader;->**(**)**
+HSPLandroidx/media3/extractor/DefaultExtractorInput;->**(**)**
+HSPLio/github/peerless2012/ass/media/extractor/AssMatroskaExtractor;->**(**)**
+HSPLio/github/peerless2012/ass/media/extractor/AssMatroskaExtractor$*;->**(**)**
+HSPLcom/example/player/SeekableMkvFallbackExtractor;->**(**)**
+HSPLcom/example/player/FastBufferedExtractorInput;->**(**)**
+HSPLcom/example/player/BufferedLocalDataSource;->**(**)**

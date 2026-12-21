@@ -69,6 +69,10 @@ class BufferedLocalDataSource(
         // 1. RAM Hit Fast Path (0 syscalls)
         val available = bufLimit - bufPos
         if (available > 0) {
+            if (length == 1) {
+                target[offset] = buffer[bufPos++]
+                return 1
+            }
             val toCopy = minOf(length, available)
             System.arraycopy(buffer, bufPos, target, offset, toCopy)
             bufPos += toCopy
@@ -105,6 +109,11 @@ class BufferedLocalDataSource(
         bufPos = 0
         bufLimit = filled
 
+        if (length == 1) {
+            target[offset] = buffer[0]
+            bufPos = 1
+            return 1
+        }
         val toCopy = minOf(length, filled)
         System.arraycopy(buffer, 0, target, offset, toCopy)
         bufPos = toCopy
