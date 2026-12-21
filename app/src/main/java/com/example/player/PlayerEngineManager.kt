@@ -11,6 +11,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.SurfaceView
 import android.webkit.CookieManager
@@ -56,6 +57,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.text.SubtitleDecoderFactory
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.video.VideoRendererEventListener
@@ -70,6 +74,7 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegMediaSourceFactory
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
+import io.github.anilbeesetti.nextlib.media3ext.renderer.NextTextRenderer
 import io.github.anilbeesetti.nextlib.media3ext.renderer.subtitleDelayMilliseconds
 import io.github.anilbeesetti.nextlib.media3ext.renderer.subtitleSpeed
 import io.github.peerless2012.ass.media.AssHandler
@@ -2133,6 +2138,36 @@ class PlayerEngineManager(
                 .build()
         }
 
+        override fun buildTextRenderers(
+            context: Context,
+            output: TextOutput,
+            outputLooper: Looper,
+            extensionRendererMode: Int,
+            out: ArrayList<Renderer>
+        ) {
+            super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+            val decoderFactory = activeAssHandler?.let { handler ->
+                buildOnyxSubtitleDecoderFactory(
+                    assHandler = handler,
+                    assParserFactory = activeAssSubtitleParserFactory
+                )
+            } ?: SubtitleDecoderFactory.DEFAULT
+            val legacyTextRenderer = TextRenderer(output, outputLooper, decoderFactory).apply {
+                experimentalSetLegacyDecodingEnabled(true)
+            }
+            var replaced = false
+            for (i in out.indices) {
+                if (out[i] is NextTextRenderer) {
+                    out[i] = NextTextRenderer(output, outputLooper, decoderFactory, legacyTextRenderer)
+                    replaced = true
+                    break
+                }
+            }
+            if (!replaced) {
+                out.add(legacyTextRenderer)
+            }
+        }
+
         override fun buildMiscellaneousRenderers(
             context: Context,
             eventHandler: Handler,
@@ -2233,6 +2268,9 @@ class PlayerEngineManager(
     }
 
     private fun buildExtractorsFactory(disableMkvCuesSeek: Boolean = false): ExtractorsFactory {
+        val mkvFlags = MatroskaExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA or
+            (if (disableMkvCuesSeek) MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES else 0)
+        @Suppress("DEPRECATION")
         val baseFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
             .setConstantBitrateSeekingAlwaysEnabled(false)
@@ -2242,15 +2280,11 @@ class PlayerEngineManager(
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
             )
             .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
-            .apply {
-                if (disableMkvCuesSeek) {
-                    setMatroskaExtractorFlags(MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES)
-                }
-            }
+            .setMatroskaExtractorFlags(mkvFlags)
+            .experimentalSetTextTrackTranscodingEnabled(false)
         val assHandler = activeAssHandler
         val assParserFactory = activeAssSubtitleParserFactory
         val resolvedDelegate: ExtractorsFactory = if (assHandler != null && assParserFactory != null) {
-            val mkvFlags = if (disableMkvCuesSeek) MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES else 0
             OnyxAssExtractorsFactory(
                 delegate = baseFactory,
                 assSubtitleParserFactory = assParserFactory,
@@ -2425,6 +2459,7 @@ class PlayerEngineManager(
         val extractorsFactory = buildExtractorsFactory()
         val dataSourceFactory = buildLocalDataSourceFactory()
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory).apply {
+            experimentalParseSubtitlesDuringExtraction(false)
             if (assParserFactory != null) {
                 setSubtitleParserFactory(assParserFactory)
             }

@@ -615,7 +615,10 @@ private class PlayerViewLayoutSignatureRef {
 
 private class SwipeSeekPacingRef(
     var lastHwSeekRealtimeMs: Long = 0L,
-    var lastHwTargetMs: Long = 0L
+    var lastHwTargetMs: Long = 0L,
+    var swipeStartRealtimeMs: Long = 0L,
+    var isLiveScrubbingActivated: Boolean = false,
+    var horizontalSwipeToleranceFraction: Double? = null
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -1068,7 +1071,8 @@ fun NocturnePlayerScreen(
         controlsInteractionNonce++
     }
 
-    // 2. Horizontal Screen Swipe Pipeline: Full-Screen Native Media3 Live Scrubbing
+    // 2. Horizontal Screen Swipe Pipeline: Deferred ScrubbingMode (220ms) so quick flicks perform
+    // a single direct keyframe seek with ZERO audio renderer teardown or re-buffer stall.
     val swipePacingRef = remember { SwipeSeekPacingRef() }
     val handleHorizontalSwipeScrubStart: (Long, Float) -> Unit = { initialPos, _ ->
         val resolvedInitialPos = playerEngine.resolveEffectiveSeekTargetMs(initialPos.coerceAtLeast(0L))
@@ -1078,19 +1082,18 @@ fun NocturnePlayerScreen(
         isSeekBarScrubbing = false
         isHorizontalSwipeSeeking = true
         scrubPreviewPositionMsState.longValue = resolvedInitialPos
-        swipePacingRef.lastHwSeekRealtimeMs = android.os.SystemClock.elapsedRealtime()
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        swipePacingRef.swipeStartRealtimeMs = nowMs
+        swipePacingRef.isLiveScrubbingActivated = false
+        swipePacingRef.lastHwSeekRealtimeMs = nowMs
         swipePacingRef.lastHwTargetMs = resolvedInitialPos
         val safeDurationMs = maxOf(durationMs, timelineClock.durationMs, 0L)
-        val horizontalSwipeToleranceFraction: Double? =
+        swipePacingRef.horizontalSwipeToleranceFraction =
             if (globalSettings.fastKeyframeScrubbing && safeDurationMs > 0L) {
                 (1_500.0 / safeDurationMs.toDouble()).coerceIn(0.0001, 0.01)
             } else {
                 null
             }
-        playerEngine.startScrubbing(
-            positionMs = resolvedInitialPos,
-            fractionalTolerance = horizontalSwipeToleranceFraction
-        )
     }
     val handleHorizontalSwipeScrubMove: (Long, Boolean) -> Unit = { targetPos, _ ->
         val resolvedTargetPos = playerEngine.resolveEffectiveSeekTargetMs(targetPos)
@@ -1099,7 +1102,17 @@ fun NocturnePlayerScreen(
         }
         scrubPreviewPositionMsState.longValue = resolvedTargetPos
         val nowMs = android.os.SystemClock.elapsedRealtime()
-        if ((nowMs - swipePacingRef.lastHwSeekRealtimeMs) >= 32L &&
+        if (!swipePacingRef.isLiveScrubbingActivated) {
+            if ((nowMs - swipePacingRef.swipeStartRealtimeMs) >= 220L) {
+                swipePacingRef.isLiveScrubbingActivated = true
+                swipePacingRef.lastHwSeekRealtimeMs = nowMs
+                swipePacingRef.lastHwTargetMs = resolvedTargetPos
+                playerEngine.startScrubbing(
+                    positionMs = resolvedTargetPos,
+                    fractionalTolerance = swipePacingRef.horizontalSwipeToleranceFraction
+                )
+            }
+        } else if ((nowMs - swipePacingRef.lastHwSeekRealtimeMs) >= 32L &&
             kotlin.math.abs(resolvedTargetPos - swipePacingRef.lastHwTargetMs) >= 120L
         ) {
             swipePacingRef.lastHwSeekRealtimeMs = nowMs
@@ -1109,6 +1122,10 @@ fun NocturnePlayerScreen(
     }
     val handleHorizontalSwipeScrubEnd: (Long, Boolean) -> Unit = { finalPos, canceled ->
         val wasSwiping = isHorizontalSwipeSeeking
+        val activatedLiveScrub = swipePacingRef.isLiveScrubbingActivated
+        val swipeDurationMs = (android.os.SystemClock.elapsedRealtime() - swipePacingRef.swipeStartRealtimeMs)
+            .coerceAtLeast(0L)
+        swipePacingRef.isLiveScrubbingActivated = false
         val engineScrubbing = playerEngine.exoPlayerFlow.value?.isScrubbingModeEnabled == true
         isHorizontalSwipeSeeking = false
         if (wasSwiping) {
@@ -1121,11 +1138,24 @@ fun NocturnePlayerScreen(
                 timelineClock.seekLockUntilRealtimeMs = 0L
                 timelineClock.positionMs = dragStartPosMs
             }
-            playerEngine.stopScrubbing(
-                positionMs = resolvedFinal,
-                canceled = canceled,
-                exactFinalSeek = !globalSettings.fastKeyframeScrubbing
-            )
+            if (activatedLiveScrub) {
+                playerEngine.stopScrubbing(
+                    positionMs = resolvedFinal,
+                    canceled = canceled,
+                    exactFinalSeek = !globalSettings.fastKeyframeScrubbing
+                )
+            } else {
+                if (engineScrubbing) {
+                    playerEngine.disableScrubbingMode()
+                }
+                if (!canceled) {
+                    playerEngine.seekTo(
+                        positionMs = resolvedFinal,
+                        preferPreviousSync = resolvedFinal < dragStartPosMs
+                    )
+                    PlaybackPerfProbe.onQuickFlickSeek(playerEngine.exoPlayerFlow.value, swipeDurationMs)
+                }
+            }
         } else if (engineScrubbing) {
             playerEngine.disableScrubbingMode()
         }

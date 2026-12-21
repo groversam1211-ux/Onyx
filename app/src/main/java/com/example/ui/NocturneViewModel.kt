@@ -3131,7 +3131,8 @@ class NocturneViewModel @JvmOverloads constructor(
         musicOnly: Boolean = false,
         streamQuality: StreamQualityOption? = null,
         preserveExplicitQueue: Boolean = false,
-        isFileVerified: Boolean = false
+        isFileVerified: Boolean = false,
+        prepareImmediately: Boolean = false
     ) {
         val probeSnap = PlaybackPerfProbe.snapshot.value
         if (probeSnap.t0TapMs == 0L || probeSnap.loadStartDeltaMs >= 0L || !isFileVerified || (SystemClock.elapsedRealtime() - probeSnap.t0TapMs) > 1_500L) {
@@ -3297,7 +3298,7 @@ class NocturneViewModel @JvmOverloads constructor(
             )?.let { targetOrientation ->
                 onRequestPreOrientation?.invoke(targetOrientation)
             }
-            if (!resumedWarm && wasPlayerClosed) {
+            if (!resumedWarm && wasPlayerClosed && !prepareImmediately) {
                 // Stage playback metadata and flip _isPlayerFullScreenOpen immediately so Frame 0
                 // of the enter transition starts at 120Hz/144Hz before ExoPlayer.prepare() runs.
                 playerEngine.stageVideoForStartedPrepare(
@@ -3315,7 +3316,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     overrideDecoder = overrideDecoder,
                     startFromBeginning = startFromBeginning,
                     streamQuality = streamQuality,
-                    isNewPlayerSession = false
+                    isNewPlayerSession = wasPlayerClosed
                 )
             }
             if (!isFromVault && !video.isExternalIntent) {
@@ -4140,11 +4141,12 @@ class NocturneViewModel @JvmOverloads constructor(
             }
         }
 
-        // Point 3B: Keyframe-First Cold Start (strictly folder-scoped queue)
+        // Point 3B: Keyframe-First Cold Start (strictly folder-scoped queue, immediate prepare on Resume FAB)
         launchVideo(
             video = refreshed,
             queue = scopedQueue,
-            isFileVerified = true
+            isFileVerified = true,
+            prepareImmediately = true
         )
     }
 
@@ -4170,10 +4172,24 @@ class NocturneViewModel @JvmOverloads constructor(
         if (!isResolvingResume.compareAndSet(false, true)) return
         PlaybackPerfProbe.onLaunchTapped(primaryTarget.lastPositionMs)
 
+        // ULTRA-FAST SYNCHRONOUS PATH (<1ms): When a local file path is already known and readable,
+        // start playback immediately with zero Dispatchers.IO hop or ContentResolver IPC.
+        val directPath = primaryTarget.path.trim()
+        val isDirectReadableFile = directPath.isNotEmpty() &&
+            runCatching { File(directPath).let { it.exists() && it.canRead() } }.getOrDefault(false)
+        if (isDirectReadableFile) {
+            try {
+                openVerifiedResumeCandidate(primaryTarget)
+            } finally {
+                isResolvingResume.set(false)
+            }
+            return
+        }
+
         viewModelScope.launch {
             try {
                 val app = getApplication<Application>()
-                // NORMAL FAST PATH (~1ms on Dispatchers.IO via direct file path before ContentResolver fallback)
+                // NORMAL FALLBACK PATH (when direct path is blank or moved/deleted)
                 if (isVideoUriAccessible(app, primaryTarget.uri, primaryTarget.path)) {
                     openVerifiedResumeCandidate(primaryTarget)
                     return@launch

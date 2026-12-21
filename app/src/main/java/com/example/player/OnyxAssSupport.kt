@@ -15,13 +15,21 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.NoSampleRenderer
+import androidx.media3.exoplayer.text.SubtitleDecoderFactory
 import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.text.SimpleSubtitleDecoder
+import androidx.media3.extractor.text.Subtitle
+import androidx.media3.extractor.text.SubtitleDecoder
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.PlayerView
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor
+import io.github.peerless2012.ass.media.parser.AssNoOpSubtitleParser
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 
@@ -604,7 +612,7 @@ internal class OnyxAssExtractorsFactory(
     init {
         delegate.setSubtitleParserFactory(assSubtitleParserFactory)
         @Suppress("DEPRECATION")
-        delegate.experimentalSetTextTrackTranscodingEnabled(true)
+        delegate.experimentalSetTextTrackTranscodingEnabled(false)
     }
 
     override fun createExtractors(): Array<Extractor> {
@@ -645,15 +653,101 @@ internal class OnyxAssExtractorsFactory(
     }
 
     private fun replaceMatroskaExtractors(extractors: Array<Extractor>): Array<Extractor> {
+        val rawFlags = matroskaFlags or MatroskaExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA
         for (i in extractors.indices) {
             if (extractors[i] is MatroskaExtractor && extractors[i] !is AssMatroskaExtractor) {
-                extractors[i] = AssMatroskaExtractor(
-                    currentSubtitleParserFactory,
+                val parserFactory = currentSubtitleParserFactory
+                val inner = AssMatroskaExtractor(
+                    parserFactory,
                     assHandler,
-                    matroskaFlags
+                    rawFlags
                 )
+                extractors[i] = OnyxRawAssMatroskaExtractor(inner, parserFactory)
             }
         }
         return extractors
     }
 }
+
+/**
+ * Forwarding wrapper around [AssMatroskaExtractor] for raw-subtitle extraction mode
+ * (`FLAG_EMIT_RAW_SUBTITLE_DATA`). Ensures `AssHandler.createTrack(format)` is still triggered
+ * once per embedded MKV ASS/SSA track (via [SubtitleParser.Factory.create]) even though Media3's
+ * `SubtitleTranscodingExtractorOutput` is bypassed (fixing androidx/media#2667), so PGS/VobSub/
+ * SRT/VTT tracks are never decoded on the extraction thread during open or seek.
+ */
+@OptIn(UnstableApi::class)
+private class OnyxRawAssMatroskaExtractor(
+    private val delegate: AssMatroskaExtractor,
+    private val subtitleParserFactory: SubtitleParser.Factory
+) : Extractor by delegate {
+
+    override fun init(output: ExtractorOutput) {
+        delegate.init(object : ExtractorOutput {
+            override fun track(id: Int, type: Int): TrackOutput {
+                val raw = output.track(id, type)
+                if (type != C.TRACK_TYPE_TEXT) return raw
+                return object : TrackOutput by raw {
+                    private var createdAssTrack = false
+
+                    override fun format(format: Format) {
+                        if (!createdAssTrack &&
+                            (format.sampleMimeType == MimeTypes.TEXT_SSA ||
+                                format.codecs == MimeTypes.TEXT_SSA)
+                        ) {
+                            createdAssTrack = true
+                            runCatching { subtitleParserFactory.create(format) }
+                        }
+                        raw.format(format)
+                    }
+                }
+            }
+
+            override fun endTracks() = output.endTracks()
+
+            override fun seekMap(seekMap: SeekMap) = output.seekMap(seekMap)
+        })
+    }
+
+    override fun getUnderlyingImplementation(): Extractor = delegate.underlyingImplementation
+}
+
+@OptIn(UnstableApi::class)
+internal fun buildOnyxSubtitleDecoderFactory(
+    assHandler: AssHandler,
+    assParserFactory: AssSubtitleParserFactory?
+): SubtitleDecoderFactory {
+    val defaultFactory = SubtitleDecoderFactory.DEFAULT
+    val resolvedAssFactory = assParserFactory ?: AssSubtitleParserFactory(assHandler)
+    return object : SubtitleDecoderFactory {
+        override fun supportsFormat(format: Format): Boolean = defaultFactory.supportsFormat(format)
+
+        override fun createDecoder(format: Format): SubtitleDecoder {
+            if (format.sampleMimeType == MimeTypes.TEXT_SSA) {
+                return if (format.containerMimeType == MimeTypes.VIDEO_MATROSKA) {
+                    // Track creation and dialogue feeding are handled directly by OnyxRawAssMatroskaExtractor
+                    // + AssTrackOutput; avoid calling assHandler.createTrack() a second time here.
+                    OnyxDelegatingSubtitleDecoder("AssMatroskaNoOpDecoder", AssNoOpSubtitleParser())
+                } else {
+                    // External .ass/.ssa or non-MKV embedded SSA: delegate to libass full parser.
+                    OnyxDelegatingSubtitleDecoder("AssSubtitleDecoder", resolvedAssFactory.create(format))
+                }
+            }
+            return defaultFactory.createDecoder(format)
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class OnyxDelegatingSubtitleDecoder(
+    name: String,
+    private val parser: SubtitleParser
+) : SimpleSubtitleDecoder(name) {
+    override fun decode(data: ByteArray, length: Int, reset: Boolean): Subtitle {
+        if (reset) {
+            parser.reset()
+        }
+        return parser.parseToLegacySubtitle(data, 0, length)
+    }
+}
+

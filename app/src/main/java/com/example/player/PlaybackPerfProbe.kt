@@ -33,6 +33,11 @@ object PlaybackPerfProbe {
         val t0TapMs: Long = 0L,
         val loadStartDeltaMs: Long = -1L,
         val prepareDeltaMs: Long = -1L,
+        val sniffDoneDeltaMs: Long = -1L,
+        val firstReadDeltaMs: Long = -1L,
+        val seekMapDeltaMs: Long = -1L,
+        val seekMapSeekable: Boolean? = null,
+        val seekMapDurationMs: Long = -1L,
         val surfaceBoundDeltaMs: Long = -1L,
         val tracksDeltaMs: Long = -1L,
         val videoDecDeltaMs: Long = -1L,
@@ -78,6 +83,10 @@ object PlaybackPerfProbe {
                 append(" prep=").append(fmt(prepareDeltaMs))
                 append(" surf=").append(fmt(surfaceBoundDeltaMs))
                 append(" trk=").append(fmt(tracksDeltaMs)).append('\n')
+                append("snf=").append(fmt(sniffDoneDeltaMs))
+                append(" rd=").append(fmt(firstReadDeltaMs))
+                append(" map=").append(fmt(seekMapDeltaMs))
+                append(" skbl=").append(when (seekMapSeekable) { true -> "Y"; false -> "N"; null -> "?" }).append('\n')
                 append("vDec=").append(fmt(videoDecDeltaMs))
                 append("(").append(fmt(videoDecoderInitMs)).append(") ")
                 append("aDec=").append(fmt(audioDecDeltaMs)).append('\n')
@@ -108,6 +117,7 @@ object PlaybackPerfProbe {
                 appendLine("[Startup / Resume] gen=#$launchGeneration")
                 appendLine("  scheme=${playbackScheme.ifBlank { "?" }} allFilesAccess=$allFilesAccess usesAssExtractor=$usesAssExtractor startPosMs=$startPosMs")
                 appendLine("  tLoadStart=${fmt(loadStartDeltaMs)} tPrepare=${fmt(prepareDeltaMs)} tSurfaceBound=${fmt(surfaceBoundDeltaMs)} tTracks=${fmt(tracksDeltaMs)}")
+                appendLine("  tSniff=${fmt(sniffDoneDeltaMs)} tFirstRead=${fmt(firstReadDeltaMs)} tSeekMap=${fmt(seekMapDeltaMs)} (seekable=${seekMapSeekable ?: "?"}, dur=${fmt(seekMapDurationMs)})")
                 appendLine("  tVideoDec=${fmt(videoDecDeltaMs)} (init=${fmt(videoDecoderInitMs)}) vDecoder=${videoDecoderName.ifBlank { "--" }}")
                 appendLine("  tAudioDec=${fmt(audioDecDeltaMs)} aDecoder=${audioDecoderName.ifBlank { "--" }}")
                 appendLine("  tReady=${fmt(readyDeltaMs)} tFrame1=${fmt(frame1DeltaMs)} surfaceClears=$surfaceClearCount surfaceResizes=$surfaceResizeCount")
@@ -134,6 +144,12 @@ object PlaybackPerfProbe {
 
     @Volatile
     private var hasFirstFrameForLaunch: Boolean = false
+    @Volatile
+    private var hasSniffDoneForLaunch: Boolean = false
+    @Volatile
+    private var hasFirstReadForLaunch: Boolean = false
+    @Volatile
+    private var hasSeekMapForLaunch: Boolean = false
 
     // Swipe tracking (in-memory, zero allocations on hot drag path)
     @Volatile
@@ -240,6 +256,9 @@ object PlaybackPerfProbe {
         currentT0Ms = now
         hasPreparedCurrentLaunch = false
         hasFirstFrameForLaunch = false
+        hasSniffDoneForLaunch = false
+        hasFirstReadForLaunch = false
+        hasSeekMapForLaunch = false
         swipeInProgress = false
         awaitingLiftReady = false
         awaitingLiftFrames = false
@@ -274,6 +293,9 @@ object PlaybackPerfProbe {
         }
         hasPreparedCurrentLaunch = true
         hasFirstFrameForLaunch = false
+        hasSniffDoneForLaunch = false
+        hasFirstReadForLaunch = false
+        hasSeekMapForLaunch = false
         val d = deltaSinceT0(now)
         val manage = checkAllFilesAccess()
         update { s ->
@@ -284,6 +306,40 @@ object PlaybackPerfProbe {
                 usesAssExtractor = usesAssExtractor,
                 startPosMs = startPosMs.coerceAtLeast(0L)
             )
+        }
+    }
+
+    fun onSniffDone() {
+        if (!hasPreparedCurrentLaunch || hasSniffDoneForLaunch) return
+        hasSniffDoneForLaunch = true
+        val d = deltaSinceT0(nowMs())
+        if (d < 0L) return
+        update { s -> if (s.sniffDoneDeltaMs < 0L) s.copy(sniffDoneDeltaMs = d) else s }
+    }
+
+    fun onFirstRead() {
+        if (!hasPreparedCurrentLaunch || hasFirstReadForLaunch) return
+        hasFirstReadForLaunch = true
+        val d = deltaSinceT0(nowMs())
+        if (d < 0L) return
+        update { s -> if (s.firstReadDeltaMs < 0L) s.copy(firstReadDeltaMs = d) else s }
+    }
+
+    fun onSeekMapEmitted(isSeekable: Boolean, durationUs: Long) {
+        if (!hasPreparedCurrentLaunch || hasSeekMapForLaunch) return
+        hasSeekMapForLaunch = true
+        val d = deltaSinceT0(nowMs())
+        val durMs = if (durationUs > 0L) durationUs / 1_000L else -1L
+        update { s ->
+            if (s.seekMapDeltaMs < 0L) {
+                s.copy(
+                    seekMapDeltaMs = d,
+                    seekMapSeekable = isSeekable,
+                    seekMapDurationMs = durMs
+                )
+            } else {
+                s
+            }
         }
     }
 
@@ -383,6 +439,35 @@ object PlaybackPerfProbe {
                 swipeDroppedFrames = drpDelta,
                 swipeSkippedInput = skipDelta,
                 swipeScrubModeActive = scrubActive,
+                liftToReadyMs = if (alreadyReady) 0L else -1L,
+                liftToNextFrameMs = -1L
+            )
+        }
+    }
+
+    fun onQuickFlickSeek(player: ExoPlayer?, swipeDurationMs: Long) {
+        val now = nowMs()
+        val counters = readCounters(player)
+        val alreadyReady = try {
+            player?.playbackState == Player.STATE_READY
+        } catch (_: Throwable) {
+            false
+        }
+        swipeInProgress = false
+        liftRealtimeMs = now
+        liftStartRendered = counters?.renderedOutputBufferCount ?: 0
+        trackedPlayerForLift = player
+        awaitingLiftReady = !alreadyReady
+        awaitingLiftFrames = true
+        update { s ->
+            s.copy(
+                swipeActive = false,
+                swipeDurationMs = swipeDurationMs.coerceAtLeast(0L),
+                swipeDispatchedSeeks = 1,
+                swipeRenderedFrames = 0,
+                swipeDroppedFrames = 0,
+                swipeSkippedInput = 0,
+                swipeScrubModeActive = false,
                 liftToReadyMs = if (alreadyReady) 0L else -1L,
                 liftToNextFrameMs = -1L
             )
