@@ -4646,6 +4646,8 @@ class PlayerEngineManager(
                 )
             )
             .setFractionalSeekTolerance(sanitized, sanitized)
+            .setShouldIncreaseCodecOperatingRate(false)
+            .setAllowSkippingMediaCodecFlush(true)
             .build()
     }
 
@@ -4778,8 +4780,9 @@ class PlayerEngineManager(
         }
         PlaybackPerfProbe.onSwipeStop(player)
 
-        // Always clear fractional seek tolerance back to null when scrubbing stops
-        setScrubbingToleranceFraction(null)
+        // Reset cached tolerance without mutating player.scrubbingModeParameters mid-resync;
+        // startScrubbing() always reapplies fractionalTolerance fresh before enabling scrub mode.
+        activeScrubbingToleranceFraction = null
 
         if (!canceled) {
             syncExternalAudioSeek(finalPos)

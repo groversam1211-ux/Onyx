@@ -2,6 +2,8 @@ package com.example.player
 
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.ColorInfo
@@ -71,7 +73,9 @@ object PlaybackPerfProbe {
         val swipeSkippedInput: Int = 0,
         val swipeScrubModeActive: Boolean = false,
         val liftToReadyMs: Long = -1L,
-        val liftToNextFrameMs: Long = -1L
+        val liftToNextFrameMs: Long = -1L,
+        val postLift2sRendered: Int = -1,
+        val postLift2sDropped: Int = -1
     ) {
         fun formatCompactHud(): String {
             fun fmt(v: Long): String = if (v >= 0L) "${v}ms" else "--"
@@ -114,6 +118,12 @@ object PlaybackPerfProbe {
                 append(" scrub=").append(if (swipeScrubModeActive) "Y" else "N")
                 append(" l2r=").append(fmt(liftToReadyMs))
                 append(" l2f2=").append(fmt(liftToNextFrameMs))
+                append(" p2s=")
+                if (postLift2sRendered >= 0 && postLift2sDropped >= 0) {
+                    append(postLift2sRendered).append('/').append(postLift2sDropped)
+                } else {
+                    append("--")
+                }
             }
         }
 
@@ -134,6 +144,7 @@ object PlaybackPerfProbe {
                 appendLine("  swipeDuration=${fmt(swipeDurationMs)} dispatchedSeeks=$swipeDispatchedSeeks scrubModeActive=$swipeScrubModeActive")
                 appendLine("  renderedFrames=$swipeRenderedFrames droppedFrames=$swipeDroppedFrames skippedInput=$swipeSkippedInput")
                 appendLine("  liftToReady=${fmt(liftToReadyMs)} liftToNext2Frames=${fmt(liftToNextFrameMs)}")
+                appendLine("  postLift2s: rendered=${if (postLift2sRendered >= 0) postLift2sRendered else "--"} dropped=${if (postLift2sDropped >= 0) postLift2sDropped else "--"}")
             }.trimEnd()
         }
     }
@@ -187,6 +198,63 @@ object PlaybackPerfProbe {
     private var liftStartRendered: Int = 0
     @Volatile
     private var trackedPlayerForLift: ExoPlayer? = null
+    private val postLiftToken = AtomicInteger(0)
+    private val mainHandler: Handler? by lazy {
+        try {
+            Looper.getMainLooper()?.let { Handler(it) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+    @Volatile
+    private var postLiftStartRunnable: Runnable? = null
+    @Volatile
+    private var postLiftEndRunnable: Runnable? = null
+
+    private fun cancelPostLift2sCheck() {
+        postLiftToken.incrementAndGet()
+        val handler = mainHandler ?: return
+        postLiftStartRunnable?.let { handler.removeCallbacks(it) }
+        postLiftEndRunnable?.let { handler.removeCallbacks(it) }
+        postLiftStartRunnable = null
+        postLiftEndRunnable = null
+    }
+
+    private fun schedulePostLift2sCheck(player: ExoPlayer?) {
+        cancelPostLift2sCheck()
+        val handler = mainHandler ?: return
+        val token = postLiftToken.get()
+        var baselineRendered = 0
+        var baselineDropped = 0
+        var hasBaseline = false
+        val startCheck = Runnable {
+            if (postLiftToken.get() != token) return@Runnable
+            val targetPlayer = player ?: trackedPlayerForLift ?: return@Runnable
+            val counters = readCounters(targetPlayer) ?: return@Runnable
+            baselineRendered = counters.renderedOutputBufferCount
+            baselineDropped = counters.droppedBufferCount
+            hasBaseline = true
+        }
+        val endCheck = Runnable {
+            if (postLiftToken.get() != token || !hasBaseline) return@Runnable
+            val targetPlayer = player ?: trackedPlayerForLift ?: return@Runnable
+            val counters = readCounters(targetPlayer) ?: return@Runnable
+            val rndDelta = (counters.renderedOutputBufferCount - baselineRendered).coerceAtLeast(0)
+            val drpDelta = (counters.droppedBufferCount - baselineDropped).coerceAtLeast(0)
+            postLiftStartRunnable = null
+            postLiftEndRunnable = null
+            update { s ->
+                s.copy(
+                    postLift2sRendered = rndDelta,
+                    postLift2sDropped = drpDelta
+                )
+            }
+        }
+        postLiftStartRunnable = startCheck
+        postLiftEndRunnable = endCheck
+        handler.postDelayed(startCheck, 200L)
+        handler.postDelayed(endCheck, 2000L)
+    }
 
     private fun nowMs(): Long = try {
         SystemClock.elapsedRealtime()
@@ -276,6 +344,7 @@ object PlaybackPerfProbe {
         swipeInProgress = false
         awaitingLiftReady = false
         awaitingLiftFrames = false
+        cancelPostLift2sCheck()
         val manage = checkAllFilesAccess()
         synchronized(lock) {
             _snapshot.value = PerfSnapshot(
@@ -405,6 +474,7 @@ object PlaybackPerfProbe {
             false
         }
         trackedPlayerForLift = player
+        cancelPostLift2sCheck()
         update { s ->
             s.copy(
                 swipeActive = true,
@@ -415,7 +485,9 @@ object PlaybackPerfProbe {
                 swipeSkippedInput = 0,
                 swipeScrubModeActive = swipeScrubSeenActive,
                 liftToReadyMs = -1L,
-                liftToNextFrameMs = -1L
+                liftToNextFrameMs = -1L,
+                postLift2sRendered = -1,
+                postLift2sDropped = -1
             )
         }
     }
@@ -478,9 +550,12 @@ object PlaybackPerfProbe {
                 swipeSkippedInput = skipDelta,
                 swipeScrubModeActive = scrubActive,
                 liftToReadyMs = if (alreadyReady) 0L else -1L,
-                liftToNextFrameMs = -1L
+                liftToNextFrameMs = -1L,
+                postLift2sRendered = -1,
+                postLift2sDropped = -1
             )
         }
+        schedulePostLift2sCheck(player)
     }
 
     fun overrideLastSwipeDuration(fullSwipeDurationMs: Long) {
@@ -502,6 +577,7 @@ object PlaybackPerfProbe {
         trackedPlayerForLift = player
         awaitingLiftReady = !alreadyReady
         awaitingLiftFrames = true
+        cancelPostLift2sCheck()
         update { s ->
             s.copy(
                 swipeActive = false,
@@ -512,7 +588,9 @@ object PlaybackPerfProbe {
                 swipeSkippedInput = 0,
                 swipeScrubModeActive = false,
                 liftToReadyMs = if (alreadyReady) 0L else -1L,
-                liftToNextFrameMs = -1L
+                liftToNextFrameMs = -1L,
+                postLift2sRendered = -1,
+                postLift2sDropped = -1
             )
         }
     }

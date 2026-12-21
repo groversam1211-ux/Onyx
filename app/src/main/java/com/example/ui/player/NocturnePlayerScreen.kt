@@ -1019,6 +1019,7 @@ fun NocturnePlayerScreen(
     }
 
     // 1. SeekBar Slider Scrubbing Pipeline: Full-Screen Native Media3 Live Scrubbing
+    val seekBarLastHwDispatchRef = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     val handleSeekBarScrubStart: (Long) -> Unit = { startMs ->
         val resolvedStartMs = playerEngine.resolveEffectiveSeekTargetMs(startMs)
         val livePlayer = playerEngine.exoPlayerFlow.value
@@ -1030,6 +1031,7 @@ fun NocturnePlayerScreen(
         isSeekBarScrubbing = true
         isHudVisible = true
         scrubPreviewPositionMsState.longValue = resolvedStartMs
+        seekBarLastHwDispatchRef.set(android.os.SystemClock.elapsedRealtime())
         playerEngine.startScrubbing(
             positionMs = resolvedStartMs,
             fractionalTolerance = seekBarToleranceFraction
@@ -1042,7 +1044,12 @@ fun NocturnePlayerScreen(
         }
         scrubPreviewPositionMsState.longValue = resolvedTargetMs
         if (shouldDispatchSeek) {
-            playerEngine.updateScrubbing(resolvedTargetMs)
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val lastDispatchMs = seekBarLastHwDispatchRef.get()
+            if (nowMs - lastDispatchMs >= 45L) {
+                seekBarLastHwDispatchRef.set(nowMs)
+                playerEngine.updateScrubbing(resolvedTargetMs)
+            }
         }
     }
     val handleSeekBarScrubEnd: (Long, Boolean) -> Unit = { finalMs, canceled ->
