@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -116,6 +117,16 @@ internal data class FolioCardData(
 // DETERMINISTIC ANTI-PATTERN POSE GENERATOR FOR FOLIO SLEEVE (SplitMix64)
 // ============================================================================
 
+internal const val FOLIO_SLEEVE_RIGHT_COLUMN_STAGGER_DP = 10f
+
+@Immutable
+internal data class WholeFolderPose(
+    val rotationDeg: Float,
+    val offsetYDp: Float,
+    val offsetXDp: Float,
+    val scale: Float
+)
+
 @Immutable
 internal data class FolioSleeveCardPose(
     val rotationDeg: Float,
@@ -129,6 +140,7 @@ internal data class FolioSleeveCardPose(
 
 @Immutable
 internal data class FolioSleevePoseSet(
+    val whole: WholeFolderPose,
     val back: FolioSleeveCardPose,
     val middle: FolioSleeveCardPose,
     val front: FolioSleeveCardPose
@@ -169,13 +181,24 @@ internal fun computeFolioSleevePoses(
 ): FolioSleevePoseSet {
     val rng = SplitMix64Random(hashFolioSleeveSeed(folderPath, bucketId))
 
+    // Whole-folder resting pose sampled independently via SplitMix64 (zero alternating pattern).
+    // Rotation excludes -0.7..+0.7 deg so every sleeve looks intentionally resting on a desk.
+    val wholeSign = if (rng.nextUnitFloat() >= 0.5f) 1f else -1f
+    val wholePose = WholeFolderPose(
+        rotationDeg = wholeSign * rng.nextRange(0.7f, 3.6f),
+        offsetYDp = rng.nextRange(-6.0f, 14.0f),
+        offsetXDp = rng.nextRange(-5.0f, 5.0f),
+        scale = rng.nextRange(0.96f, 1.0f)
+    )
+
     fun sampleCard(
         minPeekDp: Float,
         maxPeekDp: Float,
         minPressLiftDp: Float,
         maxPressLiftDp: Float
     ): FolioSleeveCardPose {
-        val rotationDeg = rng.nextRange(-6.5f, 6.5f)
+        // Harmonized relative tilt inside the sleeve's own tilted coordinate space
+        val rotationDeg = rng.nextRange(-3.5f, 3.5f)
         val offsetXDp = rng.nextRange(-9.0f, 9.0f)
         val topPeekDp = rng.nextRange(minPeekDp, maxPeekDp)
         val widthFraction = rng.nextRange(0.84f, 0.94f)
@@ -186,8 +209,8 @@ internal fun computeFolioSleevePoses(
             rng.nextUnitFloat() >= 0.5f -> 1f
             else -> -1f
         }
-        val pressDriftXDp = (rotationDeg * 0.45f + rng.nextRange(-2.8f, 2.8f)).coerceIn(-5.5f, 5.5f)
-        val pressTiltDeltaDeg = rawLeanSign * rng.nextRange(1.0f, 3.2f)
+        val pressDriftXDp = (rotationDeg * 0.45f + rng.nextRange(-2.4f, 2.4f)).coerceIn(-5.0f, 5.0f)
+        val pressTiltDeltaDeg = rawLeanSign * rng.nextRange(0.6f, 2.0f)
         return FolioSleeveCardPose(
             rotationDeg = rotationDeg,
             offsetXDp = offsetXDp,
@@ -201,6 +224,7 @@ internal fun computeFolioSleevePoses(
 
     // Sample all three slots independently (no forced alternating sign or rigid staircase)
     return FolioSleevePoseSet(
+        whole = wholePose,
         back = sampleCard(minPeekDp = 7f, maxPeekDp = 22f, minPressLiftDp = -16f, maxPressLiftDp = -10f),
         middle = sampleCard(minPeekDp = 10f, maxPeekDp = 26f, minPressLiftDp = -13f, maxPressLiftDp = -8f),
         front = sampleCard(minPeekDp = 14f, maxPeekDp = 30f, minPressLiftDp = -10f, maxPressLiftDp = -6f)
@@ -1132,7 +1156,9 @@ internal fun OnyxFolioFolderCard(
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
-    selectionProgressState: State<Float> = rememberFolderSelectionProgress(isSelected)
+    selectionProgressState: State<Float> = rememberFolderSelectionProgress(isSelected),
+    sleeveColumnIndex: Int = 0,
+    onSleevePressChange: ((Boolean) -> Unit)? = null
 ) {
     if (style == FolioFolderStyle.SLEEVE) {
         OnyxFolioSleeveCard(
@@ -1142,7 +1168,9 @@ internal fun OnyxFolioFolderCard(
             isMultiSelectMode = isMultiSelectMode,
             onClick = onClick,
             onLongClick = onLongClick,
-            selectionProgressState = selectionProgressState
+            selectionProgressState = selectionProgressState,
+            columnIndex = sleeveColumnIndex,
+            onPressChange = onSleevePressChange
         )
         return
     }
@@ -1615,7 +1643,9 @@ private fun OnyxFolioSleeveCard(
     isMultiSelectMode: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
-    selectionProgressState: State<Float>
+    selectionProgressState: State<Float>,
+    columnIndex: Int,
+    onPressChange: ((Boolean) -> Unit)?
 ) {
     val onyxTheme = LocalOnyxThemeState.current
     val haptic = LocalHapticFeedback.current
@@ -1631,36 +1661,44 @@ private fun OnyxFolioSleeveCard(
             bucketId = data.bucketId
         )
     }
+    val columnStaggerDp = if (columnIndex == 1) FOLIO_SLEEVE_RIGHT_COLUMN_STAGGER_DP else 0f
 
     val dimAlphaState = rememberUnselectedDimAlpha(isMultiSelectMode, isSelected)
     val interactionSource = remember { MutableInteractionSource() }
     val pressAnim = remember { Animatable(0f) }
+    val latestOnPressChange = rememberUpdatedState(onPressChange)
+
+    DisposableEffect(Unit) {
+        onDispose { latestOnPressChange.value?.invoke(false) }
+    }
 
     LaunchedEffect(interactionSource) {
         var pressJob: kotlinx.coroutines.Job? = null
         interactionSource.interactions.collect { interaction ->
             when (interaction) {
                 is PressInteraction.Press -> {
+                    latestOnPressChange.value?.invoke(true)
                     pressJob?.cancel()
                     pressJob = launch {
                         pressAnim.animateTo(
                             targetValue = 1f,
                             animationSpec = spring(
-                                dampingRatio = 0.68f,
-                                stiffness = 700f
+                                dampingRatio = 0.66f,
+                                stiffness = 620f
                             )
                         )
                     }
                 }
                 is PressInteraction.Release,
                 is PressInteraction.Cancel -> {
+                    latestOnPressChange.value?.invoke(false)
                     pressJob?.cancel()
                     pressJob = launch {
                         pressAnim.animateTo(
                             targetValue = 0f,
                             animationSpec = spring(
-                                dampingRatio = 0.58f,
-                                stiffness = 360f
+                                dampingRatio = 0.60f,
+                                stiffness = 340f
                             )
                         )
                     }
@@ -1774,9 +1812,17 @@ private fun OnyxFolioSleeveCard(
                 clip = false
                 val press = pressAnim.value
                 val sel = selectionProgressState.value
-                val s = (1f - 0.014f * press) * (1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * sel)
+                // Whole-folder resting desk pose + "pick up off the desk" spring lift & straighten
+                val restingYDp = poses.whole.offsetYDp + columnStaggerDp
+                val liftYDp = -4f * press - 2f * sel
+                translationX = poses.whole.offsetXDp.dp.toPx()
+                translationY = (restingYDp + liftYDp).dp.toPx()
+                val pressScale = poses.whole.scale + (1.03f - poses.whole.scale) * press
+                val s = pressScale * (1f + (OnyxMotion.SelectedFolderLiftScale - 1f) * sel)
                 scaleX = s
                 scaleY = s
+                val straightenFactor = (0.65f * press + 0.30f * sel).coerceIn(0f, 0.85f)
+                rotationZ = poses.whole.rotationDeg * (1f - straightenFactor)
                 alpha = dimAlphaState.value
             }
             .combinedClickable(
@@ -1801,7 +1847,15 @@ private fun OnyxFolioSleeveCard(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .fillMaxHeight(0.66f)
-                .clip(FolioSleeveBackShape)
+                .graphicsLayer {
+                    shape = FolioSleeveBackShape
+                    clip = true
+                    val press = pressAnim.value
+                    val baseShadow = if (isLight) 2f else 3f
+                    shadowElevation = (baseShadow + 4f * press).dp.toPx()
+                    ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.14f else 0.48f)
+                    spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.18f else 0.56f)
+                }
                 .background(backPocketBrush)
                 .border(0.75.dp, backCradleBorderColor, FolioSleeveBackShape)
         )
@@ -1904,7 +1958,15 @@ private fun OnyxFolioSleeveCard(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .fillMaxHeight(0.54f)
-                .clip(FolioSleeveFrontShape)
+                .graphicsLayer {
+                    shape = FolioSleeveFrontShape
+                    clip = true
+                    val press = pressAnim.value
+                    val baseShadow = if (isLight) 3.5f else 5.5f
+                    shadowElevation = (baseShadow + 6f * press).dp.toPx()
+                    ambientShadowColor = Color.Black.copy(alpha = if (isLight) 0.14f else 0.45f)
+                    spotShadowColor = Color.Black.copy(alpha = if (isLight) 0.20f else 0.58f)
+                }
                 .background(frontSleeveBrush)
                 .drawWithCache {
                     val outerOutline = FolioSleeveFrontShape.createOutline(size, layoutDirection, this)

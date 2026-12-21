@@ -170,11 +170,30 @@ class GlassPocketsMigrationTest {
         var nonStaircaseCount = 0
         var negativeFrontCount = 0
         var positiveFrontCount = 0
+        var wholeNegativeCount = 0
+        var wholePositiveCount = 0
+        var sameWholeLeanAdjacentCount = 0
+        var prevWholeRotation: Float? = null
 
         for (i in 0 until 40) {
             val poses = computeFolioSleevePoses("/storage/emulated/0/Movies/Folder_$i", "bucket_$i")
+            val whole = poses.whole
+            assertTrue("whole.rotationDeg out of range: ${whole.rotationDeg}", whole.rotationDeg in -3.6f..3.6f)
+            assertTrue(
+                "whole.rotationDeg should avoid near-zero dead zone: ${whole.rotationDeg}",
+                kotlin.math.abs(whole.rotationDeg) >= 0.7f
+            )
+            assertTrue("whole.offsetYDp out of range: ${whole.offsetYDp}", whole.offsetYDp in -6.0f..14.0f)
+            assertTrue("whole.offsetXDp out of range: ${whole.offsetXDp}", whole.offsetXDp in -5.0f..5.0f)
+            assertTrue("whole.scale out of range: ${whole.scale}", whole.scale in 0.96f..1.0f)
+            if (whole.rotationDeg < 0f) wholeNegativeCount++ else wholePositiveCount++
+            if (prevWholeRotation != null && (prevWholeRotation >= 0f) == (whole.rotationDeg >= 0f)) {
+                sameWholeLeanAdjacentCount++
+            }
+            prevWholeRotation = whole.rotationDeg
+
             listOf(poses.back, poses.middle, poses.front).forEach { pose ->
-                assertTrue("rotationDeg out of range: ${pose.rotationDeg}", pose.rotationDeg in -6.5f..6.5f)
+                assertTrue("rotationDeg out of harmonized range: ${pose.rotationDeg}", pose.rotationDeg in -3.5f..3.5f)
                 assertTrue("offsetXDp out of range: ${pose.offsetXDp}", pose.offsetXDp in -9.0f..9.0f)
                 assertTrue("widthFraction out of range: ${pose.widthFraction}", pose.widthFraction in 0.84f..0.94f)
                 assertTrue("topPeekDp unsafe: ${pose.topPeekDp}", pose.topPeekDp in 7f..30f)
@@ -189,7 +208,9 @@ class GlassPocketsMigrationTest {
             if (poses.front.rotationDeg < 0f) negativeFrontCount++ else positiveFrontCount++
         }
 
-        // Verify true anti-pattern variety: not forced alternating and not rigid staircase
+        // Verify true anti-pattern variety: neither inner cards nor whole folders alternate predictably
+        assertTrue("Expected both negative and positive whole-folder tilts", wholeNegativeCount > 5 && wholePositiveCount > 5)
+        assertTrue("Expected adjacent folders leaning the same direction sometimes, got $sameWholeLeanAdjacentCount", sameWholeLeanAdjacentCount > 4)
         assertTrue("Expected some folders with same-direction back/middle lean, got $sameLeanBackMidCount", sameLeanBackMidCount > 4)
         assertTrue("Expected non-staircase peek heights across folders, got $nonStaircaseCount", nonStaircaseCount > 4)
         assertTrue("Expected both negative and positive front tilts", negativeFrontCount > 5 && positiveFrontCount > 5)

@@ -82,6 +82,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -4365,6 +4366,7 @@ internal fun OnyxHomeTabContent(
                             enabled = isHomeTabActive && selectedFolder == null
                         )
                             val isClassicFolio = folioStyle == FolioFolderStyle.CLASSIC
+                            val isSleeveFolio = folioStyle == FolioFolderStyle.SLEEVE
                             val itemReducedMotion = rememberOnyxReducedMotion()
                             val itemPlacementSpec = remember(itemReducedMotion) {
                                 OnyxMotion.itemPlacementSpec(itemReducedMotion)
@@ -4380,6 +4382,8 @@ internal fun OnyxHomeTabContent(
                                     heightPercent = globalSettings.navBarHeightPercent
                                 ) + 16.dp + navBarInset
                                 maxOf(folderBottomPadding, miniNavBarClearance)
+                            } else if (isSleeveFolio) {
+                                folderBottomPadding + 24.dp
                             } else {
                                 folderBottomPadding
                             }
@@ -4388,16 +4392,23 @@ internal fun OnyxHomeTabContent(
                                 columns = GridCells.Fixed(folioColumnCount),
                                 userScrollEnabled = true,
                                 contentPadding = PaddingValues(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 4.dp,
+                                    start = if (isSleeveFolio) 18.dp else 16.dp,
+                                    end = if (isSleeveFolio) 18.dp else 16.dp,
+                                    top = if (isSleeveFolio) 12.dp else 4.dp,
                                     bottom = folioBottomPadding
                                 ),
-                                horizontalArrangement = Arrangement.spacedBy(if (isMiniFolio) 10.dp else 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    when {
+                                        isMiniFolio -> 10.dp
+                                        isSleeveFolio -> 20.dp
+                                        else -> 12.dp
+                                    }
+                                ),
                                 verticalArrangement = Arrangement.spacedBy(
                                     when {
                                         isMiniFolio -> 10.dp
                                         isClassicFolio -> 18.dp
+                                        isSleeveFolio -> 30.dp
                                         else -> 14.dp
                                     }
                                 ),
@@ -4406,7 +4417,7 @@ internal fun OnyxHomeTabContent(
                                     .testTag("folders_folio_grid")
                             ) {
                             val itemContentType = "folder_folio_${folioStyle.name}"
-                            val renderFolioItem: @Composable (VideoFolder, Boolean, Boolean, androidx.compose.runtime.State<Float>) -> Unit = { folder, isPinned, isFolderSelected, selectionProgressState ->
+                            val renderFolioItem: @Composable (VideoFolder, Boolean, Boolean, androidx.compose.runtime.State<Float>, Int, ((Boolean) -> Unit)?) -> Unit = { folder, isPinned, isFolderSelected, selectionProgressState, sleeveColumnIndex, onSleevePressChange ->
                                 val bucketId = folder.bucketId
                                 val latestIsFolderSelectMode = rememberUpdatedState(isFolderSelectMode)
                                 val latestOnOpenFolder = rememberUpdatedState(onOpenFolder)
@@ -4474,7 +4485,9 @@ internal fun OnyxHomeTabContent(
                                     isMultiSelectMode = isFolderSelectMode,
                                     onClick = onCardClick,
                                     onLongClick = onCardLongClick,
-                                    selectionProgressState = selectionProgressState
+                                    selectionProgressState = selectionProgressState,
+                                    sleeveColumnIndex = sleeveColumnIndex,
+                                    onSleevePressChange = onSleevePressChange
                                 )
                             }
                             if (keyedPinnedFolders.isNotEmpty()) {
@@ -4487,26 +4500,31 @@ internal fun OnyxHomeTabContent(
                                         title = "PINNED",
                                         horizontalPadding = 0.dp,
                                         topPadding = 4.dp,
-                                        bottomPadding = 2.dp
+                                        bottomPadding = if (isSleeveFolio) 12.dp else 2.dp
                                     )
                                 }
-                                items(keyedPinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
+                                itemsIndexed(keyedPinnedFolders, key = { _, pair -> pair.second }, contentType = { _, _ -> itemContentType }) { idx, (folder, _) ->
                                     val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
                                     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
                                     val latestIsSelected = rememberUpdatedState(isSelected)
                                     val isElevated by remember {
                                         derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
                                     }
+                                    var isSleevePressed by remember { mutableStateOf(false) }
+                                    val sleeveCol = if (isSleeveFolio) idx % folioColumnCount else 0
+                                    val onPressCb: ((Boolean) -> Unit)? = if (isSleeveFolio) {
+                                        remember { { pressed -> isSleevePressed = pressed } }
+                                    } else null
                                     Box(
                                         modifier = Modifier
-                                            .zIndex(if (isElevated) 20f else 0f)
+                                            .zIndex(if (isElevated) 20f else if (isSleevePressed) 15f else 0f)
                                             .animateItem(
                                                 fadeInSpec = null,
                                                 fadeOutSpec = null,
                                                 placementSpec = itemPlacementSpec
                                             )
                                     ) {
-                                        renderFolioItem(folder, true, isSelected, selectionProgressState)
+                                        renderFolioItem(folder, true, isSelected, selectionProgressState, sleeveCol, onPressCb)
                                     }
                                 }
                             }
@@ -4519,27 +4537,32 @@ internal fun OnyxHomeTabContent(
                                     OnyxSectionOverlineHeader(
                                         title = "DEVICE FOLDERS",
                                         horizontalPadding = 0.dp,
-                                        topPadding = 4.dp,
-                                        bottomPadding = 2.dp
+                                        topPadding = if (isSleeveFolio) 16.dp else 4.dp,
+                                        bottomPadding = if (isSleeveFolio) 12.dp else 2.dp
                                     )
                                 }
-                                items(keyedUnpinnedFolders, key = { it.second }, contentType = { itemContentType }) { (folder, _) ->
+                                itemsIndexed(keyedUnpinnedFolders, key = { _, pair -> pair.second }, contentType = { _, _ -> itemContentType }) { idx, (folder, _) ->
                                     val isSelected = if (selectedFolderBucketIds.isEmpty()) false else folder.bucketId in selectedFolderBucketIds
                                     val selectionProgressState = rememberFolderSelectionProgress(isSelected)
                                     val latestIsSelected = rememberUpdatedState(isSelected)
                                     val isElevated by remember {
                                         derivedStateOf { latestIsSelected.value || selectionProgressState.value > 0.005f }
                                     }
+                                    var isSleevePressed by remember { mutableStateOf(false) }
+                                    val sleeveCol = if (isSleeveFolio) idx % folioColumnCount else 0
+                                    val onPressCb: ((Boolean) -> Unit)? = if (isSleeveFolio) {
+                                        remember { { pressed -> isSleevePressed = pressed } }
+                                    } else null
                                     Box(
                                         modifier = Modifier
-                                            .zIndex(if (isElevated) 20f else 0f)
+                                            .zIndex(if (isElevated) 20f else if (isSleevePressed) 15f else 0f)
                                             .animateItem(
                                                 fadeInSpec = null,
                                                 fadeOutSpec = null,
                                                 placementSpec = itemPlacementSpec
                                             )
                                     ) {
-                                        renderFolioItem(folder, false, isSelected, selectionProgressState)
+                                        renderFolioItem(folder, false, isSelected, selectionProgressState, sleeveCol, onPressCb)
                                     }
                                 }
                             }
