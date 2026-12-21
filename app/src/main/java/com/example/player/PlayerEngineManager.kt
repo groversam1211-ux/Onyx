@@ -43,6 +43,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
@@ -2440,12 +2441,7 @@ class PlayerEngineManager(
             .setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             .build()
 
-        activeScrubbingToleranceFraction?.let { tol ->
-            player.scrubbingModeParameters = player.scrubbingModeParameters
-                .buildUpon()
-                .setFractionalSeekTolerance(tol, tol)
-                .build()
-        }
+        player.scrubbingModeParameters = buildOnyxScrubbingModeParameters(activeScrubbingToleranceFraction)
 
         player.videoChangeFrameRateStrategy = C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
 
@@ -2477,6 +2473,21 @@ class PlayerEngineManager(
             path.contains("/.onyx_vault/") ||
             uriStr in locked ||
             (path.isNotBlank() && path in locked)
+    }
+
+    private fun resolveFastLocalPlaybackUri(video: VideoItem): Uri {
+        if (isVaultVideo(video)) return video.uri
+        if (!video.uri.scheme.equals("content", ignoreCase = true)) return video.uri
+        val rawPath = video.path
+        if (rawPath.isBlank()) return video.uri
+        return runCatching {
+            val file = File(rawPath)
+            if (file.exists() && file.isFile && file.canRead()) {
+                Uri.fromFile(file)
+            } else {
+                video.uri
+            }
+        }.getOrDefault(video.uri)
     }
 
     private fun stripVideoFileExtension(raw: String): String {
@@ -3168,13 +3179,6 @@ class PlayerEngineManager(
         val currentGlobalSettings = prefs.globalSettings
         fastKeyframeScrubbingEnabled = currentGlobalSettings.fastKeyframeScrubbing
         clearScrubbingStateAndTolerance(player)
-        if (startPosMs > 0L) {
-            pendingRestorePreviousSyncAfterReady = true
-            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
-        } else {
-            pendingRestorePreviousSyncAfterReady = false
-            player.setSeekParameters(preferredNonScrubSeekParameters())
-        }
 
         // 13. Restore per-video Audio Track preference if enabled in Remember State (Priority 1),
         // falling back to Global Preferred Audio Language (Priority 2), then container default (Priority 3).
@@ -3370,8 +3374,9 @@ class PlayerEngineManager(
         if (mediaSource != null) {
             player.setMediaSource(mediaSource, startPosMs)
         } else {
+            val playbackUri = resolveFastLocalPlaybackUri(video)
             val mediaItem = MediaItem.Builder()
-                .setUri(video.uri)
+                .setUri(playbackUri)
                 .setMediaId(video.uri.toString())
                 .apply {
                     if (!effectiveMimeType.isNullOrBlank()) {
@@ -4033,8 +4038,9 @@ class PlayerEngineManager(
         if (!isHttp && streamQuality == null) {
             val effectiveMimeType = resolveEffectiveLocalMimeType(video, detectedMimeType)
             val metadata = buildMediaMetadataForVideo(video)
+            val playbackUri = resolveFastLocalPlaybackUri(video)
             val mediaItem = MediaItem.Builder()
-                .setUri(video.uri)
+                .setUri(playbackUri)
                 .setMediaId(video.uri.toString())
                 .apply {
                     if (!effectiveMimeType.isNullOrBlank()) {
@@ -4492,10 +4498,7 @@ class PlayerEngineManager(
                 }
             }
             runCatching {
-                player.scrubbingModeParameters = player.scrubbingModeParameters
-                    .buildUpon()
-                    .setFractionalSeekTolerance(null, null)
-                    .build()
+                player.scrubbingModeParameters = buildOnyxScrubbingModeParameters(null)
             }
         }
     }
@@ -4570,20 +4573,34 @@ class PlayerEngineManager(
     }
 
     @OptIn(UnstableApi::class)
-    fun setScrubbingToleranceFraction(tolerance: Double?) {
+    private fun buildOnyxScrubbingModeParameters(tolerance: Double?): ScrubbingModeParameters {
         val sanitized = tolerance?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
-        activeScrubbingToleranceFraction = sanitized
-        val player = _exoPlayerFlow.value ?: return
-        player.scrubbingModeParameters = player.scrubbingModeParameters
+        return ScrubbingModeParameters.DEFAULT
             .buildUpon()
+            .setDisabledTrackTypes(
+                setOf(
+                    C.TRACK_TYPE_AUDIO,
+                    C.TRACK_TYPE_METADATA,
+                    C.TRACK_TYPE_TEXT
+                )
+            )
             .setFractionalSeekTolerance(sanitized, sanitized)
             .build()
     }
 
     @OptIn(UnstableApi::class)
+    fun setScrubbingToleranceFraction(tolerance: Double?) {
+        val sanitized = tolerance?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+        activeScrubbingToleranceFraction = sanitized
+        val player = _exoPlayerFlow.value ?: return
+        player.scrubbingModeParameters = buildOnyxScrubbingModeParameters(sanitized)
+    }
+
+    @OptIn(UnstableApi::class)
     fun startScrubbing(positionMs: Long, fractionalTolerance: Double? = null) {
         val player = _exoPlayerFlow.value ?: return
-        if (!isUserScrubbing) {
+        val isInitialScrubStart = !isUserScrubbing
+        if (isInitialScrubStart) {
             preScrubPositionMs = player.currentPosition.coerceAtLeast(0L)
             playWhenReadyBeforeScrub = player.playWhenReady
             isUserScrubbing = true
@@ -4605,7 +4622,12 @@ class PlayerEngineManager(
         if (isLiveScrubbingModeActive) {
             val resolved = resolveEffectiveSeekTargetMs(clampLiveScrubPosition(positionMs))
             lastDispatchedScrubMs = resolved
-            player.seekTo(resolved)
+            val skipRedundantTouchDownSeek = isInitialScrubStart &&
+                preScrubPositionMs >= 0L &&
+                kotlin.math.abs(resolved - preScrubPositionMs) < 150L
+            if (!skipRedundantTouchDownSeek) {
+                player.seekTo(resolved)
+            }
         }
     }
 
@@ -4633,6 +4655,7 @@ class PlayerEngineManager(
         val player = _exoPlayerFlow.value
         val wasLiveScrubbing = isLiveScrubbingModeActive || (player?.isScrubbingModeEnabled == true)
         val prePos = preScrubPositionMs
+        val prevDispatchedScrubMs = lastDispatchedScrubMs
         val wasPlayingBefore = playWhenReadyBeforeScrub ?: player?.playWhenReady ?: _playWhenReady.value
         resetScrubTrackingFields()
 
@@ -4657,8 +4680,11 @@ class PlayerEngineManager(
                         }
                         player.seekTo(finalPos)
                     } else {
-                        // Seek bar drag: seek to final position FIRST, then exit scrubbing mode to prevent frame jump
-                        player.seekTo(finalPos)
+                        // Seek bar drag & fast horizontal swipe: skip duplicate flush if target frame is already decoded;
+                        // otherwise seek to final position FIRST, then exit scrubbing mode to prevent frame jump.
+                        if (finalPos != prevDispatchedScrubMs) {
+                            player.seekTo(finalPos)
+                        }
                         if (player.isScrubbingModeEnabled) {
                             player.setScrubbingModeEnabled(false)
                         }

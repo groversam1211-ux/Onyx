@@ -634,8 +634,8 @@ fun CrossScreenGestureLayer(
                                     seekDeltaMs = resolvedTarget - seekStartPosMs
                                     val nowMs = android.os.SystemClock.elapsedRealtime()
                                     val shouldHardwareSeek =
-                                        (nowMs - lastPreviewSeekRealtimeMs) >= 120L &&
-                                            kotlin.math.abs(resolvedTarget - lastHardwareSeekTargetMs) >= 250L
+                                        (nowMs - lastPreviewSeekRealtimeMs) >= 55L &&
+                                            kotlin.math.abs(resolvedTarget - lastHardwareSeekTargetMs) >= 150L
                                     if (shouldHardwareSeek) {
                                         lastPreviewSeekRealtimeMs = nowMs
                                         lastHardwareSeekTargetMs = resolvedTarget

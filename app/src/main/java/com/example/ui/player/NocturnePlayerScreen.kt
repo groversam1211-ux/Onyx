@@ -1058,9 +1058,19 @@ fun NocturnePlayerScreen(
         isSeekBarScrubbing = false
         isHorizontalSwipeSeeking = true
         scrubPreviewPositionMsState.longValue = resolvedInitialPos
+        val horizontalSwipeToleranceFraction: Double? = if (globalSettings.fastKeyframeScrubbing) {
+            val safeDurMs = maxOf(durationMs, timelineClock.durationMs, 0L)
+            if (safeDurMs > 0L) {
+                (1_500.0 / safeDurMs.toDouble()).coerceIn(0.0005, 0.015)
+            } else {
+                seekBarToleranceFraction
+            }
+        } else {
+            null
+        }
         playerEngine.startScrubbing(
             positionMs = resolvedInitialPos,
-            fractionalTolerance = null
+            fractionalTolerance = horizontalSwipeToleranceFraction
         )
     }
     val handleHorizontalSwipeScrubMove: (Long, Boolean) -> Unit = { targetPos, shouldHardwareSeek ->
